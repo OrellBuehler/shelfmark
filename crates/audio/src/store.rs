@@ -11,7 +11,7 @@ use shelfmark_model::{
 
 use crate::error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 const BOOK_COLUMNS: &str = "id, root_id, state, title, subtitle, authors, narrators, series, \
@@ -921,6 +921,19 @@ impl AudioStore {
         Ok(n as u32)
     }
 
+    pub fn remote_row(&self, id: AudiobookId) -> Result<Option<(String, AudiobookRow)>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                &format!(
+                    "SELECT {BOOK_COLUMNS}, key FROM audiobook WHERE id = ?1 AND root_id IS NULL"
+                ),
+                [id],
+                |r| Ok((r.get(23)?, book_from_row(r)?)),
+            )
+            .optional()?)
+    }
+
     pub fn remote_count(&self) -> Result<u32> {
         let n: i64 = self.conn()?.query_row(
             "SELECT COUNT(*) FROM audiobook WHERE root_id IS NULL",
@@ -1129,6 +1142,15 @@ fn migrate(conn: &Connection) -> Result<()> {
                PRIMARY KEY (root_id, path)
              );
              INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '2');
+             COMMIT;",
+        )?;
+    }
+    if version < 3 {
+        conn.execute_batch(
+            "BEGIN;
+             UPDATE audio_file SET mtime = -1
+             WHERE kind = 'audio' AND (rel_path LIKE '%.m4b' OR rel_path LIKE '%.m4a');
+             INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '3');
              COMMIT;",
         )?;
     }
