@@ -19,4 +19,4 @@ pub use store::{
     ScannedBook, ScannedFile,
 };
 pub use tags::{FileTags, LoftyReader, TagReader};
-pub use walk::{AUDIO_EXTENSIONS, Entry, Kind, walk};
+pub use walk::{AUDIO_EXTENSIONS, Entry, Kind, settle, walk};

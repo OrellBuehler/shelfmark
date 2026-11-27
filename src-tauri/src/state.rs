@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub struct AppState {
     config_path: PathBuf,
     pub cache_dir: PathBuf,
     pub jobs: crate::jobs::Jobs,
+    pub downloading: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -52,6 +54,7 @@ impl AppState {
             config_path,
             cache_dir,
             jobs: crate::jobs::Jobs::default(),
+            downloading: Arc::new(AtomicBool::new(false)),
         };
         let last = state.config.lock().unwrap().recent.first().cloned();
         if let Some(last) = last {

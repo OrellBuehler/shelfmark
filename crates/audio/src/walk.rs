@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::error::{Error, Result};
 use crate::names::split_ext;
@@ -59,6 +59,14 @@ pub fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+pub fn settle(path: &Path) -> std::io::Result<()> {
+    let past = SystemTime::now() - Duration::from_secs(SETTLE_SECS as u64 * 2);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(past)
 }
 
 pub fn walk(
@@ -123,4 +131,20 @@ pub fn walk(
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settled_files_are_listed_straight_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Book [B000000001].m4b");
+        std::fs::write(&book, b"audio").unwrap();
+        let listed = || walk(dir.path(), &|| false, &|_| {}).unwrap();
+        assert!(listed().is_empty());
+        settle(&book).unwrap();
+        assert_eq!(listed().len(), 1);
+    }
 }

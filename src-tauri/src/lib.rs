@@ -1,4 +1,5 @@
 mod audible_commands;
+mod audible_download;
 mod audio_commands;
 mod commands;
 mod jobs;
@@ -83,6 +84,9 @@ pub fn run() {
             audible_commands::audible_connect,
             audible_commands::audible_disconnect,
             audible_commands::audible_sync,
+            audible_commands::audible_download_target,
+            audible_commands::audible_set_download_target,
+            audible_commands::audible_download,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

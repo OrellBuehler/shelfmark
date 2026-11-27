@@ -7,9 +7,11 @@ use std::sync::atomic::Ordering;
 use serde::Serialize;
 use shelfmark_audible::{Account, default_libation_path, fetch_cover, fetch_library, load_libation};
 use shelfmark_audio::{AudioStore, RemoteBook};
+use shelfmark_model::AudiobookId;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
+use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, Pace};
 use crate::jobs::{JobEvent, Reporter};
 use crate::state::{AppState, OpenLibrary};
 
@@ -263,6 +265,64 @@ pub fn audible_sync(
                 result: serde_json::to_value(&summary).unwrap_or_default(),
             }
         });
+        app.state::<AppState>().jobs.finish(job);
+    });
+    Ok(job)
+}
+
+#[tauri::command(async)]
+pub fn audible_download_target(state: State<AppState>) -> R<download::DownloadTarget> {
+    download::target(&state.current()?.audio)
+}
+
+#[tauri::command(async)]
+pub fn audible_set_download_target(
+    state: State<AppState>,
+    root_id: i64,
+) -> R<download::DownloadTarget> {
+    download::set_target(&state.current()?.audio, root_id)
+}
+
+#[tauri::command(async)]
+pub fn audible_download(
+    app: AppHandle,
+    state: State<AppState>,
+    ids: Vec<AudiobookId>,
+    on_event: Channel<JobEvent>,
+) -> R<u64> {
+    let open: Arc<OpenLibrary> = state.current()?;
+    let root = download::chosen_root(&open.audio)?.ok_or(NO_FOLDER)?;
+    shelfmark_audio::scan::probe_root(&open.audio.root_dir(&root)).map_err(e)?;
+    let source = open
+        .audio
+        .setting(SOURCE)
+        .map_err(e)?
+        .ok_or("Audible is not connected")?;
+    let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
+    let busy = Busy::take(&state.downloading).ok_or("A download is already running")?;
+    let (job, cancel) = state.jobs.start();
+    std::thread::spawn(move || {
+        let _busy = busy;
+        let reporter = Reporter::new(on_event);
+        let pace = Pace::default();
+        let summary = download::run_batch(
+            &open.audio,
+            &root,
+            &ids,
+            &accounts,
+            &|account| Live::new(account, &cancel, &pace),
+            &cancel,
+            &|p| {
+                reporter.progress_of(
+                    (p.item, p.items),
+                    p.phase,
+                    p.done,
+                    p.total,
+                    Some(p.title.to_string()),
+                )
+            },
+        );
+        reporter.end(download::outcome(summary));
         app.state::<AppState>().jobs.finish(job);
     });
     Ok(job)

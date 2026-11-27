@@ -4223,9 +4223,13 @@ dependencies = [
 name = "shelfmark"
 version = "1.3.0"
 dependencies = [
+ "aes",
+ "cbc",
  "image",
+ "lofty",
  "serde",
  "serde_json",
+ "shelfmark-aax",
  "shelfmark-audible",
  "shelfmark-audio",
  "shelfmark-convert",
@@ -4239,6 +4243,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
+ "tempfile",
 ]
 
 [[package]]
@@ -4284,6 +4289,7 @@ dependencies = [
  "serde_json",
  "shelfmark-model",
  "shelfmark-reading",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

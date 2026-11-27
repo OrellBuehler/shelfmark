@@ -101,6 +101,10 @@ fn existing_ancestor(path: &Path) -> Option<&Path> {
     path.ancestors().find(|p| p.exists())
 }
 
+pub fn free_space(path: &Path) -> Option<u64> {
+    existing_ancestor(path).and_then(|p| fs4::available_space(p).ok())
+}
+
 pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<TransferPlan> {
     let (dest_root, dest_root_id, layout) = match dest {
         Dest::Root(id) => {
@@ -167,7 +171,7 @@ pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<Tran
             src_root,
         });
     }
-    let free = existing_ancestor(&dest_root).and_then(|p| fs4::available_space(p).ok());
+    let free = free_space(&dest_root);
     Ok(TransferPlan {
         items,
         total_bytes: total,

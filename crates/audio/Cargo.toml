@@ -21,3 +21,4 @@ blake3 = "1.8.7"
 [dev-dependencies]
 rusqlite = { version = "0.41", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+tempfile = "3"

@@ -17,6 +17,10 @@ pub enum JobEvent {
         done: u64,
         total: u64,
         current: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        item: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        items: Option<u32>,
     },
     Done {
         result: serde_json::Value,
@@ -72,6 +76,28 @@ impl Reporter {
     }
 
     pub fn progress(&self, phase: &str, done: u64, total: u64, current: Option<String>) {
+        self.send(phase, done, total, current, None);
+    }
+
+    pub fn progress_of(
+        &self,
+        (item, items): (u32, u32),
+        phase: &str,
+        done: u64,
+        total: u64,
+        current: Option<String>,
+    ) {
+        self.send(phase, done, total, current, Some((item, items)));
+    }
+
+    fn send(
+        &self,
+        phase: &str,
+        done: u64,
+        total: u64,
+        current: Option<String>,
+        of: Option<(u32, u32)>,
+    ) {
         let mut last = self.last.lock().unwrap();
         let now = Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) && done != total {
@@ -83,10 +109,45 @@ impl Reporter {
             done,
             total,
             current,
+            item: of.map(|(item, _)| item),
+            items: of.map(|(_, items)| items),
         });
     }
 
     pub fn end(&self, event: JobEvent) {
         let _ = self.channel.send(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_numbers_only_appear_when_set() {
+        let plain = JobEvent::Progress {
+            phase: "reading".into(),
+            done: 1,
+            total: 2,
+            current: None,
+            item: None,
+            items: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            serde_json::json!({"event": "progress", "phase": "reading", "done": 1, "total": 2, "current": null})
+        );
+        let numbered = JobEvent::Progress {
+            phase: "downloading".into(),
+            done: 5,
+            total: 10,
+            current: Some("Dune".into()),
+            item: Some(2),
+            items: Some(3),
+        };
+        assert_eq!(
+            serde_json::to_value(&numbered).unwrap(),
+            serde_json::json!({"event": "progress", "phase": "downloading", "done": 5, "total": 10, "current": "Dune", "item": 2, "items": 3})
+        );
     }
 }

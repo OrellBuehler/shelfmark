@@ -2,14 +2,16 @@ mod client;
 mod download;
 mod identity;
 mod license;
+mod product;
 mod sign;
 #[cfg(test)]
 mod testserver;
 
 pub use client::{RemoteBook, fetch_cover, fetch_library, parse_library};
 pub use download::download;
-pub use identity::{Account, default_libation_path, load_libation};
+pub use identity::{Account, default_libation_path, load_libation, parse_libation};
 pub use license::{Chapter, Drm, License, Quality, parse_license, request_license};
+pub use product::{Product, fetch_product, parse_product};
 pub use sign::{Signer, signature_headers};
 
 #[derive(Debug, thiserror::Error)]
