@@ -19,6 +19,7 @@ import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from
 import { openLink } from "#lib/links";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
+import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
 
 function preview(titles: string[]) {
 	return titles.slice(0, 3).join(", ") + (titles.length > 3 ? ` and ${titles.length - 3} more` : "");
@@ -204,6 +205,14 @@ class LibraryState {
 		)
 	]);
 
+	selectedRemote = $derived.by(() => {
+		const out = new Map<number, DownloadTitle>();
+		for (const b of this.selectedBooks) {
+			if (b.audio?.state === "remote" && b.audiobookId !== null && !out.has(b.audiobookId)) out.set(b.audiobookId, { id: b.audiobookId, title: b.title });
+		}
+		return [...out.values()];
+	});
+
 	counts = $derived.by(() => {
 		let books = 0;
 		let audiobooks = 0;
@@ -307,6 +316,7 @@ class LibraryState {
 	private resetView() {
 		audio.reset();
 		audible.reset();
+		downloads.reset();
 		this.books = [];
 		this.categories = [];
 		this.progress = {};
@@ -632,6 +642,15 @@ class LibraryState {
 		void openLink(`https://www.audible.com/pd/${encodeURIComponent(asin)}`);
 	}
 
+	downloadSelected() {
+		void downloads.add(this.selectedRemote);
+	}
+
+	downloadAudio(book: BookSummary) {
+		if (book.audio?.state !== "remote" || book.audiobookId === null) return;
+		void downloads.add([{ id: book.audiobookId, title: book.title }]);
+	}
+
 	playAudio(book: BookSummary) {
 		if (book.audiobookId === null || book.audio?.state === "remote") return;
 		api.audioOpen(book.audiobookId).then(
@@ -884,4 +903,5 @@ export async function pickFolder(title: string): Promise<string | null> {
 }
 
 export const lib = new LibraryState();
-audio.onChanged = () => void lib.reload();
+audio.onChanged = () => lib.reload();
+downloads.openSettings = () => (lib.settingsOpen = true);

@@ -1,13 +1,17 @@
 <script lang="ts">
 	import Cloud from "@lucide/svelte/icons/cloud";
+	import Download from "@lucide/svelte/icons/download";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 	import type { JobProgress } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import { Progress } from "#lib/components/ui/progress";
+	import * as Select from "#lib/components/ui/select";
 	import { formatDateTime, plural } from "#lib/format";
 	import { audible } from "#lib/stores/audible.svelte";
+	import { audio } from "#lib/stores/audio.svelte";
+	import { downloads } from "#lib/stores/downloads.svelte";
 	import { pickFile } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 
@@ -25,11 +29,20 @@
 		brazil: "Brazil"
 	};
 
+	let { onaudiobooks }: { onaudiobooks: () => void } = $props();
+
 	let confirming = $state(false);
 
 	const status = $derived(audible.status);
+	const target = $derived(downloads.target);
+	const selected = $derived(target.choices.find((c) => c.rootId === target.rootId) ?? null);
 	const progress = $derived(audible.job?.progress ?? null);
 	const ratio = $derived(progress?.phase === "covers" && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0);
+
+	$effect(() => {
+		void audio.status.roots;
+		void downloads.loadTarget();
+	});
 
 	function marketplace(locale: string) {
 		const key = locale.replace(/^pre-amazon - /, "");
@@ -66,9 +79,9 @@
 	{#if !audible.connected}
 		<p class="text-[13px] text-muted-foreground">
 			{#if status.detected}
-				Shelfmark can read your Audible library through Libation's sign-in. It only reads; downloads still happen in Libation.
+				Shelfmark can use Libation's sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
 			{:else}
-				Libation was not found on this computer. If you use Libation, choose its AccountsSettings.json file and Shelfmark can read your Audible library through it. It only reads; downloads still happen in Libation.
+				Libation was not found on this computer. If you use Libation, choose its AccountsSettings.json file and Shelfmark can use its sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
 			{/if}
 		</p>
 		{#if status.detected}
@@ -83,7 +96,7 @@
 	{:else}
 		{#if status.imported}
 			<p class="text-[13px] text-muted-foreground">
-				The sign-in is stored in Shelfmark's own settings, so syncing works without Libation. Don't remove the accounts inside Libation before uninstalling it: that can sign this copy out too.
+				The sign-in is stored in Shelfmark's own settings, so syncing and downloading work without Libation. Signing in to a new account still happens in Libation. Don't remove the accounts inside Libation before uninstalling it: that can sign this copy out too.
 			</p>
 		{/if}
 		{#if status.source}
@@ -112,6 +125,45 @@
 				{/each}
 			</ul>
 		{/if}
+
+		<div class="space-y-2 rounded-md border px-3 py-2.5">
+			<div class="flex items-center gap-2">
+				<Download class="size-3.5 shrink-0 text-muted-foreground" />
+				<h4 class="text-sm font-medium">Download folder</h4>
+			</div>
+			{#if !downloads.targetKnown}
+				<div class="h-4 w-2/3 animate-pulse rounded bg-muted"></div>
+			{:else if target.choices.length > 1}
+				<Select.Root type="single" value={String(target.rootId)} onValueChange={(v) => downloads.setTarget(Number(v))}>
+					<Select.Trigger class="w-full" size="sm" aria-label="Download folder">
+						<span class="truncate">{selected?.label ?? "Choose a folder"}</span>
+					</Select.Trigger>
+					<Select.Content>
+						{#each target.choices as choice (choice.rootId)}
+							<Select.Item value={String(choice.rootId)} label={choice.label}>
+								<span class="flex min-w-0 flex-col items-start">
+									<span class="text-sm">{choice.label}</span>
+									<span class="font-mono text-[11px] text-muted-foreground">{choice.path}</span>
+								</span>
+							</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				{#if selected}
+					<p class="truncate font-mono text-[11px] text-muted-foreground" title={selected.path}>{selected.path}</p>
+				{/if}
+			{:else if selected}
+				<p class="truncate font-mono text-[11px] text-muted-foreground" title={selected.path}>{selected.path}</p>
+			{:else}
+				<p class="text-[13px] text-muted-foreground">
+					Downloads need a folder to go to. In the Audiobooks section, {audio.hasLocation ? "turn on" : "add a location and turn on"} "Shelfmark may add files here" for the location you want to use.
+				</p>
+				<Button size="xs" variant="outline" onclick={onaudiobooks}>Go to Audiobooks</Button>
+			{/if}
+			{#if downloads.targetKnown && selected}
+				<p class="text-xs text-muted-foreground">Titles you download are saved here as M4B files.</p>
+			{/if}
+		</div>
 
 		{#if audible.job}
 			<div class="space-y-2 rounded-lg border bg-muted/40 p-3" role="status" aria-live="polite">

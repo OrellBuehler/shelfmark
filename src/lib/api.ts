@@ -372,13 +372,42 @@ export interface AudibleSyncResult {
 	failed: { name: string; message: string }[];
 }
 
+export interface AudibleDownloadFailure {
+	audiobookId: AudiobookId;
+	title: string;
+	message: string;
+}
+
+export interface AudibleDownloadResult {
+	done: number;
+	failed: AudibleDownloadFailure[];
+	cancelled: boolean;
+	throttled: boolean;
+}
+
+export interface DownloadChoice {
+	rootId: number;
+	label: string;
+	path: string;
+}
+
+export interface DownloadTarget {
+	rootId: number | null;
+	path: string | null;
+	choices: DownloadChoice[];
+}
+
+export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishing";
+
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done";
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | DownloadPhase;
 			done: number;
 			total: number;
 			current: string | null;
+			item?: number;
+			items?: number;
 	  }
 	| { event: "done"; result: R }
 	| { event: "failed"; message: string }
@@ -553,6 +582,10 @@ export const api = {
 	audibleConnect: (path?: string) => invoke<AudibleStatus>("audible_connect", { path: path ?? null }),
 	audibleDisconnect: () => invoke<AudibleStatus>("audible_disconnect"),
 	audibleSync: (onProgress: (p: JobProgress) => void) => runJob<AudibleSyncResult>("audible_sync", {}, onProgress),
+	audibleDownload: (ids: AudiobookId[], onProgress: (p: JobProgress) => void) =>
+		runJob<AudibleDownloadResult>("audible_download", { ids }, onProgress),
+	audibleDownloadTarget: () => invoke<DownloadTarget>("audible_download_target"),
+	audibleSetDownloadTarget: (rootId: number) => invoke<DownloadTarget>("audible_set_download_target", { rootId }),
 	audioShowInFolder: (id: AudiobookId) => invoke<void>("audio_show_in_folder", { id }),
 	audioOpen: (id: AudiobookId) => invoke<void>("audio_open", { id })
 };

@@ -113,7 +113,7 @@
 			{#if section === "issues"}
 				<div class="min-h-0 min-w-0 flex-1"><IssuesPanel /></div>
 			{:else if section === "audible"}
-				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><AudibleSettings /></div>
+				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><AudibleSettings onaudiobooks={() => (section = "audiobooks")} /></div>
 			{:else}
 		<div class="thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
 			<div class="flex items-center gap-2">

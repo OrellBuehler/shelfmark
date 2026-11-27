@@ -34,7 +34,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Metadata** | Edit one book or many at once, read embedded metadata from EPUB and PDF, download metadata and covers from Open Library and Google Books |
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, copy books from a device back into the library |
-| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification |
+| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B |
 
 <table>
   <tr>
@@ -68,7 +68,9 @@ Add an audiobook location in the settings. Shelfmark supports two ways of storin
 
 Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands `audio:true`, `ebook:false`, `narrators:"Name"`, `duration:>10` (hours) and `downloaded:false`.
 
-If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing no longer needs Libation. This is read-only: Shelfmark does not download or decrypt Audible titles. Sign-ins that Libation stores encrypted are not supported.
+If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
+
+Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
 
 ## Install
 
@@ -93,7 +95,7 @@ cargo test --workspace
 bun run tauri build
 ```
 
-`bun run dev` runs the interface in a browser against an in-memory mock library, no Rust build required. Add `?update` to the URL to preview the update dialog.
+`bun run dev` runs the interface in a browser against an in-memory mock library, no Rust build required. Add `?update` to the URL to preview the update dialog, or `?throttle` to see what happens when Audible limits downloads.
 
 Release builds are made by `.github/workflows/release.yml` when a GitHub release is published. It signs the update packages with the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`.
 
@@ -107,7 +109,8 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/devices` | E-reader detection and transfer |
 | `crates/reading` | Reading positions and annotations |
 | `crates/audio` | Audiobook index, folder scanning and transfers |
-| `crates/audible` | Read-only Audible library sync |
+| `crates/aax` | Turns Audible downloads into M4B files |
+| `crates/audible` | Audible library sync and downloads |
 | `src-tauri` | Desktop shell and commands |
 | `src` | Svelte interface |
 | `docs` | Website |

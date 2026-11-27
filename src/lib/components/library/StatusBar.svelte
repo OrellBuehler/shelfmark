@@ -5,6 +5,7 @@
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { updater } from "#lib/updater.svelte";
+	import DownloadsIndicator from "./DownloadsIndicator.svelte";
 
 	const active = $derived(lib.busy > 0 || lib.loading);
 </script>
@@ -42,6 +43,7 @@
 				Syncing Audible
 			</button>
 		{/if}
+		<DownloadsIndicator />
 		{#if active}
 			<span class="flex items-center gap-1.5 text-foreground">
 				<LoaderCircle class="size-3 animate-spin" />
