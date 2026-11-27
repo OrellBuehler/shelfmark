@@ -1,0 +1,14 @@
+[package]
+name = "shelfmark-aax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+aes = "0.9"
+cbc = "0.2"
+
+[dev-dependencies]
+lofty = "0.25.5"
+tempfile = "3"

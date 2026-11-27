@@ -4242,15 +4242,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "shelfmark-aax"
+version = "1.3.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "lofty",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "shelfmark-audible"
 version = "1.3.0"
 dependencies = [
+ "aes",
  "base64 0.22.1",
+ "cbc",
  "chrono",
  "reqwest",
  "ring",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
 ]
