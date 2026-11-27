@@ -1,9 +1,15 @@
 mod client;
+mod download;
 mod identity;
+mod license;
 mod sign;
+#[cfg(test)]
+mod testserver;
 
 pub use client::{RemoteBook, fetch_cover, fetch_library, parse_library};
+pub use download::download;
 pub use identity::{Account, default_libation_path, load_libation};
+pub use license::{Chapter, Drm, License, Quality, parse_license, request_license};
 pub use sign::{Signer, signature_headers};
 
 #[derive(Debug, thiserror::Error)]
@@ -18,6 +24,18 @@ pub enum Error {
     Account(String),
     #[error("Audible answered with status {status}: {message}")]
     Api { status: u16, message: String },
+    #[error("{0}")]
+    Denied(String),
+    #[error("{0}")]
+    Throttled(String),
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("Audible sent an answer Shelfmark could not use: {0}")]
+    BadResponse(String),
+    #[error("Audible's download link has expired or was refused. Request the download again to get a new link.")]
+    LinkExpired,
+    #[error("The download stopped before the whole file arrived. Start it again to continue where it left off.")]
+    Incomplete,
     #[error("cancelled")]
     Cancelled,
 }

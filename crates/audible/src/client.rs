@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::identity::Account;
-use crate::sign::{Signer, signature_headers};
+use crate::sign::signature_headers;
 use crate::{Error, Result};
 
 const USER_AGENT: &str = "Audible/671 CFNetwork/1240.0.4 Darwin/20.6.0";
@@ -31,7 +31,7 @@ pub struct RemoteBook {
     pub purchase_date: Option<String>,
 }
 
-fn text(v: &Value, key: &str) -> Option<String> {
+pub(crate) fn text(v: &Value, key: &str) -> Option<String> {
     v[key]
         .as_str()
         .map(str::trim)
@@ -83,7 +83,7 @@ pub fn parse_library(body: &Value) -> Vec<RemoteBook> {
         .collect()
 }
 
-fn http() -> Result<reqwest::Client> {
+pub(crate) fn http() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(60))
@@ -95,13 +95,7 @@ pub async fn fetch_library(
     cancel: &AtomicBool,
     on_page: &(dyn Fn(usize) + Sync),
 ) -> Result<Vec<RemoteBook>> {
-    if let Some(problem) = &account.problem {
-        return Err(Error::Account(problem.clone()));
-    }
-    let domain = account
-        .domain
-        .ok_or_else(|| Error::Account("unknown marketplace".into()))?;
-    let signer = Signer::new(&account.private_key, &account.adp_token)?;
+    let (domain, signer) = account.session()?;
     let client = http()?;
     let mut out = Vec::new();
     for page in 1..=MAX_PAGES {
