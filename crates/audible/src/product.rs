@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::client::{http, text};
+use crate::client::{echo, http, secure, text};
 use crate::identity::Account;
 use crate::sign::{Signer, signature_headers};
 use crate::{Error, Result};
@@ -21,7 +21,7 @@ fn largest_cover(images: &Value) -> Option<String> {
         .as_object()?
         .iter()
         .filter_map(|(size, url)| Some((size.trim().parse::<u32>().ok()?, url.as_str()?.trim())))
-        .filter(|(_, url)| url.starts_with("https://"))
+        .filter(|(_, url)| secure(url))
         .max_by_key(|(size, _)| *size)
         .map(|(_, url)| url.to_string())
 }
@@ -68,7 +68,7 @@ async fn request_at(base: &str, signer: &Signer, asin: &str) -> Result<Product> 
     let response = request.send().await?;
     let status = response.status();
     if !status.is_success() {
-        let message: String = response.text().await.unwrap_or_default().chars().take(200).collect();
+        let message = echo(&response.text().await.unwrap_or_default());
         return Err(Error::Api {
             status: status.as_u16(),
             message,
@@ -152,6 +152,29 @@ mod tests {
         assert!(requests[0].target.contains("image_sizes=500,1215"));
         assert!(requests[0].header("x-adp-signature").is_some());
         assert_eq!(requests[0].header("x-adp-token"), Some("{enc:token}"));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_from_the_api_is_an_error_and_is_not_followed() {
+        let elsewhere = serve(|_, _, stream| reply_json(stream, "200 OK", &json!({"product": product()})));
+        let target = format!("{}/steal", elsewhere.base);
+        let server = serve(move |_, _, stream| {
+            reply(stream, "302 Found", &[("Location", target.clone())], b"moved")
+        });
+        let error = request_at(&server.base, &signer(), ASIN).await.unwrap_err();
+        assert!(matches!(error, Error::Api { status: 302, .. }), "{error:?}");
+        assert!(elsewhere.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn echoed_error_text_hides_customer_ids() {
+        let server = serve(|_, _, stream| {
+            reply(stream, "500 Internal Server Error", &[], b"failed for [A2ABCDEFGHIJKL]")
+        });
+        let Err(Error::Api { message, .. }) = request_at(&server.base, &signer(), ASIN).await else {
+            panic!("expected an api error")
+        };
+        assert!(message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"), "{message}");
     }
 
     #[tokio::test]

@@ -298,6 +298,7 @@ impl Ctx<'_> {
             Drm::Adrm { key, iv } => {
                 let plain = work_file(&self.work, asin, "m4b");
                 self.unlock(&download, &plain, &key, &iv)?;
+                discard(&download);
                 (self.report)("finishing", 0, 0);
                 self.tag(&plain, book, &license, product.as_ref(), cover.clone())?;
                 (plain, "m4b")

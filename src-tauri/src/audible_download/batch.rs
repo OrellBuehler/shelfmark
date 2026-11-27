@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use shelfmark_audible::Account;
-use shelfmark_audio::{AudioStore, LoftyReader, scan};
+use shelfmark_audio::{AudioStore, LoftyReader, is_settled, scan_including};
 use shelfmark_model::{AudioRoot, AudioState, AudiobookId};
 
 use super::pipeline::{Book, Stop, Target, run};
@@ -110,6 +111,39 @@ fn resolve<'a>(
     Ok((Book { row, thumb }, account))
 }
 
+struct Placed {
+    item: u32,
+    title: String,
+    fresh: Vec<PathBuf>,
+}
+
+fn reindex(
+    store: &AudioStore,
+    root: &AudioRoot,
+    cancel: &AtomicBool,
+    placed: &Placed,
+    items: u32,
+    report: &(dyn Fn(Progress) + Sync),
+) {
+    let _ = scan_including(
+        store,
+        root.id,
+        &LoftyReader,
+        cancel,
+        &|p| {
+            report(Progress {
+                item: placed.item,
+                items,
+                phase: "finishing",
+                done: p.done as u64,
+                total: p.total as u64,
+                title: &placed.title,
+            })
+        },
+        &placed.fresh,
+    );
+}
+
 pub fn run_batch<S: Source>(
     store: &AudioStore,
     root: &AudioRoot,
@@ -129,6 +163,11 @@ pub fn run_batch<S: Source>(
     let mut seen = HashSet::new();
     let ids: Vec<AudiobookId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
     let items = ids.len() as u32;
+    let mut placed = Placed {
+        item: 0,
+        title: String::new(),
+        fresh: Vec::new(),
+    };
     for (index, &id) in ids.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             summary.cancelled = true;
@@ -158,27 +197,22 @@ pub fn run_batch<S: Source>(
             })
         };
         match run(&open(account), &target, &book, cancel, &say) {
-            Ok(_) => {
+            Ok(path) => {
                 summary.done += 1;
-                let _ = scan(
-                    store,
-                    root.id,
-                    &LoftyReader,
-                    &AtomicBool::new(false),
-                    &|_| {},
-                );
+                placed.item = item;
+                placed.title = title.clone();
+                if !is_settled(&path) {
+                    placed.fresh.push(path);
+                }
             }
             Err(Stop::Cancelled) => {
                 summary.cancelled = true;
                 break;
             }
             Err(Stop::Throttled(message)) => {
+                blocked.insert(account.key.clone(), SKIPPED.into());
                 summary.fail(id, title, message);
-                for &rest in &ids[index + 1..] {
-                    summary.fail(rest, title_of(store, rest), SKIPPED.into());
-                }
                 summary.throttled = true;
-                break;
             }
             Err(Stop::Account(message)) => {
                 blocked.insert(account.key.clone(), message.clone());
@@ -186,6 +220,11 @@ pub fn run_batch<S: Source>(
             }
             Err(Stop::Failed(message)) => summary.fail(id, title, message),
         }
+    }
+    if summary.done > 0 {
+        let finished = AtomicBool::new(false);
+        let stop = if summary.cancelled { &finished } else { cancel };
+        reindex(store, root, stop, &placed, items, report);
     }
     summary
 }

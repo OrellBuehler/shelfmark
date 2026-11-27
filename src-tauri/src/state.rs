@@ -36,6 +36,7 @@ pub struct AppState {
     pub cache_dir: PathBuf,
     pub jobs: crate::jobs::Jobs,
     pub downloading: Arc<AtomicBool>,
+    pub pace: crate::audible_download::Pace,
 }
 
 impl AppState {
@@ -55,6 +56,7 @@ impl AppState {
             cache_dir,
             jobs: crate::jobs::Jobs::default(),
             downloading: Arc::new(AtomicBool::new(false)),
+            pace: crate::audible_download::Pace::default(),
         };
         let last = state.config.lock().unwrap().recent.first().cloned();
         if let Some(last) = last {

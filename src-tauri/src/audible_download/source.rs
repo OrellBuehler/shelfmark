@@ -1,15 +1,16 @@
-use std::cell::Cell;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use shelfmark_audible::{
-    Account, Error, License, Product, Quality, download, fetch_cover, fetch_product,
+    Account, Error, License, Product, Quality, cancellable, download, fetch_cover, fetch_product,
     request_license,
 };
 use tauri::async_runtime::block_on;
 
 const PAUSE: Duration = Duration::from_secs(3);
+const CHECK: Duration = Duration::from_millis(100);
 
 pub trait Source {
     fn license(&self, asin: &str) -> shelfmark_audible::Result<License>;
@@ -23,25 +24,40 @@ pub trait Source {
     ) -> shelfmark_audible::Result<()>;
 }
 
-#[derive(Default)]
-pub struct Pace(Cell<Option<Instant>>);
+pub struct Pace {
+    pause: Duration,
+    last: Mutex<Option<Instant>>,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Pace::new(PAUSE)
+    }
+}
 
 impl Pace {
-    fn mark(&self) {
-        self.0.set(Some(Instant::now()));
+    pub fn new(pause: Duration) -> Self {
+        Pace {
+            pause,
+            last: Mutex::new(None),
+        }
     }
 
-    fn wait(&self, cancel: &AtomicBool) -> shelfmark_audible::Result<()> {
-        let Some(last) = self.0.get() else {
-            return Ok(());
-        };
-        while last.elapsed() < PAUSE {
+    pub fn mark(&self) {
+        *self.last.lock().unwrap() = Some(Instant::now());
+    }
+
+    pub fn wait(&self, cancel: &AtomicBool) -> shelfmark_audible::Result<()> {
+        loop {
+            let last = *self.last.lock().unwrap();
+            let Some(rest) = last.and_then(|last| self.pause.checked_sub(last.elapsed())) else {
+                return Ok(());
+            };
             if cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled);
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(rest.min(CHECK));
         }
-        Ok(())
     }
 }
 
@@ -59,22 +75,32 @@ impl<'a> Live<'a> {
             pace,
         }
     }
+
+    fn call<T>(
+        &self,
+        request: impl Future<Output = shelfmark_audible::Result<T>>,
+    ) -> shelfmark_audible::Result<T> {
+        let answer = block_on(cancellable(self.cancel, request));
+        self.pace.mark();
+        answer?
+    }
 }
 
 impl Source for Live<'_> {
     fn license(&self, asin: &str) -> shelfmark_audible::Result<License> {
         self.pace.wait(self.cancel)?;
-        let license = block_on(request_license(&self.account, asin, Quality::High));
-        self.pace.mark();
-        license
+        self.call(request_license(&self.account, asin, Quality::High))
     }
 
     fn product(&self, asin: &str) -> Option<Product> {
-        block_on(fetch_product(&self.account, asin)).ok()
+        self.pace.wait(self.cancel).ok()?;
+        self.call(fetch_product(&self.account, asin)).ok()
     }
 
     fn image(&self, url: &str) -> Option<Vec<u8>> {
-        block_on(fetch_cover(url))
+        block_on(cancellable(self.cancel, fetch_cover(url)))
+            .ok()
+            .flatten()
     }
 
     fn fetch(
@@ -83,8 +109,6 @@ impl Source for Live<'_> {
         dest: &Path,
         progress: &(dyn Fn(u64, u64) + Sync),
     ) -> shelfmark_audible::Result<()> {
-        let result = block_on(download(url, dest, self.cancel, progress));
-        self.pace.mark();
-        result
+        block_on(download(url, dest, self.cancel, progress))
     }
 }

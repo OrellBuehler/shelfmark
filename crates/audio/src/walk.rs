@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::error::{Error, Result};
@@ -61,6 +61,16 @@ pub fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+pub fn is_settled(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| now_secs() - mtime_secs(&meta) >= SETTLE_SECS)
+}
+
 pub fn settle(path: &Path) -> std::io::Result<()> {
     let past = SystemTime::now() - Duration::from_secs(SETTLE_SECS as u64 * 2);
     std::fs::OpenOptions::new()
@@ -71,14 +81,13 @@ pub fn settle(path: &Path) -> std::io::Result<()> {
 
 pub fn walk(
     root: &Path,
+    include: &[PathBuf],
     cancelled: &dyn Fn() -> bool,
     on_found: &dyn Fn(usize),
 ) -> Result<Vec<Entry>> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
+    let now = now_secs();
     let mut out = Vec::new();
-    let mut stack: Vec<(std::path::PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
+    let mut stack: Vec<(PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
     let mut first = true;
     while let Some((dir, rel)) = stack.pop() {
         if cancelled() {
@@ -115,7 +124,8 @@ pub fn walk(
             let Some(kind) = kind_of(&ext) else { continue };
             let Ok(meta) = entry.metadata() else { continue };
             let mtime = mtime_secs(&meta);
-            if kind == Kind::Audio && (meta.len() == 0 || now - mtime < SETTLE_SECS) {
+            let fresh = now - mtime < SETTLE_SECS && !include.contains(&entry.path());
+            if kind == Kind::Audio && (meta.len() == 0 || fresh) {
                 continue;
             }
             out.push(Entry {
@@ -142,9 +152,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("Book [B000000001].m4b");
         std::fs::write(&book, b"audio").unwrap();
-        let listed = || walk(dir.path(), &|| false, &|_| {}).unwrap();
+        let listed = || walk(dir.path(), &[], &|| false, &|_| {}).unwrap();
         assert!(listed().is_empty());
+        assert!(!is_settled(&book));
         settle(&book).unwrap();
+        assert!(is_settled(&book));
         assert_eq!(listed().len(), 1);
+    }
+
+    #[test]
+    fn a_named_fresh_file_is_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("Book [B000000001].m4b");
+        let other = dir.path().join("Other [B000000002].m4b");
+        std::fs::write(&book, b"audio").unwrap();
+        std::fs::write(&other, b"audio").unwrap();
+        let listed = |include: &[PathBuf]| walk(dir.path(), include, &|| false, &|_| {}).unwrap();
+        let found = listed(std::slice::from_ref(&book));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rel, "Book [B000000001].m4b");
+        assert!(listed(&[dir.path().join("missing.m4b")]).is_empty());
     }
 }

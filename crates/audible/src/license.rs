@@ -9,7 +9,7 @@ use cbc::cipher::{BlockModeDecrypt, KeyIvInit};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
 
-use crate::client::{http, text};
+use crate::client::{echo, http, redact_ids, secure, text};
 use crate::identity::Account;
 use crate::sign::{Signer, signature_headers};
 use crate::{Error, Result};
@@ -113,7 +113,7 @@ fn collect_chapters(list: &Value, out: &mut Vec<Chapter>) {
         out.push(Chapter {
             title: text(c, "title").unwrap_or_default(),
             start_ms: number(&c["start_offset_ms"])
-                .or_else(|| number(&c["start_offset_sec"]).map(|s| s * 1000))
+                .or_else(|| number(&c["start_offset_sec"]).map(|s| s.saturating_mul(1000)))
                 .unwrap_or(0),
             length_ms: number(&c["length_ms"]).unwrap_or(0),
         });
@@ -126,7 +126,7 @@ fn read_chapters(info: &Value) -> (Vec<Chapter>, u64) {
     collect_chapters(&info["chapters"], &mut chapters);
     chapters.sort_by_key(|c| c.start_ms);
     let runtime_ms = number(&info["runtime_length_ms"])
-        .or_else(|| number(&info["runtime_length_sec"]).map(|s| s * 1000))
+        .or_else(|| number(&info["runtime_length_sec"]).map(|s| s.saturating_mul(1000)))
         .unwrap_or(0);
     (chapters, runtime_ms)
 }
@@ -187,30 +187,6 @@ fn read_drm(account: &Account, asin: &str, license: &Value) -> Result<Drm> {
     }
 }
 
-fn redact_ids(message: &str) -> String {
-    let mut out = String::new();
-    let mut rest = message;
-    while let Some(open) = rest.find("[A") {
-        let tail = &rest[open + 1..];
-        match tail.find(']') {
-            Some(close)
-                if (11..=21).contains(&close)
-                    && tail[..close].chars().all(|c| c.is_alphanumeric() || c == '_') =>
-            {
-                out.push_str(&rest[..open]);
-                out.push_str("[##############]");
-                rest = &tail[close + 1..];
-            }
-            _ => {
-                out.push_str(&rest[..open + 2]);
-                rest = &rest[open + 2..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 fn denied(account: &Account, reason: Option<String>) -> Error {
     let mut message = "Audible refused the download for this title.".to_string();
     if let Some(reason) = reason {
@@ -253,7 +229,7 @@ fn denial(account: &Account, license: &Value) -> Error {
 
 pub fn parse_license(account: &Account, asin: &str, body: &Value) -> Result<License> {
     if let Some(message) = body["message"].as_str() {
-        return Err(Error::BadResponse(message.chars().take(200).collect()));
+        return Err(Error::BadResponse(echo(message)));
     }
     let license = &body["content_license"];
     if !license.is_object() {
@@ -269,6 +245,9 @@ pub fn parse_license(account: &Account, asin: &str, body: &Value) -> Result<Lice
     let Some(url) = text(&metadata["content_url"], "offline_url") else {
         return Err(Error::BadResponse("the licence has no download link".into()));
     };
+    if !secure(&url) {
+        return Err(Error::BadResponse("the download link is not a secure address".into()));
+    }
     let licensed_asin = text(license, "asin").unwrap_or_else(|| asin.to_string());
     let drm = read_drm(account, &licensed_asin, license)?;
     let (chapters, runtime_ms) = read_chapters(&metadata["chapter_info"]);
@@ -286,7 +265,7 @@ pub fn parse_license(account: &Account, asin: &str, body: &Value) -> Result<Lice
         runtime_ms,
         size,
         format,
-        pdf_url: text(license, "pdf_url"),
+        pdf_url: text(license, "pdf_url").filter(|url| secure(url)),
         metadata,
     })
 }
@@ -302,11 +281,11 @@ fn api_error(account: &Account, status: u16, body: &str) -> Error {
         return Error::Unavailable(if widevine { WIDEVINE_ONLY } else { NO_AUDIO }.into());
     }
     match status {
-        403 => denied(account, None),
+        403 => denied(account, Some(echo(&message)).filter(|reason| !reason.is_empty())),
         429 => throttled(account),
         _ => Error::Api {
             status,
-            message: if message.is_empty() { body } else { &message }.chars().take(200).collect(),
+            message: echo(if message.is_empty() { body } else { &message }),
         },
     }
 }
@@ -741,6 +720,83 @@ mod tests {
         let whoops = r#"{"message":"Whoops! Looks like something went wrong."}"#;
         assert!(matches!(api_error(&account, 500, whoops), Error::Api { status: 500, message } if message.starts_with("Whoops")));
         assert!(matches!(api_error(&account, 502, "<html>bad gateway</html>"), Error::Api { status: 502, .. }));
+    }
+
+    #[test]
+    fn refusals_keep_a_redacted_reason_and_echoed_text_is_redacted() {
+        let account = account();
+        let body = r#"{"message":"No access for customer [A2ABCDEFGHIJKL] to asin [B002V5B8OY]"}"#;
+        let Error::Denied(shown) = api_error(&account, 403, body) else {
+            panic!("expected a refusal")
+        };
+        assert!(shown.starts_with("Audible refused the download for this title."));
+        assert!(shown.contains("Audible says: No access for customer [##############] to asin [B002V5B8OY]"));
+        assert!(!shown.contains("A2ABCDEFGHIJKL"));
+        let Error::Api { status: 500, message } = api_error(&account, 500, body) else {
+            panic!("expected an api error")
+        };
+        assert!(message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"));
+        let page = "<html>customer [A2ABCDEFGHIJKL] was refused</html>";
+        let Error::Api { message, .. } = api_error(&account, 502, page) else {
+            panic!("expected an api error")
+        };
+        assert!(!message.contains("A2ABCDEFGHIJKL"), "{message}");
+        let edge = format!(r#"{{"message":"{} [A2ABCDEFGHIJKL]"}}"#, "x".repeat(190));
+        let Error::Api { message, .. } = api_error(&account, 500, &edge) else {
+            panic!("expected an api error")
+        };
+        assert!(message.chars().count() <= 200 && !message.contains("A2AB"), "{message}");
+        let Error::Denied(long) = api_error(&account, 403, &edge) else {
+            panic!("expected a refusal")
+        };
+        assert!(!long.contains("A2AB") && long.chars().count() < 400, "{long}");
+        let page = json!({"message": "Something broke for [A2ABCDEFGHIJKL]", "content_license": null});
+        let Err(Error::BadResponse(message)) = parse_license(&account, ASIN, &page) else {
+            panic!("expected a bad response")
+        };
+        assert!(!message.contains("A2ABCDEFGHIJKL"), "{message}");
+    }
+
+    #[test]
+    fn huge_numbers_from_the_server_do_not_overflow() {
+        let mut body = granted("Mpeg", None);
+        body["content_license"]["content_metadata"]["chapter_info"] = json!({
+            "chapters": [{"length_ms": 5, "start_offset_sec": u64::MAX / 2, "title": "Far away"}],
+            "runtime_length_sec": u64::MAX
+        });
+        let license = parse_license(&account(), ASIN, &body).unwrap();
+        assert_eq!(license.runtime_ms, u64::MAX);
+        assert_eq!(license.chapters[0].start_ms, u64::MAX);
+    }
+
+    #[test]
+    fn links_that_are_not_https_are_not_used() {
+        let mut body = granted("Mpeg", None);
+        body["content_license"]["content_metadata"]["content_url"]["offline_url"] =
+            "http://cds.example.test/download/B01GSIZ5AC.aaxc".into();
+        let error = parse_license(&account(), ASIN, &body).unwrap_err();
+        assert!(matches!(error, Error::BadResponse(_)), "{error:?}");
+        let mut body = granted("Mpeg", None);
+        body["content_license"]["pdf_url"] = "http://cds.example.test/pdf/B01GSIZ5AC.pdf".into();
+        let license = parse_license(&account(), ASIN, &body).unwrap();
+        assert!(license.url.starts_with("https://") && license.pdf_url.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_redirect_from_the_api_is_an_error_and_is_not_followed() {
+        let account = account();
+        let elsewhere = serve(|_, _, stream| reply(stream, "200 OK", &[], b"{}"));
+        let target = format!("{}/steal", elsewhere.base);
+        let server = serve(move |_, _, stream| {
+            reply(stream, "307 Temporary Redirect", &[("Location", target.clone())], b"moved")
+        });
+        let (_, signer) = account.session().unwrap();
+        let error = request_at(&server.base, &signer, &account, ASIN, Quality::High)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Api { status: 307, .. }), "{error:?}");
+        assert_eq!(server.requests().len(), 1);
+        assert!(elsewhere.requests().is_empty());
     }
 
     #[test]

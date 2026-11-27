@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use shelfmark_audible::{Account, Chapter, Drm, Error, License, Product, parse_libation};
@@ -16,9 +16,12 @@ use shelfmark_model::{AudioLayout, AudioRoot, AudioState, AudiobookId, Audiobook
 use tempfile::TempDir;
 
 use super::batch::{Busy, SKIPPED, Summary, account_key, outcome, run_batch};
-use super::files::{SPACE_MARGIN, WORK_DIR, human, len, names, sidecar, space_needed};
+use super::files::{
+    MOVE_TRIES, SPACE_MARGIN, WORK_DIR, human, len, names, place, retried, sidecar, space_needed,
+    tidy,
+};
 use super::pipeline::{Book, Stop, Target, run};
-use super::source::Source;
+use super::source::{Live, Pace, Source};
 use super::target::{DownloadTarget, NO_FOLDER, chosen_root, set_target, target};
 use crate::jobs::JobEvent;
 
@@ -109,6 +112,7 @@ struct Fake {
     cut: Cell<Option<usize>>,
     expired: Cell<u32>,
     raise: Option<Arc<AtomicBool>>,
+    readonly: bool,
     log: RefCell<Vec<String>>,
 }
 
@@ -124,6 +128,7 @@ impl Fake {
             cut: Cell::new(None),
             expired: Cell::new(0),
             raise: None,
+            readonly: false,
             log: RefCell::new(Vec::new()),
         }
     }
@@ -190,6 +195,11 @@ impl Source for Fake {
             .open(dest)
             .unwrap();
         file.write_all(&self.content[have.min(end)..end]).unwrap();
+        if self.readonly {
+            let mut permissions = file.metadata().unwrap().permissions();
+            permissions.set_readonly(true);
+            file.set_permissions(permissions).unwrap();
+        }
         progress(end as u64, self.content.len() as u64);
         if let Some(flag) = &self.raise {
             flag.store(true, Ordering::SeqCst);
@@ -1359,4 +1369,465 @@ fn download_folders_are_the_enabled_ones_that_accept_files() {
     );
     let json = serde_json::to_value(target(&store).unwrap()).unwrap();
     assert_eq!(json, json!({"rootId": null, "path": null, "choices": []}));
+}
+
+fn names_in(dir: &Path) -> BTreeSet<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn the_encrypted_download_is_deleted_as_soon_as_it_is_unlocked() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let fake = Fake::new(synthetic().bytes);
+    let work = rig.work();
+    let during = Mutex::new(None);
+    let report = |phase: &'static str, _: u64, _: u64| {
+        if phase == "finishing" {
+            *during.lock().unwrap() = Some(names_in(&work));
+        }
+    };
+    run(
+        &fake,
+        &rig.target(),
+        &rig.book(),
+        &AtomicBool::new(false),
+        &report,
+    )
+    .unwrap();
+    assert_eq!(
+        during.into_inner().unwrap(),
+        Some(set(&[&format!("{ASIN}.m4b")]))
+    );
+    assert!(!rig.work().exists());
+}
+
+#[test]
+fn a_failure_after_unlocking_starts_the_next_try_from_scratch() {
+    let built = synthetic();
+    let rig = Rig::new(AudioLayout::Libation);
+    let flag = Arc::new(AtomicBool::new(false));
+    let fake = Fake::new(built.bytes.clone());
+    let raise = flag.clone();
+    let report = move |phase: &'static str, _: u64, _: u64| {
+        if phase == "finishing" {
+            raise.store(true, Ordering::SeqCst);
+        }
+    };
+    assert_eq!(
+        run(&fake, &rig.target(), &rig.book(), &flag, &report),
+        Err(Stop::Cancelled)
+    );
+    assert!(!rig.work().exists());
+    assert!(!rig.dir().join(FOLDER).exists());
+
+    let again = Fake::new(built.bytes);
+    rig.run(&again).unwrap();
+    assert_eq!(
+        again
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with("fetch"))
+            .collect::<Vec<_>>(),
+        ["fetch@0"]
+    );
+}
+
+#[test]
+fn tidy_removes_the_hidden_temporary_files_of_the_title_only() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let work = rig.work();
+    fs::create_dir_all(&work).unwrap();
+    let files = [
+        format!("{ASIN}.aaxc"),
+        format!("{ASIN}.json"),
+        format!("{ASIN}.m4b"),
+        format!(".{ASIN}.m4b.tmp"),
+        format!(".{ASIN}.tmp"),
+        ".B000000002.m4b.tmp".to_string(),
+        "B000000002.aaxc".to_string(),
+    ];
+    let fill = || {
+        files
+            .iter()
+            .for_each(|f| fs::write(work.join(f), b"x").unwrap())
+    };
+    fill();
+    tidy(&work, ASIN, false);
+    assert_eq!(
+        names_in(&work),
+        set(&[".B000000002.m4b.tmp", "B000000002.aaxc"])
+    );
+
+    fs::remove_dir_all(&work).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    fill();
+    tidy(&work, ASIN, true);
+    assert_eq!(
+        names_in(&work),
+        set(&[
+            &format!("{ASIN}.aaxc"),
+            &format!("{ASIN}.json"),
+            ".B000000002.m4b.tmp",
+            "B000000002.aaxc"
+        ])
+    );
+
+    let alone = rig.dir().join("alone");
+    fs::create_dir_all(&alone).unwrap();
+    fs::write(alone.join(format!(".{ASIN}.m4b.tmp")), b"x").unwrap();
+    tidy(&alone, ASIN, true);
+    assert!(!alone.exists());
+}
+
+struct Parts {
+    audio: PathBuf,
+    extras: Vec<(PathBuf, String)>,
+}
+
+fn parts(rig: &Rig) -> Parts {
+    let work = rig.work();
+    fs::create_dir_all(&work).unwrap();
+    let audio = work.join(format!("{ASIN}.m4b"));
+    fs::write(&audio, b"audio").unwrap();
+    let cover = work.join(format!("{ASIN}.jpg"));
+    fs::write(&cover, b"new cover").unwrap();
+    let meta = work.join(format!("{ASIN}.metadata.json"));
+    fs::write(&meta, b"new meta").unwrap();
+    Parts {
+        audio,
+        extras: vec![
+            (cover, "Book.jpg".into()),
+            (meta, "Book.metadata.json".into()),
+        ],
+    }
+}
+
+#[test]
+fn placing_never_replaces_a_sidecar_the_user_already_has() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let dir = rig.dir().join("Book");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("Book.jpg"), b"my own cover").unwrap();
+    let parts = parts(&rig);
+    let dest = place(&parts.audio, "Book.m4b", &parts.extras, &dir).unwrap();
+    assert_eq!(fs::read(dir.join("Book.jpg")).unwrap(), b"my own cover");
+    assert_eq!(
+        fs::read(dir.join("Book.metadata.json")).unwrap(),
+        b"new meta"
+    );
+    assert_eq!(fs::read(&dest).unwrap(), b"audio");
+    assert!(!parts.audio.exists());
+}
+
+#[test]
+fn a_failed_placement_removes_only_what_it_created() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let dir = rig.dir().join("Book");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("Book.jpg"), b"my own cover").unwrap();
+    let parts = parts(&rig);
+    fs::remove_file(&parts.audio).unwrap();
+    assert!(matches!(
+        place(&parts.audio, "Book.m4b", &parts.extras, &dir),
+        Err(Stop::Failed(_))
+    ));
+    assert_eq!(names_in(&dir), set(&["Book.jpg"]));
+    assert_eq!(fs::read(dir.join("Book.jpg")).unwrap(), b"my own cover");
+
+    let fresh = rig.dir().join("Fresh");
+    assert!(place(&parts.audio, "Book.m4b", &parts.extras, &fresh).is_err());
+    assert!(!fresh.exists());
+
+    fs::write(&parts.audio, b"audio").unwrap();
+    fs::write(dir.join("Book.m4b"), b"already here").unwrap();
+    assert!(place(&parts.audio, "Book.m4b", &parts.extras, &dir).is_err());
+    assert_eq!(names_in(&dir), set(&["Book.jpg", "Book.m4b"]));
+    assert_eq!(fs::read(dir.join("Book.m4b")).unwrap(), b"already here");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_title_whose_timestamp_could_not_be_settled_is_still_indexed() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let ids = rig.add(&people()[0].key, &[remote(ASIN, "Ego Is the Enemy")]);
+    let mp3: Vec<u8> = (0..5000).map(|i| (i % 251) as u8).collect();
+    let size = mp3.len() as u64;
+    let mut fake =
+        Fake::new(mp3).licensed(move |_, asin| Ok(license(asin, Drm::None, Some(size), "CR!ONE")));
+    fake.readonly = true;
+    let summary = run_batch(
+        &rig.store,
+        &rig.root,
+        &ids,
+        &people(),
+        &|_| &fake,
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert_eq!((summary.done, summary.failed.len()), (1, 0), "{summary:?}");
+    let path = rig.dir().join(FOLDER).join(format!("{STEM}.mp3"));
+    assert!(path.exists());
+    assert_eq!(indexed(&rig), 1);
+}
+
+#[test]
+fn a_huge_announced_size_does_not_overflow_the_space_check() {
+    assert_eq!(space_needed(Some(u64::MAX), 0), u64::MAX);
+    assert!(space_needed(Some(u64::MAX - 5), 3) > u64::MAX / 2);
+}
+
+#[test]
+fn the_batch_is_indexed_once_at_the_end() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let accounts = people();
+    let ids = rig.add(&accounts[0].key, &titles(2));
+    let fake = Fake::new(synthetic().bytes);
+    let early = Mutex::new(None);
+    let summary = run_batch(
+        &rig.store,
+        &rig.root,
+        &ids,
+        &accounts,
+        &|_| &fake,
+        &AtomicBool::new(false),
+        &|p| {
+            if p.item == 2 && p.phase == "license" {
+                *early.lock().unwrap() = Some(indexed(&rig));
+            }
+        },
+    );
+    assert_eq!(summary.done, 2);
+    assert_eq!(early.into_inner().unwrap(), Some(0));
+    assert_eq!(indexed(&rig), 2);
+}
+
+#[test]
+fn cancelling_the_final_scan_keeps_the_download_a_success() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let accounts = people();
+    let ids = rig.add(&accounts[0].key, &titles(1));
+    let fake = Fake::new(synthetic().bytes);
+    let cancel = AtomicBool::new(false);
+    let scanning = Mutex::new(Vec::<&'static str>::new());
+    let summary = run_batch(
+        &rig.store,
+        &rig.root,
+        &ids,
+        &accounts,
+        &|_| &fake,
+        &cancel,
+        &|p| {
+            if !placed(&rig).is_empty() {
+                scanning.lock().unwrap().push(p.phase);
+                cancel.store(true, Ordering::SeqCst);
+            }
+        },
+    );
+    assert_eq!((summary.done, summary.failed.len()), (1, 0));
+    assert!(!scanning.into_inner().unwrap().is_empty());
+    assert_eq!(placed(&rig).len(), 3);
+    assert_eq!(indexed(&rig), 0);
+    assert!(matches!(outcome(summary), JobEvent::Done { .. }));
+}
+
+fn placed(rig: &Rig) -> Vec<String> {
+    tree(rig.dir())
+        .into_iter()
+        .filter(|f| !f.starts_with(WORK_DIR))
+        .collect()
+}
+
+fn indexed(rig: &Rig) -> usize {
+    rig.store
+        .list()
+        .unwrap()
+        .iter()
+        .filter(|r| r.root_id.is_some() && r.state == AudioState::Present)
+        .count()
+}
+
+#[test]
+fn the_final_scan_reports_progress_as_finishing() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let accounts = people();
+    let ids = rig.add(&accounts[0].key, &titles(1));
+    let fake = Fake::new(synthetic().bytes);
+    let events = Mutex::new(Vec::<(&'static str, u32, u32, bool)>::new());
+    run_batch(
+        &rig.store,
+        &rig.root,
+        &ids,
+        &accounts,
+        &|_| &fake,
+        &AtomicBool::new(false),
+        &|p| {
+            let on_disk = !placed(&rig).is_empty();
+            events
+                .lock()
+                .unwrap()
+                .push((p.phase, p.item, p.items, on_disk));
+        },
+    );
+    let events = events.into_inner().unwrap();
+    let phases: BTreeSet<&str> = events.iter().map(|e| e.0).collect();
+    assert_eq!(
+        phases,
+        set(&["license", "downloading", "decrypting", "finishing"])
+            .iter()
+            .map(String::as_str)
+            .collect()
+    );
+    let after: Vec<_> = events.iter().filter(|e| e.3).collect();
+    assert!(after.len() >= 2, "{events:?}");
+    assert!(
+        after.iter().all(|e| *e == &("finishing", 1, 1, true)),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn a_throttled_account_only_holds_back_its_own_titles() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let accounts = people();
+    let first = rig.add(
+        &accounts[0].key,
+        &[
+            remote("B000000001", "Alpha"),
+            remote("B000000003", "Charlie"),
+        ],
+    );
+    let second = rig.add(
+        &accounts[1].key,
+        &[remote("B000000002", "Bravo"), remote("B000000004", "Delta")],
+    );
+    let ids = [first[0], second[0], first[1], second[1]];
+    let size = synthetic().bytes.len() as u64;
+    let fake = Fake::new(synthetic().bytes).licensed(move |_, asin| {
+        if asin == "B000000001" {
+            Err(Error::Throttled(
+                "Audible is limiting downloads for this account right now.".into(),
+            ))
+        } else {
+            Ok(license(asin, adrm(), Some(size), "CR!ONE"))
+        }
+    });
+    let summary = run_batch(
+        &rig.store,
+        &rig.root,
+        &ids,
+        &accounts,
+        &|_| &fake,
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert_eq!(
+        (summary.done, summary.throttled, summary.cancelled),
+        (2, true, false)
+    );
+    let found: Vec<(&str, &str)> = summary
+        .failed
+        .iter()
+        .map(|f| (f.title.as_str(), f.message.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "Alpha",
+                "Audible is limiting downloads for this account right now."
+            ),
+            ("Charlie", SKIPPED),
+        ]
+    );
+    assert_eq!(fake.count("license"), 3);
+    assert_eq!(indexed(&rig), 2);
+}
+
+#[test]
+fn blocking_audible_calls_give_up_at_once_when_cancelled() {
+    let account = people().remove(0);
+    let cancel = AtomicBool::new(true);
+    let pace = Pace::default();
+    let live = Live::new(&account, &cancel, &pace);
+    let started = Instant::now();
+    assert!(matches!(live.license(ASIN), Err(Error::Cancelled)));
+    assert!(live.product(ASIN).is_none());
+    assert!(live.image("https://127.0.0.1:9/cover.jpg").is_none());
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+fn assert_sync<T: Sync>() {}
+
+#[test]
+fn the_pause_between_audible_requests_is_shared_and_cancellable() {
+    assert_sync::<Pace>();
+    assert_sync::<crate::state::AppState>();
+    let pace = Pace::new(Duration::from_millis(300));
+    let cancel = AtomicBool::new(false);
+    let started = Instant::now();
+    pace.wait(&cancel).unwrap();
+    assert!(started.elapsed() < Duration::from_millis(100));
+
+    std::thread::scope(|scope| scope.spawn(|| pace.mark()).join().unwrap());
+    let marked = Instant::now();
+    pace.wait(&cancel).unwrap();
+    assert!(
+        marked.elapsed() >= Duration::from_millis(250),
+        "{:?}",
+        marked.elapsed()
+    );
+    let again = Instant::now();
+    pace.wait(&cancel).unwrap();
+    assert!(again.elapsed() < Duration::from_millis(100));
+
+    let slow = Pace::new(Duration::from_secs(30));
+    slow.mark();
+    let stop = AtomicBool::new(false);
+    let started = Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(150));
+            stop.store(true, Ordering::SeqCst);
+        });
+        assert!(matches!(slow.wait(&stop), Err(Error::Cancelled)));
+    });
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn moving_a_file_is_retried_a_few_times() {
+    let calls = Cell::new(0);
+    let flaky = |fail: u32| {
+        calls.set(0);
+        retried(Duration::from_millis(1), || {
+            calls.set(calls.get() + 1);
+            if calls.get() <= fail {
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(calls.get())
+            }
+        })
+    };
+    assert_eq!(flaky(0).unwrap(), 1);
+    assert_eq!(flaky(2).unwrap(), 3);
+    assert_eq!(
+        flaky(99).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(calls.get(), MOVE_TRIES);
+    calls.set(0);
+    let missing = retried(Duration::from_millis(1), || -> std::io::Result<()> {
+        calls.set(calls.get() + 1);
+        Err(std::io::ErrorKind::NotFound.into())
+    });
+    assert!(missing.is_err());
+    assert_eq!(calls.get(), 1);
 }

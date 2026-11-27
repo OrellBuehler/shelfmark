@@ -11,11 +11,12 @@ pub struct Signer {
 }
 
 fn pem_body(pem: &str) -> Result<(bool, Vec<u8>)> {
+    let pem = pem.replace("\\r", "").replace("\\n", "");
     let pkcs8 = pem.contains("BEGIN PRIVATE KEY");
     let b64: String = pem
-        .lines()
-        .filter(|l| !l.starts_with("-----"))
-        .flat_map(|l| l.chars())
+        .split("-----")
+        .step_by(2)
+        .flat_map(|part| part.chars())
         .filter(|c| !c.is_whitespace())
         .collect();
     let der = STANDARD
@@ -85,6 +86,21 @@ mod tests {
             "PRIVATE KEY",
             include_str!("../tests/test_key.txt").trim()
         )
+    }
+
+    #[test]
+    fn loads_a_key_that_was_stored_with_escaped_line_breaks() {
+        let plain = Signer::new(&key(), "{enc:token}").unwrap();
+        let wanted = plain.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap();
+        let escaped = key().trim_end().replace('\n', "\\n");
+        let crlf = key().trim_end().replace('\n', "\\r\\n");
+        let flat = key().trim_end().replace('\n', "");
+        for stored in [escaped, crlf, flat, format!("{}\\n", key().trim_end().replace('\n', "\\n"))] {
+            assert!(!stored.contains('\n'));
+            let signer = Signer::new(&stored, "{enc:token}").expect("the key must load");
+            assert_eq!(signer.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap(), wanted);
+        }
+        assert!(Signer::new("-----BEGIN RSA PRIVATE KEY-----\\n-----END RSA PRIVATE KEY-----", "x").is_err());
     }
 
     #[test]

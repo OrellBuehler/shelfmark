@@ -23,6 +23,8 @@ interface Run {
 	failed: { title: string; message: string }[];
 	skipped: number;
 	throttled: boolean;
+	streak: number;
+	broken: boolean;
 }
 
 const NO_TARGET: DownloadTarget = { rootId: null, path: null, choices: [] };
@@ -31,6 +33,8 @@ const NO_FOLDER = "No download folder";
 const NO_FOLDER_HELP = 'Turn on "Shelfmark may add files here" for an audiobook location in Settings.';
 const NO_FOLDER_TOAST = 'Turn on "Shelfmark may add files here" for an audiobook location in Settings, then try again.';
 const THROTTLED = "Audible is limiting downloads for this account. Try again later.";
+const NOT_STARTED = "Not started: the previous downloads failed. Fix the problem and try again.";
+const MAX_FAILED_IN_A_ROW = 3;
 const LINES = { description: "whitespace-pre-line" };
 const REPORT = "downloads-report";
 
@@ -46,7 +50,7 @@ export function phaseLabel(p: JobProgress | null) {
 }
 
 function newRun(total: number): Run {
-	return { total, finished: 0, done: 0, failed: [], skipped: 0, throttled: false };
+	return { total, finished: 0, done: 0, failed: [], skipped: 0, throttled: false, streak: 0, broken: false };
 }
 
 function list(failed: Run["failed"]) {
@@ -62,6 +66,14 @@ function report(run: Run, cancelled: boolean, target: DownloadTarget) {
 		if (run.done) lines.push(`Downloaded ${plural(run.done, "audiobook")}.`);
 		const rest = run.skipped ? ` ${plural(run.skipped, "title")} ${run.skipped === 1 ? "was" : "were"} not attempted.` : "";
 		lines.push(`Audible is limiting downloads for this account for now.${rest} Try again later.`);
+		if (failures) lines.push(failures);
+		return toast.warning("Downloads stopped", { id: REPORT, description: lines.join("\n"), classes: LINES, duration: 15000 });
+	}
+	if (run.broken) {
+		const lines = [];
+		if (run.done) lines.push(`Downloaded ${plural(run.done, "audiobook")}.`);
+		const rest = run.skipped ? ` ${plural(run.skipped, "title")} ${run.skipped === 1 ? "was" : "were"} not started.` : "";
+		lines.push(`${MAX_FAILED_IN_A_ROW} downloads in a row failed.${rest} Fix the problem and try again.`);
 		if (failures) lines.push(failures);
 		return toast.warning("Downloads stopped", { id: REPORT, description: lines.join("\n"), classes: LINES, duration: 15000 });
 	}
@@ -258,6 +270,7 @@ class DownloadsState {
 			this.mark(item.id, "failed", end.message);
 			run.failed.push({ title: item.title, message: end.message });
 			run.finished++;
+			if (!cancelled) run.streak++;
 		} else if (end.event === "done") {
 			const r = end.result;
 			const failure = r.failed.find((f) => f.audiobookId === item.id) ?? r.failed[0];
@@ -267,10 +280,12 @@ class DownloadsState {
 				this.mark(item.id, "failed", failure.message);
 				run.failed.push({ title: item.title, message: failure.message });
 				run.finished++;
+				if (!cancelled) run.streak++;
 			} else if (r.done > 0 || (!r.throttled && !r.cancelled)) {
 				this.mark(item.id, "done");
 				run.done++;
 				run.finished++;
+				run.streak = 0;
 			} else if (r.throttled) {
 				this.mark(item.id, "failed", THROTTLED);
 				run.skipped++;
@@ -287,6 +302,13 @@ class DownloadsState {
 			run.skipped += rest;
 			run.finished += rest;
 			run.throttled = true;
+		}
+		if (!throttled && !cancelled && run.streak >= MAX_FAILED_IN_A_ROW && this.queued.length) {
+			const rest = this.queued.length;
+			this.items = this.items.map((i): DownloadItem => (i.state === "queued" ? { ...i, state: "failed", message: NOT_STARTED } : i));
+			run.skipped += rest;
+			run.finished += rest;
+			run.broken = true;
 		}
 		this.run = { ...run };
 		if (cancelled && !throttled) this.settle(true);

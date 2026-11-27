@@ -8,7 +8,7 @@ mod sign;
 mod testserver;
 
 pub use client::{RemoteBook, fetch_cover, fetch_library, parse_library};
-pub use download::download;
+pub use download::{cancellable, download};
 pub use identity::{Account, default_libation_path, load_libation, parse_libation};
 pub use license::{Chapter, Drm, License, Quality, parse_license, request_license};
 pub use product::{Product, fetch_product, parse_product};
@@ -21,7 +21,7 @@ pub enum Error {
     #[error("could not read the Libation accounts file: {0}")]
     Json(#[from] serde_json::Error),
     #[error("network error: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
     #[error("{0}")]
     Account(String),
     #[error("Audible answered with status {status}: {message}")]
@@ -40,6 +40,12 @@ pub enum Error {
     Incomplete,
     #[error("cancelled")]
     Cancelled,
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        Error::Http(error.without_url())
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -11,7 +11,7 @@ use shelfmark_model::AudiobookId;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
-use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, Pace};
+use crate::audible_download::{self as download, Busy, Live, NO_FOLDER};
 use crate::jobs::{JobEvent, Reporter};
 use crate::state::{AppState, OpenLibrary};
 
@@ -304,13 +304,13 @@ pub fn audible_download(
     std::thread::spawn(move || {
         let _busy = busy;
         let reporter = Reporter::new(on_event);
-        let pace = Pace::default();
+        let state = app.state::<AppState>();
         let summary = download::run_batch(
             &open.audio,
             &root,
             &ids,
             &accounts,
-            &|account| Live::new(account, &cancel, &pace),
+            &|account| Live::new(account, &cancel, &state.pace),
             &cancel,
             &|p| {
                 reporter.progress_of(
@@ -323,7 +323,7 @@ pub fn audible_download(
             },
         );
         reporter.end(download::outcome(summary));
-        app.state::<AppState>().jobs.finish(job);
+        state.jobs.finish(job);
     });
     Ok(job)
 }

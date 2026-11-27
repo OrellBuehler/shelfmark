@@ -1,5 +1,7 @@
 use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use shelfmark_audible::{License, Product};
@@ -11,6 +13,8 @@ use super::pipeline::{Stop, disk};
 pub(super) const WORK_DIR: &str = ".shelfmark-downloads";
 const FILE_TITLE_MAX: usize = 60;
 pub(super) const SPACE_MARGIN: u64 = 256 << 20;
+pub(super) const MOVE_TRIES: u32 = 4;
+const MOVE_PAUSE: Duration = Duration::from_millis(250);
 
 pub(super) struct Names {
     pub(super) asin: String,
@@ -30,7 +34,9 @@ pub(super) fn human(bytes: u64) -> String {
 
 pub(super) fn space_needed(size: Option<u64>, have: u64) -> u64 {
     let size = size.unwrap_or(0);
-    size.saturating_sub(have) + size + SPACE_MARGIN
+    size.saturating_sub(have)
+        .saturating_add(size)
+        .saturating_add(SPACE_MARGIN)
 }
 
 pub(super) fn image_ext(bytes: &[u8]) -> Option<&'static str> {
@@ -107,13 +113,14 @@ pub(super) fn discard(download: &Path) {
 
 pub(super) fn tidy(work: &Path, asin: &str, keep_download: bool) {
     let prefix = format!("{asin}.");
+    let hidden = format!(".{asin}.");
     let note = format!("{asin}.json");
     let mine: Vec<(String, PathBuf)> = fs::read_dir(work)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .filter(|(name, _)| name.starts_with(&prefix))
+        .filter(|(name, _)| name.starts_with(&prefix) || name.starts_with(&hidden))
         .collect();
     let is_download = |name: &str| name.ends_with(".aaxc") || name.ends_with(".mp3");
     let kept = keep_download && mine.iter().any(|(name, _)| is_download(name));
@@ -209,6 +216,26 @@ pub(super) fn starts_with_pdf(path: &Path) -> bool {
         && &head == b"%PDF"
 }
 
+pub(super) fn retried<T>(
+    pause: Duration,
+    mut attempt: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let mut tries = 1;
+    loop {
+        match attempt() {
+            Err(err) if tries < MOVE_TRIES && err.kind() != ErrorKind::NotFound => {
+                tries += 1;
+                std::thread::sleep(pause);
+            }
+            other => return other,
+        }
+    }
+}
+
+fn taken(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
 pub(super) fn place(
     audio: &Path,
     audio_name: &str,
@@ -220,7 +247,7 @@ pub(super) fn place(
     let dest = dir.join(audio_name);
     let mut moved: Vec<PathBuf> = Vec::new();
     let result = (|| {
-        if dest.exists() {
+        if taken(&dest) {
             return Err(Stop::Failed(format!(
                 "This title is already on disk: {}",
                 dest.display()
@@ -228,11 +255,14 @@ pub(super) fn place(
         }
         for (from, name) in extras {
             let to = dir.join(name);
-            fs::rename(from, &to).map_err(disk)?;
+            if taken(&to) {
+                continue;
+            }
+            retried(MOVE_PAUSE, || fs::rename(from, &to)).map_err(disk)?;
             moved.push(to);
         }
-        let _ = settle(audio);
-        fs::rename(audio, &dest).map_err(disk)
+        let _ = retried(MOVE_PAUSE, || settle(audio));
+        retried(MOVE_PAUSE, || fs::rename(audio, &dest)).map_err(disk)
     })();
     match result {
         Ok(()) => Ok(dest),

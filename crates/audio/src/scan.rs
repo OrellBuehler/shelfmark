@@ -342,6 +342,17 @@ pub fn scan(
     cancel: &AtomicBool,
     progress: &(dyn Fn(ScanProgress) + Sync),
 ) -> Result<ScanSummary> {
+    scan_including(store, root_id, reader, cancel, progress, &[])
+}
+
+pub fn scan_including(
+    store: &AudioStore,
+    root_id: i64,
+    reader: &dyn TagReader,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
+    include: &[PathBuf],
+) -> Result<ScanSummary> {
     let root = store.root(root_id)?;
     let dir: PathBuf = store.root_dir(&root);
     if let Err(e) = probe_root(&dir) {
@@ -353,7 +364,7 @@ pub fn scan(
         phase: "walking",
         ..Default::default()
     });
-    let entries = walk(&dir, &cancelled, &|found| {
+    let entries = walk(&dir, include, &cancelled, &|found| {
         if found % 200 == 0 {
             progress(ScanProgress {
                 phase: "walking",

@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use common::audio_gen::{M4b, Mp3, jpeg};
 use common::{Dir, age};
 use shelfmark_audio::{
-    AudioStore, Error, FileTags, LoftyReader, NewRoot, ScanSummary, TagReader, scan,
+    AudioStore, Error, FileTags, LoftyReader, NewRoot, ScanSummary, TagReader, is_settled, scan,
+    scan_including,
 };
 use shelfmark_model::{AudioRoot, AudioState, LinkState};
 
@@ -252,6 +253,23 @@ fn fresh_files_are_skipped_until_they_settle() {
     let f = fixture();
     f.audio.write("New/New.m4b", &dune());
     assert_eq!(run(&f).audiobooks, 0);
+}
+
+#[test]
+fn a_fresh_file_can_be_named_for_the_scan() {
+    let f = fixture();
+    let path = f.audio.write("New/New.m4b", &dune());
+    assert!(!is_settled(&path));
+    let cancel = AtomicBool::new(false);
+    let other = f.audio.path().join("Other/Other.m4b");
+    let s = scan_including(&f.store, f.root.id, &LoftyReader, &cancel, &|_| {}, &[other]).unwrap();
+    assert_eq!(s.audiobooks, 0);
+    let s = scan_including(&f.store, f.root.id, &LoftyReader, &cancel, &|_| {}, std::slice::from_ref(&path)).unwrap();
+    assert_eq!((s.audiobooks, s.added), (1, 1));
+    assert_eq!(f.store.list().unwrap()[0].title, "Dune");
+    age(&path, 3600);
+    assert!(is_settled(&path));
+    assert!(!is_settled(&f.audio.path().join("missing.m4b")));
 }
 
 #[test]
