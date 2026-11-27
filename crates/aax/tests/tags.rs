@@ -265,3 +265,13 @@ fn text_atoms_are_utf8() {
         .unwrap();
     assert!(matches!(atom.data().next(), Some(AtomData::UTF8(s)) if s == &t.title));
 }
+
+#[test]
+fn debug_output_shows_the_cover_size_not_its_bytes() {
+    let text = format!("{:?}", tags());
+    assert!(text.contains("Dune"));
+    assert!(text.contains("5006 bytes"), "{text}");
+    assert!(text.len() < 600, "{}", text.len());
+    let none = format!("{:?}", Tags::default());
+    assert!(none.contains("cover: None"));
+}

@@ -6,6 +6,8 @@ use crate::error::{Error, Result};
 pub type Name = [u8; 4];
 
 const MAX_MOOV: u64 = 512 << 20;
+const MAX_DEPTH: usize = 16;
+const MAX_BOXES: usize = 200_000;
 
 pub fn be16(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
@@ -58,6 +60,9 @@ pub fn scan(file: &mut File, len: u64) -> Result<Vec<Top>> {
         let name: Name = [head[4], head[5], head[6], head[7]];
         let mut header = 8;
         if size == 1 {
+            if len - pos < 16 {
+                return Err(corrupt("box header is truncated"));
+            }
             file.read_exact(&mut head[8..])?;
             size = be64(&head[8..]);
             header = 16;
@@ -98,20 +103,25 @@ pub struct Node {
     pub kids: Vec<Node>,
 }
 
-fn container_head(name: &Name, payload: &[u8]) -> Option<usize> {
-    match name {
+fn container_head(name: &Name, payload: &[u8]) -> Result<Option<usize>> {
+    Ok(match name {
         b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"edts" | b"dinf" | b"udta" | b"ilst"
         | b"tref" => Some(0),
-        b"meta" => Some(if payload.get(4..8) == Some(b"hdlr") {
-            0
-        } else {
-            4
-        }),
+        b"meta" if payload.get(4..8) == Some(b"hdlr") => Some(0),
+        b"meta" => {
+            need(payload, 4, "meta box is truncated")?;
+            Some(4)
+        }
         _ => None,
-    }
+    })
 }
 
 pub fn parse(buf: &[u8]) -> Result<Vec<Node>> {
+    let mut budget = MAX_BOXES;
+    parse_nested(buf, 0, &mut budget)
+}
+
+fn parse_nested(buf: &[u8], depth: usize, budget: &mut usize) -> Result<Vec<Node>> {
     let mut out = Vec::new();
     let mut pos = 0;
     while buf.len() - pos >= 8 {
@@ -129,8 +139,12 @@ pub fn parse(buf: &[u8]) -> Result<Vec<Node>> {
         if size < header || size > rest {
             return Err(corrupt("box size is invalid"));
         }
+        *budget = budget
+            .checked_sub(1)
+            .ok_or_else(|| corrupt("the file has too many boxes"))?;
         let end = pos + size as usize;
-        out.push(Node::from_payload(name, &buf[pos + header as usize..end])?);
+        let payload = &buf[pos + header as usize..end];
+        out.push(Node::nested(name, payload, depth, budget)?);
         pos = end;
     }
     Ok(out)
@@ -154,10 +168,18 @@ impl Node {
     }
 
     pub fn from_payload(name: Name, payload: &[u8]) -> Result<Node> {
-        let Some(head) = container_head(&name, payload) else {
+        let mut budget = MAX_BOXES;
+        Node::nested(name, payload, 0, &mut budget)
+    }
+
+    fn nested(name: Name, payload: &[u8], depth: usize, budget: &mut usize) -> Result<Node> {
+        let Some(head) = container_head(&name, payload)? else {
             return Ok(Node::leaf(&name, payload.to_vec()));
         };
-        match parse(&payload[head..]) {
+        if depth >= MAX_DEPTH {
+            return Err(corrupt("boxes are nested too deeply"));
+        }
+        match parse_nested(&payload[head..], depth + 1, budget) {
             Ok(kids) => Ok(Node::boxed(&name, payload[..head].to_vec(), kids)),
             Err(_) if name == *b"udta" => Ok(Node::leaf(&name, payload.to_vec())),
             Err(e) => Err(e),
@@ -274,6 +296,47 @@ mod tests {
         let mut small = Node::leaf(b"free", vec![0; 8]).to_bytes();
         small[3] = 4;
         assert!(parse(&small).is_err());
+    }
+
+    fn nested(containers: usize) -> Vec<u8> {
+        let mut inner = Node::leaf(b"free", Vec::new());
+        for _ in 1..containers {
+            inner = Node::boxed(b"trak", Vec::new(), vec![inner]);
+        }
+        Node::boxed(b"moov", Vec::new(), vec![inner]).to_bytes()
+    }
+
+    #[test]
+    fn nesting_is_limited() {
+        assert!(parse(&nested(MAX_DEPTH)).is_ok());
+        assert!(matches!(
+            parse(&nested(MAX_DEPTH + 1)),
+            Err(Error::Corrupt(_))
+        ));
+    }
+
+    #[test]
+    fn the_box_count_is_limited() {
+        let free = Node::leaf(b"free", Vec::new()).to_bytes();
+        let many = free.repeat(MAX_BOXES);
+        assert_eq!(parse(&many).unwrap().len(), MAX_BOXES);
+        let too_many = free.repeat(MAX_BOXES + 1);
+        assert!(matches!(parse(&too_many), Err(Error::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_meta_box_needs_its_version_and_flags() {
+        for len in 0..4 {
+            let payload = vec![1; len];
+            assert!(Node::from_payload(*b"meta", &payload).is_err(), "{len}");
+        }
+        let meta = Node::from_payload(*b"meta", &[0; 4]).unwrap();
+        assert_eq!((meta.data.len(), meta.kids.len()), (4, 0));
+        let mut udta = Vec::new();
+        Node::leaf(b"meta", vec![9; 3]).write(&mut udta);
+        let udta = Node::from_payload(*b"udta", &udta).unwrap();
+        assert!(udta.kids.is_empty());
+        assert_eq!(udta.data.len(), 11);
     }
 
     #[test]

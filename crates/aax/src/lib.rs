@@ -1,3 +1,4 @@
+mod aac;
 mod chapters;
 mod decrypt;
 mod error;

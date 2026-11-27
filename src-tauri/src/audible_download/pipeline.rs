@@ -189,6 +189,7 @@ impl Ctx<'_> {
     ) -> Result<(), Stop> {
         let report = self.report;
         let step = move |done, total| report("decrypting", done, total);
+        remove(plain);
         match shelfmark_aax::decrypt(download, plain, key, iv, self.cancel, &step) {
             Ok(()) => Ok(()),
             Err(AaxError::Cancelled) => Err(Stop::Cancelled),

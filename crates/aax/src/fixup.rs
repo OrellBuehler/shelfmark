@@ -10,6 +10,25 @@ pub struct Bitrates {
     pub avg: u32,
 }
 
+pub struct Asc {
+    pub aot: u32,
+    pub rate: u32,
+    pub channels: u32,
+    end: usize,
+}
+
+impl Asc {
+    #[cfg(test)]
+    pub fn new(aot: u32, rate: u32, channels: u32) -> Asc {
+        Asc {
+            aot,
+            rate,
+            channels,
+            end: 0,
+        }
+    }
+}
+
 struct Esds {
     max_at: usize,
     asc_at: usize,
@@ -28,7 +47,7 @@ fn descriptor(buf: &[u8], pos: usize) -> Option<(u8, usize, usize)> {
             break;
         }
     }
-    (at + len <= buf.len()).then_some((tag, at, len))
+    (at.checked_add(len)? <= buf.len()).then_some((tag, at, len))
 }
 
 fn locate(esds: &[u8]) -> Option<Esds> {
@@ -72,54 +91,57 @@ fn read_bits(buf: &[u8], pos: &mut usize, n: usize) -> Option<u32> {
     Some(v)
 }
 
-fn audio_object_type(asc: &[u8]) -> Option<u32> {
+fn parse_asc(asc: &[u8]) -> Option<Asc> {
     let mut pos = 0;
-    let aot = read_bits(asc, &mut pos, 5)?;
+    let mut aot = read_bits(asc, &mut pos, 5)?;
     if aot == 31 {
-        return Some(32 + read_bits(asc, &mut pos, 6)?);
+        aot = 32 + read_bits(asc, &mut pos, 6)?;
     }
-    Some(aot)
+    let rate = read_bits(asc, &mut pos, 4)?;
+    if rate == 15 {
+        read_bits(asc, &mut pos, 24)?;
+    }
+    let channels = read_bits(asc, &mut pos, 4)?;
+    Some(Asc {
+        aot,
+        rate,
+        channels,
+        end: pos,
+    })
 }
 
 fn clear_depends_on_core_coder(asc: &mut [u8]) {
-    let Some(aot) = audio_object_type(asc) else {
+    let Some(parsed) = parse_asc(asc) else {
         return;
     };
-    if !GA_TYPES.contains(&aot) {
+    if !GA_TYPES.contains(&parsed.aot) {
         return;
     }
-    let mut pos = 5;
-    let Some(rate) = read_bits(asc, &mut pos, 4) else {
-        return;
-    };
-    if rate == 15 {
-        pos += 24;
-    }
-    pos += 4 + 1;
+    let pos = parsed.end + 1;
     if pos / 8 < asc.len() {
         asc[pos / 8] &= !(0x80 >> (pos % 8));
     }
 }
 
-fn patch_esds(esds: &mut Node, bitrates: Option<&Bitrates>) -> Option<u32> {
+fn patch_esds(esds: &mut Node, bitrates: Option<&Bitrates>) -> Option<Asc> {
     let at = locate(&esds.data)?;
-    let aot = audio_object_type(&esds.data[at.asc_at..at.asc_at + at.asc_len]);
+    let parsed = parse_asc(&esds.data[at.asc_at..at.asc_at + at.asc_len]);
     clear_depends_on_core_coder(&mut esds.data[at.asc_at..at.asc_at + at.asc_len]);
     if let Some(b) = bitrates {
         esds.data[at.max_at..at.max_at + 4].copy_from_slice(&b.max.to_be_bytes());
         esds.data[at.max_at + 4..at.max_at + 8].copy_from_slice(&b.avg.to_be_bytes());
     }
-    aot
+    parsed
 }
 
-pub fn rewrite_stsd(stsd: &mut Node, bitrates: Option<&Bitrates>) -> Result<Option<u32>> {
+pub fn rewrite_stsd(stsd: &mut Node, bitrates: Option<&Bitrates>) -> Result<Option<Asc>> {
     need(&stsd.data, 8, "sample description is truncated")?;
     let count = be32(&stsd.data[4..]) as usize;
     let mut entries = parse(&stsd.data[8..])?;
     if entries.len() != count {
         return Err(Error::Corrupt("sample description count is wrong".into()));
     }
-    let mut aot = None;
+    let mut asc = None;
     let mut found = false;
     for entry in &mut entries {
         if &entry.name != b"aavd" {
@@ -135,7 +157,7 @@ pub fn rewrite_stsd(stsd: &mut Node, bitrates: Option<&Bitrates>) -> Result<Opti
         }
         kids.retain(|k| &k.name != b"free" && &k.name != b"skip");
         if let Some(esds) = kids.iter_mut().find(|k| &k.name == b"esds") {
-            aot = patch_esds(esds, bitrates);
+            asc = patch_esds(esds, bitrates);
         }
         *entry = Node::boxed(b"mp4a", entry.data[..ENTRY_HEAD].to_vec(), kids);
         found = true;
@@ -147,7 +169,7 @@ pub fn rewrite_stsd(stsd: &mut Node, bitrates: Option<&Bitrates>) -> Result<Opti
     for entry in &entries {
         entry.write(&mut stsd.data);
     }
-    Ok(aot)
+    Ok(asc)
 }
 
 fn deltas(runs: &[(u32, u32)]) -> impl Iterator<Item = u64> + '_ {
@@ -177,14 +199,17 @@ pub fn bitrates(sizes: &[u32], runs: &[(u32, u32)], timescale: u32) -> Option<Bi
         span += delta;
     }
     Some(Bitrates {
-        max: max.round() as u32,
+        max: max.round_ties_even() as u32,
         avg: avg as u32,
     })
 }
 
 pub fn fix_durations(moov: &mut Node, audio: usize, media: u64) -> Result<()> {
     let media_scale = tables::timescale(tables::media_header(&moov.kids[audio])?)?;
-    if tables::duration(tables::media_header(&moov.kids[audio])?)? == media || media_scale == 0 {
+    if media == 0
+        || tables::duration(tables::media_header(&moov.kids[audio])?)? == media
+        || media_scale == 0
+    {
         return Ok(());
     }
     let movie_scale = match moov.child(b"mvhd") {
@@ -198,7 +223,9 @@ pub fn fix_durations(moov: &mut Node, audio: usize, media: u64) -> Result<()> {
     if trak.child(b"edts").is_some() {
         return Ok(());
     }
-    let movie = (u128::from(media) * u128::from(movie_scale) / u128::from(media_scale)) as u64;
+    let movie =
+        u64::try_from(u128::from(media) * u128::from(movie_scale) / u128::from(media_scale))
+            .map_err(|_| Error::Corrupt("the audio duration is too large".into()))?;
     if let Some(tkhd) = trak.child_mut(b"tkhd") {
         tables::set_track_duration(tkhd, movie)?;
     }
@@ -233,8 +260,8 @@ mod tests {
     #[test]
     fn core_coder_flag_is_cleared() {
         let mut node = esds(&[0x13, 0x92]);
-        let aot = patch_esds(&mut node, None);
-        assert_eq!(aot, Some(2));
+        let asc = patch_esds(&mut node, None).unwrap();
+        assert_eq!((asc.aot, asc.rate, asc.channels), (2, 7, 2));
         let at = locate(&node.data).unwrap();
         assert_eq!(&node.data[at.asc_at..at.asc_at + 2], [0x13, 0x90]);
     }
@@ -253,9 +280,30 @@ mod tests {
     fn usac_config_is_left_alone() {
         let mut asc = [0xf9, 0x42, 0xc0, 0x00, 0x00];
         let before = asc;
-        assert_eq!(audio_object_type(&asc), Some(42));
+        assert_eq!(parse_asc(&asc).map(|a| a.aot), Some(42));
         clear_depends_on_core_coder(&mut asc);
         assert_eq!(asc, before);
+    }
+
+    #[test]
+    fn the_busiest_second_follows_the_sample_sizes() {
+        let sizes = [100, 300, 50, 400, 20, 20, 500, 10];
+        let b = bitrates(&sizes, &[(4, 40), (4, 30)], 100).unwrap();
+        assert_eq!((b.max, b.avg), (5785, 4000));
+    }
+
+    #[test]
+    fn a_tie_rounds_to_even_like_dotnet() {
+        let b = bitrates(&[1, 0, 0], &[(3, 32)], 10).unwrap();
+        assert_eq!((b.max, b.avg), (2, 0));
+        let b = bitrates(&[3, 0, 0], &[(3, 32)], 10).unwrap();
+        assert_eq!((b.max, b.avg), (8, 2));
+    }
+
+    #[test]
+    fn missing_durations_give_no_bitrates() {
+        assert!(bitrates(&[1, 2], &[(2, 0)], 100).is_none());
+        assert!(bitrates(&[1, 2], &[(3, 5)], 100).is_none());
     }
 
     #[test]

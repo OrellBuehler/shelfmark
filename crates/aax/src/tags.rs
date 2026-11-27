@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::Path;
 
 use crate::error::{Error, Result};
@@ -6,7 +7,7 @@ use crate::update::update;
 
 const TONE: &str = "com.pilabor.tone";
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Tags {
     pub title: String,
     pub subtitle: Option<String>,
@@ -21,6 +22,35 @@ pub struct Tags {
     pub asin: Option<String>,
     pub genres: Vec<String>,
     pub cover: Option<Vec<u8>>,
+}
+
+struct Size(usize);
+
+impl fmt::Debug for Size {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} bytes", self.0)
+    }
+}
+
+impl fmt::Debug for Tags {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let cover = self.cover.as_ref().map(|c| Size(c.len()));
+        f.debug_struct("Tags")
+            .field("title", &self.title)
+            .field("subtitle", &self.subtitle)
+            .field("authors", &self.authors)
+            .field("narrators", &self.narrators)
+            .field("series", &self.series)
+            .field("series_index", &self.series_index)
+            .field("publisher", &self.publisher)
+            .field("language", &self.language)
+            .field("release_date", &self.release_date)
+            .field("description", &self.description)
+            .field("asin", &self.asin)
+            .field("genres", &self.genres)
+            .field("cover", &cover)
+            .finish()
+    }
 }
 
 pub fn write_tags(path: &Path, tags: &Tags) -> Result<()> {

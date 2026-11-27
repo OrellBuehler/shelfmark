@@ -2,13 +2,14 @@ use std::fs::File;
 use std::path::Path;
 
 use crate::error::{Error, Result};
-use crate::mp4::{Node, be16, be32, corrupt, read_at, scan};
+use crate::mp4::{Node, be16, be32, corrupt, need, read_at, scan};
 use crate::tables::{self, Table};
 use crate::tags::text_item;
 use crate::update::{Tail, update};
 
 const ENCD: [u8; 12] = [0, 0, 0, 12, b'e', b'n', b'c', b'd', 0, 0, 1, 0];
 const UNDETERMINED: [u8; 2] = [0x55, 0xc4];
+const MAX_CHAPTERS: usize = 100_000;
 
 const TEXT_TRACK: &str = concat!(
     "000002117472616b0000005c746b68640000100100000000000000000000000000000000000000000000000000000000",
@@ -66,50 +67,92 @@ pub fn read_chapters(path: &Path) -> Result<Vec<Chapter>> {
     };
     let trak = &moov.kids[text];
     let table = Table::read(trak)?;
+    if table.sizes.len() > MAX_CHAPTERS {
+        return Err(Error::Unsupported("too many chapters".into()));
+    }
     let scale = u64::from(tables::timescale(tables::media_header(trak)?)?).max(1);
     let stts = tables::durations(tables::stbl(trak)?)?;
     let mut deltas = stts
         .iter()
-        .flat_map(|&(n, d)| std::iter::repeat_n(u64::from(d), n as usize));
+        .flat_map(|&(n, d)| std::iter::repeat_n(i64::from(d as i32), n as usize));
     let ms = |ticks: u64| (u128::from(ticks) * 1000 + u128::from(scale) / 2) / u128::from(scale);
-    let mut out = Vec::new();
-    let mut start = 0u64;
+    let mut out = Vec::with_capacity(table.sizes.len());
+    let (mut start, mut carry) = (0u64, 0i64);
     for chunk in table.chunks() {
         let mut at = chunk.offset;
         for &size in &table.sizes[chunk.first..chunk.first + chunk.count] {
-            let sample = read_at(&mut file, at, u64::from(size))?;
+            let title = read_title(&mut file, len, at, size)?;
             at += u64::from(size);
             let delta = deltas
                 .next()
                 .ok_or_else(|| corrupt("chapter durations are missing"))?;
-            if sample.len() < 2 {
-                return Err(corrupt("chapter sample is too short"));
-            }
-            let end = (2 + usize::from(be16(&sample))).min(sample.len());
+            let length = (delta + carry).max(0) as u64;
+            carry = delta.min(0);
+            let end = start
+                .checked_add(length)
+                .ok_or_else(|| corrupt("chapter durations are too long"))?;
             out.push(Chapter {
-                title: String::from_utf8_lossy(&sample[2..end]).into_owned(),
+                title,
                 start_ms: ms(start) as u64,
-                length_ms: ms(start + delta) as u64 - ms(start) as u64,
+                length_ms: (ms(end) - ms(start)) as u64,
             });
-            start += delta;
+            start = end;
         }
     }
     Ok(out)
 }
 
+fn read_title(file: &mut File, len: u64, at: u64, size: u32) -> Result<String> {
+    if size < 2 {
+        return Err(corrupt("chapter sample is too short"));
+    }
+    if at.checked_add(u64::from(size)).is_none_or(|end| end > len) {
+        return Err(corrupt("chapter sample is outside the file"));
+    }
+    let head = read_at(file, at, 2)?;
+    let text = u64::from(be16(&head)).min(u64::from(size) - 2);
+    let bytes = read_at(file, at + 2, text)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn track_by_id(moov: &Node, id: u32) -> Option<usize> {
+    moov.kids.iter().position(|k| {
+        &k.name == b"trak"
+            && k.child(b"tkhd")
+                .is_some_and(|t| tables::track_id(t).is_ok_and(|i| i == id))
+    })
+}
+
 fn chapter_track(moov: &Node, audio: usize) -> Option<usize> {
-    let id = moov.kids[audio]
+    let is_text = |i: &usize| tables::handler(&moov.kids[*i]).as_ref() == Some(b"text");
+    let referenced = moov.kids[audio]
         .find(&[b"tref", b"chap"])
-        .and_then(|c| c.data.get(..4))
-        .map(be32);
-    let by_id = id.and_then(|id| {
-        moov.kids.iter().position(|k| {
-            &k.name == b"trak"
-                && k.child(b"tkhd")
-                    .is_some_and(|t| tables::track_id(t).is_ok_and(|i| i == id))
-        })
-    });
-    by_id.or_else(|| tables::find_track(moov, b"text"))
+        .into_iter()
+        .flat_map(|c| c.data.chunks_exact(4))
+        .filter_map(|id| track_by_id(moov, be32(id)))
+        .find(|i| *i != audio && is_text(i));
+    referenced.or_else(|| tables::find_track(moov, b"text"))
+}
+
+fn link_chapters(moov: &mut Node, audio: usize, text: usize) -> Result<()> {
+    let tkhd = moov.kids[text]
+        .child(b"tkhd")
+        .ok_or_else(|| corrupt("chapter track has no tkhd"))?;
+    let id = tables::track_id(tkhd)?;
+    let chap = Node::leaf(b"chap", id.to_be_bytes().to_vec());
+    let trak = &mut moov.kids[audio];
+    match trak.child_mut(b"tref") {
+        Some(tref) => {
+            tref.remove(b"chap");
+            tref.kids.push(chap);
+        }
+        None => {
+            let at = trak.kids.len().min(1);
+            trak.kids
+                .insert(at, Node::boxed(b"tref", Vec::new(), vec![chap]));
+        }
+    }
+    Ok(())
 }
 
 fn new_text_track(moov: &mut Node, audio: usize) -> Result<usize> {
@@ -126,21 +169,18 @@ fn new_text_track(moov: &mut Node, audio: usize) -> Result<usize> {
         .expect("template has mdhd");
     mdhd.data[20..22].copy_from_slice(&UNDETERMINED);
     moov.kids.insert(audio + 1, trak);
-    let audio_trak = &mut moov.kids[audio];
-    let chap = Node::leaf(b"chap", id.to_be_bytes().to_vec());
-    match audio_trak.child_mut(b"tref") {
-        Some(tref) => {
-            tref.remove(b"chap");
-            tref.kids.push(chap);
-        }
-        None => audio_trak
-            .kids
-            .insert(1, Node::boxed(b"tref", Vec::new(), vec![chap])),
-    }
     Ok(audio + 1)
 }
 
 fn next_track_id(moov: &mut Node) -> Result<u32> {
+    let known = moov
+        .kids
+        .iter()
+        .filter(|k| &k.name == b"trak")
+        .filter_map(|t| t.child(b"tkhd"))
+        .filter_map(|h| tables::track_id(h).ok())
+        .max()
+        .unwrap_or(0);
     let mvhd = moov
         .child_mut(b"mvhd")
         .ok_or_else(|| corrupt("the file has no mvhd box"))?;
@@ -149,11 +189,16 @@ fn next_track_id(moov: &mut Node) -> Result<u32> {
     } else {
         96
     };
-    if mvhd.data.len() < at + 4 {
-        return Err(corrupt("mvhd box is truncated"));
-    }
-    let id = be32(&mvhd.data[at..]);
-    mvhd.data[at..at + 4].copy_from_slice(&(id + 1).to_be_bytes());
+    need(&mvhd.data, at + 4, "mvhd box is truncated")?;
+    let hint = match be32(&mvhd.data[at..]) {
+        u32::MAX => 0,
+        next => next.saturating_sub(1),
+    };
+    let id = known
+        .max(hint)
+        .checked_add(1)
+        .ok_or_else(|| Error::Unsupported("the file has no free track id".into()))?;
+    mvhd.data[at..at + 4].copy_from_slice(&id.saturating_add(1).to_be_bytes());
     Ok(id)
 }
 
@@ -165,7 +210,7 @@ fn sample(title: &str) -> Vec<u8> {
 }
 
 fn ticks(ms: u64, scale: u32) -> u64 {
-    (u128::from(ms) * u128::from(scale) / 1000) as u64
+    u64::try_from(u128::from(ms) * u128::from(scale) / 1000).unwrap_or(u64::MAX)
 }
 
 fn table_box(name: &[u8; 4], entries: u32, body: &[u8]) -> Node {
@@ -177,9 +222,8 @@ fn table_box(name: &[u8; 4], entries: u32, body: &[u8]) -> Node {
 
 fn build(moov: &mut Node, chapters: &[Chapter]) -> Result<Tail> {
     let audio = tables::find_track(moov, b"soun").ok_or_else(|| corrupt("no audio track"))?;
-    let audio_header = tables::media_header(&moov.kids[audio])?;
-    let media_scale = tables::timescale(audio_header)?;
-    let media = tables::duration(audio_header)?;
+    let media_scale = tables::timescale(tables::media_header(&moov.kids[audio])?)?;
+    let media = tables::total_duration(&tables::durations(tables::stbl(&moov.kids[audio])?)?);
     let movie = tables::duration(
         moov.child(b"mvhd")
             .ok_or_else(|| corrupt("the file has no mvhd box"))?,
@@ -191,6 +235,7 @@ fn build(moov: &mut Node, chapters: &[Chapter]) -> Result<Tail> {
         Some(i) => i,
         None => new_text_track(moov, audio)?,
     };
+    link_chapters(moov, audio, text)?;
     let trak = &mut moov.kids[text];
     let mdhd = trak
         .find_mut(&[b"mdia", b"mdhd"])
@@ -198,10 +243,11 @@ fn build(moov: &mut Node, chapters: &[Chapter]) -> Result<Tail> {
     let mut scale = tables::timescale(mdhd)?;
     if scale == 0 {
         scale = media_scale;
-        let at = if mdhd.data[0] == 1 { 20 } else { 12 };
-        mdhd.data[at..at + 4].copy_from_slice(&scale.to_be_bytes());
+        tables::set_timescale(mdhd, scale)?;
     }
-    let total = (u128::from(media) * u128::from(scale) / u128::from(media_scale.max(1))) as u64;
+    let total =
+        u64::try_from(u128::from(media) * u128::from(scale) / u128::from(media_scale.max(1)))
+            .map_err(|_| corrupt("the audio duration is too large"))?;
     let mut bounds: Vec<u64> = chapters
         .iter()
         .map(|c| ticks(c.start_ms, scale).min(total))
@@ -236,7 +282,9 @@ fn build(moov: &mut Node, chapters: &[Chapter]) -> Result<Tail> {
         .flat_map(|n| n.to_be_bytes())
         .collect::<Vec<_>>();
     let stbl = tables::stbl_mut(trak)?;
-    for name in [b"stts", b"stsc", b"stsz", b"stco", b"co64", b"stss"] {
+    for name in [
+        b"stts", b"stsc", b"stsz", b"stz2", b"stco", b"co64", b"stss",
+    ] {
         stbl.remove(name);
     }
     stbl.kids.push(table_box(b"stts", count, &stts));

@@ -22,6 +22,17 @@ pub struct Spec {
     pub samples: usize,
     pub mdhd_duration: Option<u32>,
     pub chpl: bool,
+    pub frames: Option<Vec<Vec<u8>>>,
+    pub channels: u8,
+    pub rate_index: u8,
+    pub delta: Option<u32>,
+    pub v1: bool,
+    pub long_esds: bool,
+    pub empty_chunks: bool,
+    pub compact: Option<u8>,
+    pub tref: bool,
+    pub next_track_id: u32,
+    pub one_chunk: bool,
 }
 
 impl Default for Spec {
@@ -38,6 +49,17 @@ impl Default for Spec {
             samples: 200,
             mdhd_duration: None,
             chpl: false,
+            frames: None,
+            channels: 2,
+            rate_index: 7,
+            delta: None,
+            v1: false,
+            long_esds: false,
+            empty_chunks: false,
+            compact: None,
+            tref: true,
+            next_track_id: 3,
+            one_chunk: false,
         }
     }
 }
@@ -85,17 +107,114 @@ impl Rng {
     }
 }
 
-fn esds(asc: [u8; 2]) -> Vec<u8> {
+#[derive(Default)]
+struct Bits {
+    bytes: Vec<u8>,
+    used: usize,
+}
+
+impl Bits {
+    fn put(&mut self, value: u32, width: usize) {
+        for i in (0..width).rev() {
+            if self.used.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            let bit = (value >> i & 1) as u8;
+            *self.bytes.last_mut().unwrap() |= bit << (7 - self.used % 8);
+            self.used += 1;
+        }
+    }
+}
+
+fn random_bits(rng: &mut Rng, width: usize) -> u32 {
+    (0..width).fold(0, |v, _| v << 1 | u32::from(rng.next() & 1))
+}
+
+fn ics_info(bits: &mut Bits, rng: &mut Rng, max_sfb: u32) {
+    bits.put(0, 1);
+    bits.put(0, 2);
+    bits.put(random_bits(rng, 1), 1);
+    bits.put(max_sfb, 6);
+    bits.put(0, 1);
+}
+
+fn sections(bits: &mut Bits, rng: &mut Rng, max_sfb: u32) {
+    let mut left = max_sfb;
+    while left > 0 {
+        let len = 1 + random_bits(rng, 5) % left.min(30);
+        bits.put(1 + random_bits(rng, 4) % 11, 4);
+        bits.put(len, 5);
+        left -= len;
+    }
+}
+
+fn frame(rng: &mut Rng, channels: u8, size: usize) -> Vec<u8> {
+    if size < 16 {
+        return (0..size).map(|_| rng.next()).collect();
+    }
+    let max_sfb = 1 + random_bits(rng, 6) % 40;
+    let mut bits = Bits::default();
+    if channels == 2 {
+        bits.put(0b0010_0001, 8);
+        ics_info(&mut bits, rng, max_sfb);
+        bits.put(random_bits(rng, 1) * 2, 2);
+        bits.put(random_bits(rng, 8), 8);
+    } else {
+        bits.put(0, 7);
+        bits.put(random_bits(rng, 8), 8);
+        ics_info(&mut bits, rng, max_sfb);
+    }
+    sections(&mut bits, rng, max_sfb);
+    if bits.used % 8 != 0 {
+        let tail = 0xffu8 >> (bits.used % 8);
+        *bits.bytes.last_mut().unwrap() |= rng.next() & tail;
+    }
+    while bits.bytes.len() < size {
+        bits.bytes.push(rng.next());
+    }
+    bits.bytes
+}
+
+pub fn aac_frames(channels: u8, sizes: &[usize]) -> Vec<Vec<u8>> {
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    sizes
+        .iter()
+        .map(|&s| frame(&mut rng, channels, s))
+        .collect()
+}
+
+fn asc(spec: &Spec) -> [u8; 2] {
+    let core = if spec.core_coder { 2 } else { 0 };
+    [
+        2 << 3 | spec.rate_index >> 1,
+        (spec.rate_index & 1) << 7 | spec.channels << 3 | core,
+    ]
+}
+
+fn descriptor(tag: u8, long: bool, body: &[u8]) -> Vec<u8> {
+    let len = body.len() as u32;
+    let mut out = vec![tag];
+    if long {
+        out.extend([
+            0x80 | (len >> 21) as u8 & 0x7f,
+            0x80 | (len >> 14) as u8 & 0x7f,
+        ]);
+        out.extend([0x80 | (len >> 7) as u8 & 0x7f, len as u8 & 0x7f]);
+    } else {
+        out.push(len as u8);
+    }
+    out.extend_from_slice(body);
+    out
+}
+
+fn esds(asc: [u8; 2], long: bool) -> Vec<u8> {
     let mut dcd = vec![0x40, 0x15, 0, 0, 0];
     dcd.extend_from_slice(&1u32.to_be_bytes());
     dcd.extend_from_slice(&1u32.to_be_bytes());
-    dcd.extend_from_slice(&[5, 2]);
-    dcd.extend_from_slice(&asc);
-    let mut es = vec![0, 1, 0, 4, dcd.len() as u8];
-    es.extend_from_slice(&dcd);
-    let mut payload = vec![3, es.len() as u8];
-    payload.extend_from_slice(&es);
-    full(b"esds", &payload)
+    dcd.extend(descriptor(5, long, &asc));
+    let mut es = vec![0, 1, 0];
+    es.extend(descriptor(4, long, &dcd));
+    full(b"esds", &descriptor(3, long, &es))
 }
 
 fn audio_entry(spec: &Spec) -> Vec<u8> {
@@ -106,7 +225,7 @@ fn audio_entry(spec: &Spec) -> Vec<u8> {
     p.extend_from_slice(&16u16.to_be_bytes());
     p.extend_from_slice(&[0; 4]);
     p.extend_from_slice(&(SCALE << 16).to_be_bytes());
-    p.extend(esds([0x13, if spec.core_coder { 0x92 } else { 0x90 }]));
+    p.extend(esds(asc(spec), spec.long_esds));
     p.extend(atom(b"free", &[0; 12]));
     if spec.adrm {
         p.extend(atom(b"adrm", &[7; 80]));
@@ -122,27 +241,58 @@ fn hdlr(kind: &[u8; 4]) -> Vec<u8> {
     full(b"hdlr", &p)
 }
 
-fn mdhd(duration: u32) -> Vec<u8> {
-    let mut p = vec![0u8; 8];
-    p.extend_from_slice(&SCALE.to_be_bytes());
-    p.extend_from_slice(&duration.to_be_bytes());
-    p.extend_from_slice(&[0x55, 0xc4, 0, 0]);
-    full(b"mdhd", &p)
+fn versioned(
+    name: &[u8; 4],
+    v1: bool,
+    flags: u8,
+    head: &[u8],
+    duration: u64,
+    tail: &[u8],
+) -> Vec<u8> {
+    let mut p = vec![if v1 { 1 } else { 0 }, 0, 0, flags];
+    p.extend(vec![0u8; if v1 { 16 } else { 8 }]);
+    p.extend_from_slice(head);
+    if v1 {
+        p.extend_from_slice(&duration.to_be_bytes());
+    } else {
+        p.extend_from_slice(&(duration as u32).to_be_bytes());
+    }
+    p.extend_from_slice(tail);
+    atom(name, &p)
 }
 
-fn tkhd(id: u32, duration: u32) -> Vec<u8> {
-    let mut p = vec![0u8; 8];
-    p.extend_from_slice(&id.to_be_bytes());
-    p.extend_from_slice(&[0; 4]);
-    p.extend_from_slice(&duration.to_be_bytes());
-    p.extend_from_slice(&[0; 8 + 2 + 2 + 2 + 2]);
+fn mdhd(spec: &Spec, duration: u64) -> Vec<u8> {
+    versioned(
+        b"mdhd",
+        spec.v1,
+        0,
+        &SCALE.to_be_bytes(),
+        duration,
+        &[0x55, 0xc4, 0, 0],
+    )
+}
+
+fn tkhd(spec: &Spec, id: u32, duration: u64) -> Vec<u8> {
+    let mut head = id.to_be_bytes().to_vec();
+    head.extend_from_slice(&[0; 4]);
+    let mut tail = vec![0u8; 8 + 2 + 2 + 2 + 2];
     for m in [0x10000u32, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000] {
-        p.extend_from_slice(&m.to_be_bytes());
+        tail.extend_from_slice(&m.to_be_bytes());
     }
-    p.extend_from_slice(&[0; 8]);
-    let mut out = vec![0, 0, 0, 3];
-    out.extend(p);
-    atom(b"tkhd", &out)
+    tail.extend_from_slice(&[0; 8]);
+    versioned(b"tkhd", spec.v1, 3, &head, duration, &tail)
+}
+
+fn mvhd(spec: &Spec, duration: u64) -> Vec<u8> {
+    let mut tail = 0x10000u32.to_be_bytes().to_vec();
+    tail.extend_from_slice(&0x100u16.to_be_bytes());
+    tail.extend_from_slice(&[0; 10]);
+    for m in [0x10000u32, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000] {
+        tail.extend_from_slice(&m.to_be_bytes());
+    }
+    tail.extend_from_slice(&[0; 24]);
+    tail.extend_from_slice(&spec.next_track_id.to_be_bytes());
+    versioned(b"mvhd", spec.v1, 0, &1000u32.to_be_bytes(), duration, &tail)
 }
 
 fn table(name: &[u8; 4], entries: u32, body: &[u8]) -> Vec<u8> {
@@ -245,6 +395,28 @@ struct Layout {
     chunk_counts: Vec<usize>,
 }
 
+fn media_ticks(spec: &Spec, n: u64) -> u64 {
+    match spec.delta {
+        Some(delta) => n * u64::from(delta),
+        None => (n - 1) * 1024 + 512,
+    }
+}
+
+fn compact_sizes(sizes: &[usize], field: u8) -> Vec<u8> {
+    let mut body = vec![0, 0, 0, field];
+    body.extend_from_slice(&(sizes.len() as u32).to_be_bytes());
+    match field {
+        4 => body.extend(
+            sizes
+                .chunks(2)
+                .map(|p| (p[0] as u8) << 4 | *p.get(1).unwrap_or(&0) as u8),
+        ),
+        8 => body.extend(sizes.iter().map(|&s| s as u8)),
+        _ => body.extend(sizes.iter().flat_map(|&s| (s as u16).to_be_bytes())),
+    }
+    full(b"stz2", &body)
+}
+
 fn moov(
     spec: &Spec,
     sizes: &[usize],
@@ -253,8 +425,8 @@ fn moov(
     chapters: &[(String, u64, u64)],
 ) -> Vec<u8> {
     let n = sizes.len() as u32;
-    let media = (n - 1) * 1024 + 512;
-    let movie = (u64::from(media) * 1000 / u64::from(SCALE)) as u32;
+    let media = media_ticks(spec, u64::from(n));
+    let movie = media * 1000 / u64::from(SCALE);
     let shifted = |v: &[u64]| v.iter().map(|o| o + base).collect::<Vec<_>>();
     let mut stsz = vec![0u8; 4];
     stsz.extend_from_slice(&n.to_be_bytes());
@@ -262,41 +434,42 @@ fn moov(
         stsz.extend_from_slice(&(s as u32).to_be_bytes());
     }
     let mut stts = Vec::new();
-    stts.extend_from_slice(&(n - 1).to_be_bytes());
-    stts.extend_from_slice(&1024u32.to_be_bytes());
-    stts.extend_from_slice(&1u32.to_be_bytes());
-    stts.extend_from_slice(&512u32.to_be_bytes());
+    match spec.delta {
+        Some(delta) => {
+            stts.extend_from_slice(&n.to_be_bytes());
+            stts.extend_from_slice(&delta.to_be_bytes());
+        }
+        None => {
+            stts.extend_from_slice(&(n - 1).to_be_bytes());
+            stts.extend_from_slice(&1024u32.to_be_bytes());
+            stts.extend_from_slice(&1u32.to_be_bytes());
+            stts.extend_from_slice(&512u32.to_be_bytes());
+        }
+    }
     let stsd = table(b"stsd", 1, &audio_entry(spec));
+    let size_box = match spec.compact {
+        Some(field) => compact_sizes(sizes, field),
+        None => full(b"stsz", &stsz),
+    };
     let stbl = cat(&[
         stsd,
-        table(b"stts", 2, &stts),
+        table(b"stts", if spec.delta.is_some() { 1 } else { 2 }, &stts),
         runs(&layout.chunk_counts),
-        full(b"stsz", &stsz),
+        size_box,
         offsets(spec.wide, &shifted(&layout.audio_offsets)),
     ]);
     let minf = cat(&[full(b"smhd", &[0; 4]), dinf(), atom(b"stbl", &stbl)]);
     let mdia = cat(&[
-        mdhd(spec.mdhd_duration.unwrap_or(media)),
+        mdhd(spec, spec.mdhd_duration.map_or(media, u64::from)),
         hdlr(b"soun"),
         atom(b"minf", &minf),
     ]);
-    let mut audio_trak = vec![tkhd(1, movie)];
-    if spec.text_track {
+    let mut audio_trak = vec![tkhd(spec, 1, movie)];
+    if spec.text_track && spec.tref {
         audio_trak.push(atom(b"tref", &atom(b"chap", &2u32.to_be_bytes())));
     }
     audio_trak.push(atom(b"mdia", &mdia));
-    let mut mvhd = vec![0u8; 8];
-    mvhd.extend_from_slice(&1000u32.to_be_bytes());
-    mvhd.extend_from_slice(&movie.to_be_bytes());
-    mvhd.extend_from_slice(&0x10000u32.to_be_bytes());
-    mvhd.extend_from_slice(&0x100u16.to_be_bytes());
-    mvhd.extend_from_slice(&[0; 10]);
-    for m in [0x10000u32, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000] {
-        mvhd.extend_from_slice(&m.to_be_bytes());
-    }
-    mvhd.extend_from_slice(&[0; 24]);
-    mvhd.extend_from_slice(&3u32.to_be_bytes());
-    let mut parts = vec![full(b"mvhd", &mvhd), atom(b"trak", &cat(&audio_trak))];
+    let mut parts = vec![mvhd(spec, movie), atom(b"trak", &cat(&audio_trak))];
     if spec.text_track {
         let mut text_stts = Vec::new();
         let mut text_stsz = vec![0u8; 4];
@@ -322,11 +495,11 @@ fn moov(
             .iter()
             .map(|(t, _, _)| item(b"\xa9nam", t))
             .collect();
-        let text_mdia = cat(&[mdhd(media), hdlr(b"text"), atom(b"minf", &text_minf)]);
+        let text_mdia = cat(&[mdhd(spec, media), hdlr(b"text"), atom(b"minf", &text_minf)]);
         parts.push(atom(
             b"trak",
             &cat(&[
-                tkhd(2, movie),
+                tkhd(spec, 2, movie),
                 atom(b"mdia", &text_mdia),
                 udta(cat(&titles)),
             ]),
@@ -345,15 +518,17 @@ fn moov(
 
 pub fn build(spec: &Spec) -> Built {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let sizes: Vec<usize> = (0..spec.samples).map(|i| SIZES[i % SIZES.len()]).collect();
-    let plain: Vec<Vec<u8>> = sizes
-        .iter()
-        .map(|&s| {
-            let mut v: Vec<u8> = (0..s).map(|_| rng.next()).collect();
-            v[0] &= 0x7f;
-            v
-        })
-        .collect();
+    let plain: Vec<Vec<u8>> = match &spec.frames {
+        Some(frames) => frames.clone(),
+        None => (0..spec.samples)
+            .map(|i| frame(&mut rng, spec.channels, SIZES[i % SIZES.len()]))
+            .collect(),
+    };
+    let sizes: Vec<usize> = plain.iter().map(Vec::len).collect();
+    let spec = &Spec {
+        samples: plain.len(),
+        ..spec.clone()
+    };
     let stored: Vec<Vec<u8>> = plain
         .iter()
         .map(|p| {
@@ -364,7 +539,7 @@ pub fn build(spec: &Spec) -> Built {
             }
         })
         .collect();
-    let media = (spec.samples as u64 - 1) * 1024 + 512;
+    let media = media_ticks(spec, spec.samples as u64);
     let total_ms = media * 1000 / u64::from(SCALE);
     let titles = [
         "Opening Credits",
@@ -392,13 +567,22 @@ pub fn build(spec: &Spec) -> Built {
     let mut next = 0;
     let mut chunk = 0;
     while next < stored.len() {
-        let count = PER_CHUNK[chunk % PER_CHUNK.len()].min(stored.len() - next);
+        let per = if spec.one_chunk {
+            usize::MAX
+        } else {
+            PER_CHUNK[chunk % PER_CHUNK.len()]
+        };
+        let count = per.min(stored.len() - next);
         layout.audio_offsets.push(payload.len() as u64);
         layout.chunk_counts.push(count);
         for s in &stored[next..next + count] {
             payload.extend_from_slice(s);
         }
         next += count;
+        if spec.empty_chunks {
+            layout.audio_offsets.push(payload.len() as u64);
+            layout.chunk_counts.push(0);
+        }
         if spec.text_track && chunk % 3 == 2 && layout.text_offsets.len() < text.len() {
             layout.text_offsets.push(payload.len() as u64);
             payload.extend_from_slice(&text[layout.text_offsets.len() - 1]);
@@ -517,15 +701,32 @@ fn be32(b: &[u8]) -> usize {
     u32::from_be_bytes(b[..4].try_into().unwrap()) as usize
 }
 
+fn sample_sizes(stbl: &[u8]) -> Vec<usize> {
+    if let Some(stz2) = child(stbl, b"stz2") {
+        let count = be32(&stz2[8..]);
+        let body = &stz2[12..];
+        return match stz2[7] {
+            4 => (0..count)
+                .map(|i| usize::from(body[i / 2] >> (4 * (1 - i % 2)) & 15))
+                .collect(),
+            8 => (0..count).map(|i| usize::from(body[i])).collect(),
+            _ => (0..count)
+                .map(|i| usize::from(u16::from_be_bytes([body[i * 2], body[i * 2 + 1]])))
+                .collect(),
+        };
+    }
+    let stsz = child(stbl, b"stsz").unwrap();
+    let count = be32(&stsz[8..]);
+    (0..count).map(|i| be32(&stsz[12 + i * 4..])).collect()
+}
+
 pub fn samples(file: &[u8], kind: &[u8; 4]) -> Vec<Vec<u8>> {
     let moov = moov_of(file);
     let Some(trak) = track(moov, kind) else {
         return Vec::new();
     };
     let stbl = path(trak, &[b"mdia", b"minf", b"stbl"]).unwrap();
-    let stsz = child(stbl, b"stsz").unwrap();
-    let count = be32(&stsz[8..]);
-    let sizes: Vec<usize> = (0..count).map(|i| be32(&stsz[12 + i * 4..])).collect();
+    let sizes = sample_sizes(stbl);
     let stsc = child(stbl, b"stsc").unwrap();
     let runs: Vec<(usize, usize)> = (0..be32(&stsc[4..]))
         .map(|i| (be32(&stsc[8 + i * 12..]), be32(&stsc[12 + i * 12..])))
@@ -562,6 +763,67 @@ pub fn read_ilst(file: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
         .iter()
         .map(|b| (b.name, ilst[b.data..b.end].to_vec()))
         .collect()
+}
+
+pub fn locate_from(buf: &[u8], from: usize, to: usize, names: &[&[u8; 4]]) -> Option<Box4> {
+    let (mut from, mut to) = (from, to);
+    let mut found = None;
+    for name in names {
+        let b = boxes(&buf[from..to])
+            .into_iter()
+            .find(|b| &b.name == *name)?;
+        let b = Box4 {
+            name: b.name,
+            start: from + b.start,
+            data: from + b.data,
+            end: from + b.end,
+        };
+        from = if &b.name == b"meta" {
+            b.data + 4
+        } else {
+            b.data
+        };
+        to = b.end;
+        found = Some(b);
+    }
+    found
+}
+
+pub fn locate(buf: &[u8], names: &[&[u8; 4]]) -> Option<Box4> {
+    locate_from(buf, 0, buf.len(), names)
+}
+
+pub fn locate_track(buf: &[u8], kind: &[u8; 4]) -> Option<Box4> {
+    let moov = locate(buf, &[b"moov"])?;
+    boxes(&buf[moov.data..moov.end])
+        .into_iter()
+        .filter(|b| &b.name == b"trak")
+        .map(|b| Box4 {
+            name: b.name,
+            start: moov.data + b.start,
+            data: moov.data + b.data,
+            end: moov.data + b.end,
+        })
+        .find(|t| {
+            locate_from(buf, t.data, t.end, &[b"mdia", b"hdlr"])
+                .is_some_and(|h| &buf[h.data + 8..h.data + 12] == kind)
+        })
+}
+
+pub fn splice(buf: &mut Vec<u8>, names: &[&[u8; 4]], replacement: &[u8]) {
+    let chain: Vec<Box4> = (1..=names.len())
+        .map(|n| locate(buf, &names[..n]).unwrap())
+        .collect();
+    let target = chain.last().unwrap();
+    let delta = replacement.len() as i64 - (target.end - target.start) as i64;
+    let (start, end) = (target.start, target.end);
+    for ancestor in &chain[..chain.len() - 1] {
+        let at = ancestor.start;
+        let size = u32::from_be_bytes(buf[at..at + 4].try_into().unwrap());
+        let size = (i64::from(size) + delta) as u32;
+        buf[at..at + 4].copy_from_slice(&size.to_be_bytes());
+    }
+    buf.splice(start..end, replacement.iter().copied());
 }
 
 pub fn write_file(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::path::PathBuf {

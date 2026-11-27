@@ -1,6 +1,7 @@
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 use crate::mp4::{Node, Top, corrupt, read_at, scan};
@@ -28,6 +29,14 @@ fn fit(moov_len: u64, region_len: u64, last: bool) -> (u64, i64) {
     }
 }
 
+fn is_spare_mdat(last: &Top, region_end: u64, offsets: &[(usize, Vec<u64>)]) -> bool {
+    &last.name == b"mdat"
+        && last.start >= region_end
+        && offsets
+            .iter()
+            .all(|(_, v)| v.iter().all(|&o| !(last.start..last.end()).contains(&o)))
+}
+
 fn free_box(size: u64) -> Vec<u8> {
     Node::leaf(b"free", vec![0; size as usize - 8]).to_bytes()
 }
@@ -41,10 +50,34 @@ fn tail_box(tail: &Tail) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+pub fn temp_path(path: &Path) -> Result<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| Error::Invalid("path has no file name".into()))?;
+    let mut tmp = OsString::from(".");
+    tmp.push(name);
+    tmp.push(".tmp");
+    Ok(path.with_file_name(tmp))
+}
+
+fn write_at(file: &mut File, at: u64, bytes: &[u8]) -> Result<()> {
+    file.seek(SeekFrom::Start(at))?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+
+fn shifted(offset: u64, delta: i64) -> Result<u64> {
+    offset
+        .checked_add_signed(delta)
+        .ok_or_else(|| corrupt("chunk offset overflows"))
+}
+
 fn copy_range(file: &mut File, from: u64, to: u64, w: &mut impl Write) -> Result<()> {
     file.seek(SeekFrom::Start(from))?;
     let mut buf = vec![0u8; BUF];
-    let mut left = to - from;
+    let mut left = to
+        .checked_sub(from)
+        .ok_or_else(|| corrupt("the box layout is inconsistent"))?;
     while left > 0 {
         let n = left.min(BUF as u64) as usize;
         file.read_exact(&mut buf[..n])?;
@@ -99,16 +132,8 @@ pub fn update(path: &Path, edit: impl FnOnce(&mut Node) -> Result<Option<Tail>>)
     let offsets = offsets_of(&moov, tail.as_ref().map(|t| t.trak))?;
     let moov_last = region_end == len;
     let keep_end = match tops.last() {
-        Some(last)
-            if tail.is_some()
-                && &last.name == b"mdat"
-                && last.start >= region_end
-                && offsets
-                    .iter()
-                    .all(|(_, v)| v.iter().all(|&o| !(last.start..last.end()).contains(&o))) =>
-        {
-            last.start
-        }
+        Some(last) if tail.is_some() && is_spare_mdat(last, region_end, &offsets) => last.start,
+        Some(last) if tail.is_some() => last.end(),
         _ => len,
     };
     let region_len = region_end - moov_top.start;
@@ -116,16 +141,16 @@ pub fn update(path: &Path, edit: impl FnOnce(&mut Node) -> Result<Option<Tail>>)
     let mut settled = false;
     for _ in 0..8 {
         for (i, old) in &offsets {
-            let moved: Vec<u64> = old
+            let moved = old
                 .iter()
                 .map(|&o| {
                     if o >= region_end {
-                        (o as i64 + delta) as u64
+                        shifted(o, delta)
                     } else {
-                        o
+                        Ok(o)
                     }
                 })
-                .collect();
+                .collect::<Result<Vec<u64>>>()?;
             tables::set_offsets(tables::stbl_mut(&mut moov.kids[*i])?, &moved);
         }
         let (next_pad, next_delta) = fit(moov.len(), region_len, moov_last);
@@ -141,14 +166,19 @@ pub fn update(path: &Path, edit: impl FnOnce(&mut Node) -> Result<Option<Tail>>)
     let body_end = if moov_last {
         moov_top.start + moov.len()
     } else {
-        (keep_end as i64 + delta) as u64
+        shifted(keep_end, delta)?
     };
     let tail_box = match &tail {
         Some(t) => {
             let base = body_end + 8;
             let stbl = tables::stbl_mut(&mut moov.kids[t.trak])?;
-            let relative = tables::offsets(stbl)?;
-            let absolute: Vec<u64> = relative.iter().map(|&o| o + base).collect();
+            let absolute = tables::offsets(stbl)?
+                .iter()
+                .map(|&o| {
+                    o.checked_add(base)
+                        .ok_or_else(|| corrupt("chunk offset overflows"))
+                })
+                .collect::<Result<Vec<u64>>>()?;
             tables::set_offsets(stbl, &absolute);
             tail_box(t)?
         }
@@ -156,23 +186,34 @@ pub fn update(path: &Path, edit: impl FnOnce(&mut Node) -> Result<Option<Tail>>)
     };
     let moov_bytes = moov.to_bytes();
     if delta == 0 {
-        file.seek(SeekFrom::Start(moov_top.start))?;
-        file.write_all(&moov_bytes)?;
+        let mut head = moov_bytes;
         if pad > 0 {
-            file.write_all(&free_box(pad))?;
+            head.extend(free_box(pad));
         }
-        if moov_last || tail.is_some() {
-            file.set_len(body_end)?;
-            file.seek(SeekFrom::Start(body_end))?;
-            file.write_all(&tail_box)?;
+        if moov_last {
+            head.extend_from_slice(&tail_box);
+            let end = moov_top.start + head.len() as u64;
+            if len >= end + 8 {
+                head.extend(free_box(len - end));
+            }
+            write_at(&mut file, moov_top.start, &head)?;
+            if len > end {
+                file.set_len(end)?;
+            }
+        } else if tail.is_none() {
+            write_at(&mut file, moov_top.start, &head)?;
+        } else if keep_end == len {
+            write_at(&mut file, len, &tail_box)?;
+            write_at(&mut file, moov_top.start, &head)?;
+        } else {
+            file.set_len(keep_end)?;
+            write_at(&mut file, moov_top.start, &head)?;
+            write_at(&mut file, keep_end, &tail_box)?;
         }
         file.sync_all()?;
         return Ok(());
     }
-    let name = path
-        .file_name()
-        .ok_or_else(|| Error::Invalid("path has no file name".into()))?;
-    let tmp = path.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
+    let tmp = temp_path(path)?;
     let written = (|| -> Result<()> {
         let mut w = BufWriter::with_capacity(BUF, File::create(&tmp)?);
         copy_range(&mut file, 0, moov_top.start, &mut w)?;

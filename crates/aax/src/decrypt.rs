@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use aes::Aes128;
 use aes::cipher::{BlockModeDecrypt, InnerIvInit, KeyInit, block_padding::NoPadding};
 
+use crate::aac;
 use crate::error::{Error, Result};
-use crate::fixup;
+use crate::fixup::{self, Asc};
 use crate::mp4::{Node, Top, corrupt, read_at, scan};
 use crate::tables::{self, Table};
+use crate::update::temp_path;
 
 type Cbc = cbc::Decryptor<Aes128>;
 
@@ -18,7 +20,8 @@ const PAD: u64 = 256 << 10;
 const BUF: usize = 1 << 20;
 const PROGRESS_STEP: u64 = 256 << 10;
 const CHECKED_SAMPLES: usize = 128;
-const MAX_END_IDS: usize = 3;
+const MAX_ODD_FRAMES: usize = 3;
+const MAX_SAMPLE: u32 = 1 << 20;
 const AAC_LC: u32 = 2;
 
 struct Job {
@@ -28,26 +31,29 @@ struct Job {
     offsets: Vec<(usize, Vec<u64>)>,
     start: u64,
     end: u64,
-    strict: bool,
+    lc: Option<Asc>,
 }
 
-struct Checker {
-    strict: bool,
+struct Checker<'a> {
+    lc: Option<&'a Asc>,
     seen: usize,
-    ends: usize,
+    odd: usize,
 }
 
-impl Checker {
+impl Checker<'_> {
     fn check(&mut self, frame: &[u8]) -> Result<()> {
         if frame[0] == 0xff && frame[1] & 0xf0 == 0xf0 {
             return Err(Error::WrongKey);
         }
-        if self.strict && self.seen < CHECKED_SAMPLES {
+        let Some(asc) = self.lc else {
+            return Ok(());
+        };
+        if self.seen < CHECKED_SAMPLES {
             self.seen += 1;
-            if frame[0] >> 5 == 7 {
-                self.ends += 1;
+            if !aac::plausible(frame, asc) {
+                self.odd += 1;
             }
-            if self.ends > MAX_END_IDS {
+            if self.odd > MAX_ODD_FRAMES {
                 return Err(Error::WrongKey);
             }
         }
@@ -66,20 +72,35 @@ pub fn decrypt(
     let mut file = File::open(src)?;
     let len = file.metadata()?.len();
     let job = Job::open(&mut file, len)?;
-    if fs::canonicalize(src)
-        .ok()
-        .is_some_and(|s| fs::canonicalize(dest).is_ok_and(|d| d == s))
-    {
+    if is_same_file(src, dest) {
         return Err(Error::Invalid(
             "source and destination are the same file".into(),
         ));
     }
-    let out = File::create(dest)?;
-    let result = job.write(file, out, key, iv, cancel, progress);
-    if result.is_err() {
-        let _ = fs::remove_file(dest);
+    if fs::symlink_metadata(dest).is_ok() {
+        return Err(Error::Invalid("the destination already exists".into()));
     }
-    result
+    let tmp = temp_path(dest)?;
+    if is_same_file(src, &tmp) {
+        return Err(Error::Invalid(
+            "the source is named like the temporary file".into(),
+        ));
+    }
+    let out = File::create(&tmp)?;
+    let written = job.write(file, out, key, iv, cancel, progress);
+    match written.and_then(|()| fs::rename(&tmp, dest).map_err(Error::from)) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let _ = fs::remove_file(&tmp);
+            Err(err)
+        }
+    }
+}
+
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    fs::canonicalize(a)
+        .ok()
+        .is_some_and(|a| fs::canonicalize(b).is_ok_and(|b| a == b))
 }
 
 fn single<'a>(tops: &'a [Top], name: &[u8; 4]) -> Result<&'a Top> {
@@ -154,13 +175,23 @@ impl Job {
         let mut moov = Node::from_payload(*b"moov", &payload)?;
         let audio = tables::find_track(&moov, b"soun").ok_or_else(|| corrupt("no audio track"))?;
         let table = Table::read(&moov.kids[audio])?;
+        if table.sizes.is_empty() || table.offsets.is_empty() {
+            return Err(corrupt("the audio track has no samples"));
+        }
+        if table.sizes.iter().any(|&s| s > MAX_SAMPLE) {
+            return Err(corrupt("an audio sample is too large"));
+        }
         let stts = tables::durations(tables::stbl(&moov.kids[audio])?)?;
+        let timed: u64 = stts.iter().map(|&(n, _)| u64::from(n)).sum();
+        if timed != table.sizes.len() as u64 {
+            return Err(corrupt("sample durations do not match the sample count"));
+        }
         let timescale = tables::timescale(tables::media_header(&moov.kids[audio])?)?;
         let rates = fixup::bitrates(&table.sizes, &stts, timescale);
         let stsd = moov.kids[audio]
             .find_mut(&[b"mdia", b"minf", b"stbl", b"stsd"])
             .ok_or_else(|| corrupt("audio track has no sample description"))?;
-        let aot = fixup::rewrite_stsd(stsd, rates.as_ref())?;
+        let asc = fixup::rewrite_stsd(stsd, rates.as_ref())?;
         fixup::fix_durations(&mut moov, audio, tables::total_duration(&stts))?;
         tables::isolate_track_tags(&mut moov);
         let job = Job {
@@ -170,7 +201,7 @@ impl Job {
             table,
             start: mdat.data_start(),
             end: mdat.end(),
-            strict: aot == Some(AAC_LC),
+            lc: asc.filter(|a| a.aot == AAC_LC),
         };
         job.validate()?;
         Ok(job)
@@ -179,10 +210,13 @@ impl Job {
     fn validate(&self) -> Result<()> {
         let mut last = self.start;
         for chunk in self.table.chunks() {
-            let end = chunk.offset + self.table.chunk_bytes(&chunk);
-            if chunk.offset < self.start || end > self.end {
+            let end = chunk
+                .offset
+                .checked_add(self.table.chunk_bytes(&chunk))
+                .filter(|&end| chunk.offset >= self.start && end <= self.end);
+            let Some(end) = end else {
                 return Err(corrupt("audio chunk is outside the mdat box"));
-            }
+            };
             if chunk.offset < last {
                 return Err(Error::Unsupported(
                     "audio chunks are not in file order".into(),
@@ -202,11 +236,21 @@ impl Job {
         let mut shift = 0i64;
         for _ in 0..8 {
             for (i, offsets) in &self.offsets {
-                let moved: Vec<u64> = offsets.iter().map(|&o| (o as i64 + shift) as u64).collect();
+                let moved = offsets
+                    .iter()
+                    .map(|&o| {
+                        o.checked_add_signed(shift)
+                            .ok_or_else(|| corrupt("chunk offset overflows"))
+                    })
+                    .collect::<Result<Vec<u64>>>()?;
                 tables::set_offsets(tables::stbl_mut(&mut self.moov.kids[*i])?, &moved);
             }
-            let first = ftyp + self.moov.len() + PAD + mdat_header;
-            let next = first as i64 - self.start as i64;
+            let first = [ftyp, self.moov.len(), PAD, mdat_header]
+                .iter()
+                .try_fold(0u64, |sum, &part| sum.checked_add(part))
+                .ok_or_else(|| corrupt("the box layout overflows"))?;
+            let next = i64::try_from(i128::from(first) - i128::from(self.start))
+                .map_err(|_| corrupt("the box layout overflows"))?;
             if next == shift {
                 return Ok(());
             }
@@ -254,19 +298,25 @@ impl Job {
     ) -> Result<()> {
         let aes = Aes128::new(&(*key).into());
         let mut checker = Checker {
-            strict: self.strict,
+            lc: self.lc.as_ref(),
             seen: 0,
-            ends: 0,
+            odd: 0,
         };
         let total = self.end - self.start;
         let mut buf = Vec::new();
         let mut pos = self.start;
-        let mut reported = 0;
+        let mut reported = pos;
+        let mut done = 0;
         for chunk in self.table.chunks() {
             if cancel.load(Ordering::Relaxed) {
                 return Err(Error::Cancelled);
             }
-            copy(r, w, chunk.offset - pos, &mut buf, cancel)?;
+            let gap = chunk
+                .offset
+                .checked_sub(pos)
+                .ok_or_else(|| corrupt("audio chunks overlap"))?;
+            copy(r, w, gap, &mut buf, cancel)?;
+            pos = chunk.offset;
             for &size in &self.table.sizes[chunk.first..chunk.first + chunk.count] {
                 buf.resize(size as usize, 0);
                 r.read_exact(&mut buf)?;
@@ -275,12 +325,19 @@ impl Job {
                     checker.check(&buf)?;
                 }
                 w.write_all(&buf)?;
+                pos += u64::from(size);
+                done += 1;
+                if pos - reported >= PROGRESS_STEP {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Error::Cancelled);
+                    }
+                    reported = pos;
+                    progress(pos - self.start, total);
+                }
             }
-            pos = chunk.offset + self.table.chunk_bytes(&chunk);
-            if pos - self.start - reported >= PROGRESS_STEP {
-                reported = pos - self.start;
-                progress(reported, total);
-            }
+        }
+        if done != self.table.sizes.len() {
+            return Err(corrupt("not every audio sample was decrypted"));
         }
         copy(r, w, self.end - pos, &mut buf, cancel)?;
         progress(total, total);
@@ -352,7 +409,7 @@ mod tests {
             offsets: vec![(0, vec![offset])],
             start: 100,
             end: u64::MAX,
-            strict: false,
+            lc: None,
         }
     }
 
