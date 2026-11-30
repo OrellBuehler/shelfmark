@@ -23,6 +23,7 @@ use shelfmark_model::{
 };
 
 pub use error::{Error, Result};
+pub use fsops::decode_image;
 
 use fsops::Ctx;
 use record::Record;

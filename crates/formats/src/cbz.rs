@@ -1,5 +1,4 @@
 use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use shelfmark_model::Metadata;
@@ -7,7 +6,7 @@ use zip::ZipArchive;
 
 use crate::error::Result;
 use crate::lang;
-use crate::util::{self, clean, normalize_date, push_unique};
+use crate::util::{self, IMAGE_LIMIT, XML_LIMIT, clean, normalize_date, push_unique};
 use crate::xml;
 
 fn image_names(zip: &ZipArchive<File>) -> Vec<String> {
@@ -25,13 +24,6 @@ fn image_names(zip: &ZipArchive<File>) -> Vec<String> {
     names
 }
 
-fn read(zip: &mut ZipArchive<File>, name: &str) -> Option<Vec<u8>> {
-    let mut f = zip.by_name(name).ok()?;
-    let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
-    Some(buf)
-}
-
 fn comic_info(zip: &mut ZipArchive<File>) -> Option<xml::Document> {
     let name = zip
         .file_names().flatten()
@@ -41,7 +33,7 @@ fn comic_info(zip: &mut ZipArchive<File>) -> Option<xml::Document> {
                 .is_some_and(|b| b.eq_ignore_ascii_case("ComicInfo.xml"))
         })?
         .to_string();
-    xml::parse(&read(zip, &name)?)
+    xml::parse(&util::read_entry(zip, &name, XML_LIMIT)?)
 }
 
 fn split_list(s: &str) -> Vec<String> {
@@ -116,6 +108,6 @@ pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
         }
     }
     Ok(pick
-        .and_then(|n| read(&mut zip, &n))
+        .and_then(|n| util::read_entry(&mut zip, &n, IMAGE_LIMIT))
         .filter(|d| util::sniff_image(d).is_some()))
 }

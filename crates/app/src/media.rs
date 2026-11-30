@@ -10,6 +10,7 @@ use crate::library::format_path;
 use crate::state::AppState;
 
 const COVER_TYPE: &str = "image/jpeg";
+const MAX_COVER_BYTES: u64 = 64 << 20;
 
 fn clamp(width: Option<u32>) -> u32 {
     width.unwrap_or(400).clamp(32, 2000)
@@ -17,6 +18,9 @@ fn clamp(width: Option<u32>) -> u32 {
 
 fn thumbnail(cache_dir: &Path, cover: &Path, width: u32) -> Option<Vec<u8>> {
     let meta = std::fs::metadata(cover).ok()?;
+    if meta.len() > MAX_COVER_BYTES {
+        return None;
+    }
     let mtime = meta
         .modified()
         .ok()
@@ -39,11 +43,16 @@ fn thumbnail(cache_dir: &Path, cover: &Path, width: u32) -> Option<Vec<u8>> {
 }
 
 fn resize(original: &[u8], width: u32) -> Option<Vec<u8>> {
-    let img = image::load_from_memory(original).ok()?;
+    let img = shelfmark_library::decode_image(original).ok()?;
     if img.width() <= width {
         return None;
     }
     let height = (img.height() as u64 * width as u64 / img.width() as u64).max(1) as u32;
+    let img = if img.width() > width * 2 {
+        img.thumbnail(width * 2, height * 2)
+    } else {
+        img
+    };
     let thumb = img
         .resize_exact(width, height, image::imageops::FilterType::Triangle)
         .to_rgb8();

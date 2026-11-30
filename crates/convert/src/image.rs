@@ -10,6 +10,8 @@ const MAX_SIDE: u32 = 4000;
 const MAX_PIXELS: u64 = 12_000_000;
 const MAX_BYTES: usize = 10 * 1024 * 1024;
 const MAX_DECODE_PIXELS: u64 = 120_000_000;
+const MAX_DECODE_SIDE: u32 = 16384;
+const MAX_DECODE_ALLOC: u64 = 256 << 20;
 const FIT_SIDE: u32 = 3000;
 const THUMB_SIZE: (u32, u32) = (180, 240);
 const THUMB_MAX_BYTES: usize = 16 * 1024;
@@ -95,9 +97,14 @@ fn decode(data: &[u8]) -> Option<DynamicImage> {
     if w as u64 * h as u64 > MAX_DECODE_PIXELS {
         return None;
     }
-    let reader = ImageReader::new(Cursor::new(data))
+    let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
     let orientation = decoder.orientation().ok();
     let mut img = DynamicImage::from_decoder(decoder).ok()?;
@@ -149,8 +156,12 @@ fn encode_png(img: &DynamicImage) -> Option<Vec<u8>> {
 }
 
 fn fit(img: DynamicImage, max_side: u32) -> DynamicImage {
-    if img.width().max(img.height()) <= max_side {
+    let side = img.width().max(img.height());
+    if side <= max_side {
         img
+    } else if side > max_side * 2 {
+        img.thumbnail(max_side * 2, max_side * 2)
+            .resize(max_side, max_side, FilterType::Lanczos3)
     } else {
         img.resize(max_side, max_side, FilterType::Lanczos3)
     }
@@ -208,17 +219,22 @@ pub fn process_cover(data: &[u8]) -> Option<Vec<u8>> {
             return Some(data.to_vec());
         }
     }
-    let img = fit(flatten(decode(data)?), FIT_SIDE);
+    let img = flatten(fit(decode(data)?, FIT_SIDE));
     encode_jpeg(&img, QUALITY)
 }
 
 pub fn thumbnail(cover: &[u8]) -> Option<Vec<u8>> {
-    let img = flatten(decode(cover)?);
+    let img = decode(cover)?;
     let img = if img.width() > THUMB_SIZE.0 || img.height() > THUMB_SIZE.1 {
-        img.resize(THUMB_SIZE.0, THUMB_SIZE.1, FilterType::Lanczos3)
+        img.thumbnail(THUMB_SIZE.0 * 2, THUMB_SIZE.1 * 2).resize(
+            THUMB_SIZE.0,
+            THUMB_SIZE.1,
+            FilterType::Lanczos3,
+        )
     } else {
         img
     };
+    let img = flatten(img);
     let mut quality = QUALITY;
     loop {
         let data = encode_jpeg(&img, quality)?;

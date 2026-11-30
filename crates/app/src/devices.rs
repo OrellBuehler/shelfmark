@@ -147,7 +147,10 @@ fn kindle_thumbnail(device: &Device, cover: Option<PathBuf>, meta: &Metadata) {
     if !dir.is_dir() || !uuid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return;
     }
-    let Ok(img) = image::open(&cover) else {
+    let Some(img) = std::fs::read(&cover)
+        .ok()
+        .and_then(|bytes| shelfmark_library::decode_image(&bytes).ok())
+    else {
         return;
     };
     let thumb = img.thumbnail(330, 470).to_rgb8();
