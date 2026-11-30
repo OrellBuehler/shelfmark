@@ -3,19 +3,42 @@ mod routes;
 #[cfg(test)]
 mod tests;
 
+use std::future::Future;
+use std::io;
 use std::path::PathBuf;
+use std::pin::{Pin, pin};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use axum::Router;
+use axum::extract::ConnectInfo;
+use axum::http::Request;
+use hyper::body::Incoming;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
 use shelfmark_app::jobs::JobEvent;
 use shelfmark_app::{Hosted, Service};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
+use tokio::time::Sleep;
+use tower::ServiceExt;
 
-use crate::auth::{Gate, Sessions};
+use crate::auth::{Gate, MIN_PASSWORD, MIN_PROXY_SECRET, ProxySecret, Sessions};
 use crate::routes::Server;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8080";
 const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
+const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+const MAX_CONNECTIONS: usize = 512;
+#[cfg(unix)]
+const FILE_LIMIT: libc::rlim_t = 65536;
 
 struct Config {
     library: PathBuf,
@@ -24,7 +47,15 @@ struct Config {
     bind: String,
     static_dir: PathBuf,
     password: Option<String>,
+    proxy_secret: Option<String>,
+    secure_cookie: bool,
     max_upload: u64,
+}
+
+pub struct Limits {
+    pub header: Duration,
+    pub stall: Duration,
+    pub connections: usize,
 }
 
 fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
@@ -47,17 +78,50 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         ),
         (None, None) => None,
     };
+    let proxy_secret = var("SHELFMARK_PROXY_SECRET");
     let password = match var("SHELFMARK_AUTH").as_deref() {
-        Some("proxy") => None,
-        None | Some("password") => match password.filter(|p| !p.is_empty()) {
-            Some(password) => Some(password),
-            None => {
-                return Err("set SHELFMARK_PASSWORD or SHELFMARK_PASSWORD_FILE, or SHELFMARK_AUTH=proxy behind a proxy that signs users in".into());
+        Some("proxy") => {
+            if password.is_some() {
+                return Err("SHELFMARK_AUTH=proxy turns the password off; unset SHELFMARK_PASSWORD and SHELFMARK_PASSWORD_FILE".into());
             }
-        },
+            if proxy_secret
+                .as_ref()
+                .is_some_and(|s| s.chars().count() < MIN_PROXY_SECRET)
+            {
+                return Err(format!(
+                    "SHELFMARK_PROXY_SECRET must be at least {MIN_PROXY_SECRET} characters long"
+                ));
+            }
+            None
+        }
+        None | Some("password") => {
+            if proxy_secret.is_some() {
+                return Err("SHELFMARK_PROXY_SECRET is only used with SHELFMARK_AUTH=proxy".into());
+            }
+            match password.filter(|p| !p.is_empty()) {
+                Some(password) if password.chars().count() < MIN_PASSWORD => {
+                    return Err(format!(
+                        "the password must be at least {MIN_PASSWORD} characters long"
+                    ));
+                }
+                Some(password) => Some(password),
+                None => {
+                    return Err("set SHELFMARK_PASSWORD or SHELFMARK_PASSWORD_FILE, or SHELFMARK_AUTH=proxy behind a proxy that signs users in".into());
+                }
+            }
+        }
         Some(other) => {
             return Err(format!(
                 "SHELFMARK_AUTH must be proxy or password, not {other}"
+            ));
+        }
+    };
+    let secure_cookie = match var("SHELFMARK_INSECURE_COOKIE").as_deref() {
+        None | Some("0") => true,
+        Some("1") => false,
+        Some(other) => {
+            return Err(format!(
+                "SHELFMARK_INSECURE_COOKIE must be 1 or 0, not {other}"
             ));
         }
     };
@@ -81,8 +145,157 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         static_dir: var("SHELFMARK_STATIC_DIR")
             .map_or_else(|| PathBuf::from("build"), PathBuf::from),
         password,
+        proxy_secret,
+        secure_cookie,
         max_upload: max_upload.saturating_mul(1 << 20),
     })
+}
+
+struct Stalled {
+    stream: TcpStream,
+    limit: Duration,
+    since: Option<Pin<Box<Sleep>>>,
+}
+
+impl Stalled {
+    fn check<T>(&mut self, cx: &mut Context<'_>, poll: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+        if poll.is_ready() {
+            self.since = None;
+            return poll;
+        }
+        let limit = self.limit;
+        let since = self
+            .since
+            .get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        match since.as_mut().poll(cx) {
+            Poll::Ready(()) => Poll::Ready(Err(io::ErrorKind::TimedOut.into())),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl AsyncRead for Stalled {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Stalled {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let poll = Pin::new(&mut this.stream).poll_write(cx, buf);
+        this.check(cx, poll)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let poll = Pin::new(&mut this.stream).poll_write_vectored(cx, bufs);
+        this.check(cx, poll)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let poll = Pin::new(&mut this.stream).poll_flush(cx);
+        this.check(cx, poll)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let poll = Pin::new(&mut this.stream).poll_shutdown(cx);
+        this.check(cx, poll)
+    }
+}
+
+pub async fn serve(
+    listener: TcpListener,
+    app: Router,
+    limits: Limits,
+    stop: impl Future<Output = ()>,
+) {
+    let mut http = hyper::server::conn::http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(limits.header);
+    let graceful = GracefulShutdown::new();
+    let slots = Arc::new(Semaphore::new(limits.connections));
+    let mut stop = pin!(stop);
+    loop {
+        let permit = tokio::select! {
+            permit = slots.clone().acquire_owned() => permit.expect("the semaphore is never closed"),
+            () = &mut stop => break,
+        };
+        let (stream, peer) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(err) => {
+                    eprintln!("shelfmark-server: could not accept a connection: {err}");
+                    tokio::time::sleep(ACCEPT_BACKOFF).await;
+                    continue;
+                }
+            },
+            () = &mut stop => break,
+        };
+        let app = app
+            .clone()
+            .map_request(move |mut request: Request<Incoming>| {
+                request.extensions_mut().insert(ConnectInfo(peer));
+                request
+            });
+        let io = TokioIo::new(Stalled {
+            stream,
+            limit: limits.stall,
+            since: None,
+        });
+        let conn = graceful.watch(http.serve_connection(io, TowerToHyperService::new(app)));
+        tokio::spawn(async move {
+            let _ = conn.await;
+            drop(permit);
+        });
+    }
+    drop(listener);
+    let _ = tokio::time::timeout(SHUTDOWN_GRACE, graceful.shutdown()).await;
+}
+
+#[cfg(unix)]
+fn connection_limit() -> usize {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return MAX_CONNECTIONS / 4;
+    }
+    let wanted = limit.rlim_max.min(FILE_LIMIT);
+    if limit.rlim_cur < wanted {
+        let raised = libc::rlimit {
+            rlim_cur: wanted,
+            ..limit
+        };
+        if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raised) } == 0 {
+            limit = raised;
+        }
+    }
+    (limit.rlim_cur / 4).clamp(16, MAX_CONNECTIONS as libc::rlim_t) as usize
+}
+
+#[cfg(not(unix))]
+fn connection_limit() -> usize {
+    MAX_CONNECTIONS
 }
 
 async fn shutdown() {
@@ -123,9 +336,19 @@ async fn run() -> Result<(), String> {
         Some(password) => Gate::Password(Box::new(Sessions::new(
             &auth::secret(&config.data.join("session.key"))?,
             password,
-        ))),
-        None => Gate::Proxy,
+            config.data.join("session.revoked"),
+            config.secure_cookie,
+        )?)),
+        None => Gate::Proxy(
+            config
+                .proxy_secret
+                .as_deref()
+                .map(ProxySecret::new)
+                .transpose()?
+                .map(Box::new),
+        ),
     };
+    let connections = connection_limit();
     let hosted = Hosted {
         library: config.library.clone(),
         media_roots: config.media_roots.clone(),
@@ -147,10 +370,17 @@ async fn run() -> Result<(), String> {
         config.library.display(),
         listener.local_addr().map_err(|err| err.to_string())?
     );
-    axum::serve(listener, routes::router(server))
-        .with_graceful_shutdown(shutdown())
-        .await
-        .map_err(|err| err.to_string())?;
+    serve(
+        listener,
+        routes::router(server),
+        Limits {
+            header: HEADER_TIMEOUT,
+            stall: STALL_TIMEOUT,
+            connections,
+        },
+        shutdown(),
+    )
+    .await;
     for id in running(&service) {
         let _ = service
             .call("job_cancel", serde_json::json!({ "id": id }))
