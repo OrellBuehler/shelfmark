@@ -30,6 +30,8 @@ pub enum JobEvent {
     Cancelled,
 }
 
+pub(crate) type Job = Box<dyn FnOnce(&Reporter, &AtomicBool) -> JobEvent + Send>;
+
 #[derive(Default)]
 pub struct Jobs {
     next: AtomicU64,

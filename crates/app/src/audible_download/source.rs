@@ -11,7 +11,7 @@ use shelfmark_audible::{
 const PAUSE: Duration = Duration::from_secs(3);
 const CHECK: Duration = Duration::from_millis(100);
 
-fn block_on<T>(
+pub(crate) fn block_on<T>(
     request: impl Future<Output = shelfmark_audible::Result<T>>,
 ) -> shelfmark_audible::Result<T> {
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -4223,15 +4223,8 @@ dependencies = [
 name = "shelfmark"
 version = "1.3.0"
 dependencies = [
- "image",
- "serde",
  "serde_json",
  "shelfmark-app",
- "shelfmark-audible",
- "shelfmark-audio",
- "shelfmark-convert",
- "shelfmark-devices",
- "shelfmark-formats",
  "shelfmark-model",
  "tauri",
  "tauri-build",
@@ -4264,6 +4257,9 @@ dependencies = [
  "shelfmark-aax",
  "shelfmark-audible",
  "shelfmark-audio",
+ "shelfmark-convert",
+ "shelfmark-devices",
+ "shelfmark-formats",
  "shelfmark-library",
  "shelfmark-model",
  "shelfmark-reading",

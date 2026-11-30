@@ -1,0 +1,266 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
+use serde_json::{Map, Value};
+use shelfmark_model::{AudiobookId, BookId};
+
+use crate::jobs::{JobEvent, Reporter};
+use crate::state::AppState;
+use crate::{R, audible, audio, devices, e, library, media};
+
+#[derive(Clone)]
+pub struct Service {
+    state: Arc<AppState>,
+}
+
+struct Args {
+    op: String,
+    map: Map<String, Value>,
+}
+
+impl Args {
+    fn new(op: &str, args: Value) -> R<Self> {
+        let map = match args {
+            Value::Object(map) => map,
+            Value::Null => Map::new(),
+            _ => {
+                return Err(format!(
+                    "invalid args for command `{op}`: expected an object"
+                ));
+            }
+        };
+        Ok(Args {
+            op: op.to_string(),
+            map,
+        })
+    }
+
+    fn get<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
+        let op = &self.op;
+        match self.map.remove(key) {
+            Some(value) => serde_json::from_value(value)
+                .map_err(|err| format!("invalid args `{key}` for command `{op}`: {err}")),
+            None => serde_json::from_value(Value::Null).map_err(|_| {
+                format!("invalid args `{key}` for command `{op}`: command {op} missing required key {key}")
+            }),
+        }
+    }
+}
+
+fn out<T: Serialize>(result: R<T>) -> R<Box<RawValue>> {
+    serde_json::value::to_raw_value(&result?).map_err(e)
+}
+
+fn unknown(op: &str) -> String {
+    format!("Command {op} not found")
+}
+
+impl Service {
+    pub fn new(config_dir: &Path, cache_dir: &Path) -> Self {
+        Service {
+            state: Arc::new(AppState::load(config_dir, cache_dir)),
+        }
+    }
+
+    pub async fn call(&self, op: &str, args: Value) -> Result<Box<RawValue>, String> {
+        let mut a = Args::new(op, args)?;
+        let s = &*self.state;
+        match op {
+            "set_cover_from_url" => {
+                out(library::set_cover_from_url(s, a.get("id")?, a.get("url")?).await)
+            }
+            "identify" => out(library::identify(a.get("query")?).await),
+            "best_metadata" => out(library::best_metadata(s, a.get("id")?).await),
+            _ => {
+                let service = self.clone();
+                let op = op.to_string();
+                tokio::task::spawn_blocking(move || service.dispatch(&op, a))
+                    .await
+                    .map_err(e)?
+            }
+        }
+    }
+
+    fn dispatch(&self, op: &str, mut a: Args) -> R<Box<RawValue>> {
+        let s = &*self.state;
+        match op {
+            "current_library" => out(Ok(library::current_library(s))),
+            "recent_libraries" => out(Ok(library::recent_libraries(s))),
+            "open_library" => out(library::open_library(s, a.get("path")?)),
+            "create_library" => out(library::create_library(s, a.get("path")?)),
+            "list_books" => out(library::list_books(s, a.get("query")?)),
+            "get_book" => out(library::get_book(s, a.get("id")?)),
+            "get_categories" => out(library::get_categories(
+                s,
+                a.get("search")?,
+                a.get("scope")?,
+            )),
+            "completions" => out(library::completions(s, a.get("field")?)),
+            "saved_searches" => out(library::saved_searches(s)),
+            "set_saved_searches" => out(library::set_saved_searches(s, a.get("searches")?)),
+            "update_book" => out(library::update_book(s, a.get("id")?, a.get("patch")?)),
+            "bulk_update" => out(library::bulk_update(s, a.get("ids")?, a.get("patch")?)),
+            "set_cover_from_file" => out(library::set_cover_from_file(
+                s,
+                a.get("id")?,
+                a.get("path")?,
+            )),
+            "remove_cover" => out(library::remove_cover(s, a.get("id")?)),
+            "embed_metadata" => out(library::embed_metadata(s, a.get("ids")?)),
+            "add_books" => out(library::add_books(s, a.get("paths")?)),
+            "add_format" => out(library::add_format(s, a.get("id")?, a.get("path")?)),
+            "remove_format" => out(library::remove_format(s, a.get("id")?, a.get("format")?)),
+            "delete_books" => out(library::delete_books(s, a.get("ids")?)),
+            "detect_devices" => out(Ok(devices::detect_devices(s))),
+            "add_folder_device" => out(devices::add_folder_device(s, a.get("path")?)),
+            "device_books" => out(devices::device_books(s, a.get("deviceId")?)),
+            "send_to_device" => out(devices::send_to_device(
+                s,
+                a.get("deviceId")?,
+                a.get("ids")?,
+            )),
+            "import_from_device" => out(devices::import_from_device(
+                s,
+                a.get("deviceId")?,
+                a.get("paths")?,
+            )),
+            "delete_device_book" => out(devices::delete_device_book(
+                s,
+                a.get("deviceId")?,
+                a.get("path")?,
+            )),
+            "reading_progress" => out(library::reading_progress(s)),
+            "reading_state" => out(library::reading_state(s, a.get("id")?)),
+            "set_reading_state" => out(library::set_reading_state(s, a.get("state")?)),
+            "annotations" => out(library::annotations(s, a.get("id")?)),
+            "save_annotation" => out(library::save_annotation(s, a.get("annotation")?)),
+            "delete_annotation" => out(library::delete_annotation(s, a.get("id")?)),
+            "audio_status" => out(audio::audio_status(s)),
+            "audio_add_root" => out(audio::audio_add_root(
+                s,
+                a.get("path")?,
+                a.get("inLibrary")?,
+            )),
+            "audio_update_root" => out(audio::audio_update_root(s, a.get("id")?, a.get("patch")?)),
+            "audio_remove_root" => out(audio::audio_remove_root(s, a.get("id")?)),
+            "audio_forget_missing" => out(audio::audio_forget_missing(s, a.get("id")?)),
+            "audio_issue_copies" => out(audio::audio_issue_copies(
+                s,
+                a.get("rootId")?,
+                a.get("path")?,
+            )),
+            "audio_issue_pick" => out(audio::audio_issue_pick(s, a.get("rootId")?, a.get("path")?)),
+            "audio_issue_ignore" => out(audio::audio_issue_ignore(
+                s,
+                a.get("rootId")?,
+                a.get("paths")?,
+            )),
+            "audio_issue_delete" => out(audio::audio_issue_delete(
+                s,
+                a.get("rootId")?,
+                a.get("path")?,
+            )),
+            "job_cancel" => {
+                s.jobs.cancel(a.get("id")?);
+                out(Ok(()))
+            }
+            "audiobook" => out(audio::audiobook(s, a.get("id")?)),
+            "audio_link" => out(audio::audio_link(
+                s,
+                a.get("audiobookId")?,
+                a.get("bookId")?,
+            )),
+            "audio_unlink" => out(audio::audio_unlink(
+                s,
+                a.get("audiobookId")?,
+                a.get("bookId")?,
+            )),
+            "audio_reset_link" => out(audio::audio_reset_link(s, a.get("audiobookId")?)),
+            "audio_transfer_plan" => out(audio::audio_transfer_plan(
+                s,
+                a.get("ids")?,
+                a.get("destRootId")?,
+                a.get("destFolder")?,
+            )),
+            "audible_status" => out(audible::audible_status(s)),
+            "audible_connect" => out(audible::audible_connect(s, a.get("path")?)),
+            "audible_disconnect" => out(audible::audible_disconnect(s)),
+            "audible_download_target" => out(audible::audible_download_target(s)),
+            "audible_set_download_target" => {
+                out(audible::audible_set_download_target(s, a.get("rootId")?))
+            }
+            _ => Err(unknown(op)),
+        }
+    }
+
+    pub fn start(
+        &self,
+        op: &str,
+        args: Value,
+        sink: impl Fn(JobEvent) + Send + Sync + 'static,
+    ) -> Result<u64, String> {
+        let mut a = Args::new(op, args)?;
+        let s = &self.state;
+        let work = match op {
+            "audio_scan" => audio::audio_scan(s, a.get("rootIds")?)?,
+            "audio_transfer" => audio::audio_transfer(
+                s,
+                a.get("ids")?,
+                a.get("destRootId")?,
+                a.get("destFolder")?,
+                a.get("mode")?,
+                a.get("verify")?,
+            )?,
+            "audible_sync" => audible::audible_sync(s)?,
+            "audible_download" => audible::audible_download(s, a.get("ids")?)?,
+            _ => return Err(unknown(op)),
+        };
+        let (job, cancel) = s.jobs.start();
+        let state = s.clone();
+        std::thread::spawn(move || {
+            let reporter = Reporter::new(sink);
+            let end = work(&reporter, &cancel);
+            reporter.end(end);
+            state.jobs.finish(job);
+        });
+        Ok(job)
+    }
+
+    pub fn book_cover(&self, id: BookId, width: Option<u32>) -> Option<(Vec<u8>, &'static str)> {
+        media::book_cover(&self.state, id, width)
+    }
+
+    pub fn audiobook_cover(
+        &self,
+        id: AudiobookId,
+        width: Option<u32>,
+    ) -> Option<(Vec<u8>, &'static str)> {
+        media::audiobook_cover(&self.state, id, width)
+    }
+
+    pub fn book_file(&self, id: BookId, format: &str) -> Result<(PathBuf, &'static str), String> {
+        media::book_file(&self.state, id, format)
+    }
+
+    pub fn book_location(&self, id: BookId) -> Result<PathBuf, String> {
+        library::book_location(&self.state, id)
+    }
+
+    pub fn audio_issue_file(&self, root_id: i64, path: &str) -> Result<PathBuf, String> {
+        audio::audio_issue_file(&self.state, root_id, path)
+    }
+
+    pub fn audiobook_files(&self, id: AudiobookId) -> Result<Vec<PathBuf>, String> {
+        audio::audiobook_files(&self.state, id)
+    }
+
+    pub fn cache_dir(&self) -> &Path {
+        &self.state.cache_dir
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -7,16 +7,19 @@ license.workspace = true
 [dependencies]
 shelfmark-model.workspace = true
 shelfmark-library.workspace = true
+shelfmark-formats.workspace = true
+shelfmark-devices.workspace = true
 shelfmark-reading.workspace = true
 shelfmark-audio.workspace = true
 shelfmark-audible.workspace = true
 shelfmark-aax.workspace = true
+shelfmark-convert.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 tempfile = "3"
 lofty = "0.25.5"
 aes = "0.9"

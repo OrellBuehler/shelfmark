@@ -1,0 +1,194 @@
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use shelfmark_formats as formats;
+use shelfmark_model::*;
+
+use crate::library::{AddOutcome, import_file};
+use crate::state::{AppState, OpenLibrary};
+use crate::{R, e};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendOutcome {
+    book_id: BookId,
+    book: Option<DeviceBook>,
+    converted: bool,
+    error: Option<String>,
+}
+
+fn devices(state: &AppState) -> Vec<Device> {
+    let mut devices = shelfmark_devices::detect();
+    for path in state.folder_devices() {
+        if let Ok(device) = shelfmark_devices::folder_device(Path::new(&path))
+            && !devices.iter().any(|d| d.id == device.id)
+        {
+            devices.push(device);
+        }
+    }
+    devices
+}
+
+fn device(state: &AppState, id: &str) -> R<Device> {
+    devices(state)
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| "Device is no longer connected".to_string())
+}
+
+pub fn detect_devices(state: &AppState) -> Vec<Device> {
+    devices(state)
+}
+
+pub fn add_folder_device(state: &AppState, path: String) -> R<Device> {
+    let device = shelfmark_devices::folder_device(Path::new(&path)).map_err(e)?;
+    state.add_folder_device(&path);
+    Ok(device)
+}
+
+pub fn device_books(state: &AppState, device_id: String) -> R<Vec<DeviceBook>> {
+    let device = device(state, &device_id)?;
+    shelfmark_devices::list_books(&device, &|p| formats::read_metadata(p).ok()).map_err(e)
+}
+
+pub fn import_from_device(
+    state: &AppState,
+    device_id: String,
+    paths: Vec<String>,
+) -> R<Vec<AddOutcome>> {
+    let device = device(state, &device_id)?;
+    let open = state.current()?;
+    let root = Path::new(&device.root);
+    Ok(paths
+        .iter()
+        .map(|path| {
+            let file = Path::new(path);
+            if file.starts_with(root) && file.is_file() {
+                import_file(&open, file)
+            } else {
+                AddOutcome {
+                    path: path.clone(),
+                    book_id: None,
+                    error: Some("File is not on this device".to_string()),
+                }
+            }
+        })
+        .collect())
+}
+
+fn convert_for_device(
+    state: &AppState,
+    open: &OpenLibrary,
+    device: &Device,
+    book: &Book,
+) -> R<String> {
+    let lib = &open.library;
+    let id = book.summary.id;
+    let has = |f: &str| {
+        book.summary
+            .formats
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case(f))
+    };
+    let source = ["EPUB", "KEPUB"].into_iter().find(|f| has(f));
+    let target = device
+        .supported_formats
+        .iter()
+        .find(|t| source.is_some_and(|s| shelfmark_convert::can_convert(s, t)));
+    let (Some(source), Some(target)) = (source, target) else {
+        return Err(format!(
+            "No format this device can read (has {})",
+            book.summary.formats.join(", ")
+        ));
+    };
+    let src = lib.format_path(id, source).map_err(e)?;
+    let meta = lib.metadata(id).map_err(e)?;
+    let cover = lib
+        .cover_path(id)
+        .ok()
+        .flatten()
+        .and_then(|p| std::fs::read(p).ok());
+    let dir = state.cache_dir.join("convert");
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let out = dir.join(format!("{id}.{}", target.to_lowercase()));
+    shelfmark_convert::epub_to_azw3(&src, &out, &meta, cover.as_deref())
+        .map_err(|err| format!("Could not convert {source} to {target}: {err}"))?;
+    let added = lib.add_format(id, &out).map_err(e);
+    let _ = std::fs::remove_file(&out);
+    added?;
+    Ok(target.clone())
+}
+
+fn kindle_thumbnail(device: &Device, cover: Option<PathBuf>, meta: &Metadata) {
+    let (Some(cover), Some(uuid)) = (cover, meta.uuid.as_deref()) else {
+        return;
+    };
+    let dir = Path::new(&device.root).join("system").join("thumbnails");
+    if !dir.is_dir() || !uuid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return;
+    }
+    let Ok(img) = image::open(&cover) else {
+        return;
+    };
+    let thumb = img.thumbnail(330, 470).to_rgb8();
+    let _ = thumb.save_with_format(
+        dir.join(format!("thumbnail_{uuid}_EBOK_portrait.jpg")),
+        image::ImageFormat::Jpeg,
+    );
+}
+
+pub fn send_to_device(
+    state: &AppState,
+    device_id: String,
+    ids: Vec<BookId>,
+) -> R<Vec<SendOutcome>> {
+    let device = device(state, &device_id)?;
+    let open = state.current()?;
+    let lib = &open.library;
+    Ok(ids
+        .into_iter()
+        .map(|id| {
+            let mut converted = false;
+            let result = (|| {
+                let book = lib.get_book(id).map_err(e)?;
+                let direct = device
+                    .supported_formats
+                    .iter()
+                    .find(|f| {
+                        book.summary
+                            .formats
+                            .iter()
+                            .any(|b| b.eq_ignore_ascii_case(f))
+                    })
+                    .cloned();
+                let format = match direct {
+                    Some(format) => format,
+                    None => {
+                        let format = convert_for_device(state, &open, &device, &book)?;
+                        converted = true;
+                        format
+                    }
+                };
+                let path = lib.format_path(id, &format).map_err(e)?;
+                let meta = lib.metadata(id).map_err(e)?;
+                let sent =
+                    shelfmark_devices::send_book(&device, &path, &meta, &format).map_err(e)?;
+                if converted && device.kind == DeviceKind::Kindle {
+                    kindle_thumbnail(&device, lib.cover_path(id).ok().flatten(), &meta);
+                }
+                Ok(sent)
+            })();
+            SendOutcome {
+                book_id: id,
+                book: result.as_ref().ok().cloned(),
+                converted,
+                error: result.err(),
+            }
+        })
+        .collect())
+}
+
+pub fn delete_device_book(state: &AppState, device_id: String, path: String) -> R<()> {
+    let device = device(state, &device_id)?;
+    shelfmark_devices::delete_book(&device, Path::new(&path)).map_err(e)
+}

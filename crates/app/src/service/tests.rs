@@ -1,0 +1,365 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::{Args, Service, unknown};
+use crate::audible_download::NO_FOLDER;
+
+const DESKTOP: &[&str] = &[
+    "show_in_folder",
+    "open_externally",
+    "audio_issue_reveal",
+    "audio_show_in_folder",
+    "audio_open",
+    "is_portable",
+    "restart",
+];
+
+fn service() -> (TempDir, Service) {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Service::new(&dir.path().join("config"), &dir.path().join("cache"));
+    (dir, service)
+}
+
+fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(service.call(op, args))
+        .map(|raw| serde_json::from_str(raw.get()).unwrap())
+}
+
+fn with_library() -> (TempDir, Service) {
+    let (dir, service) = service();
+    call(
+        &service,
+        "create_library",
+        json!({"path": dir.path().join("library")}),
+    )
+    .unwrap();
+    (dir, service)
+}
+
+fn source(path: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::read_to_string(root.join(path)).unwrap()
+}
+
+fn invoked(source: &str) -> BTreeSet<String> {
+    let mut ops = BTreeSet::new();
+    for name in ["invoke", "runJob"] {
+        for (at, _) in source.match_indices(name) {
+            if source[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let mut rest = &source[at + name.len()..];
+            if rest.starts_with('<') {
+                let mut depth = 0;
+                let end = rest
+                    .char_indices()
+                    .find(|&(_, c)| {
+                        depth += match c {
+                            '<' => 1,
+                            '>' => -1,
+                            _ => 0,
+                        };
+                        depth == 0
+                    })
+                    .unwrap()
+                    .0;
+                rest = &rest[end + 1..];
+            }
+            let Some(rest) = rest.strip_prefix('(') else {
+                continue;
+            };
+            if let Some(rest) = rest.trim_start().strip_prefix('"') {
+                ops.insert(rest[..rest.find('"').unwrap()].to_string());
+            }
+        }
+    }
+    ops
+}
+
+fn quoted(list: &str) -> BTreeSet<String> {
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+fn between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
+    let from = source.find(start).unwrap() + start.len();
+    &source[from..from + source[from..].find(end).unwrap()]
+}
+
+fn handled(service: &Service, op: &str) -> bool {
+    let unknown = unknown(op);
+    call(service, op, json!({})).err() != Some(unknown.clone())
+        || service.start(op, json!({}), |_| {}).err() != Some(unknown)
+}
+
+#[test]
+fn every_op_the_frontend_uses_is_served_by_the_service_or_the_desktop_shell() {
+    let (_dir, service) = service();
+    let api = source("src/lib/api.ts");
+    let api_ops = invoked(&api);
+    let updater_ops = invoked(&source("src/lib/updater.svelte.ts"));
+    let desktop_in_api = quoted(between(&api, "const desktopOnly = new Set([", "]"));
+    let registered: BTreeSet<String> =
+        between(&source("src-tauri/src/lib.rs"), "generate_handler![", "]")
+            .split(',')
+            .map(|c| c.trim().trim_start_matches("commands::").to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+
+    assert!(api_ops.len() > 60, "found only {api_ops:?}");
+    for op in &api_ops {
+        let desktop = DESKTOP.contains(&op.as_str());
+        assert_eq!(
+            desktop,
+            desktop_in_api.contains(op),
+            "{op} is routed wrongly in api.ts"
+        );
+        assert_eq!(
+            !desktop,
+            handled(&service, op),
+            "{op} is not handled exactly once"
+        );
+    }
+    for op in &updater_ops {
+        assert!(DESKTOP.contains(&op.as_str()), "{op} is invoked directly");
+    }
+    assert!(desktop_in_api.is_subset(&api_ops));
+    let mut shell: BTreeSet<String> = DESKTOP.iter().map(|op| op.to_string()).collect();
+    shell.extend(["rpc".to_string(), "rpc_job".to_string()]);
+    assert_eq!(registered, shell);
+}
+
+#[test]
+fn args_decode_the_way_tauri_decodes_command_args() {
+    let mut a = Args::new(
+        "op",
+        json!({"id": 3, "name": null, "word": "x", "bad": "x"}),
+    )
+    .unwrap();
+    assert_eq!(a.get::<i64>("id"), Ok(3));
+    assert_eq!(a.get::<Option<String>>("name"), Ok(None));
+    assert_eq!(a.get::<Option<String>>("absent"), Ok(None));
+    assert_eq!(a.get::<Option<String>>("word"), Ok(Some("x".to_string())));
+    assert_eq!(
+        a.get::<String>("missing"),
+        Err(
+            "invalid args `missing` for command `op`: command op missing required key missing"
+                .to_string()
+        )
+    );
+    assert!(
+        a.get::<i64>("bad")
+            .unwrap_err()
+            .starts_with("invalid args `bad` for command `op`: invalid type")
+    );
+    assert!(Args::new("op", json!([1])).is_err());
+    assert!(
+        Args::new("op", Value::Null)
+            .unwrap()
+            .get::<Option<i64>>("id")
+            == Ok(None)
+    );
+}
+
+#[test]
+fn call_decodes_args_and_serialises_results() {
+    let (dir, service) = service();
+    assert_eq!(
+        call(&service, "current_library", json!({})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "audio_status", json!({})),
+        Err("No library is open".to_string())
+    );
+    assert_eq!(
+        call(&service, "get_book", json!({})),
+        Err(
+            "invalid args `id` for command `get_book`: command get_book missing required key id"
+                .to_string()
+        )
+    );
+    assert!(
+        call(&service, "get_book", json!({"id": "seven"}))
+            .unwrap_err()
+            .starts_with("invalid args `id`")
+    );
+    assert_eq!(
+        call(&service, "identify", json!({})).unwrap_err(),
+        "invalid args `query` for command `identify`: command identify missing required key query"
+    );
+    assert_eq!(
+        call(&service, "nope", json!({})),
+        Err("Command nope not found".to_string())
+    );
+    assert_eq!(
+        call(&service, "audio_scan", json!({})),
+        Err("Command audio_scan not found".to_string())
+    );
+
+    let library = dir.path().join("library");
+    let info = call(&service, "create_library", json!({"path": library})).unwrap();
+    assert_eq!(info["bookCount"], json!(0));
+    assert_eq!(
+        call(&service, "current_library", Value::Null).unwrap(),
+        info
+    );
+    let missing = call(&service, "get_categories", json!({})).unwrap();
+    assert_eq!(
+        call(
+            &service,
+            "get_categories",
+            json!({"search": null, "scope": null})
+        )
+        .unwrap(),
+        missing
+    );
+    assert_eq!(
+        call(
+            &service,
+            "set_saved_searches",
+            json!({"searches": [{"name": "a", "query": "b"}]})
+        ),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "saved_searches", json!({})),
+        Ok(json!([{"name": "a", "query": "b"}]))
+    );
+    assert_eq!(call(&service, "reading_progress", json!({})), Ok(json!({})));
+    assert_eq!(
+        call(&service, "job_cancel", json!({"id": 99})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "audio_add_root", json!({"inLibrary": false})),
+        Err("No folder was chosen".to_string())
+    );
+}
+
+fn scan_root(service: &Service, dir: &TempDir) -> Value {
+    let books = dir.path().join("audiobooks");
+    std::fs::create_dir_all(&books).unwrap();
+    let root = call(
+        service,
+        "audio_add_root",
+        json!({"path": books, "inLibrary": false}),
+    )
+    .unwrap();
+    root["id"].clone()
+}
+
+fn events(rx: &mpsc::Receiver<Value>) -> Vec<Value> {
+    let mut events = Vec::new();
+    loop {
+        let event = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let end = event["event"] != "progress";
+        events.push(event);
+        if end {
+            return events;
+        }
+    }
+}
+
+#[test]
+fn a_job_reports_its_progress_and_then_its_result() {
+    let (dir, service) = with_library();
+    scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    service
+        .start("audio_scan", json!({}), move |event| {
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+        })
+        .unwrap();
+    assert_eq!(
+        events(&rx),
+        vec![
+            json!({"event": "progress", "phase": "walking", "done": 0, "total": 0, "current": null}),
+            json!({"event": "progress", "phase": "done", "done": 0, "total": 0, "current": null}),
+            json!({"event": "done", "result": {
+                "audiobooks": 0, "added": 0, "updated": 0, "unchanged": 0,
+                "missing": 0, "issues": 0, "complete": true
+            }}),
+        ]
+    );
+}
+
+#[test]
+fn job_cancel_stops_a_running_job() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start("audio_scan", json!({"rootIds": [root]}), move |event| {
+            let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+            if progress {
+                let _ = wait.lock().unwrap().recv();
+            }
+        })
+        .unwrap();
+    let first = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(first["phase"], "walking");
+    assert_eq!(
+        call(&service, "job_cancel", json!({"id": id})),
+        Ok(Value::Null)
+    );
+    drop(go);
+    assert_eq!(events(&rx), vec![json!({"event": "cancelled"})]);
+}
+
+#[test]
+fn jobs_that_cannot_start_are_refused_before_they_run() {
+    let (_dir, service) = service();
+    let never = |_| panic!("no events for a refused job");
+    assert_eq!(
+        service.start("audio_scan", json!({}), never),
+        Err("No library is open".to_string())
+    );
+    assert_eq!(
+        service.start("nope", json!({}), never),
+        Err("Command nope not found".to_string())
+    );
+    assert_eq!(
+        service.start("job_cancel", json!({"id": 1}), never),
+        Err("Command job_cancel not found".to_string())
+    );
+
+    let (_dir, service) = with_library();
+    assert_eq!(
+        service.start("audible_sync", json!({}), never),
+        Err("Audible is not connected".to_string())
+    );
+    assert_eq!(
+        service.start("audible_download", json!({"ids": [1]}), never),
+        Err(NO_FOLDER.to_string())
+    );
+    assert_eq!(
+        service.start(
+            "audio_transfer",
+            json!({"ids": [1], "mode": "copy", "verify": "quick"}),
+            never
+        ),
+        Err("No destination was chosen".to_string())
+    );
+}

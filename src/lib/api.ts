@@ -2,8 +2,13 @@ import { Channel, convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+const desktopOnly = new Set(["show_in_folder", "open_externally", "audio_issue_reveal", "audio_show_in_folder", "audio_open"]);
+
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-	if (inTauri) return tauriInvoke<T>(cmd, args);
+	if (inTauri) {
+		if (desktopOnly.has(cmd)) return tauriInvoke<T>(cmd, args);
+		return tauriInvoke<T>("rpc", { op: cmd, args: args ?? {} });
+	}
 	const { mockInvoke } = await import("./mock");
 	return (await mockInvoke(cmd, args)) as T;
 }
@@ -474,12 +479,13 @@ export function runJob<R = ScanSummary>(cmd: string, args: Record<string, unknow
 			if (e.event === "progress") onProgress(e);
 			else resolve(e);
 		};
-		let channel: Channel<JobEvent<R>> | ((e: JobEvent<R>) => void) = onEvent;
+		let start: Promise<number>;
 		if (inTauri) {
-			channel = new Channel<JobEvent<R>>();
+			const channel = new Channel<JobEvent<R>>();
 			channel.onmessage = onEvent;
-		}
-		invoke<number>(cmd, { ...args, onEvent: channel }).then((started) => {
+			start = tauriInvoke<number>("rpc_job", { op: cmd, args, onEvent: channel });
+		} else start = invoke<number>(cmd, { ...args, onEvent });
+		start.then((started) => {
 			id = started;
 			if (cancelled) void invoke("job_cancel", { id });
 		}, reject);

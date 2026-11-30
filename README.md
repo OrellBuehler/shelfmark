@@ -111,8 +111,8 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/audio` | Audiobook index, folder scanning and transfers |
 | `crates/aax` | Turns Audible downloads into M4B files |
 | `crates/audible` | Audible library sync and downloads |
-| `crates/app` | Application state, background jobs and Audible download runs |
-| `src-tauri` | Desktop shell and commands |
+| `crates/app` | Every command the interface calls, application state, background jobs and Audible download runs |
+| `src-tauri` | Desktop shell: forwards commands to `crates/app` and opens files and folders |
 | `src` | Svelte interface |
 | `docs` | Website |
 
