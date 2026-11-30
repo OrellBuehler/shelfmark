@@ -1,11 +1,9 @@
 mod audible_commands;
-mod audible_download;
 mod audio_commands;
 mod commands;
-mod jobs;
 mod protocols;
-mod state;
 
+use shelfmark_app::state::AppState;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -17,7 +15,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("cover", protocols::cover)
         .register_asynchronous_uri_scheme_protocol("bookfile", protocols::bookfile)
         .setup(|app| {
-            let state = state::AppState::load(app.handle())?;
+            let state = AppState::load(&app.path().app_config_dir()?, &app.path().app_cache_dir()?);
             app.manage(state);
             Ok(())
         })

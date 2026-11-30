@@ -4223,27 +4223,21 @@ dependencies = [
 name = "shelfmark"
 version = "1.3.0"
 dependencies = [
- "aes",
- "cbc",
  "image",
- "lofty",
  "serde",
  "serde_json",
- "shelfmark-aax",
+ "shelfmark-app",
  "shelfmark-audible",
  "shelfmark-audio",
  "shelfmark-convert",
  "shelfmark-devices",
  "shelfmark-formats",
- "shelfmark-library",
  "shelfmark-model",
- "shelfmark-reading",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-updater",
- "tempfile",
 ]
 
 [[package]]
@@ -4255,6 +4249,26 @@ dependencies = [
  "lofty",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shelfmark-app"
+version = "1.3.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "image",
+ "lofty",
+ "serde",
+ "serde_json",
+ "shelfmark-aax",
+ "shelfmark-audible",
+ "shelfmark-audio",
+ "shelfmark-library",
+ "shelfmark-model",
+ "shelfmark-reading",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

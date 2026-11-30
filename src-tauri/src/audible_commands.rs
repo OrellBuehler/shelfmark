@@ -5,15 +5,14 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde::Serialize;
+use shelfmark_app::audible_download::{self as download, Busy, Live, NO_FOLDER};
+use shelfmark_app::jobs::{JobEvent, Reporter};
+use shelfmark_app::state::{AppState, OpenLibrary};
 use shelfmark_audible::{Account, default_libation_path, fetch_cover, fetch_library, load_libation};
 use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
-
-use crate::audible_download::{self as download, Busy, Live, NO_FOLDER};
-use crate::jobs::{JobEvent, Reporter};
-use crate::state::{AppState, OpenLibrary};
 
 type R<T> = Result<T, String>;
 
@@ -172,7 +171,9 @@ pub fn audible_sync(
     let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
     let (job, cancel) = state.jobs.start();
     std::thread::spawn(move || {
-        let reporter = Reporter::new(on_event);
+        let reporter = Reporter::new(move |event| {
+            let _ = on_event.send(event);
+        });
         let mut summary = SyncSummary::default();
         let mut cancelled = false;
         for account in &accounts {
@@ -303,7 +304,9 @@ pub fn audible_download(
     let (job, cancel) = state.jobs.start();
     std::thread::spawn(move || {
         let _busy = busy;
-        let reporter = Reporter::new(on_event);
+        let reporter = Reporter::new(move |event| {
+            let _ = on_event.send(event);
+        });
         let state = app.state::<AppState>();
         let summary = download::run_batch(
             &open.audio,

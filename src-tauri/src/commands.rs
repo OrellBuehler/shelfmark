@@ -2,12 +2,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use shelfmark_app::state::{AppState, LibraryInfo, OpenLibrary, info};
 use shelfmark_formats as formats;
 use shelfmark_model::*;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
-
-use crate::state::{AppState, LibraryInfo, OpenLibrary, info};
 
 type R<T> = Result<T, String>;
 

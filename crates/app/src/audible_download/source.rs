@@ -7,10 +7,20 @@ use shelfmark_audible::{
     Account, Error, License, Product, Quality, cancellable, download, fetch_cover, fetch_product,
     request_license,
 };
-use tauri::async_runtime::block_on;
 
 const PAUSE: Duration = Duration::from_secs(3);
 const CHECK: Duration = Duration::from_millis(100);
+
+fn block_on<T>(
+    request: impl Future<Output = shelfmark_audible::Result<T>>,
+) -> shelfmark_audible::Result<T> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let answer = runtime.block_on(request);
+    runtime.shutdown_background();
+    answer
+}
 
 pub trait Source {
     fn license(&self, asin: &str) -> shelfmark_audible::Result<License>;

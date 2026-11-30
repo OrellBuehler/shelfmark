@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
-use tauri::{AppHandle, Manager};
 
 pub struct OpenLibrary {
     pub library: Library,
@@ -40,10 +39,9 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn load(app: &AppHandle) -> tauri::Result<Self> {
-        let config_dir = app.path().app_config_dir()?;
-        let cache_dir = app.path().app_cache_dir()?.join("covers");
-        let _ = std::fs::create_dir_all(&config_dir);
+    pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
+        let cache_dir = cache_dir.join("covers");
+        let _ = std::fs::create_dir_all(config_dir);
         let config_path = config_dir.join("config.json");
         let config: Config = std::fs::read(&config_path)
             .ok()
@@ -62,7 +60,7 @@ impl AppState {
         if let Some(last) = last {
             let _ = state.open(Path::new(&last.path), false);
         }
-        Ok(state)
+        state
     }
 
     pub fn audible_file(&self) -> PathBuf {

@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::ipc::Channel;
 
 const MIN_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -63,14 +62,14 @@ impl Jobs {
 }
 
 pub struct Reporter {
-    channel: Channel<JobEvent>,
+    sink: Box<dyn Fn(JobEvent) + Send + Sync>,
     last: Mutex<Option<Instant>>,
 }
 
 impl Reporter {
-    pub fn new(channel: Channel<JobEvent>) -> Self {
+    pub fn new(sink: impl Fn(JobEvent) + Send + Sync + 'static) -> Self {
         Self {
-            channel,
+            sink: Box::new(sink),
             last: Mutex::new(None),
         }
     }
@@ -104,7 +103,7 @@ impl Reporter {
             return;
         }
         *last = Some(now);
-        let _ = self.channel.send(JobEvent::Progress {
+        (self.sink)(JobEvent::Progress {
             phase: phase.to_string(),
             done,
             total,
@@ -115,7 +114,7 @@ impl Reporter {
     }
 
     pub fn end(&self, event: JobEvent) {
-        let _ = self.channel.send(event);
+        (self.sink)(event);
     }
 }
 

@@ -25,7 +25,7 @@ use super::source::{Live, Pace, Source};
 use super::target::{DownloadTarget, NO_FOLDER, chosen_root, set_target, target};
 use crate::jobs::JobEvent;
 
-#[path = "../../../crates/aax/tests/common/mod.rs"]
+#[path = "../../../aax/tests/common/mod.rs"]
 mod aaxc;
 
 const ASIN: &str = "B01GSIZ5AC";

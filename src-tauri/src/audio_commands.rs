@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use shelfmark_app::jobs::{JobEvent, Reporter};
+use shelfmark_app::state::{AppState, OpenLibrary};
 use shelfmark_audio::transfer::{self, Dest, Mode, TransferPlan, Verify};
 use shelfmark_audio::duplicates;
 use shelfmark_audio::{AudioStore, Issue, LoftyReader, NewRoot, RootPatch, ScanSummary, scan};
@@ -9,9 +11,6 @@ use shelfmark_model::*;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-
-use crate::jobs::{JobEvent, Reporter};
-use crate::state::{AppState, OpenLibrary};
 
 type R<T> = Result<T, String>;
 
@@ -219,7 +218,9 @@ pub fn audio_scan(
     };
     let (job, cancel) = state.jobs.start();
     std::thread::spawn(move || {
-        let reporter = Reporter::new(on_event);
+        let reporter = Reporter::new(move |event| {
+            let _ = on_event.send(event);
+        });
         let mut total = ScanSummary {
             complete: true,
             ..Default::default()
@@ -422,7 +423,9 @@ pub fn audio_transfer(
         .map_err(e)?;
     let (job, cancel) = state.jobs.start();
     std::thread::spawn(move || {
-        let reporter = Reporter::new(on_event);
+        let reporter = Reporter::new(move |event| {
+            let _ = on_event.send(event);
+        });
         let result = transfer::run(&open.audio, &plan, mode, verify, &cancel, &|p| {
             reporter.progress("copying", p.done_bytes, p.total_bytes, p.current);
         });
