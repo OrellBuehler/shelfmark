@@ -666,9 +666,9 @@ class LibraryState {
 
 	private async saveAudio(id: number) {
 		try {
-			const files = (await api.audiobook(id)).files.flatMap((f, i) => (f.kind === "audio" ? [i] : []));
-			if (!files.length) return toast.error("This audiobook has no audio files");
-			files.forEach((n, i) => setTimeout(() => saveFile(audiobookFileUrl(id, n)), i * 400));
+			const count = (await api.audiobook(id)).files.filter((f) => f.kind === "audio").length;
+			if (!count) return toast.error("This audiobook has no audio files");
+			for (let n = 0; n < count; n++) setTimeout(() => saveFile(audiobookFileUrl(id, n)), n * 400);
 		} catch (e) {
 			this.fail("Could not download audiobook", e);
 		}
