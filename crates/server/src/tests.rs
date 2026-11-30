@@ -931,6 +931,42 @@ fn the_policy_hashes_every_inline_script() {
 }
 
 #[test]
+fn the_desktop_policy_allows_only_what_the_server_does_plus_its_own_protocols() {
+    const PROTOCOLS: &[&str] = &[
+        "cover:",
+        "http://cover.localhost",
+        "bookfile:",
+        "http://bookfile.localhost",
+        "ipc:",
+        "http://ipc.localhost",
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("src-tauri/tauri.conf.json")).unwrap(),
+    )
+    .unwrap();
+    let desktop = config["app"]["security"]["csp"].as_object().unwrap();
+    let server = csp("");
+    let server: Vec<(&str, Vec<&str>)> = server
+        .split(';')
+        .filter_map(|d| {
+            let mut words = d.split_whitespace();
+            Some((words.next()?, words.collect()))
+        })
+        .collect();
+    assert_eq!(desktop.len(), server.len());
+    for (directive, allowed) in &server {
+        let sources = desktop[*directive].as_str().unwrap();
+        for source in sources.split_whitespace() {
+            assert!(
+                allowed.contains(&source) || PROTOCOLS.contains(&source),
+                "the desktop {directive} allows {source}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
     let dir = tempfile::tempdir().unwrap();
     let password_file = dir.path().join("password");
