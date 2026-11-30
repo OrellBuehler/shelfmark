@@ -36,8 +36,8 @@ fn device(state: &AppState, id: &str) -> R<Device> {
         .ok_or_else(|| "Device is no longer connected".to_string())
 }
 
-fn on_device(root: Option<&Path>, file: &Path) -> bool {
-    root.is_some_and(|root| std::fs::canonicalize(file).is_ok_and(|f| f.starts_with(root)))
+fn on_device(root: &Path, file: &Path) -> bool {
+    std::fs::canonicalize(file).is_ok_and(|f| f.starts_with(root))
 }
 
 pub fn detect_devices(state: &AppState) -> Vec<Device> {
@@ -62,12 +62,13 @@ pub fn import_from_device(
 ) -> R<Vec<AddOutcome>> {
     let device = device(state, &device_id)?;
     let open = state.current()?;
-    let root = std::fs::canonicalize(&device.root).ok();
+    let root = std::fs::canonicalize(&device.root)
+        .map_err(|err| format!("Could not resolve the device folder: {err}"))?;
     Ok(paths
         .iter()
         .map(|path| {
             let file = Path::new(path);
-            if file.is_file() && on_device(root.as_deref(), file) {
+            if file.is_file() && on_device(&root, file) {
                 import_file(&open, file)
             } else {
                 AddOutcome {
@@ -209,7 +210,7 @@ mod tests {
         std::fs::write(root.join("books").join("inside.epub"), b"x").unwrap();
         std::fs::write(dir.path().join("outside.epub"), b"x").unwrap();
         let canonical = std::fs::canonicalize(&root).unwrap();
-        let root_ok = Some(canonical.as_path());
+        let root_ok = canonical.as_path();
 
         assert!(on_device(root_ok, &root.join("books").join("inside.epub")));
         assert!(on_device(
@@ -230,7 +231,6 @@ mod tests {
                 .join("outside.epub")
         ));
         assert!(!on_device(root_ok, &root.join("missing.epub")));
-        assert!(!on_device(None, &root.join("books").join("inside.epub")));
     }
 
     #[cfg(unix)]
@@ -243,6 +243,6 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join("outside.epub"), root.join("link.epub"))
             .unwrap();
         let canonical = std::fs::canonicalize(&root).unwrap();
-        assert!(!on_device(Some(&canonical), &root.join("link.epub")));
+        assert!(!on_device(&canonical, &root.join("link.epub")));
     }
 }
