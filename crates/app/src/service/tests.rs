@@ -299,6 +299,34 @@ fn import_from_device_refuses_paths_that_climb_out_of_the_device() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn adding_a_folder_follows_linked_folders_but_not_link_loops() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("books");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(books.join("a.epub"), b"not a book").unwrap();
+    std::fs::write(other.join("b.epub"), b"not a book").unwrap();
+    std::os::unix::fs::symlink(&books, books.join("loop")).unwrap();
+    std::os::unix::fs::symlink(&other, books.join("linked")).unwrap();
+    let outcomes = call(&service, "add_books", json!({"paths": [books]})).unwrap();
+    let paths: Vec<&str> = outcomes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            books.join("a.epub").to_str().unwrap(),
+            books.join("linked").join("b.epub").to_str().unwrap()
+        ]
+    );
+}
+
 fn scan_root(service: &Service, dir: &TempDir) -> Value {
     let books = dir.path().join("audiobooks");
     std::fs::create_dir_all(&books).unwrap();

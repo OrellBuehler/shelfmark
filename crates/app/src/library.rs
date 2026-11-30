@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -131,13 +131,16 @@ pub fn embed_metadata(state: &AppState, ids: Vec<BookId>) -> R<u32> {
     Ok(written)
 }
 
-fn collect_books(path: &Path, out: &mut Vec<PathBuf>) {
+fn collect_books(path: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<PathBuf>) {
     if path.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(path) {
+        if let Ok(real) = std::fs::canonicalize(path)
+            && seen.insert(real)
+            && let Ok(entries) = std::fs::read_dir(path)
+        {
             let mut entries: Vec<_> = entries.flatten().map(|d| d.path()).collect();
             entries.sort();
             for entry in entries {
-                collect_books(&entry, out);
+                collect_books(&entry, seen, out);
             }
         }
     } else if path
@@ -166,10 +169,11 @@ pub fn import_file(open: &OpenLibrary, file: &Path) -> AddOutcome {
 pub fn add_books(state: &AppState, paths: Vec<String>) -> R<Vec<AddOutcome>> {
     let open = state.current()?;
     let mut files = Vec::new();
+    let mut seen = HashSet::new();
     for path in &paths {
         let path = Path::new(path);
         if path.is_dir() {
-            collect_books(path, &mut files);
+            collect_books(path, &mut seen, &mut files);
         } else {
             files.push(path.to_path_buf());
         }
