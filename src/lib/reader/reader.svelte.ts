@@ -1,5 +1,5 @@
 import { api, bookFileUrl, type Annotation, type BookId } from "#lib/api";
-import { saveFile } from "#lib/links";
+import { openLink, saveFile } from "#lib/links";
 import { platform } from "#lib/platform";
 import type {
 	FoliateBook,
@@ -279,19 +279,10 @@ export class Reader {
 		on("show-annotation", (d: { value: string; range: Range }) => this.#onShowAnnotation(d));
 		view.addEventListener("external-link", (e) => {
 			e.preventDefault();
-			const { href_ } = (e as CustomEvent<{ href_: string }>).detail;
-			void this.#openExternal(href_);
+			void openLink((e as CustomEvent<{ href_: string }>).detail.href_);
 		});
 		view.addEventListener("scroll", () => this.#dismissFloating(), true);
 		view.history.addEventListener("index-change", () => this.#onHistory());
-	}
-
-	async #openExternal(href: string) {
-		try {
-			await platform.openUrl(href);
-		} catch (e) {
-			console.error(e);
-		}
 	}
 
 	#onHistory() {
@@ -340,6 +331,9 @@ export class Reader {
 			if (img.getAttribute("src")?.startsWith("blob:") && !img.srcset.includes("blob:"))
 				img.removeAttribute("srcset");
 		}
+		doc.addEventListener("click", (e) => {
+			if ((e.target as Element | null)?.closest?.("a, area, [*|href]")) e.preventDefault();
+		});
 		doc.addEventListener("keydown", (e) => this.onKey(e));
 		doc.addEventListener("mousemove", () => this.poke());
 		doc.addEventListener("click", (e) => this.#onClick(e, doc));
