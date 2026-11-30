@@ -49,6 +49,15 @@ impl Args {
             }),
         }
     }
+
+    fn done(&self) {
+        debug_assert!(
+            self.map.is_empty(),
+            "unread args for command `{}`: {:?}",
+            self.op,
+            self.map.keys().collect::<Vec<_>>()
+        );
+    }
 }
 
 fn out<T: Serialize>(result: R<T>) -> R<Box<RawValue>> {
@@ -69,7 +78,7 @@ impl Service {
     pub async fn call(&self, op: &str, args: Value) -> Result<Box<RawValue>, String> {
         let mut a = Args::new(op, args)?;
         let s = &*self.state;
-        match op {
+        let result = match op {
             "set_cover_from_url" => {
                 out(library::set_cover_from_url(s, a.get("id")?, a.get("url")?).await)
             }
@@ -78,16 +87,18 @@ impl Service {
             _ => {
                 let service = self.clone();
                 let op = op.to_string();
-                tokio::task::spawn_blocking(move || service.dispatch(&op, a))
+                return tokio::task::spawn_blocking(move || service.dispatch(&op, a))
                     .await
-                    .map_err(e)?
+                    .map_err(e)?;
             }
-        }
+        };
+        a.done();
+        result
     }
 
     fn dispatch(&self, op: &str, mut a: Args) -> R<Box<RawValue>> {
         let s = &*self.state;
-        match op {
+        let result = match op {
             "current_library" => out(Ok(library::current_library(s))),
             "recent_libraries" => out(Ok(library::recent_libraries(s))),
             "open_library" => out(library::open_library(s, a.get("path")?)),
@@ -193,8 +204,10 @@ impl Service {
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
             }
-            _ => Err(unknown(op)),
-        }
+            _ => return Err(unknown(op)),
+        };
+        a.done();
+        result
     }
 
     pub fn start(
@@ -219,6 +232,7 @@ impl Service {
             "audible_download" => audible::audible_download(s, a.get("ids")?)?,
             _ => return Err(unknown(op)),
         };
+        a.done();
         let (job, cancel) = s.jobs.start();
         let state = s.clone();
         std::thread::spawn(move || {

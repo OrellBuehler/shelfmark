@@ -20,6 +20,8 @@ const DESKTOP: &[&str] = &[
     "restart",
 ];
 
+const HOSTED: &[&str] = &["browse_dirs"];
+
 fn service() -> (TempDir, Service) {
     let dir = tempfile::tempdir().unwrap();
     let service = Service::new(&dir.path().join("config"), &dir.path().join("cache"));
@@ -52,40 +54,38 @@ fn source(path: &str) -> String {
     std::fs::read_to_string(root.join(path)).unwrap()
 }
 
-fn invoked(source: &str) -> BTreeSet<String> {
+fn invoked(source: &str, name: &str) -> BTreeSet<String> {
     let mut ops = BTreeSet::new();
-    for name in ["invoke", "runJob"] {
-        for (at, _) in source.match_indices(name) {
-            if source[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-            {
-                continue;
-            }
-            let mut rest = &source[at + name.len()..];
-            if rest.starts_with('<') {
-                let mut depth = 0;
-                let end = rest
-                    .char_indices()
-                    .find(|&(_, c)| {
-                        depth += match c {
-                            '<' => 1,
-                            '>' => -1,
-                            _ => 0,
-                        };
-                        depth == 0
-                    })
-                    .unwrap()
-                    .0;
-                rest = &rest[end + 1..];
-            }
-            let Some(rest) = rest.strip_prefix('(') else {
-                continue;
-            };
-            if let Some(rest) = rest.trim_start().strip_prefix('"') {
-                ops.insert(rest[..rest.find('"').unwrap()].to_string());
-            }
+    for (at, _) in source.match_indices(name) {
+        if source[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let mut rest = &source[at + name.len()..];
+        if rest.starts_with('<') {
+            let mut depth = 0;
+            let end = rest
+                .char_indices()
+                .find(|&(_, c)| {
+                    depth += match c {
+                        '<' => 1,
+                        '>' => -1,
+                        _ => 0,
+                    };
+                    depth == 0
+                })
+                .unwrap()
+                .0;
+            rest = &rest[end + 1..];
+        }
+        let Some(rest) = rest.strip_prefix('(') else {
+            continue;
+        };
+        if let Some(rest) = rest.trim_start().strip_prefix('"') {
+            ops.insert(rest[..rest.find('"').unwrap()].to_string());
         }
     }
     ops
@@ -104,18 +104,21 @@ fn between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
     &source[from..from + source[from..].find(end).unwrap()]
 }
 
-fn handled(service: &Service, op: &str) -> bool {
-    let unknown = unknown(op);
-    call(service, op, json!({})).err() != Some(unknown.clone())
-        || service.start(op, json!({}), |_| {}).err() != Some(unknown)
+fn called(service: &Service, op: &str) -> bool {
+    call(service, op, json!({})).err() != Some(unknown(op))
+}
+
+fn started(service: &Service, op: &str) -> bool {
+    service.start(op, json!({}), |_| {}).err() != Some(unknown(op))
 }
 
 #[test]
 fn every_op_the_frontend_uses_is_served_by_the_service_or_the_desktop_shell() {
     let (_dir, service) = service();
     let api = source("src/lib/api.ts");
-    let api_ops = invoked(&api);
-    let updater_ops = invoked(&source("src/lib/updater.svelte.ts"));
+    let api_ops = invoked(&api, "invoke");
+    let job_ops = invoked(&api, "runJob");
+    let updater_ops = invoked(&source("src/lib/updater.svelte.ts"), "invoke");
     let desktop_in_api = quoted(between(&api, "const desktopOnly = new Set([", "]"));
     let registered: BTreeSet<String> =
         between(&source("src-tauri/src/lib.rs"), "generate_handler![", "]")
@@ -124,19 +127,21 @@ fn every_op_the_frontend_uses_is_served_by_the_service_or_the_desktop_shell() {
             .filter(|c| !c.is_empty())
             .collect();
 
-    assert!(api_ops.len() > 60, "found only {api_ops:?}");
-    for op in &api_ops {
+    assert!(api_ops.len() > 55, "found only {api_ops:?}");
+    for op in api_ops.iter().filter(|op| !HOSTED.contains(&op.as_str())) {
         let desktop = DESKTOP.contains(&op.as_str());
         assert_eq!(
             desktop,
             desktop_in_api.contains(op),
             "{op} is routed wrongly in api.ts"
         );
-        assert_eq!(
-            !desktop,
-            handled(&service, op),
-            "{op} is not handled exactly once"
-        );
+        assert_eq!(!desktop, called(&service, op), "{op} is not served by call");
+        assert!(!started(&service, op), "{op} is also served by start");
+    }
+    assert!(job_ops.len() >= 4, "found only {job_ops:?}");
+    for op in &job_ops {
+        assert!(started(&service, op), "{op} is not served by start");
+        assert!(!called(&service, op), "{op} is also served by call");
     }
     for op in &updater_ops {
         assert!(DESKTOP.contains(&op.as_str()), "{op} is invoked directly");
@@ -176,6 +181,25 @@ fn args_decode_the_way_tauri_decodes_command_args() {
             .unwrap()
             .get::<Option<i64>>("id")
             == Ok(None)
+    );
+}
+
+#[test]
+fn args_an_op_does_not_read_are_flagged_in_debug_builds() {
+    let (_dir, service) = service();
+    let result = call(&service, "current_library", json!({"typo": 1}));
+    if cfg!(debug_assertions) {
+        assert!(
+            result
+                .unwrap_err()
+                .contains("unread args for command `current_library`")
+        );
+    } else {
+        assert_eq!(result, Ok(Value::Null));
+    }
+    assert_eq!(
+        call(&service, "nope", json!({"typo": 1})),
+        Err("Command nope not found".to_string())
     );
 }
 
