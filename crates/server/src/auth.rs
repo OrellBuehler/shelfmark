@@ -98,7 +98,7 @@ pub fn secret(path: &Path) -> Result<Vec<u8>, String> {
 
 fn revoked(path: &Path) -> Result<u64, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text.trim().parse().unwrap_or_else(|_| now())),
+        Ok(text) => Ok(text.trim().parse().unwrap_or_else(|_| now() + 1)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(0),
         Err(err) => Err(format!("{}: {err}", path.display())),
     }
