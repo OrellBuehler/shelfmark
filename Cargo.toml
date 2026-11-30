@@ -28,3 +28,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[profile.server]
+inherits = "release"
+panic = "unwind"
