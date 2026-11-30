@@ -38,27 +38,36 @@
 </script>
 
 {#snippet form()}
-	<form class="grid w-full gap-3" onsubmit={submit}>
-		<div class="grid gap-2">
-			<Label for="login-password">Password</Label>
-			<Input
-				id="login-password"
-				type="password"
-				autocomplete="current-password"
-				bind:ref={input}
-				bind:value={password}
-				aria-invalid={!!error}
-				aria-describedby={message ? "login-error" : undefined}
-			/>
+	{#if session.proxy}
+		<div class="grid w-full gap-3">
+			{#if session.error}
+				<p class="text-[13px] text-destructive" role="alert">{session.error}</p>
+			{/if}
+			<Button onclick={() => location.reload()}>Reload</Button>
 		</div>
-		{#if message}
-			<p id="login-error" class="text-[13px] text-destructive" role="alert">{message}</p>
-		{/if}
-		<Button type="submit" disabled={busy || !password}>
-			{#if busy}<LoaderCircle class="animate-spin" />{/if}
-			Sign in
-		</Button>
-	</form>
+	{:else}
+		<form class="grid w-full gap-3" onsubmit={submit}>
+			<div class="grid gap-2">
+				<Label for="login-password">Password</Label>
+				<Input
+					id="login-password"
+					type="password"
+					autocomplete="current-password"
+					bind:ref={input}
+					bind:value={password}
+					aria-invalid={!!error}
+					aria-describedby={message ? "login-error" : undefined}
+				/>
+			</div>
+			{#if message}
+				<p id="login-error" class="text-[13px] text-destructive" role="alert">{message}</p>
+			{/if}
+			<Button type="submit" disabled={busy || !password}>
+				{#if busy}<LoaderCircle class="animate-spin" />{/if}
+				Sign in
+			</Button>
+		</form>
+	{/if}
 {/snippet}
 
 {#if session.started}
@@ -66,7 +75,9 @@
 		<Dialog.Content class="sm:max-w-sm" showCloseButton={false} escapeKeydownBehavior="ignore" interactOutsideBehavior="ignore">
 			<Dialog.Header>
 				<Dialog.Title>Sign in again</Dialog.Title>
-				<Dialog.Description>Your session has ended. Sign in to carry on where you left off.</Dialog.Description>
+				<Dialog.Description>
+					{session.proxy ? "Your session has ended." : "Your session has ended. Sign in to carry on where you left off."}
+				</Dialog.Description>
 			</Dialog.Header>
 			{@render form()}
 		</Dialog.Content>

@@ -55,7 +55,9 @@ const caps: Caps = {
 	updater: local,
 	switchLibrary: local,
 	nativePickers: local,
-	signIn: !local
+	get signIn() {
+		return !local && !session.proxy;
+	}
 };
 
 export const platform = {

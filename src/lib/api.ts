@@ -1,4 +1,5 @@
 import { platform, type FileRef } from "./platform";
+import { session } from "./platform/session.svelte";
 
 const desktopOnly = new Set(["show_in_folder", "open_externally", "audio_issue_reveal", "audio_show_in_folder", "audio_open"]);
 
@@ -613,7 +614,8 @@ export function entryHasCover(book: CoverRef) {
 
 export function coverUrl(book: CoverRef, width = 400) {
 	const path = showsAudioCover(book) ? `a/${book.audiobookId}` : String(book.id);
-	return `${platform.coverUrl(path)}?w=${width}&v=${encodeURIComponent(book.lastModified)}`;
+	const renewed = session.renewed ? `&s=${session.renewed}` : "";
+	return `${platform.coverUrl(path)}?w=${width}&v=${encodeURIComponent(book.lastModified)}${renewed}`;
 }
 
 export function bookFileUrl(id: BookId, format: string, download = false) {

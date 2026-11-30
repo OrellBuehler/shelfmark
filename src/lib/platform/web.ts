@@ -6,10 +6,17 @@ import { session } from "./session.svelte";
 const POLL_MS = 500;
 const MAX_BACKOFF_MS = 8000;
 const OFFLINE = "Could not reach the Shelfmark server";
+const GONE = "The server no longer knows about this job";
+const NOT_RENEWED = "Your sign-in could not be renewed automatically. Reload the page to sign in again.";
+const RELOADED = "shelfmark:reloaded";
 const POST = { "X-Shelfmark": "1" };
 const JSON_POST = { ...POST, "Content-Type": "application/json" };
 
+let reloaded = false;
+let reloading = false;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const never = () => new Promise<void>(() => {});
 
 function failure(status: number, statusText: string, text: string) {
 	try {
@@ -21,16 +28,39 @@ function failure(status: number, statusText: string, text: string) {
 	return `The server answered ${status}${statusText ? ` ${statusText}` : ""}`;
 }
 
+function reload() {
+	if (!reloading && !reloaded) {
+		try {
+			sessionStorage.setItem(RELOADED, "1");
+			reloading = true;
+			location.reload();
+		} catch {
+			// storage unavailable
+		}
+	}
+	if (!reloading) session.error = NOT_RENEWED;
+	return reloading;
+}
+
+function expired(seen: number) {
+	if (session.proxy && seen === session.generation && reload()) return never();
+	return session.expired(seen);
+}
+
 async function request(url: string, init?: RequestInit) {
 	for (;;) {
+		const seen = session.generation;
 		let res: Response;
 		try {
 			res = await fetch(url, init);
 		} catch {
 			throw OFFLINE;
 		}
-		if (res.status !== 401) return res;
-		await session.expired();
+		if (res.status !== 401) {
+			reloaded = false;
+			return res;
+		}
+		await expired(seen);
 	}
 }
 
@@ -44,11 +74,25 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 }
 
 export async function start() {
+	const block = (e: DragEvent) => {
+		if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+	};
+	window.addEventListener("dragover", block);
+	window.addEventListener("drop", block);
+	try {
+		reloaded = sessionStorage.getItem(RELOADED) !== null;
+		sessionStorage.removeItem(RELOADED);
+	} catch {
+		// storage unavailable
+	}
 	try {
 		const res = await fetch("/api/session");
-		const s: { authenticated: boolean; version: string } = await res.json();
+		const s: { authenticated: boolean; version?: string; auth?: string } =
+			res.status === 401 ? { authenticated: false, auth: "proxy" } : await res.json();
 		session.version = s.version ?? "";
+		session.proxy = s.auth === "proxy";
 		if (s.authenticated) session.signedIn();
+		else if (session.proxy && reload()) return never();
 	} catch {
 		session.error = OFFLINE;
 	}
@@ -80,11 +124,11 @@ export function command<T>(cmd: string): Promise<T> {
 
 export async function startJob<E>(op: string, args: Args, onEvent: (e: E) => void) {
 	const { id } = await post<{ id: number }>(`/api/jobs/${op}`, args);
-	void follow(id, onEvent as (e: JobEvent<unknown>) => void);
+	void follow(id, op, onEvent as (e: JobEvent<unknown>) => void);
 	return id;
 }
 
-async function follow(id: number, onEvent: (e: JobEvent<unknown>) => void) {
+async function follow(id: number, op: string, onEvent: (e: JobEvent<unknown>) => void) {
 	let delay = POLL_MS;
 	let last = "";
 	for (;;) {
@@ -92,8 +136,9 @@ async function follow(id: number, onEvent: (e: JobEvent<unknown>) => void) {
 		let event: JobEvent<unknown> | null | undefined;
 		try {
 			const res = await request(`/api/jobs/${id}`);
-			if (res.status === 404) return onEvent({ event: "failed", message: "The server no longer knows about this job" });
-			if (res.ok) event = ((await res.json()) as { event: JobEvent<unknown> | null }).event;
+			const job = res.ok ? ((await res.json()) as { op: string; event: JobEvent<unknown> | null }) : null;
+			if (res.status === 404 || (job && job.op !== op)) return onEvent({ event: "failed", message: GONE });
+			if (job) event = job.event;
 		} catch {
 			event = undefined;
 		}
@@ -124,12 +169,8 @@ export function audioUrl(id: number, index: number) {
 	return `/api/audiobooks/${id}/files/${index}`;
 }
 
-export async function fetchFile(url: string) {
-	for (;;) {
-		const res = await fetch(url);
-		if (res.status !== 401) return res;
-		await session.expired();
-	}
+export function fetchFile(url: string) {
+	return request(url);
 }
 
 export async function openUrl(url: string) {
@@ -158,14 +199,19 @@ export function pickFolder(options: { title?: string }) {
 	return browseFolder(options.title ?? "Choose a folder");
 }
 
-function upload(file: File, onProgress: (sent: number) => void) {
+function upload(file: File, seen: number, onProgress: (sent: number) => void) {
 	return new Promise<string | null>((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
 		xhr.open("POST", `/api/uploads?name=${encodeURIComponent(file.name)}`);
 		for (const [k, v] of Object.entries(POST)) xhr.setRequestHeader(k, v);
 		xhr.setRequestHeader("Content-Type", "application/octet-stream");
 		xhr.upload.onprogress = (e) => onProgress(e.loaded);
-		xhr.onerror = () => reject(OFFLINE);
+		xhr.onerror = () => {
+			const failed = () => reject(`${file.name} may be larger than the server allows, or the Shelfmark server could not be reached`);
+			fetch("/api/session")
+				.then((res) => (res.status === 401 ? { authenticated: false } : (res.json() as Promise<{ authenticated: boolean }>)))
+				.then((s) => (s.authenticated && seen === session.generation ? failed() : resolve(null)), failed);
+		};
 		xhr.onload = () => {
 			if (xhr.status === 401) return resolve(null);
 			if (xhr.status < 200 || xhr.status >= 300) return reject(failure(xhr.status, xhr.statusText, xhr.responseText));
@@ -189,12 +235,13 @@ export async function stage(files: FileRef[], onProgress?: (sent: number, total:
 			continue;
 		}
 		for (;;) {
-			const token = await upload(file, (n) => onProgress?.(sent + n, total));
+			const seen = session.generation;
+			const token = await upload(file, seen, (n) => onProgress?.(sent + n, total));
 			if (token !== null) {
 				out.push(token);
 				break;
 			}
-			await session.expired();
+			await expired(seen);
 		}
 		sent += file.size;
 		onProgress?.(sent, total);
