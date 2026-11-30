@@ -385,3 +385,27 @@ fn a_chosen_duplicate_copy_is_used_and_hidden_issues_stay_hidden() {
     run(&f);
     assert!(f.store.issues().unwrap().is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn duplicate_paths_that_lead_out_of_the_location_are_refused() {
+    use shelfmark_audio::duplicates;
+
+    let f = fixture();
+    let outside = Dir::new();
+    let name = "Dune [B002V1A0WE].m4b";
+    outside.write(name, &dune());
+    std::os::unix::fs::symlink(outside.path(), f.audio.path().join("link")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join(name), f.audio.path().join(name)).unwrap();
+    for rel in [format!("link/{name}"), name.to_string()] {
+        assert!(duplicates::resolve(&f.store, f.root.id, &rel).is_err(), "{rel}");
+        assert!(duplicates::siblings(&f.store, f.root.id, &rel).is_err(), "{rel}");
+    }
+    let inside = format!("Dune [B002V1A0WE]/{name}");
+    f.audio.write(&inside, &dune());
+    assert_eq!(
+        duplicates::resolve(&f.store, f.root.id, &inside).unwrap(),
+        f.audio.path().join(&inside)
+    );
+    assert!(duplicates::resolve(&f.store, f.root.id, "Dune [B002V1A0WE]/missing.m4b").is_err());
+}

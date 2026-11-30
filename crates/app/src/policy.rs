@@ -209,6 +209,20 @@ impl Policy {
         }
     }
 
+    pub fn usable(&self, dir: &Path) -> R<()> {
+        match std::fs::canonicalize(dir) {
+            Ok(real) if self.inside(&real) => Ok(()),
+            Ok(_) => Err(format!(
+                "The audiobook location {} is outside the folders this server may use. Turn it off or remove it in Settings.",
+                dir.display()
+            )),
+            Err(err) => Err(format!(
+                "The audiobook location {} cannot be reached: {err}",
+                dir.display()
+            )),
+        }
+    }
+
     fn inside(&self, dir: &Path) -> bool {
         self.roots
             .iter()

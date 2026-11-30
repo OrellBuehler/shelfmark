@@ -315,6 +315,10 @@ impl Service {
         audio::audiobook_files(&self.state, id)
     }
 
+    pub fn unavailable_locations(&self) -> Vec<String> {
+        audio::unavailable(&self.state)
+    }
+
     pub fn cache_dir(&self) -> &Path {
         &self.state.cache_dir
     }

@@ -12,6 +12,7 @@ use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
 
 use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, block_on};
+use crate::audio::usable;
 use crate::jobs::{Job, JobEvent};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
@@ -268,12 +269,15 @@ pub fn audible_download_target(state: &AppState) -> R<download::DownloadTarget> 
 }
 
 pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download::DownloadTarget> {
-    download::set_target(&state.current()?.audio, root_id)
+    let open = state.current()?;
+    usable(state, &open.audio, &open.audio.root(root_id).map_err(e)?)?;
+    download::set_target(&open.audio, root_id)
 }
 
 pub fn audible_download(state: &Arc<AppState>, ids: Vec<AudiobookId>) -> R<Job> {
     let open: Arc<OpenLibrary> = state.current()?;
     let root = download::chosen_root(&open.audio)?.ok_or(NO_FOLDER)?;
+    usable(state, &open.audio, &root)?;
     shelfmark_audio::scan::probe_root(&open.audio.root_dir(&root)).map_err(e)?;
     let source = open
         .audio

@@ -350,6 +350,115 @@ fn adding_a_folder_follows_linked_folders_but_not_link_loops() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn deleting_a_duplicate_through_a_link_out_of_the_location_is_refused() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("audiobooks");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    for name in ["Dune [B002V1A0WE].mp3", "Dune - Book [B002V1A0WE].mp3"] {
+        std::fs::write(outside.join(name), b"audio").unwrap();
+    }
+    std::os::unix::fs::symlink(&outside, books.join("link")).unwrap();
+    let root = call(
+        &service,
+        "audio_add_root",
+        json!({"path": books, "inLibrary": false}),
+    )
+    .unwrap();
+    let deleted = call(
+        &service,
+        "audio_issue_delete",
+        json!({"rootId": root["id"], "path": "link/Dune [B002V1A0WE].mp3"}),
+    );
+    assert_eq!(
+        deleted,
+        Err("not a path inside the location: link/Dune [B002V1A0WE].mp3".to_string())
+    );
+    assert!(outside.join("Dune [B002V1A0WE].mp3").exists());
+}
+
+#[test]
+fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_them() {
+    let (dir, service) = hosted();
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    let stored = store
+        .add_root(&shelfmark_audio::NewRoot {
+            path: outside.to_string_lossy().into_owned(),
+            managed: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let never = |_| panic!("no events for a refused job");
+    let refusal = format!(
+        "The audiobook location {} is outside the folders this server may use. Turn it off or remove it in Settings.",
+        outside.display()
+    );
+    assert_eq!(service.unavailable_locations(), vec![refusal.clone()]);
+    assert_eq!(
+        service.start("audio_scan", json!({}), never),
+        Err(refusal.clone())
+    );
+    assert_eq!(
+        service.start("audio_scan", json!({"rootIds": [stored.id]}), never),
+        Err(refusal.clone())
+    );
+    assert_eq!(
+        service.start("audible_download", json!({"ids": [1]}), never),
+        Err(refusal.clone())
+    );
+    for (op, args) in [
+        (
+            "audio_issue_copies",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_issue_pick",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_issue_ignore",
+            json!({"rootId": stored.id, "paths": ["a.mp3"]}),
+        ),
+        (
+            "audio_issue_delete",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_transfer_plan",
+            json!({"ids": [], "destRootId": stored.id}),
+        ),
+        ("audible_set_download_target", json!({"rootId": stored.id})),
+    ] {
+        assert_eq!(call(&service, op, args), Err(refusal.clone()), "{op}");
+    }
+    let status = call(&service, "audio_status", json!({})).unwrap();
+    assert_eq!(status["roots"][0]["id"], stored.id, "the location is kept");
+
+    call(
+        &service,
+        "audio_update_root",
+        json!({"id": stored.id, "patch": {"enabled": false}}),
+    )
+    .unwrap();
+    let media = call(
+        &service,
+        "audio_add_root",
+        json!({"path": dir.path().join("media").join("audiobooks"), "inLibrary": false}),
+    )
+    .unwrap();
+    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+    assert!(
+        service
+            .start("audio_scan", json!({"rootIds": [media["id"]]}), |_| {})
+            .is_ok()
+    );
+}
+
 fn scan_root(service: &Service, dir: &TempDir) -> Value {
     let books = dir.path().join("audiobooks");
     std::fs::create_dir_all(&books).unwrap();

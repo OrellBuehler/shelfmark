@@ -86,6 +86,40 @@ fn status(store: &AudioStore) -> R<AudioStatus> {
     })
 }
 
+pub fn usable(state: &AppState, store: &AudioStore, root: &AudioRoot) -> R<()> {
+    match &state.hosted {
+        Some(policy) => policy.usable(&store.root_dir(root)),
+        None => Ok(()),
+    }
+}
+
+fn usable_id(state: &AppState, store: &AudioStore, id: i64) -> R<()> {
+    usable(state, store, &store.root(id).map_err(e)?)
+}
+
+fn transferable(state: &AppState, plan: &TransferPlan) -> R<()> {
+    let Some(policy) = &state.hosted else {
+        return Ok(());
+    };
+    policy.usable(&plan.dest_root)?;
+    for item in plan.items.iter().filter(|i| i.skip.is_none()) {
+        policy.usable(&item.src_root)?;
+    }
+    Ok(())
+}
+
+pub fn unavailable(state: &AppState) -> Vec<String> {
+    let Ok(open) = state.current() else {
+        return Vec::new();
+    };
+    open.audio
+        .roots()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|root| usable(state, &open.audio, root).err())
+        .collect()
+}
+
 pub fn audio_status(state: &AppState) -> R<AudioStatus> {
     status(&state.current()?.audio)
 }
@@ -141,11 +175,14 @@ pub fn audio_issue_copies(
     root_id: i64,
     path: String,
 ) -> R<Vec<duplicates::Copy>> {
-    duplicates::copies(&state.current()?.audio, root_id, &path, &LoftyReader).map_err(e)
+    let open = state.current()?;
+    usable_id(state, &open.audio, root_id)?;
+    duplicates::copies(&open.audio, root_id, &path, &LoftyReader).map_err(e)
 }
 
 pub fn audio_issue_pick(state: &AppState, root_id: i64, path: String) -> R<()> {
     let open = state.current()?;
+    usable_id(state, &open.audio, root_id)?;
     let others = duplicates::siblings(&open.audio, root_id, &path).map_err(e)?;
     if !others.contains(&path) {
         return Err(format!("File is not reachable: {path}"));
@@ -154,15 +191,14 @@ pub fn audio_issue_pick(state: &AppState, root_id: i64, path: String) -> R<()> {
 }
 
 pub fn audio_issue_ignore(state: &AppState, root_id: i64, paths: Vec<String>) -> R<()> {
-    state
-        .current()?
-        .audio
-        .ignore_issues(root_id, &paths)
-        .map_err(e)
+    let open = state.current()?;
+    usable_id(state, &open.audio, root_id)?;
+    open.audio.ignore_issues(root_id, &paths).map_err(e)
 }
 
 pub fn audio_issue_delete(state: &AppState, root_id: i64, path: String) -> R<()> {
     let open = state.current()?;
+    usable_id(state, &open.audio, root_id)?;
     let copies = duplicates::siblings(&open.audio, root_id, &path).map_err(e)?;
     if !copies.contains(&path) {
         return Err(format!("File is not reachable: {path}"));
@@ -174,7 +210,9 @@ pub fn audio_issue_delete(state: &AppState, root_id: i64, path: String) -> R<()>
 }
 
 pub fn audio_issue_file(state: &AppState, root_id: i64, path: &str) -> R<PathBuf> {
-    let full = duplicates::resolve(&state.current()?.audio, root_id, path).map_err(e)?;
+    let open = state.current()?;
+    usable_id(state, &open.audio, root_id)?;
+    let full = duplicates::resolve(&open.audio, root_id, path).map_err(e)?;
     if !full.exists() {
         return Err(format!("File is not reachable: {}", full.display()));
     }
@@ -194,6 +232,9 @@ pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job> {
             .map(|r| r.id)
             .collect(),
     };
+    for &root in &roots {
+        usable_id(state, &open.audio, root)?;
+    }
     Ok(Box::new(move |reporter, cancel| {
         let mut total = ScanSummary {
             complete: true,
@@ -302,7 +343,9 @@ pub fn audiobook_files(state: &AppState, id: AudiobookId) -> R<Vec<PathBuf>> {
         .row
         .root_id
         .ok_or("This audiobook has not been downloaded")?;
-    let base = open.audio.root_dir(&open.audio.root(root).map_err(e)?);
+    let root = open.audio.root(root).map_err(e)?;
+    usable(state, &open.audio, &root)?;
+    let base = open.audio.root_dir(&root);
     let paths: Vec<PathBuf> = detail
         .files
         .iter()
@@ -331,7 +374,10 @@ pub fn audio_transfer_plan(
     dest_folder: Option<String>,
 ) -> R<TransferPlan> {
     let open = state.current()?;
-    transfer::plan(&open.audio, &ids, &destination(dest_root_id, dest_folder)?).map_err(e)
+    let plan =
+        transfer::plan(&open.audio, &ids, &destination(dest_root_id, dest_folder)?).map_err(e)?;
+    transferable(state, &plan)?;
+    Ok(plan)
 }
 
 pub fn audio_transfer(
@@ -345,6 +391,7 @@ pub fn audio_transfer(
     let open: Arc<OpenLibrary> = state.current()?;
     let plan =
         transfer::plan(&open.audio, &ids, &destination(dest_root_id, dest_folder)?).map_err(e)?;
+    transferable(state, &plan)?;
     Ok(Box::new(move |reporter, cancel| {
         let result = transfer::run(&open.audio, &plan, mode, verify, cancel, &|p| {
             reporter.progress("copying", p.done_bytes, p.total_bytes, p.current);

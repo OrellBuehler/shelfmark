@@ -360,6 +360,9 @@ async fn run() -> Result<(), String> {
     })
     .await
     .map_err(|err| err.to_string())??;
+    for problem in service.unavailable_locations() {
+        eprintln!("shelfmark-server: {problem}");
+    }
     let server = Server::new(service.clone(), gate, &config.static_dir, config.max_upload);
     let listener = tokio::net::TcpListener::bind(&config.bind)
         .await

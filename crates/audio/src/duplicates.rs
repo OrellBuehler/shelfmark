@@ -40,14 +40,29 @@ pub fn set_key(root_id: i64, path: &str) -> Option<String> {
     Some(format!("{root_id}|{}|{asin}", parent(path)))
 }
 
+fn unlinked(root: &Path, rel: &Path) -> bool {
+    let mut path = root.to_path_buf();
+    rel.components().all(|part| {
+        path.push(part);
+        std::fs::symlink_metadata(&path).is_ok_and(|m| !m.file_type().is_symlink())
+    })
+}
+
 pub fn resolve(store: &AudioStore, root_id: i64, rel: &str) -> Result<PathBuf> {
+    let refused = || Error::Invalid(format!("not a path inside the location: {rel}"));
     let plain = Path::new(rel)
         .components()
         .all(|c| matches!(c, Component::Normal(_)));
     if rel.is_empty() || !plain {
-        return Err(Error::Invalid(format!("not a path inside the location: {rel}")));
+        return Err(refused());
     }
-    Ok(store.root_dir(&store.root(root_id)?).join(rel))
+    let root = store.root_dir(&store.root(root_id)?);
+    let full = root.join(rel);
+    let inside = match (std::fs::canonicalize(&root), std::fs::canonicalize(&full)) {
+        (Ok(root), Ok(real)) => real.starts_with(root),
+        _ => full.exists() && unlinked(&root, Path::new(rel)),
+    };
+    if inside { Ok(full) } else { Err(refused()) }
 }
 
 pub fn siblings(store: &AudioStore, root_id: i64, rel: &str) -> Result<Vec<String>> {
