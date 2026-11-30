@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::lock;
 
 const MIN_INTERVAL: Duration = Duration::from_millis(100);
+const KEPT: usize = 50;
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "event", rename_all = "camelCase")]
@@ -32,20 +33,73 @@ pub enum JobEvent {
     Cancelled,
 }
 
+#[derive(Serialize, Clone, Debug)]
+pub struct JobSnapshot {
+    pub id: u64,
+    pub op: String,
+    pub event: Option<JobEvent>,
+}
+
 pub(crate) type Job = Box<dyn FnOnce(&Reporter, &AtomicBool) -> JobEvent + Send>;
 
 #[derive(Default)]
 pub struct Jobs {
     next: AtomicU64,
     running: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    log: Mutex<Log>,
+}
+
+#[derive(Default)]
+struct Log {
+    running: BTreeMap<u64, JobSnapshot>,
+    finished: VecDeque<JobSnapshot>,
 }
 
 impl Jobs {
-    pub fn start(&self) -> (u64, Arc<AtomicBool>) {
+    pub fn start(&self, op: &str) -> (u64, Arc<AtomicBool>) {
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let flag = Arc::new(AtomicBool::new(false));
         lock(&self.running).insert(id, flag.clone());
+        lock(&self.log).running.insert(
+            id,
+            JobSnapshot {
+                id,
+                op: op.to_string(),
+                event: None,
+            },
+        );
         (id, flag)
+    }
+
+    pub fn record(&self, id: u64, event: &JobEvent) {
+        let mut log = lock(&self.log);
+        if let JobEvent::Progress { .. } = event {
+            if let Some(job) = log.running.get_mut(&id) {
+                job.event = Some(event.clone());
+            }
+        } else if let Some(mut job) = log.running.remove(&id) {
+            job.event = Some(event.clone());
+            log.finished.push_back(job);
+            if log.finished.len() > KEPT {
+                log.finished.pop_front();
+            }
+        }
+    }
+
+    pub fn snapshots(&self) -> Vec<JobSnapshot> {
+        let log = lock(&self.log);
+        let mut all: Vec<JobSnapshot> =
+            log.running.values().chain(&log.finished).cloned().collect();
+        all.sort_by_key(|job| job.id);
+        all
+    }
+
+    pub fn snapshot(&self, id: u64) -> Option<JobSnapshot> {
+        let log = lock(&self.log);
+        log.running
+            .get(&id)
+            .or_else(|| log.finished.iter().find(|job| job.id == id))
+            .cloned()
     }
 
     pub fn finish(&self, id: u64) {
@@ -135,10 +189,55 @@ mod tests {
             panic!("poison the lock");
         })
         .join();
-        let (id, flag) = jobs.start();
+        let (id, flag) = jobs.start("op");
         jobs.cancel(id);
         assert!(flag.load(Ordering::SeqCst));
         jobs.finish(id);
+    }
+
+    #[test]
+    fn snapshots_keep_the_latest_event_of_running_and_recently_finished_jobs() {
+        let jobs = Jobs::default();
+        let progress = |done| JobEvent::Progress {
+            phase: "copying".into(),
+            done,
+            total: 10,
+            current: None,
+            item: None,
+            items: None,
+        };
+        let (first, _) = jobs.start("audio_scan");
+        assert_eq!(
+            serde_json::to_value(jobs.snapshot(first)).unwrap(),
+            serde_json::json!({"id": first, "op": "audio_scan", "event": null})
+        );
+        jobs.record(first, &progress(1));
+        jobs.record(first, &progress(2));
+        assert_eq!(
+            serde_json::to_value(jobs.snapshot(first)).unwrap()["event"]["done"],
+            2
+        );
+        jobs.record(first, &JobEvent::Cancelled);
+        jobs.record(first, &progress(3));
+        assert_eq!(
+            serde_json::to_value(jobs.snapshot(first)).unwrap()["event"],
+            serde_json::json!({"event": "cancelled"})
+        );
+        for _ in 0..KEPT {
+            let (id, _) = jobs.start("audible_sync");
+            jobs.record(
+                id,
+                &JobEvent::Failed {
+                    message: "x".into(),
+                },
+            );
+        }
+        let (running, _) = jobs.start("audio_transfer");
+        assert!(jobs.snapshot(first).is_none());
+        let all = jobs.snapshots();
+        assert_eq!(all.len(), KEPT + 1);
+        assert_eq!(all.last().unwrap().id, running);
+        assert!(all.windows(2).all(|w| w[0].id < w[1].id));
     }
 
     #[test]

@@ -21,7 +21,10 @@ pub fn current_library(state: &AppState) -> Option<LibraryInfo> {
 }
 
 pub fn recent_libraries(state: &AppState) -> Vec<LibraryInfo> {
-    state.recent()
+    match state.hosted {
+        Some(_) => current_library(state).into_iter().collect(),
+        None => state.recent(),
+    }
 }
 
 pub fn open_library(state: &AppState, path: String) -> R<LibraryInfo> {
@@ -97,7 +100,10 @@ pub fn set_cover_from_file(state: &AppState, id: BookId, path: String) -> R<()> 
 
 pub async fn set_cover_from_url(state: &AppState, id: BookId, url: String) -> R<()> {
     let open = state.current()?;
-    let bytes = formats::sources::fetch_cover(&url).await.map_err(e)?;
+    let bytes = match state.hosted {
+        Some(_) => crate::net::fetch_cover(&url).await?,
+        None => formats::sources::fetch_cover(&url).await.map_err(e)?,
+    };
     tokio::task::spawn_blocking(move || open.library.set_cover(id, &bytes).map_err(e))
         .await
         .map_err(e)?

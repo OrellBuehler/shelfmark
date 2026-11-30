@@ -58,6 +58,13 @@ struct SyncFailure {
     message: String,
 }
 
+fn libation(state: &AppState) -> Option<PathBuf> {
+    match state.hosted {
+        Some(_) => None,
+        None => default_libation_path(),
+    }
+}
+
 fn describe(a: &Account) -> AudibleAccount {
     AudibleAccount {
         key: a.key.clone(),
@@ -112,7 +119,7 @@ fn status(state: &AppState, store: &AudioStore) -> R<AudibleStatus> {
     Ok(AudibleStatus {
         imported: source.as_deref().map(Path::new) == Some(own.as_path()),
         source,
-        detected: default_libation_path()
+        detected: libation(state)
             .or_else(|| own.is_file().then_some(own))
             .map(|p| p.to_string_lossy().into_owned()),
         accounts,
@@ -132,7 +139,7 @@ pub fn audible_connect(state: &AppState, path: Option<String>) -> R<AudibleStatu
     let own = state.audible_file();
     let path = path
         .map(PathBuf::from)
-        .or_else(default_libation_path)
+        .or_else(|| libation(state))
         .or_else(|| own.is_file().then(|| own.clone()))
         .ok_or("No Libation accounts file was found")?;
     import(&path, &own)?;

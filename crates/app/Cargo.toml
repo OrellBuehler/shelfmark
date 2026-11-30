@@ -18,6 +18,8 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+ring = "0.17"
 
 [dev-dependencies]
 tempfile = "3"

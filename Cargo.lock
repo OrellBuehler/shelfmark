@@ -4252,6 +4252,8 @@ dependencies = [
  "cbc",
  "image",
  "lofty",
+ "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "shelfmark-aax",

@@ -8,6 +8,7 @@ use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
 
 use crate::lock;
+use crate::policy::Policy;
 
 pub struct OpenLibrary {
     pub library: Library,
@@ -38,10 +39,11 @@ pub struct AppState {
     pub jobs: crate::jobs::Jobs,
     pub downloading: Arc<AtomicBool>,
     pub pace: crate::audible_download::Pace,
+    pub hosted: Option<Policy>,
 }
 
 impl AppState {
-    pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
+    fn new(config_dir: &Path, cache_dir: &Path, hosted: Option<Policy>) -> Self {
         let cache_dir = cache_dir.join("covers");
         let _ = std::fs::create_dir_all(config_dir);
         let config_path = config_dir.join("config.json");
@@ -49,7 +51,7 @@ impl AppState {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let state = Self {
+        Self {
             open: RwLock::new(None),
             config: Mutex::new(config),
             config_path,
@@ -57,12 +59,24 @@ impl AppState {
             jobs: crate::jobs::Jobs::default(),
             downloading: Arc::new(AtomicBool::new(false)),
             pace: crate::audible_download::Pace::default(),
-        };
+            hosted,
+        }
+    }
+
+    pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
+        let state = Self::new(config_dir, cache_dir, None);
         let last = lock(&state.config).recent.first().cloned();
         if let Some(last) = last {
             let _ = state.open(Path::new(&last.path), false);
         }
         state
+    }
+
+    pub fn hosted(config_dir: &Path, cache_dir: &Path, policy: Policy) -> Result<Self, String> {
+        let library = policy.library().to_path_buf();
+        let state = Self::new(config_dir, cache_dir, Some(policy));
+        state.open(&library, !library.join("metadata.db").exists())?;
+        Ok(state)
     }
 
     pub fn audible_file(&self) -> PathBuf {
@@ -84,6 +98,10 @@ impl AppState {
             Library::open(dir)
         }
         .map_err(|e| e.to_string())?;
+        let library = match self.hosted {
+            Some(_) => library.with_windows_path_rules(),
+            None => library,
+        };
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
         let info = info(&library);

@@ -8,7 +8,8 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use shelfmark_model::{AudiobookId, BookId};
 
-use crate::jobs::{JobEvent, Reporter};
+use crate::jobs::{JobEvent, JobSnapshot, Reporter};
+use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
 use crate::{R, audible, audio, devices, e, library, media};
 
@@ -75,6 +76,20 @@ impl Service {
         }
     }
 
+    pub fn hosted(config_dir: &Path, cache_dir: &Path, hosted: Hosted) -> R<Self> {
+        let policy = Policy::new(&hosted)?;
+        Ok(Service {
+            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy)?),
+        })
+    }
+
+    fn admit(&self, op: &str, a: &mut Args) -> R<Staged> {
+        match &self.state.hosted {
+            Some(policy) => policy.admit(op, &mut a.map),
+            None => Ok(Staged::default()),
+        }
+    }
+
     pub async fn call(&self, op: &str, args: Value) -> Result<Box<RawValue>, String> {
         let mut a = Args::new(op, args)?;
         let s = &*self.state;
@@ -97,6 +112,7 @@ impl Service {
     }
 
     fn dispatch(&self, op: &str, mut a: Args) -> R<Box<RawValue>> {
+        let _staged = self.admit(op, &mut a)?;
         let s = &*self.state;
         let result = match op {
             "current_library" => out(Ok(library::current_library(s))),
@@ -204,6 +220,10 @@ impl Service {
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
             }
+            "browse_dirs" => match &s.hosted {
+                Some(policy) => out(policy.browse(a.get("path")?)),
+                None => return Err(unknown(op)),
+            },
             _ => return Err(unknown(op)),
         };
         a.done();
@@ -217,6 +237,7 @@ impl Service {
         sink: impl Fn(JobEvent) + Send + Sync + 'static,
     ) -> Result<u64, String> {
         let mut a = Args::new(op, args)?;
+        let _staged = self.admit(op, &mut a)?;
         let s = &self.state;
         let work = match op {
             "audio_scan" => audio::audio_scan(s, a.get("rootIds")?)?,
@@ -233,10 +254,14 @@ impl Service {
             _ => return Err(unknown(op)),
         };
         a.done();
-        let (job, cancel) = s.jobs.start();
+        let (job, cancel) = s.jobs.start(op);
         let state = s.clone();
         std::thread::spawn(move || {
-            let reporter = Reporter::new(sink);
+            let log = state.clone();
+            let reporter = Reporter::new(move |event| {
+                log.jobs.record(job, &event);
+                sink(event);
+            });
             let end = panic::catch_unwind(AssertUnwindSafe(|| work(&reporter, &cancel)))
                 .unwrap_or_else(|_| JobEvent::Failed {
                     message: "The job stopped unexpectedly".into(),
@@ -245,6 +270,21 @@ impl Service {
             state.jobs.finish(job);
         });
         Ok(job)
+    }
+
+    pub fn jobs(&self) -> Vec<JobSnapshot> {
+        self.state.jobs.snapshots()
+    }
+
+    pub fn job(&self, id: u64) -> Option<JobSnapshot> {
+        self.state.jobs.snapshot(id)
+    }
+
+    pub fn upload(&self, name: &str) -> R<(String, PathBuf)> {
+        match &self.state.hosted {
+            Some(policy) => policy.upload(name),
+            None => Err("Uploads are only accepted by a Shelfmark server".into()),
+        }
     }
 
     pub fn book_cover(&self, id: BookId, width: Option<u32>) -> Option<(Vec<u8>, &'static str)> {
