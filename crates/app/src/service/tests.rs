@@ -349,6 +349,27 @@ fn job_cancel_stops_a_running_job() {
 }
 
 #[test]
+fn a_panicking_job_fails_and_leaves_the_service_usable() {
+    let (dir, service) = with_library();
+    scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    service
+        .start("audio_scan", json!({}), move |event| {
+            if matches!(event, crate::jobs::JobEvent::Progress { .. }) {
+                panic!("sink failed");
+            }
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+        })
+        .unwrap();
+    assert_eq!(
+        events(&rx),
+        vec![json!({"event": "failed", "message": "The job stopped unexpectedly"})]
+    );
+    assert!(call(&service, "audio_status", json!({})).is_ok());
+    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+}
+
+#[test]
 fn jobs_that_cannot_start_are_refused_before_they_run() {
     let (_dir, service) = service();
     let never = |_| panic!("no events for a refused job");

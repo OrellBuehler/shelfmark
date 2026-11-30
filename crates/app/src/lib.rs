@@ -8,10 +8,16 @@ mod media;
 mod service;
 mod state;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 pub use service::Service;
 
 type R<T> = Result<T, String>;
 
 fn e(err: impl std::fmt::Display) -> String {
     err.to_string()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

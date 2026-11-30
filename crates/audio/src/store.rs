@@ -199,7 +199,7 @@ impl AudioStore {
     }
 
     fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.conn.lock().map_err(|_| Error::Poisoned)
+        Ok(self.conn.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn bump(&self) {
@@ -687,7 +687,7 @@ impl AudioStore {
 
     pub fn list(&self) -> Result<Arc<Vec<AudiobookRow>>> {
         let generation = self.generation.load(Ordering::SeqCst);
-        let mut cache = self.cache.lock().map_err(|_| Error::Poisoned)?;
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((g, rows)) = cache.as_ref()
             && *g == generation
         {

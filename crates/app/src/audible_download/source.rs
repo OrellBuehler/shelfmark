@@ -8,6 +8,8 @@ use shelfmark_audible::{
     request_license,
 };
 
+use crate::lock;
+
 const PAUSE: Duration = Duration::from_secs(3);
 const CHECK: Duration = Duration::from_millis(100);
 
@@ -54,12 +56,12 @@ impl Pace {
     }
 
     pub fn mark(&self) {
-        *self.last.lock().unwrap() = Some(Instant::now());
+        *lock(&self.last) = Some(Instant::now());
     }
 
     pub fn wait(&self, cancel: &AtomicBool) -> shelfmark_audible::Result<()> {
         loop {
-            let last = *self.last.lock().unwrap();
+            let last = *lock(&self.last);
             let Some(rest) = last.and_then(|last| self.pause.checked_sub(last.elapsed())) else {
                 return Ok(());
             };

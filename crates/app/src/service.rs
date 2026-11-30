@@ -1,3 +1,4 @@
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -222,7 +223,10 @@ impl Service {
         let state = s.clone();
         std::thread::spawn(move || {
             let reporter = Reporter::new(sink);
-            let end = work(&reporter, &cancel);
+            let end = panic::catch_unwind(AssertUnwindSafe(|| work(&reporter, &cancel)))
+                .unwrap_or_else(|_| JobEvent::Failed {
+                    message: "The job stopped unexpectedly".into(),
+                });
             reporter.end(end);
             state.jobs.finish(job);
         });

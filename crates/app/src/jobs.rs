@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::lock;
+
 const MIN_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Serialize, Clone, Debug)]
@@ -42,22 +44,22 @@ impl Jobs {
     pub fn start(&self) -> (u64, Arc<AtomicBool>) {
         let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let flag = Arc::new(AtomicBool::new(false));
-        self.running.lock().unwrap().insert(id, flag.clone());
+        lock(&self.running).insert(id, flag.clone());
         (id, flag)
     }
 
     pub fn finish(&self, id: u64) {
-        self.running.lock().unwrap().remove(&id);
+        lock(&self.running).remove(&id);
     }
 
     pub fn cancel(&self, id: u64) {
-        if let Some(flag) = self.running.lock().unwrap().get(&id) {
+        if let Some(flag) = lock(&self.running).get(&id) {
             flag.store(true, Ordering::SeqCst);
         }
     }
 
     pub fn cancel_all(&self) {
-        for flag in self.running.lock().unwrap().values() {
+        for flag in lock(&self.running).values() {
             flag.store(true, Ordering::SeqCst);
         }
     }
@@ -99,7 +101,7 @@ impl Reporter {
         current: Option<String>,
         of: Option<(u32, u32)>,
     ) {
-        let mut last = self.last.lock().unwrap();
+        let mut last = lock(&self.last);
         let now = Instant::now();
         if last.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) && done != total {
             return;
@@ -123,6 +125,21 @@ impl Reporter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_while_a_lock_is_held_does_not_wedge_the_jobs() {
+        let jobs = Arc::new(Jobs::default());
+        let held = jobs.clone();
+        let _ = std::thread::spawn(move || {
+            let _running = lock(&held.running);
+            panic!("poison the lock");
+        })
+        .join();
+        let (id, flag) = jobs.start();
+        jobs.cancel(id);
+        assert!(flag.load(Ordering::SeqCst));
+        jobs.finish(id);
+    }
 
     #[test]
     fn progress_numbers_only_appear_when_set() {

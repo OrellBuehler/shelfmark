@@ -6,8 +6,6 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("database lock poisoned")]
-    Poisoned,
     #[error("unsupported database schema version {0}")]
     SchemaVersion(i64),
     #[error("invalid data: {0}")]

@@ -29,7 +29,7 @@ impl ReadingStore {
     }
 
     fn conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
-        self.conn.lock().map_err(|_| Error::Poisoned)
+        Ok(self.conn.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn progress(&self) -> Result<HashMap<BookId, f64>> {

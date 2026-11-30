@@ -10,8 +10,6 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("shelfmark.db audio schema version {0} is newer than this app supports")]
     SchemaVersion(i64),
-    #[error("internal lock poisoned")]
-    Poisoned,
     #[error("not found: {0}")]
     NotFound(String),
     #[error("{0}")]
