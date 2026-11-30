@@ -1,4 +1,7 @@
-import { api, inTauri, type Annotation, type BookId, type ReadingState } from "#lib/api";
+import { api, type Annotation, type BookId, type ReadingState } from "#lib/api";
+import { platform } from "#lib/platform";
+
+const backend = platform.kind !== "mock";
 
 const stateKey = (id: BookId) => `shelfmark.dev.reader.state.${id}`;
 const notesKey = (id: BookId) => `shelfmark.dev.reader.notes.${id}`;
@@ -24,8 +27,8 @@ export async function loadState(id: BookId): Promise<ReadingState | null> {
 	try {
 		return await api.readingState(id);
 	} catch (e) {
-		if (inTauri) console.error(e);
-		return inTauri ? null : readLocal<ReadingState | null>(stateKey(id), null);
+		if (backend) console.error(e);
+		return backend ? null : readLocal<ReadingState | null>(stateKey(id), null);
 	}
 }
 
@@ -33,7 +36,7 @@ export async function saveState(state: ReadingState) {
 	try {
 		await api.setReadingState(state);
 	} catch (e) {
-		if (inTauri) console.error(e);
+		if (backend) console.error(e);
 		else writeLocal(stateKey(state.bookId), { ...state, updated: new Date().toISOString() });
 	}
 }
@@ -42,8 +45,8 @@ export async function loadAnnotations(id: BookId): Promise<Annotation[]> {
 	try {
 		return await api.annotations(id);
 	} catch (e) {
-		if (inTauri) console.error(e);
-		return inTauri ? [] : readLocal<Annotation[]>(notesKey(id), []);
+		if (backend) console.error(e);
+		return backend ? [] : readLocal<Annotation[]>(notesKey(id), []);
 	}
 }
 
@@ -51,7 +54,7 @@ export async function saveAnnotation(a: Annotation) {
 	try {
 		await api.saveAnnotation(a);
 	} catch (e) {
-		if (inTauri) {
+		if (backend) {
 			console.error(e);
 			return;
 		}
@@ -67,7 +70,7 @@ export async function deleteAnnotation(a: Annotation) {
 	try {
 		await api.deleteAnnotation(a.id);
 	} catch (e) {
-		if (inTauri) {
+		if (backend) {
 			console.error(e);
 			return;
 		}

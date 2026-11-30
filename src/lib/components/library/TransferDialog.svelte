@@ -13,6 +13,7 @@
 	import * as Dialog from "#lib/components/ui/dialog";
 	import { Progress } from "#lib/components/ui/progress";
 	import { baseName, errorMessage, formatSize, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib, pickFolder } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -105,6 +106,7 @@
 	});
 
 	async function loadDevices() {
+		if (!platform.caps.devices) return;
 		try {
 			devices = await api.detectDevices();
 		} catch {

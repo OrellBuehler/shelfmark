@@ -1,11 +1,12 @@
 import { toast } from "svelte-sonner";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { inTauri } from "./api";
+import { platform } from "./platform";
+import { session } from "./platform/session.svelte";
 
 export const RELEASES_URL = "https://github.com/OrellBuehler/shelfmark/releases/latest";
 
 const mockUpdate =
-	!inTauri && typeof location !== "undefined" && new URLSearchParams(location.search).has("update");
+	platform.kind === "mock" && typeof location !== "undefined" && new URLSearchParams(location.search).has("update");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => (typeof e === "string" ? e : ((e as Error)?.message ?? String(e)));
 
@@ -28,7 +29,11 @@ class Updater {
 	async init() {
 		if (this.#started) return;
 		this.#started = true;
-		if (inTauri) {
+		if (!platform.caps.updater) {
+			this.current = session.version;
+			return;
+		}
+		if (platform.kind === "tauri") {
 			const [{ getVersion }, { invoke }] = await Promise.all([
 				import("@tauri-apps/api/app"),
 				import("@tauri-apps/api/core")
@@ -44,14 +49,14 @@ class Updater {
 	}
 
 	async check(manual: boolean) {
-		if (this.checking || this.busy) return;
+		if (!platform.caps.updater || this.checking || this.busy) return;
 		if (this.available) {
 			this.open = true;
 			return;
 		}
 		this.checking = true;
 		try {
-			if (inTauri) {
+			if (platform.kind === "tauri") {
 				const { check } = await import("@tauri-apps/plugin-updater");
 				this.#update = await check();
 				this.available = this.#update

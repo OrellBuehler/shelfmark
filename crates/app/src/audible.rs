@@ -5,19 +5,17 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde::Serialize;
-use shelfmark_audible::{Account, default_libation_path, fetch_cover, fetch_library, load_libation};
+use shelfmark_audible::{
+    Account, default_libation_path, fetch_cover, fetch_library, load_libation,
+};
 use shelfmark_audio::{AudioStore, RemoteBook};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use shelfmark_model::AudiobookId;
 
-use crate::jobs::{JobEvent, Reporter};
+use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, block_on};
+use crate::audio::usable;
+use crate::jobs::{Job, JobEvent};
 use crate::state::{AppState, OpenLibrary};
-
-type R<T> = Result<T, String>;
-
-fn e(err: impl std::fmt::Display) -> String {
-    err.to_string()
-}
+use crate::{R, e};
 
 const SOURCE: &str = "audible_source";
 const LAST_SYNC: &str = "audible_last_sync";
@@ -61,6 +59,13 @@ struct SyncFailure {
     message: String,
 }
 
+fn libation(state: &AppState) -> Option<PathBuf> {
+    match state.hosted {
+        Some(_) => None,
+        None => default_libation_path(),
+    }
+}
+
 fn describe(a: &Account) -> AudibleAccount {
     AudibleAccount {
         key: a.key.clone(),
@@ -87,7 +92,8 @@ fn import(from: &Path, to: &Path) -> R<()> {
         options.mode(0o600);
     }
     let mut file = options.open(&tmp).map_err(e)?;
-    file.write_all(&std::fs::read(from).map_err(e)?).map_err(e)?;
+    file.write_all(&std::fs::read(from).map_err(e)?)
+        .map_err(e)?;
     file.sync_all().map_err(e)?;
     drop(file);
     std::fs::rename(&tmp, to).map_err(e)
@@ -114,7 +120,7 @@ fn status(state: &AppState, store: &AudioStore) -> R<AudibleStatus> {
     Ok(AudibleStatus {
         imported: source.as_deref().map(Path::new) == Some(own.as_path()),
         source,
-        detected: default_libation_path()
+        detected: libation(state)
             .or_else(|| own.is_file().then_some(own))
             .map(|p| p.to_string_lossy().into_owned()),
         accounts,
@@ -125,42 +131,34 @@ fn status(state: &AppState, store: &AudioStore) -> R<AudibleStatus> {
     })
 }
 
-#[tauri::command(async)]
-pub fn audible_status(state: State<AppState>) -> R<AudibleStatus> {
-    status(&state, &state.current()?.audio)
+pub fn audible_status(state: &AppState) -> R<AudibleStatus> {
+    status(state, &state.current()?.audio)
 }
 
-#[tauri::command(async)]
-pub fn audible_connect(state: State<AppState>, path: Option<String>) -> R<AudibleStatus> {
+pub fn audible_connect(state: &AppState, path: Option<String>) -> R<AudibleStatus> {
     let open = state.current()?;
     let own = state.audible_file();
     let path = path
         .map(PathBuf::from)
-        .or_else(default_libation_path)
+        .or_else(|| libation(state))
         .or_else(|| own.is_file().then(|| own.clone()))
         .ok_or("No Libation accounts file was found")?;
     import(&path, &own)?;
     open.audio
         .set_setting(SOURCE, Some(&own.to_string_lossy()))
         .map_err(e)?;
-    status(&state, &open.audio)
+    status(state, &open.audio)
 }
 
-#[tauri::command(async)]
-pub fn audible_disconnect(state: State<AppState>) -> R<AudibleStatus> {
+pub fn audible_disconnect(state: &AppState) -> R<AudibleStatus> {
     let open = state.current()?;
     open.audio.set_setting(SOURCE, None).map_err(e)?;
     open.audio.set_setting(LAST_SYNC, None).map_err(e)?;
     open.audio.clear_remote().map_err(e)?;
-    status(&state, &open.audio)
+    status(state, &open.audio)
 }
 
-#[tauri::command(async)]
-pub fn audible_sync(
-    app: AppHandle,
-    state: State<AppState>,
-    on_event: Channel<JobEvent>,
-) -> R<u64> {
+pub fn audible_sync(state: &AppState) -> R<Job> {
     let open: Arc<OpenLibrary> = state.current()?;
     let source = open
         .audio
@@ -168,9 +166,7 @@ pub fn audible_sync(
         .map_err(e)?
         .ok_or("Audible is not connected")?;
     let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
-    let (job, cancel) = state.jobs.start();
-    std::thread::spawn(move || {
-        let reporter = Reporter::new(on_event);
+    Ok(Box::new(move |reporter, cancel| {
         let mut summary = SyncSummary::default();
         let mut cancelled = false;
         for account in &accounts {
@@ -178,7 +174,7 @@ pub fn audible_sync(
                 cancelled = true;
                 break;
             }
-            let fetched = tauri::async_runtime::block_on(fetch_library(account, &cancel, &|n| {
+            let fetched = block_on(fetch_library(account, cancel, &|n| {
                 reporter.progress("library", n as u64, 0, Some(account.name.clone()));
             }));
             let books = match fetched {
@@ -241,7 +237,9 @@ pub fn audible_sync(
                 let Some(url) = covers.get(asin.as_str()) else {
                     continue;
                 };
-                if let Some(bytes) = tauri::async_runtime::block_on(fetch_cover(url))
+                if let Some(bytes) = block_on(async { Ok(fetch_cover(url).await) })
+                    .ok()
+                    .flatten()
                     && let Some(thumb) = shelfmark_audio::scan::thumbnail(&bytes)
                 {
                     let _ = open.audio.set_cover(*id, &thumb, "audible", 0);
@@ -256,14 +254,58 @@ pub fn audible_sync(
             );
             let _ = open.audio.set_setting(LAST_SYNC, Some(&now));
         }
-        reporter.end(if cancelled {
+        if cancelled {
             JobEvent::Cancelled
         } else {
             JobEvent::Done {
                 result: serde_json::to_value(&summary).unwrap_or_default(),
             }
-        });
-        app.state::<AppState>().jobs.finish(job);
-    });
-    Ok(job)
+        }
+    }))
+}
+
+pub fn audible_download_target(state: &AppState) -> R<download::DownloadTarget> {
+    download::target(&state.current()?.audio)
+}
+
+pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download::DownloadTarget> {
+    let open = state.current()?;
+    usable(state, &open.audio, &open.audio.root(root_id).map_err(e)?)?;
+    download::set_target(&open.audio, root_id)
+}
+
+pub fn audible_download(state: &Arc<AppState>, ids: Vec<AudiobookId>) -> R<Job> {
+    let open: Arc<OpenLibrary> = state.current()?;
+    let root = download::chosen_root(&open.audio)?.ok_or(NO_FOLDER)?;
+    usable(state, &open.audio, &root)?;
+    shelfmark_audio::scan::probe_root(&open.audio.root_dir(&root)).map_err(e)?;
+    let source = open
+        .audio
+        .setting(SOURCE)
+        .map_err(e)?
+        .ok_or("Audible is not connected")?;
+    let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
+    let busy = Busy::take(&state.downloading).ok_or("A download is already running")?;
+    let state = state.clone();
+    Ok(Box::new(move |reporter, cancel| {
+        let _busy = busy;
+        let summary = download::run_batch(
+            &open.audio,
+            &root,
+            &ids,
+            &accounts,
+            &|account| Live::new(account, cancel, &state.pace),
+            cancel,
+            &|p| {
+                reporter.progress_of(
+                    (p.item, p.items),
+                    p.phase,
+                    p.done,
+                    p.total,
+                    Some(p.title.to_string()),
+                )
+            },
+        );
+        download::outcome(summary)
+    }))
 }

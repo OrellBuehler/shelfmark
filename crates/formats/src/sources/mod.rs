@@ -12,11 +12,14 @@ use crate::util::sniff_image;
 const USER_AGENT: &str = "shelfmark/0.1";
 const MAX_COVER_BYTES: usize = 25 << 20;
 
-fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+pub fn client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(10))
-        .build()?)
+}
+
+fn client() -> Result<reqwest::Client> {
+    Ok(client_builder().build()?)
 }
 
 pub async fn identify(query: &IdentifyQuery) -> Vec<SourceResult> {
@@ -96,15 +99,32 @@ pub async fn best_match(query: &IdentifyQuery) -> Option<SourceResult> {
 }
 
 pub async fn fetch_cover(url: &str) -> Result<Vec<u8>> {
+    fetch_cover_with(&client()?, url).await
+}
+
+pub async fn fetch_cover_with(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(invalid("cover", "unsupported url"));
     }
-    let resp = client()?.get(url).send().await?.error_for_status()?;
-    let bytes = resp.bytes().await?;
-    if bytes.len() > MAX_COVER_BYTES || sniff_image(&bytes).is_none() || bytes.len() < 200 {
+    let mut resp = client.get(url).send().await?.error_for_status()?;
+    let too_large = || invalid("cover", "response is too large");
+    if resp
+        .content_length()
+        .is_some_and(|n| n > MAX_COVER_BYTES as u64)
+    {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if bytes.len() + chunk.len() > MAX_COVER_BYTES {
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if sniff_image(&bytes).is_none() || bytes.len() < 200 {
         return Err(invalid("cover", "response is not a usable image"));
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 pub(crate) async fn get_json(
@@ -180,6 +200,59 @@ pub(crate) fn clean_isbn(s: &str) -> String {
 pub(crate) use google::parse_volumes as parse_google;
 #[cfg(test)]
 pub(crate) use openlibrary::{parse_edition as parse_ol_edition, parse_search as parse_ol_search};
+
+#[cfg(test)]
+mod fetch_tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    fn serve(head: &'static str, body_len: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(head.as_bytes());
+            let chunk = vec![0u8; 1 << 16];
+            let mut sent = 0;
+            while sent < body_len && stream.write_all(&chunk).is_ok() {
+                sent += chunk.len();
+            }
+        });
+        format!("http://{addr}/cover.jpg")
+    }
+
+    fn fetch(url: &str) -> Result<Vec<u8>> {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(fetch_cover(url))
+    }
+
+    #[test]
+    fn a_cover_larger_than_the_cap_is_refused_while_streaming() {
+        let url = serve(
+            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nConnection: close\r\n\r\n",
+            MAX_COVER_BYTES + (1 << 20),
+        );
+        let err = fetch(&url).unwrap_err();
+        assert!(err.to_string().contains("too large"), "{err}");
+    }
+
+    #[test]
+    fn a_declared_length_above_the_cap_is_refused_before_reading() {
+        let url = serve(
+            "HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n",
+            0,
+        );
+        let err = fetch(&url).unwrap_err();
+        assert!(err.to_string().contains("too large"), "{err}");
+    }
+}
 
 #[cfg(test)]
 mod best_tests {

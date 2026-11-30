@@ -2,6 +2,7 @@ import type {
 	AddOutcome,
 	Annotation,
 	AudibleAccount,
+	AudibleDownloadResult,
 	AudibleStatus,
 	AudibleSyncResult,
 	AudioBrief,
@@ -18,6 +19,8 @@ import type {
 	CategoryItem,
 	Device,
 	DeviceBook,
+	DownloadPhase,
+	DownloadTarget,
 	IdentifyQuery,
 	JobEvent,
 	LibraryInfo,
@@ -80,6 +83,7 @@ function params() {
 		empty: sp.has("empty"),
 		audio: sp.has("audio"),
 		nolibation: sp.has("nolibation"),
+		throttle: sp.has("throttle") ? Number(sp.get("throttle")) || 0 : null,
 		count: Number(sp.get("n")) || 2000
 	};
 }
@@ -208,6 +212,8 @@ interface AudioMock {
 	nextJob: number;
 	remotePool: MockAudio[];
 	audible: { source: string | null; lastSync: string | null };
+	downloadRoot: number | null;
+	downloaded: number;
 }
 
 const SUBTITLES = ["A Novel", "Unabridged", "The Complete Story", "A Memoir", "Book One"];
@@ -321,7 +327,7 @@ const AUDIBLE_ACCOUNTS: AudibleAccount[] = [
 function generateRemote(books: MockBook[], seed: number): MockAudio[] {
 	const r = mulberry32(seed);
 	const narrators = Array.from({ length: 8 }, () => `${pick(r, FIRST)} ${pick(r, LAST)}`);
-	return Array.from({ length: 25 }, (_, i) => {
+	const out: MockAudio[] = Array.from({ length: 25 }, (_, i) => {
 		const twin = i < 5 && books.length ? books[Math.floor(((i + 0.25) * books.length) / 5)] : null;
 		const title = twin?.title ?? pick(r, [() => `The ${pick(r, ADJ)} ${pick(r, NOUN)}`, () => `${pick(r, NOUN)} of ${pick(r, PLACE)}`, () => `${pick(r, ADJ)} ${pick(r, NOUN)}s`])();
 		const authors = twin?.authors ?? [`${pick(r, FIRST)} ${pick(r, LAST)}`];
@@ -357,6 +363,8 @@ function generateRemote(books: MockBook[], seed: number): MockAudio[] {
 			willBeMissing: false
 		};
 	});
+	out[8].title = "The Failing Lantern";
+	return out;
 }
 
 function newAudio(books: MockBook[], scanned: boolean): AudioMock {
@@ -369,7 +377,9 @@ function newAudio(books: MockBook[], scanned: boolean): AudioMock {
 		nextRoot: 1,
 		nextJob: 0,
 		remotePool: generateRemote(books, 4242),
-		audible: { source: null, lastSync: null }
+		audible: { source: null, lastSync: null },
+		downloadRoot: null,
+		downloaded: 0
 	};
 	if (scanned) {
 		au.roots.push({
@@ -904,7 +914,7 @@ async function simulateScan(au: AudioMock, ids: number[], job: { cancelled: bool
 		if (!root) continue;
 		if (/fail/i.test(root.path)) return onEvent({ event: "failed", message: `Could not read ${root.path}: permission denied` });
 		const offline = /offline/i.test(root.path);
-		const claim = offline ? [] : au.books.filter((a) => a.rootId === null || a.rootId === id);
+		const claim = offline ? [] : au.books.filter((a) => a.state !== "remote" && (a.rootId === null || a.rootId === id));
 		const files = claim.reduce((n, a) => n + a.fileCount, 0);
 		for (let i = 1; i <= 8; i++) {
 			if (job.cancelled) return onEvent({ event: "cancelled" });
@@ -1119,6 +1129,97 @@ async function simulateSync(au: AudioMock, accounts: AudibleAccount[], job: { ca
 		await sleep(Math.max(8, 1100 / fresh.length));
 	}
 	au.audible.lastSync = new Date().toISOString();
+	onEvent({ event: "done", result });
+}
+
+function downloadTarget(s: State): DownloadTarget {
+	const au = s.audio;
+	const choices = au.roots
+		.filter((r) => r.managed && r.enabled)
+		.map((r) => ({ rootId: r.id, label: r.label ?? baseName(r.path), path: r.inLibrary ? `${s.library?.path}/${r.path}` : r.path }));
+	const chosen = choices.find((c) => c.rootId === au.downloadRoot) ?? choices[0] ?? null;
+	return { rootId: chosen?.rootId ?? null, path: chosen?.path ?? null, choices };
+}
+
+function startDownload(s: State, ids: number[], onEvent: (e: JobEvent<AudibleDownloadResult>) => void) {
+	const au = s.audio;
+	const target = downloadTarget(s);
+	if (target.rootId === null) throw 'No download folder: turn on "Shelfmark may add files here" for an audiobook location in Settings.';
+	const items = ids.map((id) => {
+		const a = au.books.find((x) => x.id === id);
+		if (!a || a.state !== "remote") throw `audiobook ${id} is not an Audible title that can be downloaded`;
+		return a;
+	});
+	const id = ++au.nextJob;
+	const job = { cancelled: false };
+	au.jobs.set(id, job);
+	void simulateDownload(au, items, target.rootId, job, onEvent).finally(() => au.jobs.delete(id));
+	return id;
+}
+
+function keepDownload(a: MockAudio, rootId: number) {
+	const size = Math.round((a.durationMs / 1000) * 8000);
+	const name = a.title.replace(/[:?]/g, "");
+	const chapterCount = 10 + (a.id % 14);
+	a.rootId = rootId;
+	a.state = "present";
+	a.format = "m4b";
+	a.fileCount = 1;
+	a.size = size + (a.hasCover ? 180000 : 0);
+	a.dir = `${a.authors[0]}/${name}`;
+	a.files = [{ relPath: `${name}.m4b`, kind: "audio", size, durationMs: a.durationMs, track: null, title: null }];
+	if (a.hasCover) a.files.push({ relPath: "cover.jpg", kind: "cover", size: 180000, durationMs: null, track: null, title: null });
+	a.chapters = Array.from({ length: chapterCount }, (_, n) => ({
+		title: n === 0 ? "Opening Credits" : n === chapterCount - 1 ? "Epilogue" : `Chapter ${n}`,
+		startMs: Math.round((a.durationMs / chapterCount) * n)
+	}));
+	a.modified = new Date().toISOString();
+}
+
+async function simulateDownload(
+	au: AudioMock,
+	items: MockAudio[],
+	rootId: number,
+	job: { cancelled: boolean },
+	onEvent: (e: JobEvent<AudibleDownloadResult>) => void
+) {
+	const result: AudibleDownloadResult = { done: 0, failed: [], cancelled: false, throttled: false };
+	const limit = params().throttle;
+	for (const [i, a] of items.entries()) {
+		const size = Math.round((a.durationMs / 1000) * 8000);
+		const send = (phase: DownloadPhase, done: number, total: number) =>
+			onEvent({ event: "progress", phase, done, total, current: a.title, item: i + 1, items: items.length });
+		const step = async (phase: DownloadPhase, count: number, ms: number, total: number, stopAt = count + 1) => {
+			for (let k = 0; k <= count; k++) {
+				if (job.cancelled) return "cancelled";
+				if (k === stopAt) return "failed";
+				send(phase, Math.round((total * k) / count), total);
+				await sleep(ms);
+			}
+			return "ok";
+		};
+		const failing = /fail/i.test(a.title);
+		send("license", 0, 0);
+		await sleep(700);
+		if (job.cancelled) return onEvent({ event: "cancelled" });
+		if (limit !== null && au.downloaded >= limit) {
+			result.throttled = true;
+			break;
+		}
+		const got = await step("downloading", 32, 110, size, failing ? 14 : undefined);
+		if (got === "cancelled") return onEvent({ event: "cancelled" });
+		if (got === "failed") {
+			result.failed.push({ audiobookId: a.id, title: a.title, message: "Audible refused the download for this title" });
+			continue;
+		}
+		if ((await step("decrypting", 10, 100, size)) === "cancelled") return onEvent({ event: "cancelled" });
+		send("finishing", 0, 0);
+		await sleep(500);
+		if (job.cancelled) return onEvent({ event: "cancelled" });
+		keepDownload(a, rootId);
+		au.downloaded++;
+		result.done++;
+	}
 	onEvent({ event: "done", result });
 }
 
@@ -1499,6 +1600,15 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			return audibleStatus(s);
 		case "audible_sync":
 			return startSync(s, a.onEvent);
+		case "audible_download_target":
+			return downloadTarget(s);
+		case "audible_set_download_target": {
+			if (!downloadTarget(s).choices.some((c) => c.rootId === a.rootId)) throw "Shelfmark may not add files to that location";
+			s.audio.downloadRoot = a.rootId;
+			return downloadTarget(s);
+		}
+		case "audible_download":
+			return startDownload(s, a.ids, a.onEvent);
 		case "audio_show_in_folder":
 		case "audio_open":
 			audioFile(s, a.id);

@@ -1,10 +1,12 @@
 <script lang="ts">
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import { formatSize, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { audible } from "#lib/stores/audible.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { updater } from "#lib/updater.svelte";
+	import DownloadsIndicator from "./DownloadsIndicator.svelte";
 
 	const active = $derived(lib.busy > 0 || lib.loading);
 </script>
@@ -42,16 +44,19 @@
 				Syncing Audible
 			</button>
 		{/if}
+		<DownloadsIndicator />
 		{#if active}
 			<span class="flex items-center gap-1.5 text-foreground">
 				<LoaderCircle class="size-3 animate-spin" />
 				{lib.busy > 0 ? lib.busyLabel : "Loading"}
 			</span>
 		{/if}
-		{#if lib.info}
+		{#if lib.info && platform.caps.switchLibrary}
 			<span class="truncate" title={lib.info.path}>{lib.info.path}</span>
 		{/if}
-		{#if updater.current}
+		{#if updater.current && !platform.caps.updater}
+			<span class="shrink-0 px-1 tabular-nums">v{updater.current}</span>
+		{:else if updater.current}
 			<button
 				type="button"
 				class="flex shrink-0 items-center gap-1.5 rounded px-1 tabular-nums hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

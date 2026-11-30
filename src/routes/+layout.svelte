@@ -2,19 +2,45 @@
 	import "../app.css";
 	import { onMount } from "svelte";
 	import { ModeWatcher } from "mode-watcher";
+	import AppIcon from "#lib/components/library/AppIcon.svelte";
+	import FolderBrowser from "#lib/components/library/FolderBrowser.svelte";
+	import Login from "#lib/components/library/Login.svelte";
+	import { Button } from "#lib/components/ui/button";
 	import { Toaster } from "#lib/components/ui/sonner";
 	import * as Tooltip from "#lib/components/ui/tooltip";
 	import UpdateDialog from "#lib/components/update/UpdateDialog.svelte";
+	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { updater } from "#lib/updater.svelte";
 
 	let { children } = $props();
 
-	onMount(() => void updater.init());
+	let failed = $state(false);
+
+	onMount(() => void platform.init().then(() => updater.init(), () => (failed = true)));
 </script>
 
 <ModeWatcher />
 <Tooltip.Provider delayDuration={500} skipDelayDuration={150}>
-	{@render children()}
-	<UpdateDialog />
+	{#if session.started}
+		{@render children()}
+		<UpdateDialog />
+		{#if platform.kind === "web"}<FolderBrowser />{/if}
+	{/if}
+	{#if session.ready && !session.authenticated}<Login />{/if}
+	{#if failed}
+		<div class="flex size-full items-center justify-center overflow-auto bg-background p-6">
+			<div class="flex w-full max-w-xs flex-col items-center gap-8 py-8 text-center">
+				<div class="flex flex-col items-center gap-4">
+					<AppIcon class="size-20 drop-shadow-md" />
+					<div>
+						<h1 class="text-2xl font-semibold tracking-tight">Shelfmark</h1>
+						<p class="mt-1 text-sm text-muted-foreground">Shelfmark could not start. Check your connection and try again.</p>
+					</div>
+				</div>
+				<Button class="w-full" onclick={() => location.reload()}>Try again</Button>
+			</div>
+		</div>
+	{/if}
 </Tooltip.Provider>
 <Toaster position="bottom-right" closeButton />

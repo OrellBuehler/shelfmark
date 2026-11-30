@@ -60,6 +60,16 @@ pub struct Epub {
 }
 
 const MAX_ENTRY_SIZE: u64 = 512 * 1024 * 1024;
+const MAX_PACKAGE_SIZE: u64 = 16 * 1024 * 1024;
+
+fn entry_limit(path: &str) -> u64 {
+    let lower = path.to_ascii_lowercase();
+    if lower.starts_with("meta-inf/") || lower.ends_with(".opf") || lower.ends_with(".ncx") {
+        MAX_PACKAGE_SIZE
+    } else {
+        MAX_ENTRY_SIZE
+    }
+}
 
 pub fn is_xhtml(media_type: &str) -> bool {
     matches!(
@@ -111,12 +121,16 @@ impl Epub {
                     .map(|(_, v)| *v)
             })
             .ok_or_else(|| invalid(format!("missing file {path}")))?;
+        let limit = entry_limit(path);
         let mut f = self.zip.by_index(idx)?;
-        if f.size() > MAX_ENTRY_SIZE {
+        if f.size() > limit {
             return Err(invalid(format!("{path} is too large")));
         }
         let mut buf = Vec::with_capacity(f.size() as usize);
-        f.by_ref().take(MAX_ENTRY_SIZE).read_to_end(&mut buf)?;
+        f.by_ref().take(limit + 1).read_to_end(&mut buf)?;
+        if buf.len() as u64 > limit {
+            return Err(invalid(format!("{path} is too large")));
+        }
         Ok(buf)
     }
 

@@ -1,16 +1,18 @@
 <script lang="ts">
 	import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
 	import BookOpen from "@lucide/svelte/icons/book-open";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import Info from "@lucide/svelte/icons/info";
 	import Pencil from "@lucide/svelte/icons/pencil";
 	import Send from "@lucide/svelte/icons/send";
 	import Trash from "@lucide/svelte/icons/trash";
-	import { api, isAudioEntry, type Book } from "#lib/api";
+	import { api, bookFileUrl, isAudioEntry, type Book } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import { identifierLinks, formatDate, formatDateTime, formatSize, languageName, plural } from "#lib/format";
-	import { openLink } from "#lib/links";
+	import { openLink, saveFile } from "#lib/links";
+	import { platform } from "#lib/platform";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { lib } from "#lib/stores/library.svelte";
 	import AudiobookDetails from "./AudiobookDetails.svelte";
@@ -101,9 +103,11 @@
 			<div class="flex gap-2">
 				<Button class="flex-1" onclick={() => lib.readBook(summary)}><BookOpen />Read</Button>
 				<Button variant="outline" onclick={() => lib.editSelected()}><Pencil />Edit</Button>
-				<Button variant="outline" size="icon" aria-label="Send to device" title="Send to device" onclick={() => lib.sendSelected()}>
-					<Send />
-				</Button>
+				{#if platform.caps.devices}
+					<Button variant="outline" size="icon" aria-label="Send to device" title="Send to device" onclick={() => lib.sendSelected()}>
+						<Send />
+					</Button>
+				{/if}
 			</div>
 
 			{#if summary.tags.length}
@@ -198,6 +202,11 @@
 								{fileMap.get(f.toUpperCase()) ? formatSize(fileMap.get(f.toUpperCase())!.size) : ""}
 							</span>
 							<Button variant="ghost" size="xs" onclick={() => lib.readBook(summary, f)}>Read</Button>
+							{#if !platform.caps.openExternally}
+								<Button variant="ghost" size="icon-xs" aria-label="Download {f}" title="Download {f}" onclick={() => saveFile(bookFileUrl(summary.id, f, true))}>
+									<Download />
+								</Button>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -209,15 +218,17 @@
 
 			{#if book}
 				<div class="flex items-start gap-2 text-xs text-muted-foreground">
-					<button
-						type="button"
-						class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-						aria-label="Show in folder"
-						title="Show in folder"
-						onclick={() => lib.showInFolder(summary)}
-					>
-						<FolderOpen class="size-3.5" />
-					</button>
+					{#if platform.caps.revealInFolder}
+						<button
+							type="button"
+							class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+							aria-label="Show in folder"
+							title="Show in folder"
+							onclick={() => lib.showInFolder(summary)}
+						>
+							<FolderOpen class="size-3.5" />
+						</button>
+					{/if}
 					<span class="min-w-0 font-mono break-all">{book.path}</span>
 				</div>
 			{/if}
@@ -247,7 +258,9 @@
 				{/if}
 				{#if lib.selectedIds.length}
 					<Button onclick={() => lib.editSelected()}><Pencil />Edit {plural(lib.selectedIds.length, "book")}</Button>
-					<Button variant="outline" onclick={() => lib.sendSelected()}><Send />Send to device</Button>
+					{#if platform.caps.devices}
+						<Button variant="outline" onclick={() => lib.sendSelected()}><Send />Send to device</Button>
+					{/if}
 					<Button variant="destructive" onclick={() => lib.askDelete()}><Trash />Delete</Button>
 				{/if}
 			</div>

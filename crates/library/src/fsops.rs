@@ -12,6 +12,9 @@ use crate::text::{self, PathRules};
 
 pub const COVER_FILE_NAME: &str = "cover.jpg";
 pub const TRASH_DIR_NAME: &str = ".caltrash";
+const MAX_IMAGE_SIDE: u32 = 16384;
+const MAX_IMAGE_ALLOC: u64 = 256 << 20;
+const MAX_COVER_SIDE: u32 = 4096;
 
 pub struct Ctx<'a> {
     pub dir: &'a Path,
@@ -306,13 +309,28 @@ pub fn remove_format_file(ctx: &Ctx, conn: &Connection, id: BookId, fmt: &str) -
     Ok(())
 }
 
+pub fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC);
+    reader.limits(limits);
+    Ok(reader.decode()?)
+}
+
 pub fn encode_cover(bytes: &[u8]) -> Result<Vec<u8>> {
     use image::ImageFormat;
     let fmt = image::guess_format(bytes)?;
-    let img = image::load_from_memory(bytes)?;
+    let img = decode_image(bytes)?;
     if fmt == ImageFormat::Jpeg {
         return Ok(bytes.to_vec());
     }
+    let img = if img.width().max(img.height()) > MAX_COVER_SIDE {
+        img.thumbnail(MAX_COVER_SIDE, MAX_COVER_SIDE)
+    } else {
+        img
+    };
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let mut rgb = image::RgbImage::new(w, h);

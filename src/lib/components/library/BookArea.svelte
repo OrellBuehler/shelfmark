@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BookOpen from "@lucide/svelte/icons/book-open";
 	import BookPlus from "@lucide/svelte/icons/book-plus";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
@@ -13,9 +14,11 @@
 	import Trash from "@lucide/svelte/icons/trash";
 	import FileDown from "@lucide/svelte/icons/file-down";
 	import { isAudioEntry } from "#lib/api";
+	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button";
 	import * as ContextMenu from "#lib/components/ui/context-menu";
 	import { Skeleton } from "#lib/components/ui/skeleton";
+	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import BookGrid from "./BookGrid.svelte";
 	import BookTable from "./BookTable.svelte";
@@ -27,6 +30,13 @@
 	const audioEntry = $derived(!!first && isAudioEntry(first));
 	const remote = $derived(single && first?.audio?.state === "remote");
 	const playable = $derived(single && !!first && first.audiobookId !== null && !remote);
+	const folder = $derived(platform.caps.revealInFolder && !(remote && audioEntry));
+	const downloadable = $derived(
+		lib.selectedRemote.filter((t) => {
+			const state = downloads.byId.get(t.id)?.state;
+			return state !== "queued" && state !== "running";
+		}).length
+	);
 
 	function oncontextmenu(e: MouseEvent) {
 		const target = (e.target as HTMLElement).closest<HTMLElement>("[data-book-id]");
@@ -91,12 +101,17 @@
 						<BookOpen />Read<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>
 					</ContextMenu.Item>
 					<ContextMenu.Item disabled={!single || audioEntry} onSelect={() => first && lib.openExternally(first)}>
-						<ExternalLink />Open with system app
+						{#if platform.caps.openExternally}<ExternalLink />Open with system app{:else}<Download />Download file{/if}
 					</ContextMenu.Item>
 				{/if}
 				{#if playable}
 					<ContextMenu.Item onSelect={() => first && lib.playAudio(first)}>
-						<Headphones />Play audiobook{#if audioEntry}<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>{/if}
+						<Headphones />{platform.caps.playAudio ? "Play audiobook" : "Download audiobook"}{#if audioEntry}<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>{/if}
+					</ContextMenu.Item>
+				{/if}
+				{#if lib.selectedRemote.length}
+					<ContextMenu.Item disabled={!downloadable} onSelect={() => lib.downloadSelected()}>
+						<Download />{#if !downloadable}In the download queue{:else if downloadable > 1}Download {downloadable.toLocaleString()} from Audible{:else}Download from Audible{/if}
 					</ContextMenu.Item>
 				{/if}
 				{#if remote}
@@ -111,11 +126,13 @@
 					</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.askDownloadMetadata()}><Sparkles />Download and apply metadata</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.embedSelected()}><FileDown />Embed metadata into files</ContextMenu.Item>
-					<ContextMenu.Separator />
-					<ContextMenu.Item onSelect={() => lib.sendSelected()}><Send />Send to device</ContextMenu.Item>
+					{#if platform.caps.devices}
+						<ContextMenu.Separator />
+						<ContextMenu.Item onSelect={() => lib.sendSelected()}><Send />Send to device</ContextMenu.Item>
+					{/if}
 				{/if}
-				{#if !(remote && audioEntry)}
-					{#if !ebooks}<ContextMenu.Separator />{/if}
+				{#if (!ebooks || !platform.caps.devices) && (folder || lib.selectedAudiobookIds.length)}<ContextMenu.Separator />{/if}
+				{#if folder}
 					<ContextMenu.Item disabled={!single} onSelect={() => first && lib.showInFolder(first)}><FolderOpen />Show in folder</ContextMenu.Item>
 				{/if}
 				{#if lib.selectedAudiobookIds.length}

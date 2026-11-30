@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
 	import Cloud from "@lucide/svelte/icons/cloud";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import Play from "@lucide/svelte/icons/play";
@@ -8,13 +9,19 @@
 	import type { BookSummary } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import { formatDuration, formatSize, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
+	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
+	import { cn } from "#lib/utils";
+	import DownloadStatus from "./DownloadStatus.svelte";
 
 	let { summary }: { summary: BookSummary } = $props();
 
 	const a = $derived(summary.audio);
 	const playable = $derived(a?.state === "present");
 	const remote = $derived(a?.state === "remote");
+	const download = $derived(summary.audiobookId === null ? null : (downloads.byId.get(summary.audiobookId) ?? null));
+	const downloading = $derived(!!download && download.state !== "failed");
 </script>
 
 {#if a}
@@ -48,30 +55,52 @@
 					The audio files were not found at the last scan. Connect the drive or folder and scan again.
 				</p>
 			{:else if remote}
-				<p class="flex items-center gap-2 text-[13px]">
-					<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
-				</p>
+				{#if download?.state === "failed"}
+					<DownloadStatus id={summary.audiobookId} part="note" class="px-2.5 py-1.5" />
+				{:else if downloading}
+					<DownloadStatus id={summary.audiobookId} part="action" />
+				{:else}
+					<p class="flex items-center gap-2 text-[13px]">
+						<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
+					</p>
+				{/if}
 			{/if}
 			{#if a.count > 1}
 				<p class="text-xs text-muted-foreground">{plural(a.count, "audiobook")} are linked to this ebook. The first is shown.</p>
 			{/if}
-			<div class="flex gap-2">
+			<div class={cn("flex gap-2", downloading && "justify-end")}>
 				{#if remote}
-					<Button size="sm" class="flex-1" disabled={!a.asin} onclick={() => lib.openOnAudible(summary)}>
-						<ExternalLink />Open on Audible
-					</Button>
-				{:else}
-					<Button size="sm" class="flex-1" disabled={!playable} onclick={() => lib.playAudio(summary)}><Play />Play</Button>
+					{#if !downloading}
+						<Button size="sm" class="flex-1" disabled={summary.audiobookId === null} onclick={() => lib.downloadAudio(summary)}>
+							<Download />{download?.state === "failed" ? "Try again" : "Download"}
+						</Button>
+					{/if}
 					<Button
 						variant="outline"
 						size="icon-sm"
-						aria-label="Show audiobook in folder"
-						title="Show audiobook in folder"
-						disabled={!playable}
-						onclick={() => lib.showAudioInFolder(summary)}
+						aria-label="Open on Audible"
+						title="Open on Audible"
+						disabled={!a.asin}
+						onclick={() => lib.openOnAudible(summary)}
 					>
-						<FolderOpen />
+						<ExternalLink />
 					</Button>
+				{:else}
+					<Button size="sm" class="flex-1" disabled={!playable} onclick={() => lib.playAudio(summary)}>
+						{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
+					</Button>
+					{#if platform.caps.revealInFolder}
+						<Button
+							variant="outline"
+							size="icon-sm"
+							aria-label="Show audiobook in folder"
+							title="Show audiobook in folder"
+							disabled={!playable}
+							onclick={() => lib.showAudioInFolder(summary)}
+						>
+							<FolderOpen />
+						</Button>
+					{/if}
 					<Button
 						variant="outline"
 						size="icon-sm"

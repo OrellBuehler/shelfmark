@@ -1,0 +1,26 @@
+mod audible;
+mod audible_download;
+mod audio;
+mod devices;
+pub mod jobs;
+mod library;
+mod media;
+mod net;
+mod policy;
+mod service;
+mod state;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+pub use policy::Hosted;
+pub use service::Service;
+
+type R<T> = Result<T, String>;
+
+fn e(err: impl std::fmt::Display) -> String {
+    err.to_string()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

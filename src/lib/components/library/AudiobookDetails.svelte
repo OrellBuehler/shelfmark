@@ -3,6 +3,7 @@
 	import BookOpen from "@lucide/svelte/icons/book-open";
 	import ChevronRight from "@lucide/svelte/icons/chevron-right";
 	import Cloud from "@lucide/svelte/icons/cloud";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import Link from "@lucide/svelte/icons/link";
@@ -13,10 +14,13 @@
 	import { Button } from "#lib/components/ui/button";
 	import { baseName, formatClock, formatDate, formatDateTime, formatDuration, formatSize, languageName } from "#lib/format";
 	import { openLink } from "#lib/links";
+	import { platform } from "#lib/platform";
 	import { sanitizeHtml } from "#lib/sanitize";
+	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import Cover from "./Cover.svelte";
+	import DownloadStatus from "./DownloadStatus.svelte";
 	import LinkEbookDialog from "./LinkEbookDialog.svelte";
 
 	const LONG = 8;
@@ -54,7 +58,9 @@
 
 	const detail = $derived(info && info.id === id ? info : null);
 	const brief = $derived(entry.audio);
-	const audioState = $derived(detail?.state ?? brief?.state ?? "present");
+	const audioState = $derived(brief?.state ?? detail?.state ?? "present");
+	const download = $derived(id === null ? null : (downloads.byId.get(id) ?? null));
+	const downloading = $derived(!!download && download.state !== "failed");
 	const narrators = $derived(detail?.narrators ?? brief?.narrators ?? []);
 	const html = $derived(detail?.description ? sanitizeHtml(detail.description) : "");
 	const chapters = $derived(detail?.chapters ?? []);
@@ -139,19 +145,39 @@
 
 	<div class="flex gap-2">
 		{#if audioState === "remote"}
-			<Button class="flex-1" disabled={!brief?.asin} onclick={() => lib.openOnAudible(entry)}><ExternalLink />Open on Audible</Button>
-		{:else}
-			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}><Play />Play</Button>
+			{#if downloading}
+				<DownloadStatus {id} part="action" class="flex-1" />
+			{:else}
+				<Button class="flex-1" disabled={id === null} onclick={() => lib.downloadAudio(entry)}>
+					<Download />{download ? "Try again" : "Download"}
+				</Button>
+			{/if}
 			<Button
 				variant="outline"
 				size="icon"
-				aria-label="Show in folder"
-				title="Show in folder"
-				disabled={audioState !== "present"}
-				onclick={() => lib.showAudioInFolder(entry)}
+				aria-label="Open on Audible"
+				title="Open on Audible"
+				disabled={!brief?.asin}
+				onclick={() => lib.openOnAudible(entry)}
 			>
-				<FolderOpen />
+				<ExternalLink />
 			</Button>
+		{:else}
+			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}>
+				{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
+			</Button>
+			{#if platform.caps.revealInFolder}
+				<Button
+					variant="outline"
+					size="icon"
+					aria-label="Show in folder"
+					title="Show in folder"
+					disabled={audioState !== "present"}
+					onclick={() => lib.showAudioInFolder(entry)}
+				>
+					<FolderOpen />
+				</Button>
+			{/if}
 			<Button
 				variant="outline"
 				size="icon"
@@ -169,9 +195,13 @@
 			The audio files were not found at the last scan. Connect the drive or folder and scan again.
 		</p>
 	{:else if audioState === "remote"}
-		<p class="flex items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[13px]">
-			<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
-		</p>
+		{#if download?.state === "failed"}
+			<DownloadStatus {id} part="note" />
+		{:else if !downloading}
+			<p class="flex items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[13px]">
+				<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
+			</p>
+		{/if}
 	{/if}
 
 	{#if entry.tags.length}
@@ -348,15 +378,17 @@
 
 	{#if detail?.location}
 		<div class="flex items-start gap-2 text-xs text-muted-foreground">
-			<button
-				type="button"
-				class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-				aria-label="Show in folder"
-				title="Show in folder"
-				onclick={() => lib.showAudioInFolder(entry)}
-			>
-				<FolderOpen class="size-3.5" />
-			</button>
+			{#if platform.caps.revealInFolder}
+				<button
+					type="button"
+					class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					aria-label="Show in folder"
+					title="Show in folder"
+					onclick={() => lib.showAudioInFolder(entry)}
+				>
+					<FolderOpen class="size-3.5" />
+				</button>
+			{/if}
 			<span class="min-w-0 font-mono break-all">{detail.location}</span>
 		</div>
 	{/if}

@@ -1,10 +1,14 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::sign::Signer;
 use crate::{Error, Result};
 
-#[derive(Clone, Debug, PartialEq)]
+const ANDROID_DEVICE_TYPE: &str = "A10KISP2GWF0E4";
+
+#[derive(Clone, PartialEq)]
 pub struct Account {
     pub key: String,
     pub name: String,
@@ -13,6 +17,59 @@ pub struct Account {
     pub problem: Option<String>,
     pub(crate) adp_token: String,
     pub(crate) private_key: String,
+    pub(crate) device_type: String,
+    pub(crate) device_serial: String,
+    pub(crate) amazon_account_id: String,
+}
+
+impl fmt::Debug for Account {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Account")
+            .field("key", &self.key)
+            .field("name", &self.name)
+            .field("locale", &self.locale)
+            .field("domain", &self.domain)
+            .field("problem", &self.problem)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Account {
+    pub(crate) fn session(&self) -> Result<(&'static str, Signer)> {
+        if let Some(problem) = &self.problem {
+            return Err(Error::Account(problem.clone()));
+        }
+        let domain = self
+            .domain
+            .ok_or_else(|| Error::Account("unknown marketplace".into()))?;
+        Ok((domain, Signer::new(&self.private_key, &self.adp_token)?))
+    }
+
+    pub(crate) fn device(&self) -> Result<[&str; 3]> {
+        let parts = [
+            (&self.device_type, "device type"),
+            (&self.device_serial, "device serial number"),
+            (&self.amazon_account_id, "Amazon account id"),
+        ];
+        let missing: Vec<&str> = parts
+            .iter()
+            .filter(|(value, _)| value.is_empty())
+            .map(|(_, name)| *name)
+            .collect();
+        if !missing.is_empty() {
+            return Err(Error::Account(format!(
+                "the Libation sign-in has no {}, sign in again in Libation to download",
+                missing.join(" and ")
+            )));
+        }
+        Ok(parts.map(|(value, _)| value.as_str()))
+    }
+
+    pub(crate) fn obsolete_registration(&self) -> bool {
+        self.device_type != ANDROID_DEVICE_TYPE
+            || self.device_serial.len() != 20
+            || !self.device_serial.bytes().all(|b| b.is_ascii_hexdigit())
+    }
 }
 
 pub fn domain_for(locale: &str) -> Option<&'static str> {
@@ -97,6 +154,7 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
                 adp.as_ref().err().or(key.as_ref().err()).cloned()
             };
             let nickname = a["AccountName"].as_str().unwrap_or_default();
+            let plain = |field: &str| tokens[field].as_str().unwrap_or_default().to_string();
             Account {
                 key: stable_key(id, &locale),
                 name: if nickname.is_empty() || nickname.contains('@') {
@@ -109,6 +167,9 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
                 problem,
                 adp_token: adp.unwrap_or_default(),
                 private_key: key.unwrap_or_default(),
+                device_type: plain("DeviceType"),
+                device_serial: plain("DeviceSerialNumber"),
+                amazon_account_id: plain("AmazonAccountId"),
             }
         })
         .collect())
@@ -126,7 +187,8 @@ mod tests {
     fn parses_accounts_and_flags_unusable_ones() {
         let json = r#"{"Accounts":[
           {"AccountId":"someone@example.com","AccountName":"someone@example.com - us",
-           "IdentityTokens":{"LocaleName":"us","AdpToken":{"Value":"{enc:x}"},"PrivateKey":{"Value":"PEM"}}},
+           "IdentityTokens":{"LocaleName":"us","AdpToken":{"Value":"{enc:x}"},"PrivateKey":{"Value":"PEM"},
+             "DeviceType":"A10KISP2GWF0E4","DeviceSerialNumber":"0123456789ABCDEF0123","AmazonAccountId":"A1TESTCUSTOMER0001"}},
           {"AccountId":"other@example.com","AccountName":"Family",
            "IdentityTokens":{"LocaleName":"germany","AdpToken":{"Value":"x","IsEncrypted":true},"PrivateKey":{"Value":"PEM"}}},
           {"AccountId":"x","AccountName":"","IdentityTokens":{"LocaleName":"mars","AdpToken":{"Value":"a"},"PrivateKey":{"Value":"b"}}},
@@ -135,6 +197,11 @@ mod tests {
         let a = parse_libation(json).unwrap();
         assert_eq!(a.len(), 4);
         assert_eq!((a[0].name.as_str(), a[0].domain, a[0].problem.as_ref()), ("so…@example.com", Some("com"), None));
+        assert_eq!(
+            a[0].device().unwrap(),
+            ["A10KISP2GWF0E4", "0123456789ABCDEF0123", "A1TESTCUSTOMER0001"]
+        );
+        assert!(a[1].device().is_err());
         assert_eq!(a[1].name, "Family");
         assert!(a[1].problem.as_ref().unwrap().contains("encrypted"));
         assert!(a[2].problem.as_ref().unwrap().contains("marketplace"));
@@ -142,6 +209,41 @@ mod tests {
         assert_ne!(a[0].key, a[1].key);
         assert_eq!(a[0].key, parse_libation(json).unwrap()[0].key);
         assert!(parse_libation("{}").is_err());
+    }
+
+    #[test]
+    fn device_details_are_only_needed_for_downloads() {
+        let json = r#"{"Accounts":[
+          {"AccountId":"a","AccountName":"Full","IdentityTokens":{"LocaleName":"us","AdpToken":{"Value":"tok"},"PrivateKey":{"Value":"PEM"},
+             "DeviceType":"A10KISP2GWF0E4","DeviceSerialNumber":"0123456789abcdef0123","AmazonAccountId":"A1TESTCUSTOMER0001"}},
+          {"AccountId":"b","AccountName":"Bare","IdentityTokens":{"LocaleName":"us","AdpToken":{"Value":"tok"},"PrivateKey":{"Value":"PEM"}}},
+          {"AccountId":"c","AccountName":"Old","IdentityTokens":{"LocaleName":"us","AdpToken":{"Value":"tok"},"PrivateKey":{"Value":"PEM"},
+             "DeviceType":"A2CZJZGLK2JJVM","DeviceSerialNumber":"0123456789ABCDEF0123456789ABCDEF01234567","AmazonAccountId":"A1"}}
+        ]}"#;
+        let a = parse_libation(json).unwrap();
+        assert!(a.iter().all(|x| x.problem.is_none()));
+        assert_eq!(
+            a[0].device().unwrap(),
+            ["A10KISP2GWF0E4", "0123456789abcdef0123", "A1TESTCUSTOMER0001"]
+        );
+        assert!(!a[0].obsolete_registration());
+        let message = a[1].device().unwrap_err().to_string();
+        assert!(message.contains("device type") && message.contains("serial number") && message.contains("account id"));
+        assert!(a[1].obsolete_registration());
+        assert!(a[2].device().is_ok());
+        assert!(a[2].obsolete_registration());
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        let json = r#"{"Accounts":[{"AccountId":"a","AccountName":"Full","IdentityTokens":{"LocaleName":"us",
+          "AdpToken":{"Value":"SECRET-TOKEN"},"PrivateKey":{"Value":"SECRET-KEY"},
+          "DeviceType":"A10KISP2GWF0E4","DeviceSerialNumber":"SERIAL123","AmazonAccountId":"CUSTOMER123"}}]}"#;
+        let shown = format!("{:?}", parse_libation(json).unwrap()[0]);
+        for secret in ["SECRET-TOKEN", "SECRET-KEY", "SERIAL123", "CUSTOMER123"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert!(shown.contains("Full"));
     }
 
     #[test]

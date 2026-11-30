@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 
 use shelfmark_model::Metadata;
@@ -9,7 +9,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{Result, invalid};
 use crate::lang;
-use crate::util::{self, clean, normalize_date, push_unique, sniff_image};
+use crate::util::{self, IMAGE_LIMIT, XML_LIMIT, clean, normalize_date, push_unique, sniff_image};
 use crate::xml::{self, Document, Element, Node};
 
 const DC_NS: &str = "http://purl.org/dc/elements/1.1/";
@@ -21,7 +21,7 @@ fn open(path: &Path) -> Result<Zip> {
     Ok(ZipArchive::new(File::open(path)?)?)
 }
 
-fn read_entry(zip: &mut Zip, name: &str) -> Option<Vec<u8>> {
+fn read_entry(zip: &mut Zip, name: &str, limit: u64) -> Option<Vec<u8>> {
     let real = if zip.by_name(name).is_ok() {
         name.to_string()
     } else {
@@ -30,10 +30,7 @@ fn read_entry(zip: &mut Zip, name: &str) -> Option<Vec<u8>> {
             .find(|n| n.to_lowercase() == lower)?
             .to_string()
     };
-    let mut f = zip.by_name(&real).ok()?;
-    let mut buf = Vec::with_capacity(f.size().min(1 << 28) as usize);
-    f.read_to_end(&mut buf).ok()?;
-    Some(buf)
+    util::read_entry(zip, &real, limit)
 }
 
 fn percent_decode(s: &str) -> String {
@@ -91,7 +88,8 @@ struct Opf {
 
 fn load_opf(zip: &mut Zip) -> Result<Opf> {
     let mut opf_path = None;
-    if let Some(container) = read_entry(zip, "META-INF/container.xml").and_then(|b| xml::parse(&b))
+    if let Some(container) =
+        read_entry(zip, "META-INF/container.xml", XML_LIMIT).and_then(|b| xml::parse(&b))
     {
         let mut roots = Vec::new();
         container.root.find_all("rootfile", &mut roots);
@@ -115,8 +113,8 @@ fn load_opf(zip: &mut Zip) -> Result<Opf> {
             .map(|n| n.to_string())
             .ok_or_else(|| invalid("epub", "no package document"))?,
     };
-    let bytes =
-        read_entry(zip, &opf_path).ok_or_else(|| invalid("epub", "unreadable package document"))?;
+    let bytes = read_entry(zip, &opf_path, XML_LIMIT)
+        .ok_or_else(|| invalid("epub", "unreadable package document"))?;
     let doc = xml::parse(&bytes).ok_or_else(|| invalid("epub", "malformed package document"))?;
     Ok(Opf {
         dir: dir_of(&opf_path),
@@ -527,7 +525,7 @@ fn html_cover_hrefs(root: &Element) -> Vec<String> {
 }
 
 fn image_from_html(zip: &mut Zip, html_path: &str) -> Option<Vec<u8>> {
-    let doc = xml::parse(&read_entry(zip, html_path)?)?;
+    let doc = xml::parse(&read_entry(zip, html_path, XML_LIMIT)?)?;
     let mut imgs = Vec::new();
     doc.root.find_all("img", &mut imgs);
     doc.root.find_all("image", &mut imgs);
@@ -535,7 +533,7 @@ fn image_from_html(zip: &mut Zip, html_path: &str) -> Option<Vec<u8>> {
         .iter()
         .find_map(|e| e.attr("src").or_else(|| e.attr("href")))?;
     let path = resolve(&dir_of(html_path), src);
-    read_entry(zip, &path).filter(|d| sniff_image(d).is_some())
+    read_entry(zip, &path, IMAGE_LIMIT).filter(|d| sniff_image(d).is_some())
 }
 
 pub fn read_metadata(path: &Path) -> Result<Metadata> {
@@ -550,7 +548,8 @@ pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
     let root = &opf.doc.root;
     if let Some(item) = cover_item(root) {
         let p = resolve(&opf.dir, item.attr("href").unwrap_or(""));
-        if let Some(d) = read_entry(&mut zip, &p).filter(|d| sniff_image(d).is_some()) {
+        if let Some(d) = read_entry(&mut zip, &p, IMAGE_LIMIT).filter(|d| sniff_image(d).is_some())
+        {
             return Ok(Some(d));
         }
     }

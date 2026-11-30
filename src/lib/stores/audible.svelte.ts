@@ -1,6 +1,7 @@
 import { toast } from "svelte-sonner";
 import { api, type AudibleStatus, type AudibleSyncResult, type JobEnd, type JobProgress } from "#lib/api";
 import { errorMessage, plural } from "#lib/format";
+import type { FileRef } from "#lib/platform";
 import { audio } from "#lib/stores/audio.svelte";
 
 const EMPTY: AudibleStatus = { source: null, detected: null, accounts: [], error: null, lastSync: null, titles: 0, notDownloaded: 0, imported: false };
@@ -52,9 +53,9 @@ class AudibleState {
 		}
 	}
 
-	async connect(path?: string) {
+	async connect(file?: FileRef) {
 		try {
-			this.status = await api.audibleConnect(path);
+			this.status = await api.audibleConnect(file);
 		} catch (e) {
 			toast.error(`Could not connect to Audible: ${errorMessage(e)}`);
 			return;

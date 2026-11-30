@@ -18,10 +18,10 @@
 	import InfoIcon from "@lucide/svelte/icons/info";
 	import ChevronDownIcon from "@lucide/svelte/icons/chevron-down";
 	import CopyIcon from "@lucide/svelte/icons/copy";
-	import { open as pickDirectory } from "@tauri-apps/plugin-dialog";
 	import { untrack } from "svelte";
 	import { toast } from "svelte-sonner";
-	import { api, inTauri, type Device, type DeviceBook, type DeviceKind } from "#lib/api";
+	import { api, type Device, type DeviceBook, type DeviceKind } from "#lib/api";
+	import { platform } from "#lib/platform";
 	import Check from "../edit/Check.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -190,12 +190,8 @@
 	}
 
 	async function addFolder() {
-		if (!inTauri) {
-			toast.info("Picking a folder is only available in the desktop app");
-			return;
-		}
-		const path = await pickDirectory({ directory: true, multiple: false });
-		if (typeof path !== "string") return;
+		const path = await platform.pickFolder({});
+		if (path === null) return;
 		try {
 			const d = await api.addFolderDevice(path);
 			await refresh();

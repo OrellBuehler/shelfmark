@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use common::audio_gen::{M4b, Mp3, jpeg};
 use common::{Dir, age};
 use shelfmark_audio::{
-    AudioStore, Error, FileTags, LoftyReader, NewRoot, ScanSummary, TagReader, scan,
+    AudioStore, Error, FileTags, LoftyReader, NewRoot, ScanSummary, TagReader, is_settled, scan,
+    scan_including,
 };
 use shelfmark_model::{AudioRoot, AudioState, LinkState};
 
@@ -255,6 +256,23 @@ fn fresh_files_are_skipped_until_they_settle() {
 }
 
 #[test]
+fn a_fresh_file_can_be_named_for_the_scan() {
+    let f = fixture();
+    let path = f.audio.write("New/New.m4b", &dune());
+    assert!(!is_settled(&path));
+    let cancel = AtomicBool::new(false);
+    let other = f.audio.path().join("Other/Other.m4b");
+    let s = scan_including(&f.store, f.root.id, &LoftyReader, &cancel, &|_| {}, &[other]).unwrap();
+    assert_eq!(s.audiobooks, 0);
+    let s = scan_including(&f.store, f.root.id, &LoftyReader, &cancel, &|_| {}, std::slice::from_ref(&path)).unwrap();
+    assert_eq!((s.audiobooks, s.added), (1, 1));
+    assert_eq!(f.store.list().unwrap()[0].title, "Dune");
+    age(&path, 3600);
+    assert!(is_settled(&path));
+    assert!(!is_settled(&f.audio.path().join("missing.m4b")));
+}
+
+#[test]
 fn cancel_leaves_a_consistent_index() {
     let f = fixture();
     for i in 0..30 {
@@ -366,4 +384,28 @@ fn a_chosen_duplicate_copy_is_used_and_hidden_issues_stay_hidden() {
     assert!(f.store.issues().unwrap().is_empty());
     run(&f);
     assert!(f.store.issues().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn duplicate_paths_that_lead_out_of_the_location_are_refused() {
+    use shelfmark_audio::duplicates;
+
+    let f = fixture();
+    let outside = Dir::new();
+    let name = "Dune [B002V1A0WE].m4b";
+    outside.write(name, &dune());
+    std::os::unix::fs::symlink(outside.path(), f.audio.path().join("link")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join(name), f.audio.path().join(name)).unwrap();
+    for rel in [format!("link/{name}"), name.to_string()] {
+        assert!(duplicates::resolve(&f.store, f.root.id, &rel).is_err(), "{rel}");
+        assert!(duplicates::siblings(&f.store, f.root.id, &rel).is_err(), "{rel}");
+    }
+    let inside = format!("Dune [B002V1A0WE]/{name}");
+    f.audio.write(&inside, &dune());
+    assert_eq!(
+        duplicates::resolve(&f.store, f.root.id, &inside).unwrap(),
+        f.audio.path().join(&inside)
+    );
+    assert!(duplicates::resolve(&f.store, f.root.id, "Dune [B002V1A0WE]/missing.m4b").is_err());
 }

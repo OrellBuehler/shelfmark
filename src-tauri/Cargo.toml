@@ -16,15 +16,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
-serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 shelfmark-model.workspace = true
-shelfmark-library.workspace = true
-shelfmark-formats.workspace = true
-shelfmark-devices.workspace = true
-shelfmark-reading.workspace = true
-shelfmark-audio.workspace = true
-shelfmark-audible.workspace = true
-shelfmark-convert.workspace = true
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+shelfmark-app.workspace = true
 tauri-plugin-updater = "2"

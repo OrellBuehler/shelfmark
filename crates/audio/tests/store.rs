@@ -360,3 +360,36 @@ fn remote_titles_sync_and_hide_behind_downloaded_copies() {
     assert_eq!(store.clear_remote().unwrap(), 2);
     assert_eq!(store.indexed_books(r).unwrap().len(), 1);
 }
+
+#[test]
+fn remote_rows_are_read_with_their_key_and_disk_rows_are_not() {
+    use shelfmark_audio::RemoteBook;
+    let dir = Dir::new();
+    let store = AudioStore::open(dir.path()).unwrap();
+    let r = root(&store, "/books");
+    let disk = store
+        .upsert_books(r, 1, &[book("a", "Dune", Some("B000000001"))])
+        .unwrap()[0];
+    store
+        .sync_remote(
+            "acc",
+            &[RemoteBook {
+                asin: "B000000002".into(),
+                title: "Emma".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    let remote = store
+        .list()
+        .unwrap()
+        .iter()
+        .find(|b| b.title == "Emma")
+        .unwrap()
+        .id;
+    let (key, row) = store.remote_row(remote).unwrap().unwrap();
+    assert_eq!(key, "audible:acc:B000000002");
+    assert_eq!((row.title.as_str(), row.asin.as_deref()), ("Emma", Some("B000000002")));
+    assert!(store.remote_row(disk).unwrap().is_none());
+    assert!(store.remote_row(9999).unwrap().is_none());
+}

@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
-use tauri::{AppHandle, Manager};
+
+use crate::lock;
+use crate::policy::Policy;
 
 pub struct OpenLibrary {
     pub library: Library,
@@ -34,29 +37,45 @@ pub struct AppState {
     config_path: PathBuf,
     pub cache_dir: PathBuf,
     pub jobs: crate::jobs::Jobs,
+    pub downloading: Arc<AtomicBool>,
+    pub pace: crate::audible_download::Pace,
+    pub hosted: Option<Policy>,
 }
 
 impl AppState {
-    pub fn load(app: &AppHandle) -> tauri::Result<Self> {
-        let config_dir = app.path().app_config_dir()?;
-        let cache_dir = app.path().app_cache_dir()?.join("covers");
-        let _ = std::fs::create_dir_all(&config_dir);
+    fn new(config_dir: &Path, cache_dir: &Path, hosted: Option<Policy>) -> Self {
+        let cache_dir = cache_dir.join("covers");
+        let _ = std::fs::create_dir_all(config_dir);
         let config_path = config_dir.join("config.json");
         let config: Config = std::fs::read(&config_path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let state = Self {
+        Self {
             open: RwLock::new(None),
             config: Mutex::new(config),
             config_path,
             cache_dir,
             jobs: crate::jobs::Jobs::default(),
-        };
-        let last = state.config.lock().unwrap().recent.first().cloned();
+            downloading: Arc::new(AtomicBool::new(false)),
+            pace: crate::audible_download::Pace::default(),
+            hosted,
+        }
+    }
+
+    pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
+        let state = Self::new(config_dir, cache_dir, None);
+        let last = lock(&state.config).recent.first().cloned();
         if let Some(last) = last {
             let _ = state.open(Path::new(&last.path), false);
         }
+        state
+    }
+
+    pub fn hosted(config_dir: &Path, cache_dir: &Path, policy: Policy) -> Result<Self, String> {
+        let library = policy.library().to_path_buf();
+        let state = Self::new(config_dir, cache_dir, Some(policy));
+        state.open(&library, !library.join("metadata.db").exists())?;
         Ok(state)
     }
 
@@ -67,7 +86,7 @@ impl AppState {
     pub fn current(&self) -> Result<Arc<OpenLibrary>, String> {
         self.open
             .read()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .ok_or_else(|| "No library is open".to_string())
     }
@@ -79,16 +98,20 @@ impl AppState {
             Library::open(dir)
         }
         .map_err(|e| e.to_string())?;
+        let library = match self.hosted {
+            Some(_) => library.with_windows_path_rules(),
+            None => library,
+        };
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
         let info = info(&library);
         self.jobs.cancel_all();
-        *self.open.write().unwrap() = Some(Arc::new(OpenLibrary {
+        *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(OpenLibrary {
             library,
             reading,
             audio,
         }));
-        let mut config = self.config.lock().unwrap();
+        let mut config = lock(&self.config);
         config.recent.retain(|r| r.path != info.path);
         config.recent.insert(0, info.clone());
         config.recent.truncate(10);
@@ -97,7 +120,7 @@ impl AppState {
     }
 
     pub fn recent(&self) -> Vec<LibraryInfo> {
-        let config = self.config.lock().unwrap();
+        let config = lock(&self.config);
         config
             .recent
             .iter()
@@ -107,11 +130,11 @@ impl AppState {
     }
 
     pub fn folder_devices(&self) -> Vec<String> {
-        self.config.lock().unwrap().folder_devices.clone()
+        lock(&self.config).folder_devices.clone()
     }
 
     pub fn add_folder_device(&self, path: &str) {
-        let mut config = self.config.lock().unwrap();
+        let mut config = lock(&self.config);
         if !config.folder_devices.iter().any(|p| p == path) {
             config.folder_devices.push(path.to_string());
             self.save(&config);

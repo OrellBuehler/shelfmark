@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::identity::Account;
-use crate::sign::{Signer, signature_headers};
+use crate::sign::signature_headers;
 use crate::{Error, Result};
 
 const USER_AGENT: &str = "Audible/671 CFNetwork/1240.0.4 Darwin/20.6.0";
@@ -31,7 +31,7 @@ pub struct RemoteBook {
     pub purchase_date: Option<String>,
 }
 
-fn text(v: &Value, key: &str) -> Option<String> {
+pub(crate) fn text(v: &Value, key: &str) -> Option<String> {
     v[key]
         .as_str()
         .map(str::trim)
@@ -73,7 +73,7 @@ pub fn parse_library(body: &Value) -> Vec<RemoteBook> {
                 publisher: text(it, "publisher_name"),
                 language: text(it, "language"),
                 release_date: text(it, "release_date").or_else(|| text(it, "issue_date")),
-                duration_ms: it["runtime_length_min"].as_u64().unwrap_or(0) * 60_000,
+                duration_ms: it["runtime_length_min"].as_u64().unwrap_or(0).saturating_mul(60_000),
                 description: text(it, "publisher_summary")
                     .or_else(|| text(it, "merchandising_summary")),
                 cover_url: text(&it["product_images"], "500"),
@@ -83,11 +83,14 @@ pub fn parse_library(body: &Value) -> Vec<RemoteBook> {
         .collect()
 }
 
-fn http() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+fn builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(60))
-        .build()?)
+}
+
+pub(crate) fn http() -> Result<reqwest::Client> {
+    Ok(builder().redirect(reqwest::redirect::Policy::none()).build()?)
 }
 
 pub async fn fetch_library(
@@ -95,13 +98,7 @@ pub async fn fetch_library(
     cancel: &AtomicBool,
     on_page: &(dyn Fn(usize) + Sync),
 ) -> Result<Vec<RemoteBook>> {
-    if let Some(problem) = &account.problem {
-        return Err(Error::Account(problem.clone()));
-    }
-    let domain = account
-        .domain
-        .ok_or_else(|| Error::Account("unknown marketplace".into()))?;
-    let signer = Signer::new(&account.private_key, &account.adp_token)?;
+    let (domain, signer) = account.session()?;
     let client = http()?;
     let mut out = Vec::new();
     for page in 1..=MAX_PAGES {
@@ -120,7 +117,7 @@ pub async fn fetch_library(
         let response = request.send().await?;
         let status = response.status();
         if !status.is_success() {
-            let message: String = response.text().await.unwrap_or_default().chars().take(200).collect();
+            let message = echo(&response.text().await.unwrap_or_default());
             return Err(Error::Api {
                 status: status.as_u16(),
                 message,
@@ -138,21 +135,71 @@ pub async fn fetch_library(
     Ok(out)
 }
 
+pub(crate) fn redact_ids(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some(open) = rest.find("[A") {
+        let tail = &rest[open + 1..];
+        match tail.find(']') {
+            Some(close)
+                if (11..=21).contains(&close)
+                    && tail[..close].chars().all(|c| c.is_alphanumeric() || c == '_') =>
+            {
+                out.push_str(&rest[..open]);
+                out.push_str("[##############]");
+                rest = &tail[close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..open + 2]);
+                rest = &rest[open + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn echo(text: &str) -> String {
+    redact_ids(text).chars().take(200).collect()
+}
+
+pub(crate) fn secure(url: &str) -> bool {
+    url.starts_with("https://")
+}
+
 pub async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
-    if !url.starts_with("https://") {
+    if !secure(url) {
         return None;
     }
-    let response = http().ok()?.get(url).send().await.ok()?;
+    read_cover(url).await
+}
+
+async fn read_cover(url: &str) -> Option<Vec<u8>> {
+    let mut response = builder().build().ok()?.get(url).send().await.ok()?;
     if !response.status().is_success() {
         return None;
     }
-    let bytes = response.bytes().await.ok()?;
-    (bytes.len() <= MAX_COVER).then(|| bytes.to_vec())
+    if response.content_length().is_some_and(|n| n > MAX_COVER as u64) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > MAX_COVER {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
+    use crate::testserver::{reply, serve};
 
     #[test]
     fn maps_books_and_skips_podcasts() {
@@ -179,5 +226,88 @@ mod tests {
         assert!(b.cover_url.as_deref().unwrap().starts_with("https://"));
         assert_eq!(books[1].series, None);
         assert!(parse_library(&serde_json::json!({})).is_empty());
+    }
+
+    const BIG: usize = 64 << 20;
+
+    fn streamed(total: usize, declare: bool) -> (crate::testserver::Server, Arc<AtomicUsize>) {
+        let written = Arc::new(AtomicUsize::new(0));
+        let count = written.clone();
+        let server = serve(move |_, _, stream| {
+            let mut text = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/jpeg\r\n".to_string();
+            if declare {
+                text.push_str(&format!("Content-Length: {total}\r\n"));
+            }
+            text.push_str("\r\n");
+            if stream.write_all(text.as_bytes()).is_err() {
+                return;
+            }
+            let chunk = vec![0xffu8; 64 * 1024];
+            while count.load(Ordering::SeqCst) < total {
+                if stream.write_all(&chunk).is_err() {
+                    break;
+                }
+                count.fetch_add(chunk.len(), Ordering::SeqCst);
+            }
+        });
+        (server, written)
+    }
+
+    #[tokio::test]
+    async fn stops_reading_an_oversized_cover_early() {
+        for declare in [true, false] {
+            let (server, written) = streamed(BIG, declare);
+            assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await, None, "{declare}");
+            std::thread::sleep(Duration::from_millis(200));
+            let sent = written.load(Ordering::SeqCst);
+            assert!(sent < BIG / 2, "declared {declare}: the server could send {sent} bytes");
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_covers_up_to_the_limit_and_nothing_else() {
+        let image = vec![0xffu8; 1000];
+        let body = image.clone();
+        let server = serve(move |n, _, stream| match n {
+            0 => reply(stream, "200 OK", &[], &body),
+            _ => reply(stream, "404 Not Found", &[], b"nope"),
+        });
+        let url = format!("{}/c.jpg", server.base);
+        assert_eq!(read_cover(&url).await, Some(image));
+        assert_eq!(read_cover(&url).await, None);
+        assert_eq!(fetch_cover(&url).await, None);
+        let exact = vec![1u8; MAX_COVER];
+        let body = exact.clone();
+        let server = serve(move |_, _, stream| reply(stream, "200 OK", &[], &body));
+        assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await.map(|b| b.len()), Some(exact.len()));
+        let long = vec![1u8; MAX_COVER + 1];
+        let server = serve(move |_, _, stream| reply(stream, "200 OK", &[], &long));
+        assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await, None);
+    }
+
+    #[tokio::test]
+    async fn signed_calls_do_not_follow_redirects() {
+        let elsewhere = serve(|_, _, stream| reply(stream, "200 OK", &[], b"credentials welcome"));
+        let target = format!("{}/steal", elsewhere.base);
+        let server = serve(move |_, _, stream| {
+            reply(stream, "302 Found", &[("Location", target.clone())], b"moved");
+        });
+        let response = http()
+            .unwrap()
+            .get(format!("{}/1.0/library", server.base))
+            .header("x-adp-token", "secret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 302);
+        assert!(elsewhere.requests().is_empty());
+    }
+
+    #[test]
+    fn a_huge_runtime_does_not_overflow() {
+        let body = serde_json::json!({"items": [
+            {"asin": "B0HUGE", "title": "Long", "content_delivery_type": "SinglePartBook", "runtime_length_min": u64::MAX}
+        ]});
+        assert_eq!(parse_library(&body)[0].duration_ms, u64::MAX);
     }
 }

@@ -881,3 +881,55 @@ async fn live_identify_title() {
             .contains("hobbit")
     );
 }
+
+#[test]
+fn zip_entries_are_read_only_up_to_their_limit() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("entries.zip");
+    zip_file(&p, &[("a.xml", vec![b' '; 2048])], false);
+    let mut zip = ZipArchive::new(fs::File::open(&p).unwrap()).unwrap();
+    assert_eq!(
+        util::read_entry(&mut zip, "a.xml", 2048).unwrap().len(),
+        2048
+    );
+    assert_eq!(util::read_entry(&mut zip, "a.xml", 2047), None);
+    assert_eq!(util::read_entry(&mut zip, "missing.xml", 2048), None);
+}
+
+#[test]
+fn an_epub_whose_package_or_cover_inflates_too_far_is_not_read() {
+    let d = tempfile::tempdir().unwrap();
+    let mut opf = OPF2.as_bytes().to_vec();
+    opf.resize(util::XML_LIMIT as usize + 1, b' ');
+    let p = d.path().join("Bomb.epub");
+    zip_file(
+        &p,
+        &[
+            ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+            ("OEBPS/content.opf", opf),
+        ],
+        true,
+    );
+    assert!(fs::metadata(&p).unwrap().len() < 1 << 20);
+    assert!(epub::read_metadata(&p).is_err());
+    let meta = read_metadata(&p).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Bomb"));
+
+    let mut cover = jpeg(1);
+    cover.resize(util::IMAGE_LIMIT as usize + 1, 0);
+    let p = d.path().join("cover.epub");
+    zip_file(
+        &p,
+        &[
+            ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+            ("OEBPS/content.opf", OPF2.as_bytes().to_vec()),
+            ("OEBPS/images/cover.jpg", cover),
+        ],
+        true,
+    );
+    assert_eq!(
+        epub::read_metadata(&p).unwrap().title.as_deref(),
+        Some("The Test Book")
+    );
+    assert_eq!(read_cover(&p).unwrap(), None);
+}

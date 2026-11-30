@@ -10,6 +10,7 @@
 	import { Badge } from "#lib/components/ui/badge";
 	import { Button } from "#lib/components/ui/button";
 	import { baseName, errorMessage, formatDateTime, formatDuration, formatSize } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { cn } from "#lib/utils";
 
@@ -192,7 +193,9 @@
 						The file may be damaged or incomplete. Replace it and scan again, or hide this issue if the file is fine as it is.
 					</p>
 					<div class="flex flex-wrap gap-2">
-						<Button size="sm" variant="outline" onclick={() => reveal(item.rootId, item.paths[0])}><FolderOpen />Show in folder</Button>
+						{#if platform.caps.revealInFolder}
+							<Button size="sm" variant="outline" onclick={() => reveal(item.rootId, item.paths[0])}><FolderOpen />Show in folder</Button>
+						{/if}
 						<Button size="sm" variant="ghost" disabled={busy} onclick={() => hide(item)}>Hide this issue</Button>
 					</div>
 				{:else}
@@ -233,7 +236,9 @@
 													{#if !c.inLibrary}
 														<Button size="xs" disabled={busy} onclick={() => use(item, c)}>Use this copy</Button>
 													{/if}
-													<Button size="xs" variant="outline" onclick={() => reveal(item.rootId, c.path)}><FolderOpen />Show</Button>
+													{#if platform.caps.revealInFolder}
+														<Button size="xs" variant="outline" onclick={() => reveal(item.rootId, c.path)}><FolderOpen />Show</Button>
+													{/if}
 													<Button
 														size="xs"
 														variant="outline"

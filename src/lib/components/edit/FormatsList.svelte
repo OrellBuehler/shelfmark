@@ -1,9 +1,9 @@
 <script lang="ts">
 	import FilePlusIcon from "@lucide/svelte/icons/file-plus";
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
-	import { open as pickFile } from "@tauri-apps/plugin-dialog";
 	import { toast } from "svelte-sonner";
-	import { api, inTauri, type Book } from "#lib/api";
+	import { api, type Book } from "#lib/api";
+	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
 	import { humanSize } from "./format";
@@ -12,14 +12,10 @@
 
 	let busy = $state(false);
 	let confirming = $state<string | null>(null);
+	let uploaded = $state<number | null>(null);
 
 	async function add() {
-		if (!inTauri) {
-			toast.info("Picking a file is only available in the desktop app");
-			return;
-		}
-		const path = await pickFile({
-			multiple: false,
+		const [file] = await platform.pickFiles({
 			filters: [
 				{
 					name: "Ebooks",
@@ -27,15 +23,16 @@
 				}
 			]
 		});
-		if (typeof path !== "string") return;
+		if (!file) return;
 		busy = true;
 		try {
-			onchanged(await api.addFormat(book.id, path));
+			onchanged(await api.addFormat(book.id, file, (sent, total) => (uploaded = sent < total ? Math.floor((sent / total) * 100) : null)));
 			toast.success("Format added");
 		} catch (e) {
 			toast.error(`Could not add format: ${e}`);
 		} finally {
 			busy = false;
+			uploaded = null;
 		}
 	}
 
@@ -80,7 +77,7 @@
 	{/if}
 	<Button variant="outline" size="sm" class="w-full" onclick={add} disabled={busy}>
 		<FilePlusIcon />
-		Add format…
+		{uploaded === null ? "Add format…" : `Uploading ${uploaded}%`}
 	</Button>
 </div>
 

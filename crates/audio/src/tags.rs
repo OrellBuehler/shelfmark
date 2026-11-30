@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use lofty::config::ParseOptions;
@@ -283,6 +283,109 @@ fn parse_err(path: &Path, e: impl std::fmt::Display) -> Error {
     Error::Invalid(format!("{}: {e}", path.display()))
 }
 
+const MAX_UDTA: u64 = 64 << 20;
+const MOOV_AT: usize = 16;
+const MP4_PREFIX: [u8; 24] = *b"\0\0\0\x10ftypM4B \0\0\0\0\0\0\0\0moov";
+
+struct Atom {
+    name: [u8; 4],
+    body: u64,
+    end: u64,
+}
+
+fn atom_at(file: &mut File, pos: u64, limit: u64) -> Result<Option<Atom>> {
+    if limit.saturating_sub(pos) < 8 {
+        return Ok(None);
+    }
+    let mut head = [0u8; 16];
+    file.seek(SeekFrom::Start(pos))?;
+    file.read_exact(&mut head[..8])?;
+    let mut size = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
+    let mut header = 8;
+    if size == 1 {
+        file.read_exact(&mut head[8..])?;
+        size = u64::from_be_bytes([
+            head[8], head[9], head[10], head[11], head[12], head[13], head[14], head[15],
+        ]);
+        header = 16;
+    } else if size == 0 {
+        size = limit - pos;
+    }
+    if size < header || size > limit - pos {
+        return Ok(None);
+    }
+    Ok(Some(Atom {
+        name: [head[4], head[5], head[6], head[7]],
+        body: pos + header,
+        end: pos + size,
+    }))
+}
+
+fn find_atoms(
+    file: &mut File,
+    from: u64,
+    to: u64,
+    name: &[u8; 4],
+    max: usize,
+) -> Result<Vec<Atom>> {
+    let mut found = Vec::new();
+    let mut pos = from;
+    while found.len() < max
+        && let Some(atom) = atom_at(file, pos, to)?
+    {
+        pos = atom.end;
+        if &atom.name == name {
+            found.push(atom);
+        }
+    }
+    Ok(found)
+}
+
+fn file_level_mp4(file: &mut File) -> Result<Option<Vec<u8>>> {
+    let len = file.metadata()?.len();
+    let Some(moov) = find_atoms(file, 0, len, b"moov", 1)?.pop() else {
+        return Ok(None);
+    };
+    let mut out = MP4_PREFIX.to_vec();
+    for udta in find_atoms(file, moov.body, moov.end, b"udta", usize::MAX)? {
+        let size = udta.end - udta.body;
+        if out.len() as u64 + size + 8 > MAX_UDTA {
+            continue;
+        }
+        out.extend_from_slice(&((size + 8) as u32).to_be_bytes());
+        out.extend_from_slice(b"udta");
+        let at = out.len();
+        out.resize(at + size as usize, 0);
+        file.seek(SeekFrom::Start(udta.body))?;
+        file.read_exact(&mut out[at..])?;
+    }
+    if out.len() == MP4_PREFIX.len() {
+        return Ok(None);
+    }
+    let size = (out.len() - MOOV_AT) as u32;
+    out[MOOV_AT..MOOV_AT + 4].copy_from_slice(&size.to_be_bytes());
+    Ok(Some(out))
+}
+
+fn read_mp4(path: &Path, want_cover: bool, out: &mut FileTags) -> Result<()> {
+    let mut file = File::open(path)?;
+    let props = ParseOptions::new().read_tags(false);
+    let parsed = Mp4File::read_from(&mut BufReader::new(&mut file), props)
+        .map_err(|e| parse_err(path, e))?;
+    out.duration_ms = parsed.properties().duration().as_millis() as u64;
+    if let Some(bytes) = file_level_mp4(&mut file)? {
+        let tags = ParseOptions::new()
+            .read_properties(false)
+            .read_cover_art(want_cover);
+        let parsed =
+            Mp4File::read_from(&mut Cursor::new(bytes), tags).map_err(|e| parse_err(path, e))?;
+        if let Some(ilst) = parsed.ilst() {
+            from_ilst(ilst, want_cover, out);
+        }
+    }
+    Ok(())
+}
+
 pub fn read(path: &Path, want_cover: bool) -> Result<FileTags> {
     let ext = path
         .extension()
@@ -292,15 +395,7 @@ pub fn read(path: &Path, want_cover: bool) -> Result<FileTags> {
     let options = ParseOptions::new().read_cover_art(want_cover);
     let mut out = FileTags::default();
     match ext.as_str() {
-        "m4b" | "m4a" | "mp4" => {
-            let mut reader = BufReader::new(File::open(path)?);
-            let file =
-                Mp4File::read_from(&mut reader, options).map_err(|e| parse_err(path, e))?;
-            out.duration_ms = file.properties().duration().as_millis() as u64;
-            if let Some(ilst) = file.ilst() {
-                from_ilst(ilst, want_cover, &mut out);
-            }
-        }
+        "m4b" | "m4a" | "mp4" => read_mp4(path, want_cover, &mut out)?,
         "mp3" => {
             let mut reader = BufReader::new(File::open(path)?);
             let file =

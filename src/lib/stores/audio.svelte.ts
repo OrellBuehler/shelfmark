@@ -35,7 +35,7 @@ class AudioState {
 	hasLocation = $derived(this.status.roots.length > 0);
 	hasAudio = $derived(this.status.audiobooks > 0);
 
-	onChanged: (() => void) | null = null;
+	onChanged: (() => unknown) | null = null;
 
 	private running: { cancel: () => void } | null = null;
 	private token = 0;
@@ -62,7 +62,7 @@ class AudioState {
 
 	async refresh() {
 		await this.load();
-		this.onChanged?.();
+		await this.onChanged?.();
 	}
 
 	async addRoot(inLibrary: boolean, path?: string) {

@@ -19,6 +19,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const BATCH: usize = 25;
 const WORKERS: usize = 4;
 const THUMB_SIZE: u32 = 500;
+const MAX_IMAGE_SIDE: u32 = 16384;
+const MAX_IMAGE_ALLOC: u64 = 256 << 20;
+const MAX_COVER_BYTES: u64 = 64 << 20;
 const LONG_FILE_MS: u64 = 45 * 60 * 1000;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,8 +76,27 @@ pub fn probe_root(dir: &Path) -> Result<()> {
     }
 }
 
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+fn read_cover(path: &Path) -> Option<Vec<u8>> {
+    let size = std::fs::metadata(path).ok()?.len();
+    (size <= MAX_COVER_BYTES)
+        .then(|| std::fs::read(path).ok())
+        .flatten()
+}
+
 pub fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = decode(bytes)?;
     let img = if img.width() > THUMB_SIZE || img.height() > THUMB_SIZE {
         img.thumbnail(THUMB_SIZE, THUMB_SIZE)
     } else {
@@ -286,8 +308,7 @@ fn assemble(root: &Path, g: &Group, all_tags: Vec<Option<FileTags>>) -> Built {
     }
 
     let cover = match sidecar_cover {
-        Some(c) => std::fs::read(root.join(&c.rel))
-            .ok()
+        Some(c) => read_cover(&root.join(&c.rel))
             .and_then(|b| thumbnail(&b))
             .map(|t| (t, "file", c.mtime)),
         None => None,
@@ -342,6 +363,17 @@ pub fn scan(
     cancel: &AtomicBool,
     progress: &(dyn Fn(ScanProgress) + Sync),
 ) -> Result<ScanSummary> {
+    scan_including(store, root_id, reader, cancel, progress, &[])
+}
+
+pub fn scan_including(
+    store: &AudioStore,
+    root_id: i64,
+    reader: &dyn TagReader,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ScanProgress) + Sync),
+    include: &[PathBuf],
+) -> Result<ScanSummary> {
     let root = store.root(root_id)?;
     let dir: PathBuf = store.root_dir(&root);
     if let Err(e) = probe_root(&dir) {
@@ -353,7 +385,7 @@ pub fn scan(
         phase: "walking",
         ..Default::default()
     });
-    let entries = walk(&dir, &cancelled, &|found| {
+    let entries = walk(&dir, include, &cancelled, &|found| {
         if found % 200 == 0 {
             progress(ScanProgress {
                 phase: "walking",

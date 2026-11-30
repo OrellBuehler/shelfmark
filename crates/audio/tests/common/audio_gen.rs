@@ -22,6 +22,16 @@ fn data(kind: u32, payload: &[u8]) -> Vec<u8> {
     atom(b"data", &p)
 }
 
+fn meta_udta(ilst: &[u8]) -> Vec<u8> {
+    let mut hdlr = vec![0u8; 4];
+    hdlr.extend_from_slice(b"mdir");
+    hdlr.extend_from_slice(b"appl");
+    hdlr.extend_from_slice(&[0u8; 9]);
+    let mut meta = full(b"hdlr", &hdlr);
+    meta.extend(atom(b"ilst", ilst));
+    atom(b"udta", &full(b"meta", &meta))
+}
+
 #[derive(Clone, Default)]
 pub struct M4b {
     pub items: Vec<(Vec<u8>, Vec<u8>)>,
@@ -29,6 +39,10 @@ pub struct M4b {
     pub cover: Option<Vec<u8>>,
     pub track: Option<u16>,
     pub duration_ms: u32,
+    pub chapters: Vec<String>,
+    pub tags_first: bool,
+    pub no_tags: bool,
+    pub moov_last: bool,
 }
 
 impl M4b {
@@ -59,6 +73,67 @@ impl M4b {
         self
     }
 
+    pub fn chapters(mut self, titles: &[&str]) -> Self {
+        self.chapters = titles.iter().map(|t| t.to_string()).collect();
+        self
+    }
+
+    pub fn tags_first(mut self) -> Self {
+        self.tags_first = true;
+        self
+    }
+
+    pub fn no_tags(mut self) -> Self {
+        self.no_tags = true;
+        self
+    }
+
+    pub fn moov_last(mut self) -> Self {
+        self.moov_last = true;
+        self
+    }
+
+    fn chapter_trak(&self) -> Vec<u8> {
+        let mut hdlr = vec![0u8; 4];
+        hdlr.extend_from_slice(b"text");
+        hdlr.extend_from_slice(&[0u8; 13]);
+
+        let mut mdhd = vec![0u8; 8];
+        mdhd.extend_from_slice(&1000u32.to_be_bytes());
+        mdhd.extend_from_slice(&self.duration_ms.to_be_bytes());
+        mdhd.extend_from_slice(&[0x55, 0xc4, 0, 0]);
+
+        let mut stts = (self.chapters.len() as u32).to_be_bytes().to_vec();
+        for _ in &self.chapters {
+            stts.extend_from_slice(&1u32.to_be_bytes());
+            stts.extend_from_slice(&1u32.to_be_bytes());
+        }
+        let mut stbl = full(b"stts", &stts);
+        stbl.extend(full(b"stsc", &0u32.to_be_bytes()));
+        stbl.extend(full(b"stsz", &[0u8; 8]));
+        stbl.extend(full(b"stco", &0u32.to_be_bytes()));
+
+        let mut mdia = full(b"mdhd", &mdhd);
+        mdia.extend(full(b"hdlr", &hdlr));
+        mdia.extend(atom(b"minf", &atom(b"stbl", &stbl)));
+
+        let mut items = Vec::new();
+        for title in &self.chapters {
+            items.extend(atom(b"\xa9nam", &data(1, title.as_bytes())));
+            items.extend(atom(b"\xa9cmt", &data(1, title.as_bytes())));
+        }
+
+        let mut tkhd = vec![0u8; 8];
+        tkhd.extend_from_slice(&2u32.to_be_bytes());
+        tkhd.extend_from_slice(&[0u8; 4]);
+        tkhd.extend_from_slice(&self.duration_ms.to_be_bytes());
+        tkhd.extend_from_slice(&[0u8; 60]);
+        let mut trak = full(b"tkhd", &tkhd);
+        trak.extend(atom(b"mdia", &mdia));
+        trak.extend(meta_udta(&items));
+        atom(b"trak", &trak)
+    }
+
     pub fn build(&self) -> Vec<u8> {
         let mut ilst = Vec::new();
         for (name, value) in &self.items {
@@ -81,13 +156,7 @@ impl M4b {
             ilst.extend(atom(b"covr", &data(13, c)));
         }
 
-        let mut hdlr = vec![0u8; 4];
-        hdlr.extend_from_slice(b"mdir");
-        hdlr.extend_from_slice(b"appl");
-        hdlr.extend_from_slice(&[0u8; 9]);
-        let mut meta = full(b"hdlr", &hdlr);
-        meta.extend(atom(b"ilst", &ilst));
-        let udta = atom(b"udta", &full(b"meta", &meta));
+        let udta = meta_udta(&ilst);
 
         let mut mvhd = vec![0u8; 8];
         mvhd.extend_from_slice(&1000u32.to_be_bytes());
@@ -140,16 +209,30 @@ impl M4b {
         let mut trak = full(b"tkhd", &tkhd);
         trak.extend(atom(b"mdia", &mdia));
 
+        let file_tags = if self.no_tags { Vec::new() } else { udta };
         let mut moov = full(b"mvhd", &mvhd);
+        if self.tags_first {
+            moov.extend(&file_tags);
+        }
         moov.extend(atom(b"trak", &trak));
-        moov.extend(udta);
+        if !self.chapters.is_empty() {
+            moov.extend(self.chapter_trak());
+        }
+        if !self.tags_first {
+            moov.extend(&file_tags);
+        }
 
         let mut ftyp = b"M4B ".to_vec();
         ftyp.extend_from_slice(&[0u8; 4]);
         ftyp.extend_from_slice(b"isomM4B mp42");
         let mut out = atom(b"ftyp", &ftyp);
-        out.extend(atom(b"moov", &moov));
-        out.extend(atom(b"mdat", &[0u8; 64]));
+        if self.moov_last {
+            out.extend(atom(b"mdat", &[0u8; 64]));
+            out.extend(atom(b"moov", &moov));
+        } else {
+            out.extend(atom(b"moov", &moov));
+            out.extend(atom(b"mdat", &[0u8; 64]));
+        }
         out
     }
 }

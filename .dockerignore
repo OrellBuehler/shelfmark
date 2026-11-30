@@ -1,0 +1,16 @@
+.git
+.github
+.svelte-kit
+.vscode
+build
+docs
+fixtures
+node_modules
+target
+src-tauri/gen
+src-tauri/target
+*.pid
+.env*
+data/
+library/
+*password*

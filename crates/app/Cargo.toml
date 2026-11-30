@@ -1,0 +1,28 @@
+[package]
+name = "shelfmark-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+shelfmark-model.workspace = true
+shelfmark-library.workspace = true
+shelfmark-formats.workspace = true
+shelfmark-devices.workspace = true
+shelfmark-reading.workspace = true
+shelfmark-audio.workspace = true
+shelfmark-audible.workspace = true
+shelfmark-aax.workspace = true
+shelfmark-convert.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+ring = "0.17"
+
+[dev-dependencies]
+tempfile = "3"
+lofty = "0.25.5"
+aes = "0.9"
+cbc = "0.2"

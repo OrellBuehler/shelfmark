@@ -1,4 +1,6 @@
-import { api, bookFileUrl, inTauri, type Annotation, type BookId } from "#lib/api";
+import { api, bookFileUrl, type Annotation, type BookId } from "#lib/api";
+import { openLink, saveFile } from "#lib/links";
+import { platform } from "#lib/platform";
 import type {
 	FoliateBook,
 	RelocateDetail,
@@ -7,6 +9,7 @@ import type {
 	View
 } from "foliate-js/view.js";
 import * as data from "./data";
+import { lockBook } from "./lockdown";
 import { prefs, type Prefs, type ThemeName } from "./prefs.svelte";
 import { buildCss, colorValue, palettes } from "./themes";
 
@@ -172,6 +175,7 @@ export class Reader {
 
 			const { makeBook } = await import("foliate-js/view.js");
 			const book = await makeBook(file);
+			lockBook(book);
 			if (["PDF", "CBZ"].includes(this.format.toUpperCase()))
 				book.rendition = { ...book.rendition, spread: "none" };
 			await view.open(book);
@@ -220,10 +224,10 @@ export class Reader {
 	}
 
 	async #fetchFile() {
-		const url = !inTauri && this.src ? this.src : bookFileUrl(this.id, this.format);
+		const url = platform.kind === "mock" && this.src ? this.src : bookFileUrl(this.id, this.format);
 		let res: Response;
 		try {
-			res = await fetch(url);
+			res = await platform.fetchFile(url);
 		} catch (e) {
 			throw new MissingFile(String(e));
 		}
@@ -275,22 +279,10 @@ export class Reader {
 		on("show-annotation", (d: { value: string; range: Range }) => this.#onShowAnnotation(d));
 		view.addEventListener("external-link", (e) => {
 			e.preventDefault();
-			const { href_ } = (e as CustomEvent<{ href_: string }>).detail;
-			void this.#openExternal(href_);
+			void openLink((e as CustomEvent<{ href_: string }>).detail.href_);
 		});
 		view.addEventListener("scroll", () => this.#dismissFloating(), true);
 		view.history.addEventListener("index-change", () => this.#onHistory());
-	}
-
-	async #openExternal(href: string) {
-		try {
-			if (inTauri) {
-				const { openUrl } = await import("@tauri-apps/plugin-opener");
-				await openUrl(href);
-			} else window.open(href, "_blank", "noopener");
-		} catch (e) {
-			console.error(e);
-		}
 	}
 
 	#onHistory() {
@@ -339,6 +331,9 @@ export class Reader {
 			if (img.getAttribute("src")?.startsWith("blob:") && !img.srcset.includes("blob:"))
 				img.removeAttribute("srcset");
 		}
+		doc.addEventListener("click", (e) => {
+			if ((e.target as Element | null)?.closest?.("a, area, [*|href]")) e.preventDefault();
+		});
 		doc.addEventListener("keydown", (e) => this.onKey(e));
 		doc.addEventListener("mousemove", () => this.poke());
 		doc.addEventListener("click", (e) => this.#onClick(e, doc));
@@ -549,19 +544,7 @@ export class Reader {
 
 	async toggleFullscreen() {
 		try {
-			if (inTauri) {
-				const { getCurrentWindow } = await import("@tauri-apps/api/window");
-				const w = getCurrentWindow();
-				const next = !(await w.isFullscreen());
-				await w.setFullscreen(next);
-				this.fullscreen = next;
-			} else if (document.fullscreenElement) {
-				await document.exitFullscreen();
-				this.fullscreen = false;
-			} else {
-				await document.documentElement.requestFullscreen();
-				this.fullscreen = true;
-			}
+			this.fullscreen = await platform.toggleFullscreen();
 		} catch (e) {
 			console.error(e);
 		}
@@ -851,7 +834,8 @@ export class Reader {
 	}
 
 	async openExternally() {
-		await api.openExternally(this.id, this.format);
+		if (platform.caps.openExternally) await api.openExternally(this.id, this.format);
+		else saveFile(bookFileUrl(this.id, this.format, true));
 	}
 
 	destroy() {

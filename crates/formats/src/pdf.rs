@@ -1,11 +1,21 @@
 use std::path::Path;
 
-use lopdf::{Dictionary, Document, Object, Stream, StringFormat, dictionary};
+use lopdf::{Dictionary, Document, LoadOptions, Object, Stream, StringFormat, dictionary};
 use shelfmark_model::Metadata;
 
 use crate::error::Result;
 use crate::lang;
-use crate::util::{self, clean, normalize_date, push_unique};
+use crate::util::{self, XML_LIMIT, clean, normalize_date, push_unique};
+
+const STREAM_LIMIT: usize = 64 << 20;
+
+fn load(path: &Path) -> Result<Document> {
+    let options = LoadOptions {
+        max_decompressed_size: Some(STREAM_LIMIT),
+        ..Default::default()
+    };
+    Ok(Document::load_with_options(path, options)?)
+}
 use crate::xml::{self, Element};
 
 fn decode_text(b: &[u8]) -> String {
@@ -103,7 +113,7 @@ fn read_xmp(doc: &Document, m: &mut Metadata) -> Option<()> {
     let (_, obj) = doc.dereference(cat.get(b"Metadata").ok()?).ok()?;
     let stream = obj.as_stream().ok()?;
     let data = stream
-        .decompressed_content()
+        .decompressed_content_with_limit(XML_LIMIT as usize)
         .unwrap_or_else(|_| stream.content.clone());
     let start = data
         .windows(6)
@@ -185,7 +195,7 @@ fn read_xmp(doc: &Document, m: &mut Metadata) -> Option<()> {
 }
 
 pub fn read_metadata(path: &Path) -> Result<Metadata> {
-    let doc = Document::load(path)?;
+    let doc = load(path)?;
     let mut m = Metadata::default();
     if let Some(info) = info_dict(&doc) {
         m.title = info_str(&doc, info, b"Title");
@@ -299,7 +309,7 @@ fn build_xmp(meta: &Metadata) -> Vec<u8> {
 }
 
 pub fn write_metadata(path: &Path, meta: &Metadata) -> Result<bool> {
-    let mut doc = Document::load(path)?;
+    let mut doc = load(path)?;
     if doc.is_encrypted() {
         return Ok(false);
     }

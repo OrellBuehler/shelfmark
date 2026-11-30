@@ -1,0 +1,749 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::{Args, Service, unknown};
+use crate::Hosted;
+use crate::audible_download::NO_FOLDER;
+
+const DESKTOP: &[&str] = &[
+    "show_in_folder",
+    "open_externally",
+    "audio_issue_reveal",
+    "audio_show_in_folder",
+    "audio_open",
+    "is_portable",
+    "restart",
+];
+
+const HOSTED: &[&str] = &["browse_dirs"];
+
+fn service() -> (TempDir, Service) {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Service::new(&dir.path().join("config"), &dir.path().join("cache"));
+    (dir, service)
+}
+
+fn hosted() -> (TempDir, Service) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("media").join("audiobooks")).unwrap();
+    let service = Service::hosted(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Hosted {
+            library: dir.path().join("library"),
+            media_roots: vec![dir.path().join("media")],
+            uploads: dir.path().join("uploads"),
+        },
+    )
+    .unwrap();
+    (dir, service)
+}
+
+fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(service.call(op, args))
+        .map(|raw| serde_json::from_str(raw.get()).unwrap())
+}
+
+fn with_library() -> (TempDir, Service) {
+    let (dir, service) = service();
+    call(
+        &service,
+        "create_library",
+        json!({"path": dir.path().join("library")}),
+    )
+    .unwrap();
+    (dir, service)
+}
+
+fn source(path: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::read_to_string(root.join(path)).unwrap()
+}
+
+fn invoked(source: &str, name: &str) -> BTreeSet<String> {
+    let mut ops = BTreeSet::new();
+    for (at, _) in source.match_indices(name) {
+        if source[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let mut rest = &source[at + name.len()..];
+        if rest.starts_with('<') {
+            let mut depth = 0;
+            let end = rest
+                .char_indices()
+                .find(|&(_, c)| {
+                    depth += match c {
+                        '<' => 1,
+                        '>' => -1,
+                        _ => 0,
+                    };
+                    depth == 0
+                })
+                .unwrap()
+                .0;
+            rest = &rest[end + 1..];
+        }
+        let Some(rest) = rest.strip_prefix('(') else {
+            continue;
+        };
+        if let Some(rest) = rest.trim_start().strip_prefix('"') {
+            ops.insert(rest[..rest.find('"').unwrap()].to_string());
+        }
+    }
+    ops
+}
+
+fn quoted(list: &str) -> BTreeSet<String> {
+    list.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+fn between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
+    let from = source.find(start).unwrap() + start.len();
+    &source[from..from + source[from..].find(end).unwrap()]
+}
+
+fn called(service: &Service, op: &str) -> bool {
+    call(service, op, json!({})).err() != Some(unknown(op))
+}
+
+fn started(service: &Service, op: &str) -> bool {
+    service.start(op, json!({}), |_| {}).err() != Some(unknown(op))
+}
+
+#[test]
+fn every_op_the_frontend_uses_is_served_by_the_service_or_the_desktop_shell() {
+    let (_dir, service) = service();
+    let api = source("src/lib/api.ts");
+    let api_ops = invoked(&api, "invoke");
+    let job_ops = invoked(&api, "runJob");
+    let updater_ops = invoked(&source("src/lib/updater.svelte.ts"), "invoke");
+    let desktop_in_api = quoted(between(&api, "const desktopOnly = new Set([", "]"));
+    let registered: BTreeSet<String> =
+        between(&source("src-tauri/src/lib.rs"), "generate_handler![", "]")
+            .split(',')
+            .map(|c| c.trim().trim_start_matches("commands::").to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+
+    assert!(api_ops.len() > 55, "found only {api_ops:?}");
+    for op in api_ops.iter().filter(|op| !HOSTED.contains(&op.as_str())) {
+        let desktop = DESKTOP.contains(&op.as_str());
+        assert_eq!(
+            desktop,
+            desktop_in_api.contains(op),
+            "{op} is routed wrongly in api.ts"
+        );
+        assert_eq!(!desktop, called(&service, op), "{op} is not served by call");
+        assert!(!started(&service, op), "{op} is also served by start");
+    }
+    assert!(job_ops.len() >= 4, "found only {job_ops:?}");
+    for op in &job_ops {
+        assert!(started(&service, op), "{op} is not served by start");
+        assert!(!called(&service, op), "{op} is also served by call");
+    }
+    for op in &updater_ops {
+        assert!(DESKTOP.contains(&op.as_str()), "{op} is invoked directly");
+    }
+    assert!(desktop_in_api.is_subset(&api_ops));
+    let (_hosted_dir, hosted) = hosted();
+    for op in HOSTED {
+        assert!(!called(&service, op), "{op} is served by the desktop app");
+        assert!(called(&hosted, op), "{op} is not served by a server");
+        assert!(!started(&hosted, op), "{op} is also served by start");
+    }
+    let mut shell: BTreeSet<String> = DESKTOP.iter().map(|op| op.to_string()).collect();
+    shell.extend(["rpc".to_string(), "rpc_job".to_string()]);
+    assert_eq!(registered, shell);
+}
+
+#[test]
+fn args_decode_the_way_tauri_decodes_command_args() {
+    let mut a = Args::new(
+        "op",
+        json!({"id": 3, "name": null, "word": "x", "bad": "x"}),
+    )
+    .unwrap();
+    assert_eq!(a.get::<i64>("id"), Ok(3));
+    assert_eq!(a.get::<Option<String>>("name"), Ok(None));
+    assert_eq!(a.get::<Option<String>>("absent"), Ok(None));
+    assert_eq!(a.get::<Option<String>>("word"), Ok(Some("x".to_string())));
+    assert_eq!(
+        a.get::<String>("missing"),
+        Err(
+            "invalid args `missing` for command `op`: command op missing required key missing"
+                .to_string()
+        )
+    );
+    assert!(
+        a.get::<i64>("bad")
+            .unwrap_err()
+            .starts_with("invalid args `bad` for command `op`: invalid type")
+    );
+    assert!(Args::new("op", json!([1])).is_err());
+    assert!(
+        Args::new("op", Value::Null)
+            .unwrap()
+            .get::<Option<i64>>("id")
+            == Ok(None)
+    );
+}
+
+#[test]
+fn args_an_op_does_not_read_are_flagged_in_debug_builds() {
+    let (_dir, service) = service();
+    let result = call(&service, "current_library", json!({"typo": 1}));
+    if cfg!(debug_assertions) {
+        assert!(
+            result
+                .unwrap_err()
+                .contains("unread args for command `current_library`")
+        );
+    } else {
+        assert_eq!(result, Ok(Value::Null));
+    }
+    assert_eq!(
+        call(&service, "nope", json!({"typo": 1})),
+        Err("Command nope not found".to_string())
+    );
+}
+
+#[test]
+fn call_decodes_args_and_serialises_results() {
+    let (dir, service) = service();
+    assert_eq!(
+        call(&service, "current_library", json!({})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "audio_status", json!({})),
+        Err("No library is open".to_string())
+    );
+    assert_eq!(
+        call(&service, "get_book", json!({})),
+        Err(
+            "invalid args `id` for command `get_book`: command get_book missing required key id"
+                .to_string()
+        )
+    );
+    assert!(
+        call(&service, "get_book", json!({"id": "seven"}))
+            .unwrap_err()
+            .starts_with("invalid args `id`")
+    );
+    assert_eq!(
+        call(&service, "identify", json!({})).unwrap_err(),
+        "invalid args `query` for command `identify`: command identify missing required key query"
+    );
+    assert_eq!(
+        call(&service, "nope", json!({})),
+        Err("Command nope not found".to_string())
+    );
+    assert_eq!(
+        call(&service, "audio_scan", json!({})),
+        Err("Command audio_scan not found".to_string())
+    );
+
+    let library = dir.path().join("library");
+    let info = call(&service, "create_library", json!({"path": library})).unwrap();
+    assert_eq!(info["bookCount"], json!(0));
+    assert_eq!(
+        call(&service, "current_library", Value::Null).unwrap(),
+        info
+    );
+    let missing = call(&service, "get_categories", json!({})).unwrap();
+    assert_eq!(
+        call(
+            &service,
+            "get_categories",
+            json!({"search": null, "scope": null})
+        )
+        .unwrap(),
+        missing
+    );
+    assert_eq!(
+        call(
+            &service,
+            "set_saved_searches",
+            json!({"searches": [{"name": "a", "query": "b"}]})
+        ),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "saved_searches", json!({})),
+        Ok(json!([{"name": "a", "query": "b"}]))
+    );
+    assert_eq!(call(&service, "reading_progress", json!({})), Ok(json!({})));
+    assert_eq!(
+        call(&service, "job_cancel", json!({"id": 99})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call(&service, "audio_add_root", json!({"inLibrary": false})),
+        Err("No folder was chosen".to_string())
+    );
+}
+
+#[test]
+fn import_from_device_refuses_paths_that_climb_out_of_the_device() {
+    let (dir, service) = with_library();
+    let device_dir = dir.path().join("device");
+    std::fs::create_dir_all(&device_dir).unwrap();
+    std::fs::write(dir.path().join("outside.epub"), b"not a book").unwrap();
+    let device = call(&service, "add_folder_device", json!({"path": device_dir})).unwrap();
+    let escape = device_dir.join("..").join("outside.epub");
+    let outcomes = call(
+        &service,
+        "import_from_device",
+        json!({"deviceId": device["id"], "paths": [escape]}),
+    )
+    .unwrap();
+    assert_eq!(
+        outcomes,
+        json!([{"path": escape, "bookId": null, "error": "File is not on this device"}])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn adding_a_folder_follows_linked_folders_but_not_link_loops() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("books");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(books.join("a.epub"), b"not a book").unwrap();
+    std::fs::write(other.join("b.epub"), b"not a book").unwrap();
+    std::os::unix::fs::symlink(&books, books.join("loop")).unwrap();
+    std::os::unix::fs::symlink(&other, books.join("linked")).unwrap();
+    let outcomes = call(&service, "add_books", json!({"paths": [books]})).unwrap();
+    let paths: Vec<&str> = outcomes
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            books.join("a.epub").to_str().unwrap(),
+            books.join("linked").join("b.epub").to_str().unwrap()
+        ]
+    );
+}
+
+#[test]
+fn adding_a_folder_stops_at_a_depth_no_library_reaches() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("books");
+    let mut deep = books.clone();
+    for _ in 0..70 {
+        deep.push("d");
+    }
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(books.join("d").join("a.epub"), b"not a book").unwrap();
+    std::fs::write(deep.join("b.epub"), b"not a book").unwrap();
+    let outcomes = call(&service, "add_books", json!({"paths": [books]})).unwrap();
+    assert_eq!(outcomes.as_array().unwrap().len(), 1);
+    assert_eq!(outcomes[0]["path"], json!(books.join("d").join("a.epub")));
+}
+
+#[cfg(unix)]
+#[test]
+fn deleting_a_duplicate_through_a_link_out_of_the_location_is_refused() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("audiobooks");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    for name in ["Dune [B002V1A0WE].mp3", "Dune - Book [B002V1A0WE].mp3"] {
+        std::fs::write(outside.join(name), b"audio").unwrap();
+    }
+    std::os::unix::fs::symlink(&outside, books.join("link")).unwrap();
+    let root = call(
+        &service,
+        "audio_add_root",
+        json!({"path": books, "inLibrary": false}),
+    )
+    .unwrap();
+    let deleted = call(
+        &service,
+        "audio_issue_delete",
+        json!({"rootId": root["id"], "path": "link/Dune [B002V1A0WE].mp3"}),
+    );
+    assert_eq!(
+        deleted,
+        Err("not a path inside the location: link/Dune [B002V1A0WE].mp3".to_string())
+    );
+    assert!(outside.join("Dune [B002V1A0WE].mp3").exists());
+}
+
+#[test]
+fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_them() {
+    let (dir, service) = hosted();
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    let stored = store
+        .add_root(&shelfmark_audio::NewRoot {
+            path: outside.to_string_lossy().into_owned(),
+            managed: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let never = |_| panic!("no events for a refused job");
+    let refusal = format!(
+        "The audiobook location {} is outside the folders this server may use. Turn it off or remove it in Settings.",
+        outside.display()
+    );
+    assert_eq!(service.unavailable_locations(), vec![refusal.clone()]);
+    assert_eq!(
+        service.start("audio_scan", json!({}), never),
+        Err(refusal.clone())
+    );
+    assert_eq!(
+        service.start("audio_scan", json!({"rootIds": [stored.id]}), never),
+        Err(refusal.clone())
+    );
+    assert_eq!(
+        service.start("audible_download", json!({"ids": [1]}), never),
+        Err(refusal.clone())
+    );
+    for (op, args) in [
+        (
+            "audio_issue_copies",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_issue_pick",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_issue_ignore",
+            json!({"rootId": stored.id, "paths": ["a.mp3"]}),
+        ),
+        (
+            "audio_issue_delete",
+            json!({"rootId": stored.id, "path": "a.mp3"}),
+        ),
+        (
+            "audio_transfer_plan",
+            json!({"ids": [], "destRootId": stored.id}),
+        ),
+        ("audible_set_download_target", json!({"rootId": stored.id})),
+    ] {
+        assert_eq!(call(&service, op, args), Err(refusal.clone()), "{op}");
+    }
+    let status = call(&service, "audio_status", json!({})).unwrap();
+    assert_eq!(status["roots"][0]["id"], stored.id, "the location is kept");
+
+    call(
+        &service,
+        "audio_update_root",
+        json!({"id": stored.id, "patch": {"enabled": false}}),
+    )
+    .unwrap();
+    let media = call(
+        &service,
+        "audio_add_root",
+        json!({"path": dir.path().join("media").join("audiobooks"), "inLibrary": false}),
+    )
+    .unwrap();
+    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+    assert!(
+        service
+            .start("audio_scan", json!({"rootIds": [media["id"]]}), |_| {})
+            .is_ok()
+    );
+}
+
+fn scan_root(service: &Service, dir: &TempDir) -> Value {
+    let books = dir.path().join("audiobooks");
+    std::fs::create_dir_all(&books).unwrap();
+    let root = call(
+        service,
+        "audio_add_root",
+        json!({"path": books, "inLibrary": false}),
+    )
+    .unwrap();
+    root["id"].clone()
+}
+
+fn events(rx: &mpsc::Receiver<Value>) -> Vec<Value> {
+    let mut events = Vec::new();
+    loop {
+        let event = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let end = event["event"] != "progress";
+        events.push(event);
+        if end {
+            return events;
+        }
+    }
+}
+
+#[test]
+fn a_job_reports_its_progress_and_then_its_result() {
+    let (dir, service) = with_library();
+    scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    let id = service
+        .start("audio_scan", json!({}), move |event| {
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+        })
+        .unwrap();
+    let done = json!({"event": "done", "result": {
+        "audiobooks": 0, "added": 0, "updated": 0, "unchanged": 0,
+        "missing": 0, "issues": 0, "complete": true
+    }});
+    assert_eq!(
+        events(&rx),
+        vec![
+            json!({"event": "progress", "phase": "walking", "done": 0, "total": 0, "current": null}),
+            json!({"event": "progress", "phase": "done", "done": 0, "total": 0, "current": null}),
+            done.clone(),
+        ]
+    );
+    let snapshot = json!({"id": id, "op": "audio_scan", "event": done});
+    assert_eq!(serde_json::to_value(service.job(id)).unwrap(), snapshot);
+    assert_eq!(
+        serde_json::to_value(service.jobs()).unwrap(),
+        json!([snapshot])
+    );
+}
+
+#[test]
+fn job_cancel_stops_a_running_job() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start("audio_scan", json!({"rootIds": [root]}), move |event| {
+            let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+            if progress {
+                let _ = wait.lock().unwrap().recv();
+            }
+        })
+        .unwrap();
+    let first = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(first["phase"], "walking");
+    assert_eq!(
+        call(&service, "job_cancel", json!({"id": id})),
+        Ok(Value::Null)
+    );
+    drop(go);
+    assert_eq!(events(&rx), vec![json!({"event": "cancelled"})]);
+}
+
+#[test]
+fn a_panicking_job_fails_and_leaves_the_service_usable() {
+    let (dir, service) = with_library();
+    scan_root(&service, &dir);
+    let (tx, rx) = mpsc::channel();
+    service
+        .start("audio_scan", json!({}), move |event| {
+            if matches!(event, crate::jobs::JobEvent::Progress { .. }) {
+                panic!("sink failed");
+            }
+            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+        })
+        .unwrap();
+    assert_eq!(
+        events(&rx),
+        vec![json!({"event": "failed", "message": "The job stopped unexpectedly"})]
+    );
+    assert!(call(&service, "audio_status", json!({})).is_ok());
+    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+}
+
+#[test]
+fn jobs_that_cannot_start_are_refused_before_they_run() {
+    let (_dir, service) = service();
+    let never = |_| panic!("no events for a refused job");
+    assert_eq!(
+        service.start("audio_scan", json!({}), never),
+        Err("No library is open".to_string())
+    );
+    assert_eq!(
+        service.start("nope", json!({}), never),
+        Err("Command nope not found".to_string())
+    );
+    assert_eq!(
+        service.start("job_cancel", json!({"id": 1}), never),
+        Err("Command job_cancel not found".to_string())
+    );
+
+    let (_dir, service) = with_library();
+    assert_eq!(
+        service.start("audible_sync", json!({}), never),
+        Err("Audible is not connected".to_string())
+    );
+    assert_eq!(
+        service.start("audible_download", json!({"ids": [1]}), never),
+        Err(NO_FOLDER.to_string())
+    );
+    assert_eq!(
+        service.start(
+            "audio_transfer",
+            json!({"ids": [1], "mode": "copy", "verify": "quick"}),
+            never
+        ),
+        Err("No destination was chosen".to_string())
+    );
+}
+
+#[test]
+fn a_server_opens_its_configured_library_and_refuses_desktop_only_ops() {
+    let (dir, service) = hosted();
+    let library = call(&service, "current_library", json!({})).unwrap();
+    assert_eq!(
+        library["path"],
+        json!(std::fs::canonicalize(dir.path().join("library")).unwrap())
+    );
+    assert_eq!(
+        call(&service, "recent_libraries", json!({})),
+        Ok(json!([library]))
+    );
+    for (op, args) in [
+        ("open_library", json!({"path": dir.path()})),
+        ("create_library", json!({"path": dir.path().join("other")})),
+        ("detect_devices", json!({})),
+        ("add_folder_device", json!({"path": dir.path()})),
+        ("device_books", json!({"deviceId": "x"})),
+        ("send_to_device", json!({"deviceId": "x", "ids": [1]})),
+        (
+            "import_from_device",
+            json!({"deviceId": "x", "paths": ["/etc/passwd"]}),
+        ),
+        (
+            "delete_device_book",
+            json!({"deviceId": "x", "path": "/etc/passwd"}),
+        ),
+    ] {
+        assert_eq!(
+            call(&service, op, args),
+            Err(format!(
+                "Command {op} is not available on a Shelfmark server"
+            ))
+        );
+    }
+    assert!(!dir.path().join("other").exists());
+    assert_eq!(
+        call(
+            &service,
+            "audio_add_root",
+            json!({"path": "/", "inLibrary": false})
+        ),
+        Err("Not a folder this server may use: /".to_string())
+    );
+    assert_eq!(
+        service
+            .start(
+                "audio_transfer",
+                json!({"ids": [1], "destFolder": "/tmp", "mode": "copy", "verify": "quick"}),
+                |_| {}
+            )
+            .err(),
+        Some("Not a folder this server may use: /tmp".to_string())
+    );
+    let root = call(
+        &service,
+        "audio_add_root",
+        json!({"path": dir.path().join("media").join("audiobooks"), "inLibrary": false}),
+    )
+    .unwrap();
+    assert_eq!(
+        root["path"],
+        json!(std::fs::canonicalize(dir.path().join("media").join("audiobooks")).unwrap())
+    );
+    let listing = call(
+        &service,
+        "browse_dirs",
+        json!({"path": dir.path().join("media")}),
+    )
+    .unwrap();
+    assert_eq!(listing["dirs"][0]["name"], "audiobooks");
+}
+
+#[test]
+fn a_server_imports_uploaded_files_only_and_removes_them_afterwards() {
+    let (dir, service) = hosted();
+    std::fs::write(dir.path().join("server.epub"), b"not a book").unwrap();
+    assert_eq!(
+        call(
+            &service,
+            "add_books",
+            json!({"paths": [dir.path().join("server.epub")]})
+        ),
+        Err(format!(
+            "Not a file uploaded to this server: {}",
+            dir.path().join("server.epub").display()
+        ))
+    );
+    let (token, file) = service.upload("../../Dune.epub").unwrap();
+    assert_eq!(file.file_name().unwrap(), "Dune.epub");
+    std::fs::write(&file, b"not a book").unwrap();
+    let outcomes = call(&service, "add_books", json!({"paths": [token]})).unwrap();
+    assert_eq!(outcomes[0]["path"], json!(file));
+    assert_eq!(outcomes[0]["bookId"], json!(1));
+    assert!(service.book_file(1, "EPUB").unwrap().0.exists());
+    assert!(!file.parent().unwrap().exists());
+    assert!(
+        Service::new(&dir.path().join("c"), &dir.path().join("d"))
+            .upload("x.epub")
+            .is_err()
+    );
+}
+
+#[test]
+fn a_server_only_fetches_covers_from_public_addresses() {
+    let (_dir, service) = hosted();
+    for url in [
+        "http://127.0.0.1:9/cover.jpg",
+        "http://[::1]/cover.jpg",
+        "http://169.254.169.254/latest/meta-data/",
+    ] {
+        let err = call(&service, "set_cover_from_url", json!({"id": 1, "url": url})).unwrap_err();
+        assert!(err.contains("is not a public address"), "{url}: {err}");
+    }
+    assert!(
+        call(
+            &service,
+            "set_cover_from_url",
+            json!({"id": 1, "url": "file:///etc/passwd"})
+        )
+        .unwrap_err()
+        .starts_with("Only http and https")
+    );
+}
+
+#[test]
+fn audible_connect_on_a_server_does_not_look_for_a_local_libation() {
+    let (_dir, service) = hosted();
+    let status = call(&service, "audible_status", json!({})).unwrap();
+    assert_eq!(status["detected"], Value::Null);
+    assert_eq!(
+        call(&service, "audible_connect", json!({"path": null})),
+        Err("No Libation accounts file was found".to_string())
+    );
+}

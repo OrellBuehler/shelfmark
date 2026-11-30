@@ -3,6 +3,7 @@
 	import BookX from "@lucide/svelte/icons/book-x";
 	import ChevronDown from "@lucide/svelte/icons/chevron-down";
 	import ChevronUp from "@lucide/svelte/icons/chevron-up";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Undo2 from "@lucide/svelte/icons/undo-2";
@@ -10,6 +11,7 @@
 	import { mode } from "mode-watcher";
 	import { onDestroy, onMount, untrack } from "svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
+	import { platform } from "#lib/platform";
 	import { cn } from "#lib/utils.js";
 	import AnnotationEditor from "./AnnotationEditor.svelte";
 	import BottomBar from "./BottomBar.svelte";
@@ -81,7 +83,7 @@
 		message = "";
 		try {
 			await reader.openExternally();
-			message = "Opened in the default app.";
+			message = platform.caps.openExternally ? "Opened in the default app." : "Download started.";
 		} catch (e) {
 			message = typeof e === "string" ? e : "Could not open the file.";
 		}
@@ -248,7 +250,9 @@
 			</div>
 			<div class="flex flex-wrap items-center justify-center gap-2">
 				{#if reader.errorKind !== "missing"}
-					<Button onclick={external}><ExternalLink /> Open with system app</Button>
+					<Button onclick={external}>
+						{#if platform.caps.openExternally}<ExternalLink /> Open with system app{:else}<Download /> Download{/if}
+					</Button>
 				{/if}
 				<Button variant={reader.errorKind === "missing" ? "default" : "outline"} onclick={back}>
 					Back to library

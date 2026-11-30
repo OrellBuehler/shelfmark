@@ -200,6 +200,7 @@
 										"h-8 w-[22px] rounded-[2px] bg-muted ring-1 ring-black/10 dark:ring-white/10",
 										showsAudioCover(book) ? "object-contain" : "object-cover"
 									)}
+									onload={(e) => e.currentTarget.classList.remove("invisible")}
 									onerror={(e) => e.currentTarget.classList.add("invisible")}
 								/>
 							{:else}
