@@ -255,6 +255,26 @@ fn call_decodes_args_and_serialises_results() {
     );
 }
 
+#[test]
+fn import_from_device_refuses_paths_that_climb_out_of_the_device() {
+    let (dir, service) = with_library();
+    let device_dir = dir.path().join("device");
+    std::fs::create_dir_all(&device_dir).unwrap();
+    std::fs::write(dir.path().join("outside.epub"), b"not a book").unwrap();
+    let device = call(&service, "add_folder_device", json!({"path": device_dir})).unwrap();
+    let escape = device_dir.join("..").join("outside.epub");
+    let outcomes = call(
+        &service,
+        "import_from_device",
+        json!({"deviceId": device["id"], "paths": [escape]}),
+    )
+    .unwrap();
+    assert_eq!(
+        outcomes,
+        json!([{"path": escape, "bookId": null, "error": "File is not on this device"}])
+    );
+}
+
 fn scan_root(service: &Service, dir: &TempDir) -> Value {
     let books = dir.path().join("audiobooks");
     std::fs::create_dir_all(&books).unwrap();

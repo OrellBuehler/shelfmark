@@ -36,6 +36,10 @@ fn device(state: &AppState, id: &str) -> R<Device> {
         .ok_or_else(|| "Device is no longer connected".to_string())
 }
 
+fn on_device(root: Option<&Path>, file: &Path) -> bool {
+    root.is_some_and(|root| std::fs::canonicalize(file).is_ok_and(|f| f.starts_with(root)))
+}
+
 pub fn detect_devices(state: &AppState) -> Vec<Device> {
     devices(state)
 }
@@ -58,12 +62,12 @@ pub fn import_from_device(
 ) -> R<Vec<AddOutcome>> {
     let device = device(state, &device_id)?;
     let open = state.current()?;
-    let root = Path::new(&device.root);
+    let root = std::fs::canonicalize(&device.root).ok();
     Ok(paths
         .iter()
         .map(|path| {
             let file = Path::new(path);
-            if file.starts_with(root) && file.is_file() {
+            if file.is_file() && on_device(root.as_deref(), file) {
                 import_file(&open, file)
             } else {
                 AddOutcome {
@@ -191,4 +195,54 @@ pub fn send_to_device(
 pub fn delete_device_book(state: &AppState, device_id: String, path: String) -> R<()> {
     let device = device(state, &device_id)?;
     shelfmark_devices::delete_book(&device, Path::new(&path)).map_err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_inside_the_device_root_count_as_on_the_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("device");
+        std::fs::create_dir_all(root.join("books")).unwrap();
+        std::fs::write(root.join("books").join("inside.epub"), b"x").unwrap();
+        std::fs::write(dir.path().join("outside.epub"), b"x").unwrap();
+        let canonical = std::fs::canonicalize(&root).unwrap();
+        let root_ok = Some(canonical.as_path());
+
+        assert!(on_device(root_ok, &root.join("books").join("inside.epub")));
+        assert!(on_device(
+            root_ok,
+            &root
+                .join("books")
+                .join("..")
+                .join("books")
+                .join("inside.epub")
+        ));
+        assert!(!on_device(root_ok, &root.join("..").join("outside.epub")));
+        assert!(!on_device(
+            root_ok,
+            &root
+                .join("books")
+                .join("..")
+                .join("..")
+                .join("outside.epub")
+        ));
+        assert!(!on_device(root_ok, &root.join("missing.epub")));
+        assert!(!on_device(None, &root.join("books").join("inside.epub")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_on_the_device_to_a_file_elsewhere_is_not_on_the_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("device");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(dir.path().join("outside.epub"), b"x").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("outside.epub"), root.join("link.epub"))
+            .unwrap();
+        let canonical = std::fs::canonicalize(&root).unwrap();
+        assert!(!on_device(Some(&canonical), &root.join("link.epub")));
+    }
 }
