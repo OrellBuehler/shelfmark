@@ -9,6 +9,7 @@
 	import { Progress } from "#lib/components/ui/progress";
 	import * as Select from "#lib/components/ui/select";
 	import { formatDateTime, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { audible } from "#lib/stores/audible.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
@@ -34,6 +35,7 @@
 	let confirming = $state(false);
 
 	const status = $derived(audible.status);
+	const detected = $derived(platform.caps.nativePickers ? status.detected : null);
 	const target = $derived(downloads.target);
 	const selected = $derived(target.choices.find((c) => c.rootId === target.rootId) ?? null);
 	const progress = $derived(audible.job?.progress ?? null);
@@ -55,8 +57,8 @@
 	}
 
 	async function chooseFile() {
-		const path = await pickFile("Choose Libation's AccountsSettings.json", ["json"]);
-		if (path) await audible.connect(path);
+		const file = await pickFile("Choose Libation's AccountsSettings.json", ["json"]);
+		if (file) await audible.connect(file);
 	}
 
 	async function disconnect() {
@@ -78,20 +80,24 @@
 
 	{#if !audible.connected}
 		<p class="text-[13px] text-muted-foreground">
-			{#if status.detected}
+			{#if !platform.caps.nativePickers}
+				If you use Libation, upload its AccountsSettings.json file, found in Libation's settings folder on your computer. Shelfmark keeps a copy of the sign-in on the server and uses it to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
+			{:else if detected}
 				Shelfmark can use Libation's sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
 			{:else}
 				Libation was not found on this computer. If you use Libation, choose its AccountsSettings.json file and Shelfmark can use its sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
 			{/if}
 		</p>
-		{#if status.detected}
-			<p class="truncate font-mono text-[11px] text-muted-foreground" title={status.detected}>{status.detected}</p>
+		{#if detected}
+			<p class="truncate font-mono text-[11px] text-muted-foreground" title={detected}>{detected}</p>
 		{/if}
 		<div class="flex flex-wrap gap-2">
-			{#if status.detected}
+			{#if detected}
 				<Button size="sm" onclick={() => audible.connect()}>Connect</Button>
 			{/if}
-			<Button size="sm" variant="outline" onclick={chooseFile}>Choose file…</Button>
+			<Button size="sm" variant={platform.caps.nativePickers ? "outline" : "default"} onclick={chooseFile}>
+				{platform.caps.nativePickers ? "Choose file…" : "Upload AccountsSettings.json…"}
+			</Button>
 		</div>
 	{:else}
 		{#if status.imported}
@@ -190,12 +196,12 @@
 			<Button size="sm" variant="outline" disabled={!!audible.job || !!status.error} onclick={() => audible.sync()}>
 				<RefreshCw />Sync now
 			</Button>
-			{#if status.detected && status.detected !== status.source}
+			{#if detected && detected !== status.source}
 				<Button
 					size="sm"
 					variant="ghost"
 					disabled={!!audible.job}
-					title={`Copy the sign-in again from ${status.detected}`}
+					title={`Copy the sign-in again from ${detected}`}
 					onclick={() => audible.connect()}
 				>
 					Import again from Libation
@@ -210,7 +216,7 @@
 		{#if confirming}
 			<div class="flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 p-2.5 text-[13px]">
 				<span class="min-w-0 flex-1">
-					Disconnect from Audible? The {plural(status.notDownloaded, "not-downloaded title")} are removed from Shelfmark. Your downloaded audiobooks and your files are not touched, and the copied sign-in stays on this computer so you can reconnect.
+					Disconnect from Audible? The {plural(status.notDownloaded, "not-downloaded title")} are removed from Shelfmark. Your downloaded audiobooks and your files are not touched, and the copied sign-in stays {platform.caps.nativePickers ? "on this computer" : "on the server"} so you can reconnect.
 				</span>
 				<Button size="xs" variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
 				<Button size="xs" variant="destructive" onclick={disconnect}>Disconnect</Button>

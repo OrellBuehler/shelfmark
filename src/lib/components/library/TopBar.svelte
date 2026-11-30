@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { mode, setMode } from "mode-watcher";
 	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
+	import LogOut from "@lucide/svelte/icons/log-out";
 	import Monitor from "@lucide/svelte/icons/monitor";
 	import Moon from "@lucide/svelte/icons/moon";
 	import PanelLeft from "@lucide/svelte/icons/panel-left";
@@ -13,6 +14,7 @@
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import { Slider } from "#lib/components/ui/slider";
+	import { platform } from "#lib/platform";
 	import { lib } from "#lib/stores/library.svelte";
 	import IconButton from "./IconButton.svelte";
 	import LibrarySwitcher from "./LibrarySwitcher.svelte";
@@ -66,7 +68,9 @@
 			<span class="hidden xl:inline">Add books</span>
 			<span class="sr-only xl:hidden">Add books</span>
 		</Button>
-		<IconButton label="Devices" icon={Tablet} onclick={() => (lib.devicesOpen = true)} />
+		{#if platform.caps.devices}
+			<IconButton label="Devices" icon={Tablet} onclick={() => (lib.devicesOpen = true)} />
+		{/if}
 		<IconButton label="Settings" icon={Settings} onclick={() => (lib.settingsOpen = true)} />
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
@@ -87,5 +91,8 @@
 			onclick={() => (lib.detailsOpen = !lib.detailsOpen)}
 			aria-pressed={lib.detailsOpen}
 		/>
+		{#if platform.caps.signIn}
+			<IconButton label="Sign out" icon={LogOut} onclick={() => platform.logout?.()} />
+		{/if}
 	</div>
 </header>

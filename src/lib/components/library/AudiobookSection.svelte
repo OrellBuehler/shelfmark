@@ -9,6 +9,7 @@
 	import type { BookSummary } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import { formatDuration, formatSize, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -85,17 +86,21 @@
 						<ExternalLink />
 					</Button>
 				{:else}
-					<Button size="sm" class="flex-1" disabled={!playable} onclick={() => lib.playAudio(summary)}><Play />Play</Button>
-					<Button
-						variant="outline"
-						size="icon-sm"
-						aria-label="Show audiobook in folder"
-						title="Show audiobook in folder"
-						disabled={!playable}
-						onclick={() => lib.showAudioInFolder(summary)}
-					>
-						<FolderOpen />
+					<Button size="sm" class="flex-1" disabled={!playable} onclick={() => lib.playAudio(summary)}>
+						{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
 					</Button>
+					{#if platform.caps.revealInFolder}
+						<Button
+							variant="outline"
+							size="icon-sm"
+							aria-label="Show audiobook in folder"
+							title="Show audiobook in folder"
+							disabled={!playable}
+							onclick={() => lib.showAudioInFolder(summary)}
+						>
+							<FolderOpen />
+						</Button>
+					{/if}
 					<Button
 						variant="outline"
 						size="icon-sm"

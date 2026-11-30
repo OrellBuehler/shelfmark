@@ -14,6 +14,7 @@
 	import { Button } from "#lib/components/ui/button";
 	import { baseName, formatClock, formatDate, formatDateTime, formatDuration, formatSize, languageName } from "#lib/format";
 	import { openLink } from "#lib/links";
+	import { platform } from "#lib/platform";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
@@ -162,17 +163,21 @@
 				<ExternalLink />
 			</Button>
 		{:else}
-			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}><Play />Play</Button>
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label="Show in folder"
-				title="Show in folder"
-				disabled={audioState !== "present"}
-				onclick={() => lib.showAudioInFolder(entry)}
-			>
-				<FolderOpen />
+			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}>
+				{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
 			</Button>
+			{#if platform.caps.revealInFolder}
+				<Button
+					variant="outline"
+					size="icon"
+					aria-label="Show in folder"
+					title="Show in folder"
+					disabled={audioState !== "present"}
+					onclick={() => lib.showAudioInFolder(entry)}
+				>
+					<FolderOpen />
+				</Button>
+			{/if}
 			<Button
 				variant="outline"
 				size="icon"
@@ -373,15 +378,17 @@
 
 	{#if detail?.location}
 		<div class="flex items-start gap-2 text-xs text-muted-foreground">
-			<button
-				type="button"
-				class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-				aria-label="Show in folder"
-				title="Show in folder"
-				onclick={() => lib.showAudioInFolder(entry)}
-			>
-				<FolderOpen class="size-3.5" />
-			</button>
+			{#if platform.caps.revealInFolder}
+				<button
+					type="button"
+					class="mt-px shrink-0 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					aria-label="Show in folder"
+					title="Show in folder"
+					onclick={() => lib.showAudioInFolder(entry)}
+				>
+					<FolderOpen class="size-3.5" />
+				</button>
+			{/if}
 			<span class="min-w-0 font-mono break-all">{detail.location}</span>
 		</div>
 	{/if}
