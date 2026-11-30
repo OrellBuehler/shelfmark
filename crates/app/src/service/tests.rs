@@ -350,6 +350,22 @@ fn adding_a_folder_follows_linked_folders_but_not_link_loops() {
     );
 }
 
+#[test]
+fn adding_a_folder_stops_at_a_depth_no_library_reaches() {
+    let (dir, service) = with_library();
+    let books = dir.path().join("books");
+    let mut deep = books.clone();
+    for _ in 0..70 {
+        deep.push("d");
+    }
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::write(books.join("d").join("a.epub"), b"not a book").unwrap();
+    std::fs::write(deep.join("b.epub"), b"not a book").unwrap();
+    let outcomes = call(&service, "add_books", json!({"paths": [books]})).unwrap();
+    assert_eq!(outcomes.as_array().unwrap().len(), 1);
+    assert_eq!(outcomes[0]["path"], json!(books.join("d").join("a.epub")));
+}
+
 #[cfg(unix)]
 #[test]
 fn deleting_a_duplicate_through_a_link_out_of_the_location_is_refused() {

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use shelfmark_formats as formats;
@@ -36,8 +36,24 @@ fn device(state: &AppState, id: &str) -> R<Device> {
         .ok_or_else(|| "Device is no longer connected".to_string())
 }
 
+fn plainly_under(root: &Path, file: &Path) -> bool {
+    let Ok(rest) = file.strip_prefix(root) else {
+        return false;
+    };
+    let mut path = root.to_path_buf();
+    !rest.as_os_str().is_empty()
+        && rest.components().all(|part| {
+            path.push(part);
+            matches!(part, Component::Normal(_))
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| !m.file_type().is_symlink())
+        })
+}
+
 fn on_device(root: &Path, file: &Path) -> bool {
-    std::fs::canonicalize(file).is_ok_and(|f| f.starts_with(root))
+    match (std::fs::canonicalize(root), std::fs::canonicalize(file)) {
+        (Ok(root), Ok(file)) => file.starts_with(root),
+        _ => plainly_under(root, file),
+    }
 }
 
 pub fn detect_devices(state: &AppState) -> Vec<Device> {
@@ -62,13 +78,12 @@ pub fn import_from_device(
 ) -> R<Vec<AddOutcome>> {
     let device = device(state, &device_id)?;
     let open = state.current()?;
-    let root = std::fs::canonicalize(&device.root)
-        .map_err(|err| format!("Could not resolve the device folder: {err}"))?;
+    let root = Path::new(&device.root);
     Ok(paths
         .iter()
         .map(|path| {
             let file = Path::new(path);
-            if file.is_file() && on_device(&root, file) {
+            if file.is_file() && on_device(root, file) {
                 import_file(&open, file)
             } else {
                 AddOutcome {
@@ -244,5 +259,39 @@ mod tests {
             .unwrap();
         let canonical = std::fs::canonicalize(&root).unwrap();
         assert!(!on_device(&canonical, &root.join("link.epub")));
+    }
+
+    #[test]
+    fn without_canonical_paths_only_plain_paths_below_the_root_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("device");
+        std::fs::create_dir_all(root.join("books")).unwrap();
+        std::fs::write(root.join("books").join("inside.epub"), b"x").unwrap();
+        std::fs::write(dir.path().join("outside.epub"), b"x").unwrap();
+
+        assert!(plainly_under(
+            &root,
+            &root.join("books").join("inside.epub")
+        ));
+        assert!(!plainly_under(&root, &root));
+        assert!(!plainly_under(&root, &root.join("missing.epub")));
+        assert!(!plainly_under(&root, &dir.path().join("outside.epub")));
+        assert!(!plainly_under(
+            &root,
+            &root
+                .join("books")
+                .join("..")
+                .join("books")
+                .join("inside.epub")
+        ));
+        assert!(!plainly_under(&root, &root.join("..").join("outside.epub")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path().join("outside.epub"), root.join("link.epub"))
+                .unwrap();
+            std::os::unix::fs::symlink(dir.path(), root.join("up")).unwrap();
+            assert!(!plainly_under(&root, &root.join("link.epub")));
+            assert!(!plainly_under(&root, &root.join("up").join("outside.epub")));
+        }
     }
 }

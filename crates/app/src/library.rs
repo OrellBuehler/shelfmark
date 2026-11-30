@@ -8,6 +8,8 @@ use shelfmark_model::*;
 use crate::state::{AppState, LibraryInfo, OpenLibrary, info};
 use crate::{R, e};
 
+const MAX_DEPTH: usize = 64;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddOutcome {
@@ -137,16 +139,23 @@ pub fn embed_metadata(state: &AppState, ids: Vec<BookId>) -> R<u32> {
     Ok(written)
 }
 
-fn collect_books(path: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<PathBuf>) {
+fn collect_books(path: &Path, depth: usize, seen: &mut HashSet<PathBuf>, out: &mut Vec<PathBuf>) {
     if path.is_dir() {
-        if let Ok(real) = std::fs::canonicalize(path)
-            && seen.insert(real)
+        let key = match std::fs::canonicalize(path) {
+            Ok(real) => Some(real),
+            Err(_) => std::fs::symlink_metadata(path)
+                .is_ok_and(|m| !m.file_type().is_symlink())
+                .then(|| path.to_path_buf()),
+        };
+        if depth < MAX_DEPTH
+            && let Some(key) = key
+            && seen.insert(key)
             && let Ok(entries) = std::fs::read_dir(path)
         {
             let mut entries: Vec<_> = entries.flatten().map(|d| d.path()).collect();
             entries.sort();
             for entry in entries {
-                collect_books(&entry, seen, out);
+                collect_books(&entry, depth + 1, seen, out);
             }
         }
     } else if path
@@ -179,7 +188,7 @@ pub fn add_books(state: &AppState, paths: Vec<String>) -> R<Vec<AddOutcome>> {
     for path in &paths {
         let path = Path::new(path);
         if path.is_dir() {
-            collect_books(path, &mut seen, &mut files);
+            collect_books(path, 0, &mut seen, &mut files);
         } else {
             files.push(path.to_path_buf());
         }
