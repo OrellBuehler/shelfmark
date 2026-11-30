@@ -3,7 +3,7 @@ services:
     build: .
     image: shelfmark-server
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SHELFMARK_PASSWORD_FILE: /run/secrets/shelfmark_password
     secrets:

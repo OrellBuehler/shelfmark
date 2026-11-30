@@ -10,5 +10,7 @@ target
 src-tauri/gen
 src-tauri/target
 *.pid
-.env
-.env.*
+.env*
+data/
+library/
+*password*

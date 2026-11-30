@@ -87,14 +87,14 @@ To use Google Books as a metadata source, set `SHELFMARK_GOOGLE_BOOKS_KEY` to yo
 ```sh
 docker build -t shelfmark-server .
 printf '%s' 'a long password' > shelfmark-password.txt
-docker run -d --name shelfmark -p 8080:8080 \
+docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
   -e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password \
   -v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro" \
   -v /srv/books:/library -v shelfmark-data:/data -v /srv/audiobooks:/audiobooks \
   shelfmark-server
 ```
 
-`docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
+This publishes the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. `docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
 
 ```sh
 bun install && bun run build
@@ -106,21 +106,31 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 | Variable | Default | Meaning |
 |---|---|---|
 | `SHELFMARK_LIBRARY` | required (`/library` in the image) | The library folder, in calibre's layout; created if missing |
-| `SHELFMARK_DATA_DIR` | required (`/data`) | Settings, the cover cache, uploads in progress and the session key |
+| `SHELFMARK_DATA_DIR` | required (`/data`) | Settings, the cover cache, uploads in progress, the session key and the sign-out record |
 | `SHELFMARK_MEDIA_ROOTS` | none (`/audiobooks`) | Folders that may be chosen as audiobook locations or transfer targets, separated by `:` (`;` on Windows). The library folder is always allowed |
 | `SHELFMARK_BIND` | `0.0.0.0:8080` | Address and port to listen on |
 | `SHELFMARK_STATIC_DIR` | `./build` (`/app/build`) | The built interface |
-| `SHELFMARK_PASSWORD` | | The sign-in password |
+| `SHELFMARK_PASSWORD` | | The sign-in password, at least 12 characters |
 | `SHELFMARK_PASSWORD_FILE` | | A file holding the password instead; a trailing newline is ignored |
-| `SHELFMARK_AUTH` | `password` | `proxy` turns sign-in off for a reverse proxy that authenticates users itself |
+| `SHELFMARK_INSECURE_COOKIE` | `0` | `1` leaves `Secure` off the session cookie, for plain HTTP on a network you trust |
+| `SHELFMARK_AUTH` | `password` | `proxy` turns sign-in off for a reverse proxy that authenticates users itself; read the warning below first |
+| `SHELFMARK_PROXY_SECRET` | | With `SHELFMARK_AUTH=proxy`: a secret of at least 32 characters that the proxy must send as the `X-Shelfmark-Proxy-Secret` header |
 | `SHELFMARK_MAX_UPLOAD_MB` | `1024` | Largest file that can be uploaded |
 | `SHELFMARK_GOOGLE_BOOKS_KEY` | | Google Books API key, as on the desktop |
 
-The server refuses to start without a password unless `SHELFMARK_AUTH=proxy` is set. In that mode anyone who can reach the port can use the library, so only the proxy should be able to.
+The server refuses to start without a password of at least 12 characters unless `SHELFMARK_AUTH=proxy` is set.
 
-Put the server behind a reverse proxy that terminates HTTPS. The session cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto: https`; a client can only make its own cookie stricter by sending that header, so it is trusted as is. A sign-in lasts 30 days. Changing the password or deleting `session.key` in the data folder signs everyone out. Failed sign-ins are answered one at a time after a one second pause.
+The session cookie is always marked `Secure`, so browsers only send it back over HTTPS (Chrome and Firefox also over `http://localhost`). Signing in over plain HTTP from another machine therefore does not last: the sign-in appears to succeed, but the next request is signed out again. Only set `SHELFMARK_INSECURE_COOKIE=1` if you must run without HTTPS on a network you trust. A sign-in lasts 30 days. Signing out ends every session on every device, since there is only one user; the server remembers this across restarts in `session.revoked` in the data folder. Changing the password or deleting `session.key` also signs everyone out.
 
-Files reach the server by upload. Folders picked in the interface must be inside the library or one of `SHELFMARK_MEDIA_ROOTS`. E-readers, switching libraries and opening files in other programs remain desktop features. Covers from a web address are only fetched from public addresses.
+After a wrong password, every sign-in attempt in the following second is refused at once with "Too many sign-in attempts" (status 429 with `Retry-After: 1`) without its password being checked, so at most one password per second is ever checked. The pause is fixed: more failures do not lengthen it, a right password does not start one, and no attempt waits in a queue, so after your own typo the next try a second later gets in. While someone keeps guessing, though, each free second goes to whichever attempt arrives first, and you may be refused until the guessing stops or is blocked at the proxy or firewall. Every request is logged with the client's address, and with `X-Forwarded-For` when a proxy sends it, including requests that are cut off; a sign-in attempt is logged before its password is checked.
+
+`SHELFMARK_AUTH=proxy` is only safe if you accept that the server then has no sign-in of its own: anyone who can reach its port can read and change the library, upload files and use every folder the server may use. The port must be reachable by the proxy alone, and the proxy must sign users in before it forwards a request. Set `SHELFMARK_PROXY_SECRET` to a random value (for example from `openssl rand -hex 32`) and have the proxy add it to every request as the `X-Shelfmark-Proxy-Secret` header; requests to `/api/` without it are refused. The server refuses to start in this mode if a password is also set.
+
+Request headers must arrive within 15 seconds, and idle connections are closed after 15 seconds. Uploads and downloads have no overall time limit, but are dropped after 60 seconds without progress. A sign-in request may be at most 4 KB and must arrive within 30 seconds. At most 512 connections are served at once, or a quarter of the open file limit if that is lower; on Linux and macOS the server raises its open file limit to the hard limit, up to 65536, when it starts.
+
+Book and audio files are always sent as downloads with a sandboxing `Content-Security-Policy`, and formats a browser would display, such as FB2, as `application/octet-stream`. When reading books, Shelfmark skips EPUB and CBZ metadata entries larger than 16 MB and covers larger than 64 MB, and refuses images over 16384 pixels a side or needing more than 256 MB to decode; covers that are not JPEG are stored at most 4096 pixels on their longer side. These limits apply to the desktop app as well.
+
+Files reach the server by upload. Folders picked in the interface must be inside the library or one of `SHELFMARK_MEDIA_ROOTS`. Audiobook locations an earlier setup stored in the library that lie elsewhere stay listed, but scanning them, downloading or transferring to or from them and acting on their duplicates are refused until they are turned off or removed in Settings; the server names them when it starts. E-readers, switching libraries and opening files in other programs remain desktop features. Covers from a web address are only fetched from public addresses.
 
 ## Development
 
