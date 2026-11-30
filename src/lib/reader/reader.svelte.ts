@@ -9,6 +9,7 @@ import type {
 	View
 } from "foliate-js/view.js";
 import * as data from "./data";
+import { lockBook } from "./lockdown";
 import { prefs, type Prefs, type ThemeName } from "./prefs.svelte";
 import { buildCss, colorValue, palettes } from "./themes";
 
@@ -174,6 +175,7 @@ export class Reader {
 
 			const { makeBook } = await import("foliate-js/view.js");
 			const book = await makeBook(file);
+			lockBook(book);
 			if (["PDF", "CBZ"].includes(this.format.toUpperCase()))
 				book.rendition = { ...book.rendition, spread: "none" };
 			await view.open(book);

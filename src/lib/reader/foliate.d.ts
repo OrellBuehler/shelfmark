@@ -82,6 +82,8 @@ declare module "foliate-js/view.js" {
 			id: unknown;
 			size: number;
 			linear?: string;
+			load: () => unknown;
+			unload?: () => void;
 			createDocument?: () => Promise<Document>;
 		}[];
 		dir?: string;
