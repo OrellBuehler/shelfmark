@@ -80,6 +80,48 @@ Shelfmark checks the GitHub releases for a new version on startup and offers to 
 
 To use Google Books as a metadata source, set `SHELFMARK_GOOGLE_BOOKS_KEY` to your API key.
 
+## Self-hosting
+
+`shelfmark-server` serves the same interface over HTTP, for one person signing in with a password. It opens a single library, creating it if the folder holds none, and runs on Linux, most easily in Docker.
+
+```sh
+docker build -t shelfmark-server .
+printf '%s' 'a long password' > shelfmark-password.txt
+docker run -d --name shelfmark -p 8080:8080 \
+  -e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password \
+  -v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro" \
+  -v /srv/books:/library -v shelfmark-data:/data -v /srv/audiobooks:/audiobooks \
+  shelfmark-server
+```
+
+`docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
+
+```sh
+bun install && bun run build
+cargo build --profile server -p shelfmark-server
+SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
+  SHELFMARK_PASSWORD='a long password' target/server/shelfmark-server
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SHELFMARK_LIBRARY` | required (`/library` in the image) | The library folder, in calibre's layout; created if missing |
+| `SHELFMARK_DATA_DIR` | required (`/data`) | Settings, the cover cache, uploads in progress and the session key |
+| `SHELFMARK_MEDIA_ROOTS` | none (`/audiobooks`) | Folders that may be chosen as audiobook locations or transfer targets, separated by `:` (`;` on Windows). The library folder is always allowed |
+| `SHELFMARK_BIND` | `0.0.0.0:8080` | Address and port to listen on |
+| `SHELFMARK_STATIC_DIR` | `./build` (`/app/build`) | The built interface |
+| `SHELFMARK_PASSWORD` | | The sign-in password |
+| `SHELFMARK_PASSWORD_FILE` | | A file holding the password instead; a trailing newline is ignored |
+| `SHELFMARK_AUTH` | `password` | `proxy` turns sign-in off for a reverse proxy that authenticates users itself |
+| `SHELFMARK_MAX_UPLOAD_MB` | `1024` | Largest file that can be uploaded |
+| `SHELFMARK_GOOGLE_BOOKS_KEY` | | Google Books API key, as on the desktop |
+
+The server refuses to start without a password unless `SHELFMARK_AUTH=proxy` is set. In that mode anyone who can reach the port can use the library, so only the proxy should be able to.
+
+Put the server behind a reverse proxy that terminates HTTPS. The session cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto: https`; a client can only make its own cookie stricter by sending that header, so it is trusted as is. A sign-in lasts 30 days. Changing the password or deleting `session.key` in the data folder signs everyone out. Failed sign-ins are answered one at a time after a one second pause.
+
+Files reach the server by upload. Folders picked in the interface must be inside the library or one of `SHELFMARK_MEDIA_ROOTS`. E-readers, switching libraries and opening files in other programs remain desktop features. Covers from a web address are only fetched from public addresses.
+
 ## Development
 
 You need Rust, [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
@@ -112,6 +154,7 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/aax` | Turns Audible downloads into M4B files |
 | `crates/audible` | Audible library sync and downloads |
 | `crates/app` | Every command the interface calls, application state, background jobs and Audible download runs |
+| `crates/server` | Web server for a self-hosted Shelfmark |
 | `src-tauri` | Desktop shell: forwards commands to `crates/app` and opens files and folders |
 | `src` | Svelte interface |
 | `docs` | Website |

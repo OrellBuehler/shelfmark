@@ -1,0 +1,19 @@
+services:
+  shelfmark:
+    build: .
+    image: shelfmark-server
+    ports:
+      - "8080:8080"
+    environment:
+      SHELFMARK_PASSWORD_FILE: /run/secrets/shelfmark_password
+    secrets:
+      - shelfmark_password
+    volumes:
+      - ./library:/library
+      - ./data:/data
+      - ./audiobooks:/audiobooks
+    restart: unless-stopped
+
+secrets:
+  shelfmark_password:
+    file: ./shelfmark-password.txt
