@@ -731,7 +731,10 @@ async fn the_interface_is_served_with_an_spa_fallback_and_cache_rules() {
     assert_eq!(page.header(header::X_FRAME_OPTIONS), "DENY");
     assert_eq!(page.header(header::REFERRER_POLICY), "same-origin");
     let policy = page.header(header::CONTENT_SECURITY_POLICY);
-    assert!(policy.contains("frame-ancestors 'none'"));
+    assert!(
+        !policy.contains("frame-ancestors"),
+        "WebKit applies frame-ancestors to the reader's blob frames"
+    );
     let digest = ring::digest::digest(&ring::digest::SHA256, b"\n\tconsole.log(1);\n");
     assert!(policy.contains(&format!("'sha256-{}'", BASE64.encode(digest))));
     assert_eq!(policy.matches("'sha256-").count(), 1);

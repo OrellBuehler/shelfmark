@@ -85,7 +85,7 @@ pub fn csp(index: &str) -> String {
          style-src 'self' 'unsafe-inline' blob:; img-src 'self' blob: data: https:; \
          font-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob: data:; \
          frame-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; \
-         form-action 'self'; frame-ancestors 'none'"
+         form-action 'self'"
     )
 }
 
