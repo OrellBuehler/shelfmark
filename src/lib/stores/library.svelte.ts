@@ -2,7 +2,9 @@ import { goto } from "$app/navigation";
 import { toast } from "svelte-sonner";
 import {
 	api,
-	inTauri,
+	audiobookFileUrl,
+	bookFileUrl,
+	type AddOutcome,
 	type Book,
 	type BookPatch,
 	type BookSummary,
@@ -16,7 +18,8 @@ import {
 } from "#lib/api";
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
-import { openLink } from "#lib/links";
+import { openLink, saveFile } from "#lib/links";
+import { fileName, platform, type FileRef } from "#lib/platform";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
@@ -295,7 +298,7 @@ class LibraryState {
 			return;
 		}
 		try {
-			const [info, recents] = await Promise.all([api.currentLibrary(), api.recentLibraries()]);
+			const [info, recents] = await Promise.all([api.currentLibrary(), platform.caps.switchLibrary ? api.recentLibraries() : []]);
 			this.recents = recents;
 			this.info = info;
 		} catch (e) {
@@ -617,6 +620,7 @@ class LibraryState {
 	readBook(book: BookSummary, format?: string) {
 		const f = format ?? pickReadFormat(book.formats);
 		if (f) void goto(`/reader/${book.id}?format=${encodeURIComponent(f)}`);
+		else if (book.formats.length && !platform.caps.openExternally) saveFile(bookFileUrl(book.id, book.formats[0], true));
 		else if (book.formats.length) {
 			api.openExternally(book.id, book.formats[0]).then(
 				() => toast.info(`Opened ${book.formats[0]} in the system app`),
@@ -653,15 +657,27 @@ class LibraryState {
 
 	playAudio(book: BookSummary) {
 		if (book.audiobookId === null || book.audio?.state === "remote") return;
+		if (!platform.caps.playAudio) return void this.saveAudio(book.audiobookId);
 		api.audioOpen(book.audiobookId).then(
 			() => toast.info(`Opened "${book.title}" in your audio player`),
 			(e) => this.fail("Could not open audiobook", e)
 		);
 	}
 
+	private async saveAudio(id: number) {
+		try {
+			const files = (await api.audiobook(id)).files.flatMap((f, i) => (f.kind === "audio" ? [i] : []));
+			if (!files.length) return toast.error("This audiobook has no audio files");
+			files.forEach((n, i) => setTimeout(() => saveFile(audiobookFileUrl(id, n)), i * 400));
+		} catch (e) {
+			this.fail("Could not download audiobook", e);
+		}
+	}
+
 	openExternally(book: BookSummary) {
 		const f = book.formats[0];
 		if (!f) return toast.error("This book has no files");
+		if (!platform.caps.openExternally) return saveFile(bookFileUrl(book.id, f, true));
 		api.openExternally(book.id, f).catch((e) => this.fail("Could not open book", e));
 	}
 
@@ -827,20 +843,28 @@ class LibraryState {
 		await this.reload();
 	}
 
-	async addPaths(paths: string[]) {
-		const wanted = paths.filter((p) => {
-			const ext = p.split(".").pop()?.toLowerCase() ?? "";
-			return !p.split(/[\\/]/).pop()?.includes(".") || EBOOK_EXTENSIONS.includes(ext);
+	async addFiles(files: FileRef[]) {
+		const wanted = files.filter((f) => {
+			const name = fileName(f);
+			const ext = name.split(".").pop()?.toLowerCase() ?? "";
+			return !name.includes(".") || EBOOK_EXTENSIONS.includes(ext);
 		});
-		const skipped = paths.length - wanted.length;
+		const skipped = files.length - wanted.length;
 		if (!wanted.length) return toast.error("No supported e-book files to add");
 		try {
-			const out = await this.track(`Adding ${plural(wanted.length, "file")}`, () => api.addBooks(wanted));
+			const label = `Adding ${plural(wanted.length, "file")}`;
+			const out = await this.track(label, () =>
+				api.addBooks(wanted, (sent, total) => (this.busyLabel = sent < total ? `Uploading ${Math.floor((sent / total) * 100)}%` : label))
+			);
+			const shown = (o: AddOutcome) => {
+				const f = out.length === wanted.length ? wanted[out.indexOf(o)] : undefined;
+				return f instanceof File ? f.name : baseName(o.path);
+			};
 			const ok = out.filter((o) => o.bookId !== null);
 			const bad = out.filter((o) => o.error);
 			const detail = bad
 				.slice(0, 4)
-				.map((o) => `${baseName(o.path)}: ${o.error}`)
+				.map((o) => `${shown(o)}: ${o.error}`)
 				.join("\n");
 			const more = bad.length > 4 ? `\n and ${bad.length - 4} more` : "";
 			if (!ok.length) toast.error(`Could not add ${plural(bad.length, "file")}`, { description: detail + more });
@@ -860,30 +884,23 @@ class LibraryState {
 	}
 
 	async pickAndAdd() {
-		if (!inTauri) {
-			return this.addPaths(["/home/reader/Downloads/New Arrival.epub", "/home/reader/Downloads/Scan 0042.pdf", "/home/reader/Downloads/notes.xyz"]);
-		}
-		const { open } = await import("@tauri-apps/plugin-dialog");
 		try {
-			const picked = await open({
+			const picked = await platform.pickFiles({
 				multiple: true,
-				directory: false,
 				title: "Add books",
 				filters: [{ name: "E-books", extensions: EBOOK_EXTENSIONS }]
 			});
-			if (picked && picked.length) await this.addPaths(picked);
+			if (picked.length) await this.addFiles(picked);
 		} catch (e) {
 			this.fail("Could not open file picker", e);
 		}
 	}
 }
 
-export async function pickFile(title: string, extensions: string[]): Promise<string | null> {
-	if (!inTauri) return "/home/reader/Downloads/AccountsSettings.json";
+export async function pickFile(title: string, extensions: string[]): Promise<FileRef | null> {
 	try {
-		const { open } = await import("@tauri-apps/plugin-dialog");
-		const p = await open({ directory: false, multiple: false, title, filters: [{ name: "JSON", extensions }] });
-		return typeof p === "string" ? p : null;
+		const [file] = await platform.pickFiles({ title, filters: [{ name: "JSON", extensions }] });
+		return file ?? null;
 	} catch (e) {
 		toast.error(`Could not open file picker: ${errorMessage(e)}`);
 		return null;
@@ -891,11 +908,8 @@ export async function pickFile(title: string, extensions: string[]): Promise<str
 }
 
 export async function pickFolder(title: string): Promise<string | null> {
-	if (!inTauri) return `/home/reader/Libraries/Library ${Math.floor(Math.random() * 90 + 10)}`;
 	try {
-		const { open } = await import("@tauri-apps/plugin-dialog");
-		const p = await open({ directory: true, multiple: false, title });
-		return typeof p === "string" ? p : null;
+		return await platform.pickFolder({ title });
 	} catch (e) {
 		toast.error(`Could not open folder picker: ${errorMessage(e)}`);
 		return null;

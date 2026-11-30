@@ -1,16 +1,21 @@
 import { toast } from "svelte-sonner";
-import { inTauri } from "./api";
+import { platform } from "./platform";
 
 export async function openLink(url: string) {
 	if (!/^(https?:|mailto:)/i.test(url)) return;
-	if (!inTauri) {
-		window.open(url, "_blank", "noopener,noreferrer");
-		return;
-	}
 	try {
-		const { openUrl } = await import("@tauri-apps/plugin-opener");
-		await openUrl(url);
+		await platform.openUrl(url);
 	} catch (e) {
 		toast.error(`Could not open link: ${typeof e === "string" ? e : (e as Error).message}`);
 	}
+}
+
+export function saveFile(url: string) {
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = "";
+	a.hidden = true;
+	document.body.append(a);
+	a.click();
+	a.remove();
 }

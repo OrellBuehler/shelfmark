@@ -1,16 +1,9 @@
-import { Channel, convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
-
-export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+import { platform, type FileRef } from "./platform";
 
 const desktopOnly = new Set(["show_in_folder", "open_externally", "audio_issue_reveal", "audio_show_in_folder", "audio_open"]);
 
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-	if (inTauri) {
-		if (desktopOnly.has(cmd)) return tauriInvoke<T>(cmd, args);
-		return tauriInvoke<T>("rpc", { op: cmd, args: args ?? {} });
-	}
-	const { mockInvoke } = await import("./mock");
-	return (await mockInvoke(cmd, args)) as T;
+function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+	return desktopOnly.has(cmd) ? platform.command<T>(cmd, args) : platform.invoke<T>(cmd, args);
 }
 
 export type BookId = number;
@@ -467,6 +460,12 @@ export interface AudiobookInfo {
 	candidates: { book: BookSummary; score: number }[];
 }
 
+export interface DirListing {
+	path: string;
+	parent: string | null;
+	dirs: { name: string; path: string }[];
+}
+
 export function isAudioEntry(b: Pick<BookSummary, "kind" | "pairedBookId">) {
 	return b.kind === "audiobook" || b.pairedBookId !== null;
 }
@@ -479,13 +478,7 @@ export function runJob<R = ScanSummary>(cmd: string, args: Record<string, unknow
 			if (e.event === "progress") onProgress(e);
 			else resolve(e);
 		};
-		let start: Promise<number>;
-		if (inTauri) {
-			const channel = new Channel<JobEvent<R>>();
-			channel.onmessage = onEvent;
-			start = tauriInvoke<number>("rpc_job", { op: cmd, args, onEvent: channel });
-		} else start = invoke<number>(cmd, { ...args, onEvent });
-		start.then((started) => {
+		platform.startJob(cmd, args, onEvent).then((started) => {
 			id = started;
 			if (cancelled) void invoke("job_cancel", { id });
 		}, reject);
@@ -517,13 +510,20 @@ export const api = {
 
 	updateBook: (id: BookId, patch: BookPatch) => invoke<Book>("update_book", { id, patch }),
 	bulkUpdate: (ids: BookId[], patch: BulkPatch) => invoke<void>("bulk_update", { ids, patch }),
-	setCoverFromFile: (id: BookId, path: string) => invoke<void>("set_cover_from_file", { id, path }),
+	setCoverFromFile: async (id: BookId, file: FileRef) => {
+		const [path] = await platform.stage([file]);
+		return invoke<void>("set_cover_from_file", { id, path });
+	},
 	setCoverFromUrl: (id: BookId, url: string) => invoke<void>("set_cover_from_url", { id, url }),
 	removeCover: (id: BookId) => invoke<void>("remove_cover", { id }),
 	embedMetadata: (ids: BookId[]) => invoke<number>("embed_metadata", { ids }),
 
-	addBooks: (paths: string[]) => invoke<AddOutcome[]>("add_books", { paths }),
-	addFormat: (id: BookId, path: string) => invoke<Book>("add_format", { id, path }),
+	addBooks: async (files: FileRef[], onUpload?: (sent: number, total: number) => void) =>
+		invoke<AddOutcome[]>("add_books", { paths: await platform.stage(files, onUpload) }),
+	addFormat: async (id: BookId, file: FileRef, onUpload?: (sent: number, total: number) => void) => {
+		const [path] = await platform.stage([file], onUpload);
+		return invoke<Book>("add_format", { id, path });
+	},
 	removeFormat: (id: BookId, format: string) => invoke<Book>("remove_format", { id, format }),
 	deleteBooks: (ids: BookId[]) => invoke<void>("delete_books", { ids }),
 	showInFolder: (id: BookId) => invoke<void>("show_in_folder", { id }),
@@ -585,7 +585,10 @@ export const api = {
 			onProgress
 		),
 	audibleStatus: () => invoke<AudibleStatus>("audible_status"),
-	audibleConnect: (path?: string) => invoke<AudibleStatus>("audible_connect", { path: path ?? null }),
+	audibleConnect: async (file?: FileRef) => {
+		const path = file === undefined ? null : (await platform.stage([file]))[0];
+		return invoke<AudibleStatus>("audible_connect", { path });
+	},
 	audibleDisconnect: () => invoke<AudibleStatus>("audible_disconnect"),
 	audibleSync: (onProgress: (p: JobProgress) => void) => runJob<AudibleSyncResult>("audible_sync", {}, onProgress),
 	audibleDownload: (ids: AudiobookId[], onProgress: (p: JobProgress) => void) =>
@@ -593,7 +596,8 @@ export const api = {
 	audibleDownloadTarget: () => invoke<DownloadTarget>("audible_download_target"),
 	audibleSetDownloadTarget: (rootId: number) => invoke<DownloadTarget>("audible_set_download_target", { rootId }),
 	audioShowInFolder: (id: AudiobookId) => invoke<void>("audio_show_in_folder", { id }),
-	audioOpen: (id: AudiobookId) => invoke<void>("audio_open", { id })
+	audioOpen: (id: AudiobookId) => invoke<void>("audio_open", { id }),
+	browseDirs: (path?: string) => invoke<DirListing>("browse_dirs", { path })
 };
 
 export type CoverRef = Pick<BookSummary, "id" | "lastModified" | "hasCover" | "kind" | "audiobookId" | "pairedBookId" | "audio">;
@@ -609,9 +613,13 @@ export function entryHasCover(book: CoverRef) {
 
 export function coverUrl(book: CoverRef, width = 400) {
 	const path = showsAudioCover(book) ? `a/${book.audiobookId}` : String(book.id);
-	return `${convertFileSrc(path, "cover")}?w=${width}&v=${encodeURIComponent(book.lastModified)}`;
+	return `${platform.coverUrl(path)}?w=${width}&v=${encodeURIComponent(book.lastModified)}`;
 }
 
-export function bookFileUrl(id: BookId, format: string) {
-	return convertFileSrc(`${id}/${format}`, "bookfile");
+export function bookFileUrl(id: BookId, format: string, download = false) {
+	return platform.bookUrl(id, format, download);
+}
+
+export function audiobookFileUrl(id: AudiobookId, index: number) {
+	return platform.audioUrl(id, index);
 }

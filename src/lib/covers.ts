@@ -1,5 +1,6 @@
-import { coverUrl, inTauri, showsAudioCover, type BookSummary, type CoverRef } from "./api";
+import { coverUrl, showsAudioCover, type BookSummary, type CoverRef } from "./api";
 import { hashString } from "./format";
+import { platform } from "./platform";
 
 const cache = new Map<string, string>();
 
@@ -84,7 +85,7 @@ export function generatedSquareCover(title: string, author: string, seed: number
 }
 
 export function coverSrc(book: CoverRef & Pick<BookSummary, "title" | "authors">, width = 400): string {
-	if (inTauri) return coverUrl(book, width);
+	if (!import.meta.env.DEV || platform.kind !== "mock") return coverUrl(book, width);
 	const seed = hashString(book.title + book.id);
 	if (showsAudioCover(book)) return generatedSquareCover(book.title, book.authors[0] ?? "", seed);
 	return generatedCover(book.title, book.authors[0] ?? "", seed);

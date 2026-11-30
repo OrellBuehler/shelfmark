@@ -3,9 +3,9 @@
 	import ImagePlusIcon from "@lucide/svelte/icons/image-plus";
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
 	import XIcon from "@lucide/svelte/icons/x";
-	import { open as pickFile } from "@tauri-apps/plugin-dialog";
 	import { toast } from "svelte-sonner";
-	import { api, coverUrl, inTauri, type Book } from "#lib/api";
+	import { api, coverUrl, type Book } from "#lib/api";
+	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 
 	let {
@@ -23,22 +23,17 @@
 	let busy = $state(false);
 	let failed = $state<string | null>(null);
 
-	const src = $derived(pendingUrl ?? (book.hasCover && inTauri ? coverUrl(book, 600) : null));
+	const src = $derived(pendingUrl ?? (book.hasCover && platform.kind !== "mock" ? coverUrl(book, 600) : null));
 	const hasImage = $derived(!!src && failed !== src);
 
 	async function choose() {
-		if (!inTauri) {
-			toast.info("Picking a file is only available in the desktop app");
-			return;
-		}
-		const path = await pickFile({
-			multiple: false,
+		const [file] = await platform.pickFiles({
 			filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif"] }]
 		});
-		if (typeof path !== "string") return;
+		if (!file) return;
 		busy = true;
 		try {
-			await api.setCoverFromFile(book.id, path);
+			await api.setCoverFromFile(book.id, file);
 			ondiscardpending();
 			onchanged();
 		} catch (e) {

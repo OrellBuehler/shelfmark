@@ -1,4 +1,6 @@
-import { api, bookFileUrl, inTauri, type Annotation, type BookId } from "#lib/api";
+import { api, bookFileUrl, type Annotation, type BookId } from "#lib/api";
+import { saveFile } from "#lib/links";
+import { platform } from "#lib/platform";
 import type {
 	FoliateBook,
 	RelocateDetail,
@@ -220,10 +222,10 @@ export class Reader {
 	}
 
 	async #fetchFile() {
-		const url = !inTauri && this.src ? this.src : bookFileUrl(this.id, this.format);
+		const url = platform.kind === "mock" && this.src ? this.src : bookFileUrl(this.id, this.format);
 		let res: Response;
 		try {
-			res = await fetch(url);
+			res = await platform.fetchFile(url);
 		} catch (e) {
 			throw new MissingFile(String(e));
 		}
@@ -284,10 +286,7 @@ export class Reader {
 
 	async #openExternal(href: string) {
 		try {
-			if (inTauri) {
-				const { openUrl } = await import("@tauri-apps/plugin-opener");
-				await openUrl(href);
-			} else window.open(href, "_blank", "noopener");
+			await platform.openUrl(href);
 		} catch (e) {
 			console.error(e);
 		}
@@ -549,19 +548,7 @@ export class Reader {
 
 	async toggleFullscreen() {
 		try {
-			if (inTauri) {
-				const { getCurrentWindow } = await import("@tauri-apps/api/window");
-				const w = getCurrentWindow();
-				const next = !(await w.isFullscreen());
-				await w.setFullscreen(next);
-				this.fullscreen = next;
-			} else if (document.fullscreenElement) {
-				await document.exitFullscreen();
-				this.fullscreen = false;
-			} else {
-				await document.documentElement.requestFullscreen();
-				this.fullscreen = true;
-			}
+			this.fullscreen = await platform.toggleFullscreen();
 		} catch (e) {
 			console.error(e);
 		}
@@ -851,7 +838,8 @@ export class Reader {
 	}
 
 	async openExternally() {
-		await api.openExternally(this.id, this.format);
+		if (platform.caps.openExternally) await api.openExternally(this.id, this.format);
+		else saveFile(bookFileUrl(this.id, this.format, true));
 	}
 
 	destroy() {
