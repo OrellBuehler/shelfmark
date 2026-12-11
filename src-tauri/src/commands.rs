@@ -98,13 +98,16 @@ pub fn restart(app: AppHandle) {
 }
 
 const SIGN_IN_LABEL: &str = "audible-login";
+const MARKET_TLDS: [&str; 11] = [
+    "com", "co.uk", "de", "fr", "ca", "com.au", "it", "es", "in", "co.jp", "com.br",
+];
 const SIGN_IN_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
 
 fn site_url(raw: &str, site: &str) -> R<(Url, String)> {
     let url = Url::parse(raw).map_err(|_| "That is not a valid sign-in address".to_string())?;
     let host = url.host_str().unwrap_or_default();
     let tld = host.strip_prefix(&format!("www.{site}.")).unwrap_or_default().to_string();
-    if url.scheme() != "https" || tld.is_empty() || url.port().is_some() {
+    if url.scheme() != "https" || !MARKET_TLDS.contains(&tld.as_str()) || url.port().is_some() {
         return Err("The sign-in address is not an Amazon address".into());
     }
     Ok((url, tld))
@@ -122,8 +125,11 @@ pub async fn audible_sign_in_window(
         return Err("The sign-in address does not match the return address".into());
     }
     if let Some(open) = app.get_webview_window(SIGN_IN_LABEL) {
-        let _ = open.set_focus();
-        return Err("A sign-in window is already open".into());
+        if open.is_visible().unwrap_or(false) {
+            let _ = open.set_focus();
+            return Err("A sign-in window is already open".into());
+        }
+        let _ = open.destroy();
     }
 
     let (tx, rx) = channel::<Option<String>>();
@@ -162,7 +168,9 @@ pub async fn audible_sign_in_window(
     if let Some(main) = app.get_webview_window("main") {
         builder = builder.parent(&main).map_err(e)?;
     }
-    let window = builder.build().map_err(e)?;
+    let window = builder
+        .build()
+        .map_err(|_| "The sign-in window could not be opened. Close any open sign-in window and try again.".to_string())?;
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
             finish(None);
@@ -174,4 +182,27 @@ pub async fn audible_sign_in_window(
         .map_err(e)?;
     let _ = window.destroy();
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::site_url;
+
+    #[test]
+    fn only_known_marketplaces_are_accepted() {
+        for tld in ["com", "co.uk", "de", "co.jp", "com.br"] {
+            let url = format!("https://www.amazon.{tld}/ap/signin");
+            assert_eq!(site_url(&url, "amazon").unwrap().1, tld);
+        }
+        for bad in [
+            "https://www.amazon.evil.com/ap/signin",
+            "https://www.amazon.com.evil.com/ap/signin",
+            "https://www.amazon./ap/signin",
+            "http://www.amazon.com/ap/signin",
+            "https://www.amazon.com:8443/ap/signin",
+        ] {
+            assert!(site_url(bad, "amazon").is_err(), "{bad}");
+        }
+        assert!(site_url("https://www.audible.de/ap/maplanding", "audible").is_ok());
+    }
 }
