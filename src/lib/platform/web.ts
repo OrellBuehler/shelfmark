@@ -1,7 +1,7 @@
 import type { JobEvent } from "#lib/api";
 import { browseFolder } from "#lib/components/library/FolderBrowser.svelte";
 import type { Args, DropEvent, FileRef, PickOptions } from "./index";
-import { session } from "./session.svelte";
+import { session, type SessionInfo } from "./session.svelte";
 
 const POLL_MS = 500;
 const MAX_BACKOFF_MS = 8000;
@@ -64,13 +64,47 @@ async function request(url: string, init?: RequestInit) {
 	}
 }
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-	const res = await request(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body ?? {}) });
+async function fetchSession(): Promise<SessionInfo> {
+	const res = await fetch("/api/session");
+	return res.status === 401 ? { authenticated: false, auth: "proxy" } : await res.json();
+}
+
+async function refreshUser() {
+	try {
+		const info = await fetchSession();
+		if (info.authenticated && info.user) session.user = info.user;
+	} catch {
+		// offline
+	}
+}
+
+export async function http<T>(method: string, url: string, body?: unknown): Promise<T> {
+	const res = await request(url, { method, headers: JSON_POST, body: body === undefined ? undefined : JSON.stringify(body) });
 	const text = await res.text().catch(() => {
 		throw OFFLINE;
 	});
+	if (res.status === 403) void refreshUser();
 	if (!res.ok) throw failure(res.status, res.statusText, text);
 	return (text ? JSON.parse(text) : null) as T;
+}
+
+const post = <T>(url: string, body: unknown) => http<T>("POST", url, body ?? {});
+
+async function enter() {
+	const previous = session.user;
+	let info: SessionInfo;
+	try {
+		info = await fetchSession();
+	} catch {
+		throw OFFLINE;
+	}
+	if (!info.authenticated) throw "The server did not accept the sign-in";
+	if (previous && info.user && previous.id !== info.user.id) {
+		location.reload();
+		return;
+	}
+	session.apply(info);
+	session.signedIn();
 }
 
 export async function start() {
@@ -85,12 +119,10 @@ export async function start() {
 	} catch {
 		// storage unavailable
 	}
+	session.hosted = true;
 	try {
-		const res = await fetch("/api/session");
-		const s: { authenticated: boolean; version?: string; auth?: string } =
-			res.status === 401 ? { authenticated: false, auth: "proxy" } : await res.json();
-		session.version = s.version ?? "";
-		session.proxy = s.auth === "proxy";
+		const s = await fetchSession();
+		session.apply(s);
 		if (s.authenticated) session.signedIn();
 		else if (session.proxy && reload()) return never();
 	} catch {
@@ -98,15 +130,23 @@ export async function start() {
 	}
 }
 
-export async function login(password: string) {
+async function authenticate(url: string, body: unknown) {
 	let res: Response;
 	try {
-		res = await fetch("/api/login", { method: "POST", headers: JSON_POST, body: JSON.stringify({ password }) });
+		res = await fetch(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body) });
 	} catch {
 		throw OFFLINE;
 	}
 	if (!res.ok) throw failure(res.status, res.statusText, await res.text());
-	session.signedIn();
+	await enter();
+}
+
+export function login(name: string, password: string) {
+	return authenticate("/api/login", { name, password });
+}
+
+export function setup(code: string, name: string, password: string) {
+	return authenticate("/api/setup", { code, name, password });
 }
 
 export async function logout() {

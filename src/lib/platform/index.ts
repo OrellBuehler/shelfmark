@@ -21,6 +21,7 @@ export interface Caps {
 	switchLibrary: boolean;
 	nativePickers: boolean;
 	signIn: boolean;
+	accounts: boolean;
 }
 
 export interface Adapter {
@@ -38,7 +39,8 @@ export interface Adapter {
 	stage(files: FileRef[], onProgress?: (sent: number, total: number) => void): Promise<string[]>;
 	onFileDrop(handler: (e: DropEvent) => void): () => void;
 	toggleFullscreen(): Promise<boolean>;
-	login?(password: string): Promise<void>;
+	login?(name: string, password: string): Promise<void>;
+	setup?(code: string, name: string, password: string): Promise<void>;
 	logout?(): Promise<void>;
 }
 
@@ -57,7 +59,8 @@ const caps: Caps = {
 	nativePickers: local,
 	get signIn() {
 		return !local && !session.proxy;
-	}
+	},
+	accounts: !local
 };
 
 export const platform = {
