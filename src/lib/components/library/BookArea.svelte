@@ -70,7 +70,9 @@
 					{/if}
 				</p>
 			</div>
-			<Button variant="outline" size="sm" onclick={() => lib.clearAll()}>Clear search</Button>
+			<Button variant="outline" size="sm" onclick={() => lib.clearAll()}>
+				{#if !lib.filters.length}Clear search{:else if lib.appliedText.trim()}Clear search and filters{:else}Clear filters{/if}
+			</Button>
 		{:else if lib.scope === "audiobooks"}
 			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><Headphones class="size-5 text-brand-foreground dark:text-brand" /></div>
 			<div>
