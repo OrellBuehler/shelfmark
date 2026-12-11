@@ -20,6 +20,7 @@ import {
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { openLink, saveFile } from "#lib/links";
+import { cacheKey, loadPref, savePref } from "#lib/prefs-sync";
 import { fileName, platform, type FileRef } from "#lib/platform";
 import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
@@ -268,23 +269,40 @@ class LibraryState {
 		if (this.loadedPrefs) return;
 		this.loadedPrefs = true;
 		try {
-			const raw = localStorage.getItem(PREFS_KEY);
+			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
 			if (!raw && window.innerWidth < 1200) this.detailsOpen = false;
-			const p = JSON.parse(raw ?? "{}");
-			if (p.view === "grid" || p.view === "table") this.view = p.view;
-			if (typeof p.coverSize === "number") this.coverSize = p.coverSize;
-			if (typeof p.sidebarOpen === "boolean") this.sidebarOpen = p.sidebarOpen;
-			if (typeof p.detailsOpen === "boolean") this.detailsOpen = p.detailsOpen;
-			if (typeof p.sidebarSize === "number") this.sidebarSize = p.sidebarSize;
-			if (typeof p.detailsSize === "number") this.detailsSize = p.detailsSize;
-			if (typeof p.sortBy === "string") this.sortBy = p.sortBy;
-			if (typeof p.descending === "boolean") this.descending = p.descending;
-			if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
-			if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
-			if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
+			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
 		}
+		void this.loadServerPrefs();
+	}
+
+	private async loadServerPrefs() {
+		const remote = await loadPref<Record<string, unknown>>("library");
+		if (remote && typeof remote === "object") {
+			const before = `${this.sortBy}|${this.descending}|${this.scopePref}`;
+			this.applyPrefs(remote);
+			if (this.info && before !== `${this.sortBy}|${this.descending}|${this.scopePref}`) {
+				if (this.loaded) this.normalizeSort();
+				this.queryChanged();
+			}
+		}
+		this.savePrefs();
+	}
+
+	private applyPrefs(p: Record<string, any>) {
+		if (p.view === "grid" || p.view === "table") this.view = p.view;
+		if (typeof p.coverSize === "number") this.coverSize = p.coverSize;
+		if (typeof p.sidebarOpen === "boolean") this.sidebarOpen = p.sidebarOpen;
+		if (typeof p.detailsOpen === "boolean") this.detailsOpen = p.detailsOpen;
+		if (typeof p.sidebarSize === "number") this.sidebarSize = p.sidebarSize;
+		if (typeof p.detailsSize === "number") this.detailsSize = p.detailsSize;
+		if (typeof p.sortBy === "string") this.sortBy = p.sortBy as SortField;
+		if (typeof p.descending === "boolean") this.descending = p.descending;
+		if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
+		if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
+		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
 	}
 
 	savePrefs() {
@@ -302,10 +320,11 @@ class LibraryState {
 			columnWidths: this.columnWidths
 		};
 		try {
-			localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+			localStorage.setItem(cacheKey(PREFS_KEY), JSON.stringify(p));
 		} catch {
 			/* ignore */
 		}
+		savePref("library", p);
 	}
 
 	fail(what: string, e: unknown) {

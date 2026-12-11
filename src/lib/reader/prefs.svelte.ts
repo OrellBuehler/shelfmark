@@ -1,3 +1,5 @@
+import { cacheKey, loadPref, savePref } from "#lib/prefs-sync";
+
 export type ThemeChoice = "auto" | "light" | "sepia" | "dark";
 export type ThemeName = "light" | "sepia" | "dark";
 export type FontChoice = "publisher" | "serif" | "sans" | "dyslexic";
@@ -43,7 +45,7 @@ const KEY = "shelfmark.reader.prefs";
 
 function load(): Prefs {
 	try {
-		const raw = localStorage.getItem(KEY);
+		const raw = localStorage.getItem(cacheKey(KEY));
 		if (raw) return { ...defaultPrefs, ...JSON.parse(raw) };
 	} catch {
 		// storage unavailable
@@ -51,25 +53,42 @@ function load(): Prefs {
 	return { ...defaultPrefs };
 }
 
+function persist(value: Prefs) {
+	try {
+		localStorage.setItem(cacheKey(KEY), JSON.stringify(value));
+	} catch {
+		// storage unavailable
+	}
+	savePref("reader", value);
+}
+
 class PrefsStore {
-	value = $state<Prefs>(load());
+	value = $state<Prefs>({ ...defaultPrefs });
+	#started = false;
+	#touched = false;
+
+	init() {
+		if (this.#started) return;
+		this.#started = true;
+		this.value = load();
+		void loadPref<Partial<Prefs>>("reader").then((remote) => {
+			if (remote && typeof remote === "object" && !this.#touched) {
+				this.value = { ...defaultPrefs, ...remote };
+				persist(this.value);
+			} else persist(this.value);
+		});
+	}
 
 	set<K extends keyof Prefs>(key: K, v: Prefs[K]) {
+		this.#touched = true;
 		this.value[key] = v;
-		try {
-			localStorage.setItem(KEY, JSON.stringify(this.value));
-		} catch {
-			// storage unavailable
-		}
+		persist(this.value);
 	}
 
 	reset() {
+		this.#touched = true;
 		this.value = { ...defaultPrefs, theme: this.value.theme };
-		try {
-			localStorage.setItem(KEY, JSON.stringify(this.value));
-		} catch {
-			// storage unavailable
-		}
+		persist(this.value);
 	}
 }
 
