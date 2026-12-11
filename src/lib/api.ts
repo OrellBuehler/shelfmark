@@ -1,7 +1,7 @@
 import { platform, type FileRef } from "./platform";
 import { session } from "./platform/session.svelte";
 
-const desktopOnly = new Set(["show_in_folder", "open_externally", "audio_issue_reveal", "audio_show_in_folder", "audio_open"]);
+const desktopOnly = new Set(["show_in_folder", "open_externally", "audio_issue_reveal", "audio_show_in_folder", "audio_open", "audible_sign_in_window"]);
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 	return desktopOnly.has(cmd) ? platform.command<T>(cmd, args) : platform.invoke<T>(cmd, args);
@@ -372,6 +372,12 @@ export interface AudibleStatus {
 	imported: boolean;
 }
 
+export interface AudibleLogin {
+	id: string;
+	url: string;
+	landing: string;
+}
+
 export interface AudibleSyncResult {
 	accounts: number;
 	titles: number;
@@ -603,6 +609,10 @@ export const api = {
 		const path = file === undefined ? null : (await platform.stage([file]))[0];
 		return invoke<AudibleStatus>("audible_connect", { path });
 	},
+	audibleLoginStart: (locale: string) => invoke<AudibleLogin>("audible_login_start", { locale }),
+	audibleLoginFinish: (id: string, redirect: string) => invoke<AudibleStatus>("audible_login_finish", { id, redirect }),
+	audibleLoginCancel: (id: string) => invoke<null>("audible_login_cancel", { id }),
+	audibleSignInWindow: (url: string, landing: string) => invoke<string | null>("audible_sign_in_window", { url, landing }),
 	audibleDisconnect: () => invoke<AudibleStatus>("audible_disconnect"),
 	audibleSync: (onProgress: (p: JobProgress) => void) => runJob<AudibleSyncResult>("audible_sync", {}, onProgress),
 	audibleDownload: (ids: AudiobookId[], onProgress: (p: JobProgress) => void) =>

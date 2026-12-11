@@ -1627,6 +1627,26 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			s.audio.audible.source = path;
 			return audibleStatus(s);
 		}
+		case "audible_login_start":
+			await sleep(150);
+			return {
+				id: "mock-login",
+				url: `https://www.amazon.com/ap/signin?mock=${a.locale}`,
+				landing: "https://www.amazon.com/ap/maplanding"
+			};
+		case "audible_sign_in_window":
+			await sleep(600);
+			return `${a.landing}?openid.oa2.authorization_code=mock`;
+		case "audible_login_finish": {
+			await sleep(300);
+			if (!String(a.redirect).includes("authorization_code")) {
+				throw "That address doesn't contain a sign-in code. Copy the whole address of the page Amazon showed after signing in.";
+			}
+			s.audio.audible.source = "/home/reader/.config/shelfmark/audible-accounts.json";
+			return audibleStatus(s);
+		}
+		case "audible_login_cancel":
+			return null;
 		case "audible_disconnect":
 			s.audio.audible = { source: null, lastSync: null };
 			clearRemote(s.audio);
