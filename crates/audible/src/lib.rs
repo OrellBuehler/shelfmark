@@ -2,6 +2,7 @@ mod client;
 mod download;
 mod identity;
 mod license;
+mod login;
 mod product;
 mod sign;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub use identity::{
     Account, MAX_ACCOUNTS_FILE, default_libation_path, load_libation, parse_libation, read_libation,
 };
 pub use license::{Chapter, Drm, License, Quality, parse_license, request_license};
+pub use login::{Pending, Registration, merge_accounts, parse_registration, register, register_at};
 pub use product::{Product, fetch_product, parse_product};
 pub use sign::{Signer, signature_headers};
 

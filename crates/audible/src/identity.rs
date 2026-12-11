@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::sign::Signer;
 use crate::{Error, Result};
 
-const ANDROID_DEVICE_TYPE: &str = "A10KISP2GWF0E4";
+pub(crate) const ANDROID_DEVICE_TYPE: &str = "A10KISP2GWF0E4";
 pub const MAX_ACCOUNTS_FILE: u64 = 1 << 20;
 
 #[derive(Clone, PartialEq)]
