@@ -275,7 +275,8 @@ fn an_unreadable_accounts_file_is_not_overwritten() {
     std::fs::write(&own, "{ broken").unwrap();
     let amazon = amazon("200 OK", answer("A1", "Ann"));
     let start = audible_login_start(&state, 0, "us".into()).unwrap();
-    assert!(finish(&state, 0, &start.id, &landing_with(&start, "C"), &amazon.base).is_err());
+    let error = finish(&state, 0, &start.id, &landing_with(&start, "C"), &amazon.base).unwrap_err();
+    assert!(error.starts_with("Amazon registered Shelfmark, but saving the sign-in failed"), "{error}");
     assert_eq!(std::fs::read_to_string(&own).unwrap(), "{ broken");
 }
 

@@ -286,7 +286,11 @@ async fn finish_login(
         lock(&state.logins).remove(id);
     }
     let registered = registered.map_err(e)?;
-    store_login(state, &open.audio, user, &registered.entry)?;
+    store_login(state, &open.audio, user, &registered.entry).map_err(|reason| {
+        format!(
+            "Amazon registered Shelfmark, but saving the sign-in failed: {reason}. Start again; you can remove the extra device in your Amazon account's device list."
+        )
+    })?;
     status(state, &open.audio, user)
 }
 
@@ -296,6 +300,7 @@ fn store_login(
     user: i64,
     entry: &serde_json::Value,
 ) -> R<()> {
+    let _saving = lock(&state.saving);
     let own = state.audible_file(user);
     let source = store.setting(&setting(SOURCE, user)).map_err(e)?;
     let live = source

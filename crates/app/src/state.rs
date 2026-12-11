@@ -48,6 +48,7 @@ pub struct AppState {
     pub prefs: Option<Arc<dyn PrefsStore>>,
     pub(crate) seen: Mutex<Seen>,
     pub(crate) logins: Mutex<HashMap<String, PendingLogin>>,
+    pub(crate) saving: Mutex<()>,
 }
 
 impl OpenLibrary {
@@ -83,6 +84,7 @@ impl AppState {
             prefs,
             seen: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
+            saving: Mutex::new(()),
         }
     }
 
