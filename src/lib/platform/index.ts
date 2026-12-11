@@ -12,6 +12,10 @@ export interface PickOptions {
 	filters?: { name: string; extensions: string[] }[];
 }
 
+export interface InvokeOptions {
+	keepalive?: boolean;
+}
+
 export interface Caps {
 	devices: boolean;
 	revealInFolder: boolean;
@@ -26,7 +30,7 @@ export interface Caps {
 
 export interface Adapter {
 	start(): Promise<void>;
-	invoke<T>(op: string, args?: Args): Promise<T>;
+	invoke<T>(op: string, args?: Args, options?: InvokeOptions): Promise<T>;
 	command<T>(cmd: string, args?: Args): Promise<T>;
 	startJob<E>(op: string, args: Args, onEvent: (e: E) => void): Promise<number>;
 	coverUrl(path: string): string;

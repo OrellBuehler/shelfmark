@@ -3,10 +3,11 @@ import { session } from "#lib/platform/session.svelte";
 
 const SAVE_DELAY_MS = 1000;
 
-const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>();
+const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => Promise<unknown> }>();
 const known = new Map<string, string>();
 const ready = new Set<string>();
 let all: Promise<Record<string, unknown> | null> | null = null;
+let dropped = false;
 
 function canonical(value: unknown) {
 	return JSON.stringify(value, (_key, v) =>
@@ -35,7 +36,7 @@ export async function loadPref<T>(key: string): Promise<T | null> {
 }
 
 export function savePref(key: string, value: unknown) {
-	if (platform.kind !== "web" || !ready.has(key)) return;
+	if (platform.kind !== "web" || dropped || !ready.has(key)) return;
 	const json = canonical(value);
 	const queued = pending.get(key);
 	if (queued) {
@@ -46,17 +47,25 @@ export function savePref(key: string, value: unknown) {
 	const run = () => {
 		pending.delete(key);
 		known.set(key, json);
-		platform.invoke("set_prefs", { key, value: JSON.parse(json) }).catch(() => known.delete(key));
+		return platform.invoke("set_prefs", { key, value: JSON.parse(json) }, { keepalive: true }).catch(() => known.delete(key));
 	};
 	pending.set(key, { timer: setTimeout(run, SAVE_DELAY_MS), run });
 }
 
+export function flushPrefs() {
+	const queued = [...pending.values()];
+	for (const { timer } of queued) clearTimeout(timer);
+	return Promise.all(queued.map(({ run }) => run()));
+}
+
+export function dropPrefs() {
+	dropped = true;
+	for (const { timer } of pending.values()) clearTimeout(timer);
+	pending.clear();
+}
+
 if (typeof document !== "undefined") {
 	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState !== "hidden") return;
-		for (const { timer, run } of [...pending.values()]) {
-			clearTimeout(timer);
-			run();
-		}
+		if (document.visibilityState === "hidden") void flushPrefs();
 	});
 }
