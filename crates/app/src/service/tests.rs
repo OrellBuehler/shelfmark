@@ -1414,6 +1414,14 @@ fn synced_audible_titles_are_seen_and_counted_by_their_user_only() {
     store.set_cover(dune, &[0], "audible", 0).unwrap();
     assert!(store.visible(1, dune).unwrap() && !store.visible(2, dune).unwrap());
     assert!(service.audiobook_cover(&bob, dune, None).is_none());
+    assert_eq!(
+        service.audiobook_file(&bob, dune, 0),
+        Err(format!("No such audiobook: {dune}"))
+    );
+    assert_eq!(
+        service.audiobook_file(&ann, dune, 0),
+        Err("This audiobook has not been downloaded".to_string())
+    );
 
     let forged = call_as(&bob, &service, "audible_disconnect", json!({})).unwrap();
     assert_eq!(forged["titles"], 0);

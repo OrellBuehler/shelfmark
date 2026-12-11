@@ -32,8 +32,8 @@ export function bookUrl(id: number, format: string) {
 	return convertFileSrc(`${id}/${format}`, "bookfile");
 }
 
-export function audioUrl() {
-	return "";
+export function audioUrl(id: number, index: number) {
+	return convertFileSrc(`${id}/${index}`, "audiofile");
 }
 
 export function fetchFile(url: string) {

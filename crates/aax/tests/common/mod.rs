@@ -376,7 +376,7 @@ fn udta(inner: Vec<u8>) -> Vec<u8> {
 fn chpl() -> Vec<u8> {
     let mut p = vec![1, 0, 0, 0, 0, 0, 0, 0, 1];
     p.extend_from_slice(&0u64.to_be_bytes());
-    p.extend_from_slice(&[4]);
+    p.extend_from_slice(&[5]);
     p.extend_from_slice(b"Stale");
     atom(b"chpl", &p)
 }

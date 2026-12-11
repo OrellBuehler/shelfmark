@@ -276,7 +276,8 @@ pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job> {
 
 pub fn audiobook(state: &AppState, user: i64, id: AudiobookId) -> R<AudiobookInfo> {
     let open = state.current()?;
-    let detail = open.audio.detail_for(user, id).map_err(e)?;
+    let mut detail = open.audio.detail_for(user, id).map_err(e)?;
+    fill_chapters(state, &open, &mut detail);
     let location = match detail.row.root_id {
         Some(root) => open.audio.root(root).ok().map(|r| {
             let base = open.audio.root_dir(&r);
@@ -314,6 +315,30 @@ pub fn audiobook(state: &AppState, user: i64, id: AudiobookId) -> R<AudiobookInf
         link,
         candidates,
     })
+}
+
+fn fill_chapters(state: &AppState, open: &OpenLibrary, detail: &mut AudiobookDetail) {
+    if !detail.chapters.is_empty() || detail.row.state != AudioState::Present {
+        return;
+    }
+    let mut audio = detail.files.iter().filter(|f| f.kind == "audio");
+    let (Some(file), None) = (audio.next(), audio.next()) else {
+        return;
+    };
+    let Some(root) = detail.row.root_id.and_then(|r| open.audio.root(r).ok()) else {
+        return;
+    };
+    if open.audio.has_chapters(detail.row.id).unwrap_or(true)
+        || usable(state, &open.audio, &root).is_err()
+    {
+        return;
+    }
+    let path = open.audio.root_dir(&root).join(&file.rel_path);
+    if !path.is_file() {
+        return;
+    }
+    detail.chapters = shelfmark_audio::tags::embedded_chapters(&path);
+    let _ = open.audio.set_chapters(detail.row.id, &detail.chapters);
 }
 
 pub fn audio_link(state: &AppState, audiobook_id: AudiobookId, book_id: BookId) -> R<()> {
@@ -364,6 +389,16 @@ pub fn audiobook_files(state: &AppState, id: AudiobookId) -> R<Vec<PathBuf>> {
         return Err(format!("File is not reachable: {}", first.display()));
     }
     Ok(paths)
+}
+
+pub fn audiobook_file(state: &AppState, user: i64, id: AudiobookId, n: usize) -> R<PathBuf> {
+    if !state.current()?.audio.visible(user, id).map_err(e)? {
+        return Err(format!("No such audiobook: {id}"));
+    }
+    audiobook_files(state, id)?
+        .into_iter()
+        .nth(n)
+        .ok_or_else(|| format!("The audiobook has no file {n}"))
 }
 
 fn destination(root_id: Option<i64>, folder: Option<String>) -> R<Dest> {

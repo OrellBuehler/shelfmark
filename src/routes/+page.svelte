@@ -9,6 +9,7 @@
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
+	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
 	import SettingsDialog from "#lib/components/library/SettingsDialog.svelte";
 	import Sidebar from "#lib/components/library/Sidebar.svelte";
 	import StatusBar from "#lib/components/library/StatusBar.svelte";
@@ -19,6 +20,7 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { lib } from "#lib/stores/library.svelte";
+	import { player } from "#lib/stores/player.svelte";
 
 	const vw = typeof window === "undefined" ? 1400 : Math.max(window.innerWidth, 900);
 	const pct = (px: number) => Math.round((px / vw) * 1000) / 10;
@@ -65,6 +67,11 @@
 		const el = e.target instanceof HTMLElement ? e.target : null;
 		if (el?.closest("[role='slider']")) return;
 		if (e.key === "Enter" && el?.closest("button, a") && !el.closest("[role='option']")) return;
+		if (e.key === " " && !mod && player.entry && !el?.closest("button, a, [role='option']")) {
+			e.preventDefault();
+			player.toggle();
+			return;
+		}
 
 		if (key === "/" && !mod) {
 			e.preventDefault();
@@ -154,6 +161,7 @@
 				</Resizable.Pane>
 			{/if}
 		</Resizable.PaneGroup>
+		<PlayerBar />
 		<StatusBar />
 	</div>
 

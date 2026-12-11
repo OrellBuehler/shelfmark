@@ -119,7 +119,10 @@
 				{/if}
 				{#if playable}
 					<ContextMenu.Item onSelect={() => first && lib.playAudio(first)}>
-						<Headphones />{platform.caps.playAudio ? "Play audiobook" : "Download audiobook"}{#if audioEntry}<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>{/if}
+						<Headphones />Play audiobook{#if audioEntry}<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>{/if}
+					</ContextMenu.Item>
+					<ContextMenu.Item onSelect={() => first && lib.openAudioExternally(first)}>
+						{#if platform.caps.externalPlayer}<ExternalLink />Open in another player{:else}<Download />Download audiobook{/if}
 					</ContextMenu.Item>
 				{/if}
 				{#if lib.selectedRemote.length}
