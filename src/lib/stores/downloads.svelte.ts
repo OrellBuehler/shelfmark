@@ -35,6 +35,7 @@ const NO_FOLDER_HELP = 'Turn on "Shelfmark may add files here" for an audiobook 
 const NO_FOLDER_TOAST = 'Turn on "Shelfmark may add files here" for an audiobook location in Settings, then try again.';
 const NO_FOLDER_MEMBER = "Downloads need a folder to go to. Ask an admin to set one up.";
 const THROTTLED = "Audible is limiting downloads for this account. Try again later.";
+const LIMITED = "Audible is limiting downloads";
 const NOT_STARTED = "Not started: the previous downloads failed. Fix the problem and try again.";
 const MAX_FAILED_IN_A_ROW = 3;
 const LINES = { description: "whitespace-pre-line" };
@@ -67,8 +68,10 @@ function report(run: Run, cancelled: boolean, target: DownloadTarget) {
 		const lines = [];
 		if (run.done) lines.push(`Downloaded ${plural(run.done, "audiobook")}.`);
 		const rest = run.skipped ? ` ${plural(run.skipped, "title")} ${run.skipped === 1 ? "was" : "were"} not attempted.` : "";
-		lines.push(`Audible is limiting downloads for this account for now.${rest} Try again later.`);
-		if (failures) lines.push(failures);
+		const limit = run.failed.find((f) => f.message.startsWith(LIMITED));
+		lines.push(limit ? `${limit.message}${rest}` : `Audible is limiting downloads for this account for now.${rest} Try again later.`);
+		const others = list(run.failed.filter((f) => !f.message.includes(LIMITED)));
+		if (others) lines.push(others);
 		return toast.warning("Downloads stopped", { id: REPORT, description: lines.join("\n"), classes: LINES, duration: 15000 });
 	}
 	if (run.broken) {
