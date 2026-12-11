@@ -11,7 +11,7 @@ use shelfmark_model::{
 
 use crate::error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 const BOOK_COLUMNS: &str = "id, root_id, state, title, subtitle, authors, narrators, series, \
@@ -22,7 +22,14 @@ pub struct AudioStore {
     dir: PathBuf,
     conn: Mutex<Connection>,
     generation: AtomicU64,
-    cache: Mutex<Option<(u64, Arc<Vec<AudiobookRow>>)>>,
+    cache: Mutex<Listed>,
+}
+
+type Listed = HashMap<i64, (u64, Arc<Vec<AudiobookRow>>)>;
+
+pub struct View<'a> {
+    store: &'a AudioStore,
+    owner: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -194,7 +201,7 @@ impl AudioStore {
             dir: library_dir.to_path_buf(),
             conn: Mutex::new(conn),
             generation: AtomicU64::new(1),
-            cache: Mutex::new(None),
+            cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -338,6 +345,23 @@ impl AudioStore {
             )?,
             None => conn.execute("DELETE FROM audio_setting WHERE key = ?1", [key])?,
         };
+        Ok(())
+    }
+
+    pub fn set_settings(&self, changes: &[(&str, Option<&str>)]) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for (key, value) in changes {
+            match value {
+                Some(v) => tx.execute(
+                    "INSERT INTO audio_setting (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![key, v],
+                )?,
+                None => tx.execute("DELETE FROM audio_setting WHERE key = ?1", [key])?,
+            };
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -673,22 +697,26 @@ impl AudioStore {
         Ok(())
     }
 
-    pub fn remote_missing_count(&self) -> Result<u32> {
+    pub fn remote_missing_count(&self, owner: i64) -> Result<u32> {
         let n: i64 = self.conn()?.query_row(
             "SELECT COUNT(*) FROM audiobook a
-             WHERE a.root_id IS NULL AND NOT EXISTS (
+             WHERE a.root_id IS NULL AND a.owner = ?1 AND NOT EXISTS (
                SELECT 1 FROM audiobook d JOIN audio_root r ON r.id = d.root_id
                WHERE d.asin = a.asin AND d.state = 'present' AND r.enabled = 1)",
-            [],
+            [owner],
             |r| r.get(0),
         )?;
         Ok(n as u32)
     }
 
-    pub fn list(&self) -> Result<Arc<Vec<AudiobookRow>>> {
+    pub fn view(&self, owner: i64) -> View<'_> {
+        View { store: self, owner }
+    }
+
+    pub fn list(&self, owner: i64) -> Result<Arc<Vec<AudiobookRow>>> {
         let generation = self.generation.load(Ordering::SeqCst);
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((g, rows)) = cache.as_ref()
+        if let Some((g, rows)) = cache.get(&owner)
             && *g == generation
         {
             return Ok(rows.clone());
@@ -697,17 +725,44 @@ impl AudioStore {
             let conn = self.conn()?;
             let mut stmt = conn.prepare(&format!(
                 "SELECT {BOOK_COLUMNS} FROM audiobook a
-                 WHERE (a.root_id IS NULL AND NOT EXISTS (
+                 WHERE (a.root_id IS NULL AND a.owner = ?1 AND NOT EXISTS (
                           SELECT 1 FROM audiobook d JOIN audio_root r ON r.id = d.root_id
                           WHERE d.asin = a.asin AND d.state = 'present' AND r.enabled = 1))
                     OR EXISTS (SELECT 1 FROM audio_root r WHERE r.id = a.root_id AND r.enabled = 1)
                  ORDER BY a.id"
             ))?;
-            let rows = stmt.query_map([], book_from_row)?;
+            let rows = stmt.query_map([owner], book_from_row)?;
             Arc::new(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         };
-        *cache = Some((generation, rows.clone()));
+        cache.retain(|_, (g, _)| *g == generation);
+        cache.insert(owner, (generation, rows.clone()));
         Ok(rows)
+    }
+
+    pub fn ids(&self) -> Result<HashSet<AudiobookId>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare("SELECT id FROM audiobook")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn visible(&self, owner: i64, id: AudiobookId) -> Result<bool> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT 1 FROM audiobook WHERE id = ?1 AND (root_id IS NOT NULL OR owner = ?2)",
+                params![id, owner],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    pub fn detail_for(&self, owner: i64, id: AudiobookId) -> Result<AudiobookDetail> {
+        if !self.visible(owner, id)? {
+            return Err(Error::NotFound(format!("audiobook {id}")));
+        }
+        self.detail(id)
     }
 
     pub fn detail(&self, id: AudiobookId) -> Result<AudiobookDetail> {
@@ -803,7 +858,12 @@ impl AudioStore {
         Ok(())
     }
 
-    pub fn sync_remote(&self, account: &str, books: &[RemoteBook]) -> Result<RemoteSync> {
+    pub fn sync_remote(
+        &self,
+        owner: i64,
+        account: &str,
+        books: &[RemoteBook],
+    ) -> Result<RemoteSync> {
         let prefix = format!("audible:{account}:");
         let mut out = RemoteSync {
             total: books.len() as u32,
@@ -812,13 +872,13 @@ impl AudioStore {
         {
             let mut conn = self.conn()?;
             let tx = conn.transaction()?;
-            let mut keep: Vec<String> = Vec::with_capacity(books.len());
+            let mut keep: HashSet<String> = HashSet::with_capacity(books.len());
             for b in books {
                 let key = format!("{prefix}{}", b.asin);
                 let existing: Option<AudiobookId> = tx
                     .query_row(
-                        "SELECT id FROM audiobook WHERE root_id IS NULL AND key = ?1",
-                        [&key],
+                        "SELECT id FROM audiobook WHERE root_id IS NULL AND owner = ?1 AND key = ?2",
+                        params![owner, key],
                         |r| r.get(0),
                     )
                     .optional()?;
@@ -853,12 +913,12 @@ impl AudioStore {
                     None => {
                         tx.execute(
                             "INSERT INTO audiobook
-                               (root_id, key, source, state, asin, title, subtitle, authors,
+                               (root_id, owner, key, source, state, asin, title, subtitle, authors,
                                 narrators, series, series_index, publisher, language,
                                 release_date, description, duration_ms, format, meta_source,
                                 added, modified)
-                             VALUES (NULL, ?1, 'audible', 'remote', ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                                     ?9, ?10, ?11, ?12, ?13, 'AUDIBLE', 'audible',
+                             VALUES (NULL, ?15, ?1, 'audible', 'remote', ?2, ?3, ?4, ?5, ?6, ?7,
+                                     ?8, ?9, ?10, ?11, ?12, ?13, 'AUDIBLE', 'audible',
                                      COALESCE(?14, {NOW_SQL}), {NOW_SQL})"
                                 .replace("{NOW_SQL}", NOW)
                                 .as_str(),
@@ -876,19 +936,23 @@ impl AudioStore {
                                 b.release_date,
                                 b.description,
                                 b.duration_ms as i64,
-                                b.added
+                                b.added,
+                                owner
                             ],
                         )?;
                         out.added += 1;
                     }
                 }
-                keep.push(key);
+                keep.insert(key);
             }
             let mut stmt = tx.prepare(
-                "SELECT id, key FROM audiobook WHERE root_id IS NULL AND key LIKE ?1 || '%'",
+                "SELECT id, key FROM audiobook
+                 WHERE root_id IS NULL AND owner = ?1 AND key LIKE ?2 || '%'",
             )?;
             let stale: Vec<AudiobookId> = stmt
-                .query_map([&prefix], |r| Ok((r.get::<_, AudiobookId>(0)?, r.get::<_, String>(1)?)))?
+                .query_map(params![owner, prefix], |r| {
+                    Ok((r.get::<_, AudiobookId>(0)?, r.get::<_, String>(1)?))
+                })?
                 .collect::<rusqlite::Result<Vec<_>>>()?
                 .into_iter()
                 .filter(|(_, key)| !keep.contains(key))
@@ -901,10 +965,10 @@ impl AudioStore {
             }
             let mut stmt = tx.prepare(
                 "SELECT id, asin FROM audiobook
-                 WHERE root_id IS NULL AND key LIKE ?1 || '%' AND has_cover = 0",
+                 WHERE root_id IS NULL AND owner = ?1 AND key LIKE ?2 || '%' AND has_cover = 0",
             )?;
             out.without_cover = stmt
-                .query_map([&prefix], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map(params![owner, prefix], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             drop(stmt);
             tx.commit()?;
@@ -913,48 +977,58 @@ impl AudioStore {
         Ok(out)
     }
 
-    pub fn clear_remote(&self) -> Result<u32> {
-        let n = self
-            .conn()?
-            .execute("DELETE FROM audiobook WHERE root_id IS NULL", [])?;
+    pub fn clear_remote(&self, owner: i64) -> Result<u32> {
+        let n = self.conn()?.execute(
+            "DELETE FROM audiobook WHERE root_id IS NULL AND owner = ?1",
+            [owner],
+        )?;
         self.bump();
         Ok(n as u32)
     }
 
-    pub fn clear_remote_accounts(&self, accounts: &[String]) -> Result<u32> {
-        let mut removed = 0;
+    pub fn reassign_remote(&self, from: i64, to: i64) -> Result<()> {
+        if from == to {
+            return Ok(());
+        }
         {
             let mut conn = self.conn()?;
             let tx = conn.transaction()?;
-            for account in accounts {
-                removed += tx.execute(
-                    "DELETE FROM audiobook WHERE root_id IS NULL AND key LIKE ?1 || '%'",
-                    [format!("audible:{account}:")],
-                )?;
-            }
+            tx.execute(
+                "UPDATE OR IGNORE audiobook SET owner = ?2 WHERE root_id IS NULL AND owner = ?1",
+                params![from, to],
+            )?;
+            tx.execute(
+                "DELETE FROM audiobook WHERE root_id IS NULL AND owner = ?1",
+                [from],
+            )?;
             tx.commit()?;
         }
         self.bump();
-        Ok(removed as u32)
+        Ok(())
     }
 
-    pub fn remote_row(&self, id: AudiobookId) -> Result<Option<(String, AudiobookRow)>> {
+    pub fn remote_row(
+        &self,
+        owner: i64,
+        id: AudiobookId,
+    ) -> Result<Option<(String, AudiobookRow)>> {
         Ok(self
             .conn()?
             .query_row(
                 &format!(
-                    "SELECT {BOOK_COLUMNS}, key FROM audiobook WHERE id = ?1 AND root_id IS NULL"
+                    "SELECT {BOOK_COLUMNS}, key FROM audiobook
+                     WHERE id = ?1 AND root_id IS NULL AND owner = ?2"
                 ),
-                [id],
+                params![id, owner],
                 |r| Ok((r.get(23)?, book_from_row(r)?)),
             )
             .optional()?)
     }
 
-    pub fn remote_count(&self) -> Result<u32> {
+    pub fn remote_count(&self, owner: i64) -> Result<u32> {
         let n: i64 = self.conn()?.query_row(
-            "SELECT COUNT(*) FROM audiobook WHERE root_id IS NULL",
-            [],
+            "SELECT COUNT(*) FROM audiobook WHERE root_id IS NULL AND owner = ?1",
+            [owner],
             |r| r.get(0),
         )?;
         Ok(n as u32)
@@ -1028,17 +1102,21 @@ impl AudioStore {
     }
 }
 
-impl AudioIndex for AudioStore {
+impl AudioIndex for View<'_> {
     fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
+        self.store.generation.load(Ordering::SeqCst)
+    }
+
+    fn owner(&self) -> i64 {
+        self.owner
     }
 
     fn audiobooks(&self) -> std::result::Result<Arc<Vec<AudiobookRow>>, String> {
-        self.list().map_err(|e| e.to_string())
+        self.store.list(self.owner).map_err(|e| e.to_string())
     }
 
     fn links(&self) -> std::result::Result<Vec<AudioLink>, String> {
-        self.all_links().map_err(|e| e.to_string())
+        self.store.all_links().map_err(|e| e.to_string())
     }
 }
 
@@ -1168,6 +1246,17 @@ fn migrate(conn: &Connection) -> Result<()> {
              UPDATE audio_file SET mtime = -1
              WHERE kind = 'audio' AND (rel_path LIKE '%.m4b' OR rel_path LIKE '%.m4a');
              INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '3');
+             COMMIT;",
+        )?;
+    }
+    if version < 4 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE audiobook ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+             DELETE FROM audiobook WHERE root_id IS NULL AND id NOT IN (
+               SELECT MIN(id) FROM audiobook WHERE root_id IS NULL GROUP BY key);
+             CREATE UNIQUE INDEX audiobook_remote ON audiobook (owner, key) WHERE root_id IS NULL;
+             INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '4');
              COMMIT;",
         )?;
     }

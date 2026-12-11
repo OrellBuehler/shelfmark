@@ -181,6 +181,9 @@ pub struct AudiobookDetail {
 
 pub trait AudioIndex: Send + Sync {
     fn generation(&self) -> u64;
+    fn owner(&self) -> i64 {
+        0
+    }
     fn audiobooks(&self) -> Result<Arc<Vec<AudiobookRow>>, String>;
     fn links(&self) -> Result<Vec<AudioLink>, String>;
 }

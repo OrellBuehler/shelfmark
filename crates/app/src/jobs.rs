@@ -129,6 +129,14 @@ impl Jobs {
         }
     }
 
+    pub fn cancel_owned(&self, owner: i64) {
+        for (job_owner, flag) in lock(&self.running).values() {
+            if *job_owner == owner {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
     pub fn cancel_all(&self) {
         for (_, flag) in lock(&self.running).values() {
             flag.store(true, Ordering::SeqCst);

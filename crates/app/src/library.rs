@@ -9,6 +9,7 @@ use crate::state::{AppState, LibraryInfo, OpenLibrary, info};
 use crate::{R, e};
 
 const MAX_DEPTH: usize = 64;
+const MAX_FORMAT: usize = 32;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,17 +51,19 @@ fn with_status(open: &OpenLibrary, user: i64, mut book: Book) -> R<Book> {
 
 pub fn list_books(state: &AppState, user: i64, query: ListQuery) -> R<Vec<BookSummary>> {
     let open = state.current()?;
-    let mut rows = if open.audio.list().map_err(e)?.is_empty() {
+    let mut rows = if open.audio.list(user).map_err(e)?.is_empty() {
         match query.scope {
             Scope::Audiobooks => Vec::new(),
             _ => open.library.list_books(&query).map_err(e)?,
         }
     } else {
-        open.library.list_entries(&query, &open.audio).map_err(e)?
+        open.library
+            .list_entries(&query, &open.audio.view(user))
+            .map_err(e)?
     };
     let statuses = open.reading.statuses(user).map_err(e)?;
     for row in &mut rows {
-        mark(row, statuses.get(&row.id));
+        mark(row, statuses.get(&row.paired_book_id.unwrap_or(row.id)));
     }
     Ok(rows)
 }
@@ -72,16 +75,21 @@ pub fn get_book(state: &AppState, user: i64, id: BookId) -> R<Book> {
 
 pub fn get_categories(
     state: &AppState,
+    user: i64,
     search: Option<String>,
     scope: Option<Scope>,
 ) -> R<Vec<Category>> {
     let search = search.filter(|s| !s.trim().is_empty());
     let open = state.current()?;
-    if open.audio.list().map_err(e)?.is_empty() {
+    if open.audio.list(user).map_err(e)?.is_empty() {
         return open.library.categories(search.as_deref()).map_err(e);
     }
     open.library
-        .categories_entries(scope.unwrap_or_default(), search.as_deref(), &open.audio)
+        .categories_entries(
+            scope.unwrap_or_default(),
+            search.as_deref(),
+            &open.audio.view(user),
+        )
         .map_err(e)
 }
 
@@ -277,12 +285,37 @@ pub fn reading_state(state: &AppState, user: i64, id: BookId) -> R<Option<Readin
     state.current()?.reading.state(user, id).map_err(e)
 }
 
+fn known(open: &OpenLibrary, user: i64, id: BookId) -> R<()> {
+    let (found, what) = if id < 0 {
+        (open.audio.visible(user, -id).map_err(e)?, "audiobook")
+    } else {
+        (open.library.has_book(id).map_err(e)?, "book")
+    };
+    if found {
+        Ok(())
+    } else {
+        Err(format!("No such {what}: {}", id.abs()))
+    }
+}
+
+fn status_id(open: &OpenLibrary, user: i64, id: BookId) -> R<BookId> {
+    if id >= 0 {
+        return Ok(id);
+    }
+    let pairs = open
+        .library
+        .audio_pairs(&open.audio.view(user))
+        .map_err(e)?;
+    Ok(pairs.get(&-id).map_or(id, |&(book, _)| book))
+}
+
 pub fn set_reading_state(app_state: &AppState, user: i64, state: ReadingState) -> R<()> {
-    app_state
-        .current()?
-        .reading
-        .set_state(user, &state)
-        .map_err(e)
+    if state.format.len() > MAX_FORMAT {
+        return Err(format!("A format has at most {MAX_FORMAT} characters"));
+    }
+    let open = app_state.current()?;
+    known(&open, user, state.book_id)?;
+    open.reading.set_state(user, &state).map_err(e)
 }
 
 pub fn annotations(state: &AppState, user: i64, id: BookId) -> R<Vec<Annotation>> {
@@ -290,11 +323,9 @@ pub fn annotations(state: &AppState, user: i64, id: BookId) -> R<Vec<Annotation>
 }
 
 pub fn save_annotation(state: &AppState, user: i64, annotation: Annotation) -> R<()> {
-    state
-        .current()?
-        .reading
-        .save_annotation(user, &annotation)
-        .map_err(e)
+    let open = state.current()?;
+    known(&open, user, annotation.book_id)?;
+    open.reading.save_annotation(user, &annotation).map_err(e)
 }
 
 pub fn delete_annotation(state: &AppState, user: i64, id: String) -> R<()> {
@@ -306,7 +337,9 @@ pub fn delete_annotation(state: &AppState, user: i64, id: String) -> R<()> {
 }
 
 pub fn book_status(state: &AppState, user: i64, id: BookId) -> R<BookStatus> {
-    state.current()?.reading.book_status(user, id).map_err(e)
+    let open = state.current()?;
+    let id = status_id(&open, user, id)?;
+    open.reading.book_status(user, id).map_err(e)
 }
 
 pub fn set_book_status(
@@ -317,6 +350,8 @@ pub fn set_book_status(
     rating: Option<u8>,
 ) -> R<BookStatus> {
     let open = state.current()?;
+    known(&open, user, id)?;
+    let id = status_id(&open, user, id)?;
     open.reading
         .set_book_status(user, id, status, rating)
         .map_err(e)?;

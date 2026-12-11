@@ -6,7 +6,8 @@ use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use shelfmark_audible::{
-    Account, default_libation_path, fetch_cover, fetch_library, load_libation,
+    Account, default_libation_path, fetch_cover, fetch_library, load_libation, parse_libation,
+    read_libation,
 };
 use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
@@ -15,12 +16,12 @@ use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, block_on}
 use crate::audio::usable;
 use crate::jobs::{Job, JobEvent};
 use crate::state::{AppState, OpenLibrary};
-use crate::{R, e};
+use crate::{R, e, lock};
 
 const SOURCE: &str = "audible_source";
 const LAST_SYNC: &str = "audible_last_sync";
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AudibleAccount {
     key: String,
@@ -59,7 +60,7 @@ struct SyncFailure {
     message: String,
 }
 
-fn setting(name: &str, user: i64) -> String {
+pub(crate) fn setting(name: &str, user: i64) -> String {
     match user {
         0 => name.to_string(),
         user => format!("{name}:{user}"),
@@ -86,9 +87,12 @@ fn import(from: &Path, to: &Path) -> R<()> {
     if from == to {
         return Ok(());
     }
-    let accounts = load_libation(from).map_err(e)?;
-    if accounts.is_empty() {
+    let text = read_libation(from).map_err(e)?;
+    if parse_libation(&text).map_err(e)?.is_empty() {
         return Err("Libation has no accounts".into());
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(e)?;
     }
     let tmp = to.with_extension("json.tmp");
     let mut options = std::fs::OpenOptions::new();
@@ -99,11 +103,29 @@ fn import(from: &Path, to: &Path) -> R<()> {
         options.mode(0o600);
     }
     let mut file = options.open(&tmp).map_err(e)?;
-    file.write_all(&std::fs::read(from).map_err(e)?)
-        .map_err(e)?;
+    file.write_all(text.as_bytes()).map_err(e)?;
     file.sync_all().map_err(e)?;
     drop(file);
     std::fs::rename(&tmp, to).map_err(e)
+}
+
+fn described(state: &AppState, path: &Path) -> R<Vec<AudibleAccount>> {
+    let stamp = std::fs::metadata(path)
+        .and_then(|m| Ok((m.modified()?, m.len())))
+        .ok();
+    if let Some(stamp) = stamp
+        && let Some((seen, list)) = lock(&state.seen).get(path)
+        && *seen == stamp
+    {
+        return list.clone();
+    }
+    let list = load_libation(path)
+        .map(|accounts| accounts.iter().map(describe).collect())
+        .map_err(e);
+    if let Some(stamp) = stamp {
+        lock(&state.seen).insert(path.to_path_buf(), (stamp, list.clone()));
+    }
+    list
 }
 
 fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
@@ -113,6 +135,7 @@ fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
         && Path::new(path) != own
         && import(Path::new(path), &own).is_ok()
     {
+        lock(&state.seen).remove(&own);
         let moved = own.to_string_lossy().into_owned();
         store
             .set_setting(&setting(SOURCE, user), Some(&moved))
@@ -120,9 +143,9 @@ fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
         source = Some(moved);
     }
     let (accounts, error) = match &source {
-        Some(path) => match load_libation(&PathBuf::from(path)) {
-            Ok(list) => (list.iter().map(describe).collect(), None),
-            Err(err) => (Vec::new(), Some(err.to_string())),
+        Some(path) => match described(state, Path::new(path)) {
+            Ok(list) => (list, None),
+            Err(err) => (Vec::new(), Some(err)),
         },
         None => (Vec::new(), None),
     };
@@ -135,8 +158,8 @@ fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
         accounts,
         error,
         last_sync: store.setting(&setting(LAST_SYNC, user)).map_err(e)?,
-        titles: store.remote_count().map_err(e)?,
-        not_downloaded: store.remote_missing_count().map_err(e)?,
+        titles: store.remote_count(user).map_err(e)?,
+        not_downloaded: store.remote_missing_count(user).map_err(e)?,
     })
 }
 
@@ -153,6 +176,7 @@ pub fn audible_connect(state: &AppState, user: i64, path: Option<String>) -> R<A
         .or_else(|| own.is_file().then(|| own.clone()))
         .ok_or("No Libation accounts file was found")?;
     import(&path, &own)?;
+    lock(&state.seen).remove(&own);
     open.audio
         .set_setting(&setting(SOURCE, user), Some(&own.to_string_lossy()))
         .map_err(e)?;
@@ -161,25 +185,20 @@ pub fn audible_connect(state: &AppState, user: i64, path: Option<String>) -> R<A
 
 pub fn audible_disconnect(state: &AppState, user: i64) -> R<AudibleStatus> {
     let open = state.current()?;
-    let source = open.audio.setting(&setting(SOURCE, user)).map_err(e)?;
-    open.audio
-        .set_setting(&setting(SOURCE, user), None)
-        .map_err(e)?;
-    open.audio
-        .set_setting(&setting(LAST_SYNC, user), None)
-        .map_err(e)?;
-    if user == 0 {
-        open.audio.clear_remote().map_err(e)?;
-    } else {
-        let owned: Vec<String> = source
-            .and_then(|path| load_libation(&PathBuf::from(path)).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|account| account.key)
-            .collect();
-        open.audio.clear_remote_accounts(&owned).map_err(e)?;
-    }
+    forget(&open, user)?;
+    let _ = open.forget_gone_audiobooks();
     status(state, &open.audio, user)
+}
+
+pub(crate) fn forget(open: &OpenLibrary, user: i64) -> R<()> {
+    open.audio
+        .set_settings(&[
+            (&setting(SOURCE, user), None),
+            (&setting(LAST_SYNC, user), None),
+        ])
+        .map_err(e)?;
+    open.audio.clear_remote(user).map_err(e)?;
+    Ok(())
 }
 
 pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
@@ -237,7 +256,7 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
                     added: b.purchase_date.clone(),
                 })
                 .collect();
-            let synced = match open.audio.sync_remote(&account.key, &rows) {
+            let synced = match open.audio.sync_remote(user, &account.key, &rows) {
                 Ok(s) => s,
                 Err(err) => {
                     summary.failed.push(SyncFailure {
@@ -269,6 +288,9 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
                     let _ = open.audio.set_cover(*id, &thumb, "audible", 0);
                 }
             }
+        }
+        if summary.removed > 0 {
+            let _ = open.forget_gone_audiobooks();
         }
         if !cancelled {
             let now = shelfmark_audio::scan::iso(
@@ -317,6 +339,7 @@ pub fn audible_download(state: &Arc<AppState>, user: i64, ids: Vec<AudiobookId>)
         let _busy = busy;
         let summary = download::run_batch(
             &open.audio,
+            user,
             &root,
             &ids,
             &accounts,
@@ -337,7 +360,11 @@ pub fn audible_download(state: &Arc<AppState>, user: i64, ids: Vec<AudiobookId>)
 }
 
 pub fn reassign(state: &AppState, store: &AudioStore, from: i64, to: i64) -> R<()> {
-    if from == to || store.setting(&setting(SOURCE, to)).map_err(e)?.is_some() {
+    if from == to {
+        return Ok(());
+    }
+    store.reassign_remote(from, to).map_err(e)?;
+    if store.setting(&setting(SOURCE, to)).map_err(e)?.is_some() {
         return Ok(());
     }
     let Some(source) = store.setting(&setting(SOURCE, from)).map_err(e)? else {
@@ -345,22 +372,26 @@ pub fn reassign(state: &AppState, store: &AudioStore, from: i64, to: i64) -> R<(
     };
     let (old, new) = (state.audible_file(from), state.audible_file(to));
     let source = if Path::new(&source) == old {
-        let _ = std::fs::remove_file(&new);
-        std::fs::rename(&old, &new).map_err(e)?;
+        if old.is_file() {
+            if let Some(dir) = new.parent() {
+                std::fs::create_dir_all(dir).map_err(e)?;
+            }
+            let _ = std::fs::remove_file(&new);
+            std::fs::rename(&old, &new).map_err(e)?;
+            lock(&state.seen).remove(&old);
+        }
         new.to_string_lossy().into_owned()
     } else {
         source
     };
-    store
-        .set_setting(&setting(SOURCE, to), Some(&source))
-        .map_err(e)?;
-    if let Some(synced) = store.setting(&setting(LAST_SYNC, from)).map_err(e)? {
-        store
-            .set_setting(&setting(LAST_SYNC, to), Some(&synced))
-            .map_err(e)?;
+    let synced = store.setting(&setting(LAST_SYNC, from)).map_err(e)?;
+    let (source_to, synced_to) = (setting(SOURCE, to), setting(LAST_SYNC, to));
+    let (source_from, synced_from) = (setting(SOURCE, from), setting(LAST_SYNC, from));
+    let mut changes = vec![(source_to.as_str(), Some(source.as_str()))];
+    if synced.is_some() {
+        changes.push((synced_to.as_str(), synced.as_deref()));
     }
-    store.set_setting(&setting(SOURCE, from), None).map_err(e)?;
-    store
-        .set_setting(&setting(LAST_SYNC, from), None)
-        .map_err(e)
+    changes.push((source_from.as_str(), None));
+    changes.push((synced_from.as_str(), None));
+    store.set_settings(&changes).map_err(e)
 }

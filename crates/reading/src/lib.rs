@@ -1,6 +1,6 @@
 mod error;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -11,6 +11,7 @@ pub use error::{Error, Result};
 
 const SCHEMA_VERSION: i64 = 2;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 
 pub struct ReadingStore {
     conn: Mutex<Connection>,
@@ -218,6 +219,39 @@ impl ReadingStore {
         tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget_user(&self, user: i64) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for table in TABLES {
+            tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget_audiobooks_except(&self, alive: &HashSet<BookId>) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut gone = HashSet::new();
+        for table in TABLES {
+            let mut stmt =
+                tx.prepare(&format!("SELECT DISTINCT book_id FROM {table} WHERE book_id < 0"))?;
+            for id in stmt.query_map([], |r| r.get::<_, BookId>(0))? {
+                let id = id?;
+                if !alive.contains(&-id) {
+                    gone.insert(id);
+                }
+            }
+        }
+        for id in gone {
+            for table in TABLES {
+                tx.execute(&format!("DELETE FROM {table} WHERE book_id = ?1"), [id])?;
+            }
+        }
         tx.commit()?;
         Ok(())
     }

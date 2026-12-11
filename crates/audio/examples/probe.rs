@@ -23,7 +23,7 @@ fn main() {
         let summary = scan(&store, id, &LoftyReader, &AtomicBool::new(false), &|_| {});
         println!("{pass} scan: {:?} in {:.1?}", summary, started.elapsed());
     }
-    let rows = store.list().expect("list");
+    let rows = store.list(0).expect("list");
     let with_asin = rows.iter().filter(|r| r.asin.is_some()).count();
     let with_cover = rows.iter().filter(|r| r.has_cover).count();
     println!(

@@ -51,6 +51,16 @@ impl Args {
         }
     }
 
+    fn given<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
+        if !self.map.contains_key(key) {
+            return Err(format!(
+                "invalid args `{key}` for command `{}`: command {} missing required key {key}",
+                self.op, self.op
+            ));
+        }
+        self.get(key)
+    }
+
     fn done(&self) {
         debug_assert!(
             self.map.is_empty(),
@@ -149,6 +159,7 @@ impl Service {
             "get_book" => out(library::get_book(s, user, a.get("id")?)),
             "get_categories" => out(library::get_categories(
                 s,
+                user,
                 a.get("search")?,
                 a.get("scope")?,
             )),
@@ -202,8 +213,8 @@ impl Service {
                 s,
                 user,
                 a.get("id")?,
-                a.get("status")?,
-                a.get("rating")?,
+                a.given("status")?,
+                a.given("rating")?,
             )),
             "audio_status" => out(audio::audio_status(s)),
             "audio_add_root" => out(audio::audio_add_root(
@@ -234,7 +245,7 @@ impl Service {
                 s.jobs.cancel(a.get("id")?, caller);
                 out(Ok(()))
             }
-            "audiobook" => out(audio::audiobook(s, a.get("id")?)),
+            "audiobook" => out(audio::audiobook(s, user, a.get("id")?)),
             "audio_link" => out(audio::audio_link(
                 s,
                 a.get("audiobookId")?,
@@ -324,6 +335,10 @@ impl Service {
         self.state.forget_user(user)
     }
 
+    pub fn cancel_jobs(&self, user: i64) {
+        self.state.jobs.cancel_owned(user);
+    }
+
     pub fn jobs(&self, caller: &Caller) -> Vec<JobSnapshot> {
         self.state.jobs.snapshots(caller)
     }
@@ -345,10 +360,11 @@ impl Service {
 
     pub fn audiobook_cover(
         &self,
+        caller: &Caller,
         id: AudiobookId,
         width: Option<u32>,
     ) -> Option<(Vec<u8>, &'static str)> {
-        media::audiobook_cover(&self.state, id, width)
+        media::audiobook_cover(&self.state, caller.user, id, width)
     }
 
     pub fn book_file(&self, id: BookId, format: &str) -> Result<(PathBuf, &'static str), String> {

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use shelfmark_app::Service;
+use shelfmark_app::{Caller, Service};
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -66,7 +66,7 @@ pub fn cover<R: Runtime>(
             Some(id) => id
                 .parse::<i64>()
                 .ok()
-                .and_then(|id| service.audiobook_cover(id, width)),
+                .and_then(|id| service.audiobook_cover(&Caller::local(), id, width)),
             None => path
                 .parse::<i64>()
                 .ok()

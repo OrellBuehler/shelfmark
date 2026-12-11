@@ -791,14 +791,16 @@ async fn book_cover(
 
 async fn audiobook_cover(
     State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
     Params(id): Params<String>,
     RawQuery(query): RawQuery,
 ) -> Response {
     let Ok(id) = id.parse() else {
         return not_found();
     };
+    let caller = authed.caller();
     cover(server, query, move |service, width| {
-        service.audiobook_cover(id, width)
+        service.audiobook_cover(&caller, id, width)
     })
     .await
 }

@@ -85,10 +85,15 @@ pub fn book_cover(
 
 pub fn audiobook_cover(
     state: &AppState,
+    user: i64,
     id: AudiobookId,
     width: Option<u32>,
 ) -> Option<(Vec<u8>, &'static str)> {
-    let thumb = state.current().ok()?.audio.cover(id).ok().flatten()?;
+    let open = state.current().ok()?;
+    if !open.audio.visible(user, id).ok()? {
+        return None;
+    }
+    let thumb = open.audio.cover(id).ok().flatten()?;
     Some((shrink(thumb, clamp(width)), COVER_TYPE))
 }
 

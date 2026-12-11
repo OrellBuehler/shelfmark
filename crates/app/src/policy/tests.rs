@@ -390,6 +390,55 @@ fn a_member_can_still_hand_in_an_uploaded_audible_sign_in() {
     );
 }
 
+fn served_ops(source: &str) -> BTreeSet<&str> {
+    let mut served = BTreeSet::new();
+    let mut pending = Vec::new();
+    for line in source.lines() {
+        let mut rest = line.trim_start().trim_start_matches('|').trim_start();
+        if !rest.starts_with('"') {
+            pending.clear();
+            continue;
+        }
+        while let Some(body) = rest.strip_prefix('"') {
+            let Some((op, tail)) = body.split_once('"') else {
+                break;
+            };
+            pending.push(op);
+            rest = tail.trim_start();
+            match rest.strip_prefix('|') {
+                Some(next) => rest = next.trim_start(),
+                None => break,
+            }
+        }
+        if rest.starts_with("=>") {
+            served.extend(pending.drain(..));
+        } else if !rest.is_empty() {
+            pending.clear();
+        }
+    }
+    served
+}
+
+#[test]
+fn served_ops_reads_single_multiple_and_wrapped_arms() {
+    let source = "\
+            \"one\" => out(a),
+            \"two\" | \"three\" => out(b),
+            \"four\"
+                | \"five\" => out(c),
+            | \"six\" => out(d),
+            \"seven\",
+            \"eight\" => out(e),
+            let x = \"nine\";
+            \"ten\" => {
+        ";
+    let served: Vec<_> = served_ops(source).into_iter().collect();
+    assert_eq!(
+        served,
+        ["eight", "five", "four", "one", "six", "ten", "three", "two"]
+    );
+}
+
 #[test]
 fn every_op_the_service_serves_is_classified_for_members() {
     let source = std::fs::read_to_string(
@@ -398,13 +447,7 @@ fn every_op_the_service_serves_is_classified_for_members() {
             .join("service.rs"),
     )
     .unwrap();
-    let served: BTreeSet<&str> = source
-        .lines()
-        .filter_map(|line| {
-            let (op, rest) = line.trim_start().strip_prefix('"')?.split_once('"')?;
-            rest.trim_start().starts_with("=>").then_some(op)
-        })
-        .collect();
+    let served = served_ops(&source);
     assert!(served.len() > 60, "found only {served:?}");
     let member: BTreeSet<&str> = MEMBER_OPS.iter().copied().collect();
     let admin: BTreeSet<&str> = ADMIN_ONLY.iter().copied().collect();

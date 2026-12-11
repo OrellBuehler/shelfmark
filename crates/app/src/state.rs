@@ -1,15 +1,19 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
 
-use crate::PrefsStore;
-use crate::lock;
+use crate::audible::{self, AudibleAccount};
 use crate::policy::Policy;
+use crate::{PrefsStore, R, e, lock};
+
+pub(crate) type Seen = HashMap<PathBuf, ((SystemTime, u64), R<Vec<AudibleAccount>>)>;
 
 pub struct OpenLibrary {
     pub library: Library,
@@ -42,6 +46,14 @@ pub struct AppState {
     pub pace: crate::audible_download::Pace,
     pub hosted: Option<Policy>,
     pub prefs: Option<Arc<dyn PrefsStore>>,
+    pub(crate) seen: Mutex<Seen>,
+}
+
+impl OpenLibrary {
+    pub fn forget_gone_audiobooks(&self) -> R<()> {
+        let alive: HashSet<i64> = self.audio.ids().map_err(e)?;
+        self.reading.forget_audiobooks_except(&alive).map_err(e)
+    }
 }
 
 impl AppState {
@@ -68,6 +80,7 @@ impl AppState {
             pace: crate::audible_download::Pace::default(),
             hosted,
             prefs,
+            seen: Mutex::new(HashMap::new()),
         }
     }
 
@@ -97,28 +110,35 @@ impl AppState {
         if user == 0 {
             return self.config_path.with_file_name(NAME);
         }
-        let dir = self
-            .config_path
+        self.user_dir(user).join(NAME)
+    }
+
+    fn user_dir(&self, user: i64) -> PathBuf {
+        self.config_path
             .with_file_name("users")
-            .join(user.to_string());
-        let _ = std::fs::create_dir_all(&dir);
-        dir.join(NAME)
+            .join(user.to_string())
     }
 
     pub fn forget_user(&self, user: i64) -> Result<(), String> {
         if user == 0 {
             return Err("The desktop user cannot be removed".into());
         }
-        let dir = self
-            .config_path
-            .with_file_name("users")
-            .join(user.to_string());
-        match std::fs::remove_dir_all(&dir) {
+        self.jobs.cancel_owned(user);
+        let purged = match self.current() {
+            Ok(open) => audible::forget(&open, user)
+                .and_then(|()| open.reading.forget_user(user).map_err(e))
+                .and_then(|()| open.forget_gone_audiobooks()),
+            Err(_) => Ok(()),
+        };
+        lock(&self.seen).remove(&self.audible_file(user));
+        let dir = self.user_dir(user);
+        let removed = match std::fs::remove_dir_all(&dir) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("{}: {err}", dir.display()))
             }
             _ => Ok(()),
-        }
+        };
+        purged.and(removed)
     }
 
     pub fn current(&self) -> Result<Arc<OpenLibrary>, String> {
