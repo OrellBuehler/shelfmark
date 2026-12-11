@@ -10,5 +10,5 @@ aes = "0.9"
 cbc = "0.2"
 
 [dev-dependencies]
-lofty = "0.25.5"
+lofty = "0.26.0"
 tempfile = "3"
