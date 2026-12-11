@@ -65,10 +65,12 @@ pub fn reset(data: &Path, args: &[String], input: &mut impl BufRead) -> Result<S
             err => err.to_string(),
         })?;
     let after = accounts.count().map_err(|err| err.to_string())?;
-    let how = if after > before {
-        "created as an admin"
+    if after > before {
+        Ok(format!("created the admin {}", user.name))
     } else {
-        "turned on, made an admin and signed out everywhere"
-    };
-    Ok(format!("{} was {how} with the new password", user.name))
+        Ok(format!(
+            "changed the password of {}, turned the account on, made it an admin and signed it out everywhere",
+            user.name
+        ))
+    }
 }

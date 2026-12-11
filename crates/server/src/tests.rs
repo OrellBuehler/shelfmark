@@ -3020,7 +3020,7 @@ fn reset_password_recovers_an_admin_and_can_make_one() {
         "nothing is made without --create"
     );
     let made = reset_with(&data, &["admin", "--create"], &format!("{new}\r\n")).unwrap();
-    assert!(made.contains("admin was created as an admin"), "{made}");
+    assert!(made.contains("created the admin admin"), "{made}");
 
     let accounts = Accounts::open(&data).unwrap();
     let t = shelfmark_accounts::now();
@@ -3042,7 +3042,7 @@ fn reset_password_recovers_an_admin_and_can_make_one() {
     drop(accounts);
 
     let done = reset_with(&data, &["VIEWER"], &format!("{new}\n")).unwrap();
-    assert!(done.contains("signed out everywhere"), "{done}");
+    assert!(done.contains("signed it out everywhere"), "{done}");
     let accounts = Accounts::open(&data).unwrap();
     assert!(accounts.resolve(&token, t).unwrap().is_none());
     let (_, user) = accounts.login("viewer", new, "", t).unwrap().unwrap();
