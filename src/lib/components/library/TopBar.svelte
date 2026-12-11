@@ -106,7 +106,7 @@
 						<IconButton {...props} label="Account" icon={CircleUser} />
 					{/snippet}
 				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end" class="w-52">
+				<DropdownMenu.Content align="end" class="w-52" onCloseAutoFocus={(e) => accountOpen && e.preventDefault()}>
 					<DropdownMenu.Label class="px-2 py-1.5 font-normal">
 						<span class="block truncate text-sm font-medium text-foreground">{session.user.name}</span>
 						<span class="block text-xs text-muted-foreground capitalize">{session.user.role}</span>
