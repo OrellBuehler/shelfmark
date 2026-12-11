@@ -13,7 +13,6 @@
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import * as Popover from "#lib/components/ui/popover";
-	import { Slider } from "#lib/components/ui/slider";
 	import { formatClock, formatDuration } from "#lib/format";
 	import { BACK_MS, FORWARD_MS, RATES, player } from "#lib/stores/player.svelte";
 	import { cn } from "#lib/utils";
@@ -74,18 +73,20 @@
 			</div>
 			<div class="flex w-full max-w-xl items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
 				<span class="w-14 text-right">{formatClock(shown)}</span>
-				<Slider
-					type="single"
-					value={shown}
-					min={0}
+				<input
+					type="range"
+					class="h-1.5 min-w-0 flex-1 cursor-pointer accent-primary"
+					min="0"
 					max={length}
-					step={1000}
-					onValueChange={(v) => (dragging = v)}
-					onValueCommit={(v) => {
+					step="1000"
+					value={shown}
+					oninput={(e) => (dragging = Number(e.currentTarget.value))}
+					onchange={(e) => {
 						dragging = null;
-						player.seek(span.start + v);
+						player.seek(span.start + Number(e.currentTarget.value));
 					}}
 					aria-label={player.chapter ? "Position in chapter" : "Position"}
+					aria-valuetext={formatClock(shown)}
 				/>
 				<span class="w-14">-{formatClock(Math.max(0, length - shown))}</span>
 			</div>
@@ -139,7 +140,7 @@
 				<DropdownMenu.Content side="top" align="end" class="w-28">
 					<DropdownMenu.RadioGroup value={String(player.rate)} onValueChange={(v) => player.setRate(Number(v))}>
 						{#each RATES as r (r)}
-							<DropdownMenu.RadioItem value={String(r)}>{r}×</DropdownMenu.RadioItem>
+							<DropdownMenu.RadioItem value={String(r)} closeOnSelect>{r}×</DropdownMenu.RadioItem>
 						{/each}
 					</DropdownMenu.RadioGroup>
 				</DropdownMenu.Content>
