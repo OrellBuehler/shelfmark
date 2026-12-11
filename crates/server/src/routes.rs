@@ -2,7 +2,8 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
@@ -37,6 +38,8 @@ use crate::auth::{self, Authed, Gate, LIFETIME, blocking};
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
 const QUICK: Duration = Duration::from_secs(30);
+const ADOPT_RETRY: Duration = Duration::from_secs(30);
+const MEMBER_UPLOAD: u64 = 1 << 20;
 const BODY_IDLE: Duration = Duration::from_secs(60);
 const SANDBOX: &str = "sandbox; default-src 'none'";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
@@ -50,30 +53,55 @@ pub struct Server {
     static_dir: PathBuf,
     csp: HeaderValue,
     max_upload: u64,
+    adoption: Arc<Adoption>,
+}
+
+struct Adoption {
+    done: AtomicBool,
+    tried: Mutex<Option<Instant>>,
+}
+
+impl Adoption {
+    fn due(&self) -> bool {
+        if self.done.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+        if tried.is_some_and(|at| at.elapsed() < ADOPT_RETRY) {
+            return false;
+        }
+        *tried = Some(Instant::now());
+        true
+    }
 }
 
 impl Server {
     pub fn new(service: Service, gate: Gate, static_dir: &Path, max_upload: u64) -> Self {
         let index = std::fs::read_to_string(static_dir.join("index.html")).unwrap_or_default();
+        let done = gate.users().adopted().unwrap_or(false);
         Server {
             service,
             gate: Arc::new(gate),
             static_dir: static_dir.to_path_buf(),
             csp: HeaderValue::from_str(&csp(&index)).expect("the policy is plain ASCII"),
             max_upload,
+            adoption: Arc::new(Adoption {
+                done: AtomicBool::new(done),
+                tried: Mutex::new(None),
+            }),
+        }
+    }
+
+    async fn adopt(&self) {
+        if auth::adopt_now(self.gate.users(), &self.service).await {
+            self.adoption.done.store(true, Ordering::Relaxed);
         }
     }
 
     async fn caller(&self, headers: &HeaderMap) -> Option<Authed> {
         let authed = self.gate.authenticate(headers).await?;
-        if authed.first {
-            let (service, id) = (self.service.clone(), authed.user.id);
-            if let Err(err) = blocking(move || service.reassign(0, id)).await {
-                eprintln!(
-                    "shelfmark-server: could not hand the existing reading data to {}: {err}",
-                    authed.user.name
-                );
-            }
+        if authed.admin() && self.adoption.due() {
+            self.adopt().await;
         }
         Some(authed)
     }
@@ -308,6 +336,7 @@ fn origin(peer: Option<SocketAddr>, headers: &HeaderMap) -> String {
 async fn headers(State(server): State<Server>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     let file = path.starts_with("/api/books/") || path.starts_with("/api/audiobooks/");
+    let api = path.starts_with("/api/");
     let mut logged = Logged {
         line: format!(
             "{} {} {path}",
@@ -335,6 +364,17 @@ async fn headers(State(server): State<Server>, request: Request, next: Next) -> 
         "cross-origin-opener-policy",
         HeaderValue::from_static("same-origin"),
     );
+    let json = headers
+        .get(CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/json"));
+    if api
+        && !headers.contains_key(CACHE_CONTROL)
+        && (json || response.status() == StatusCode::NO_CONTENT)
+    {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     response
 }
 
@@ -455,21 +495,14 @@ async fn setup(
     }
     cookies.leave(&keys);
     let agent = agent(&headers);
-    let (user, token) = blocking(move || {
+    let token = blocking(move || {
         let user = accounts.setup(&request.name, &request.password)?;
-        let token = accounts.begin(user.id, &agent, now())?;
-        Ok::<_, AccountsError>((user, token))
+        accounts.begin(user.id, &agent, now())
     })
     .await
     .map_err(failure)?;
     cookies.close_setup();
-    let (service, id) = (server.service.clone(), user.id);
-    if let Err(err) = blocking(move || service.reassign(0, id)).await {
-        eprintln!(
-            "shelfmark-server: could not hand the existing reading data to {}: {err}",
-            user.name
-        );
-    }
+    server.adopt().await;
     Ok(signed_in(&token, cookies.secure))
 }
 
@@ -487,7 +520,7 @@ async fn login(
         .enter(&ip(&info), &request.name)
         .map_err(throttled)?;
     let from = origin(info.map(|Extension(ConnectInfo(peer))| peer), &headers);
-    println!("sign-in attempt for {:?} from {from}", request.name);
+    println!("sign-in attempt from {from}");
     let accounts = server.gate.users().clone();
     let agent = agent(&headers);
     let found = blocking(move || accounts.login(&request.name, &request.password, &agent, now()))
@@ -638,10 +671,18 @@ async fn update_user(
         disabled: edit.disabled,
         password: edit.password,
     };
-    let accounts = server.gate.users().clone();
-    let user = blocking(move || accounts.update(id, patch))
-        .await
-        .map_err(failure)?;
+    let (accounts, service) = (server.gate.users().clone(), server.service.clone());
+    let user = blocking(move || {
+        let before = accounts.user(id)?;
+        let user = accounts.update(id, patch)?;
+        let demoted = before.is_some_and(|b| b.role == Role::Admin) && user.role == Role::Member;
+        if user.disabled || demoted {
+            service.cancel_jobs(id);
+        }
+        Ok::<_, AccountsError>(user)
+    })
+    .await
+    .map_err(failure)?;
     Ok(Json(user_json(&user)).into_response())
 }
 
@@ -948,17 +989,39 @@ fn too_large(limit: u64) -> Response {
     )
 }
 
+struct Staging(Option<PathBuf>);
+
+impl Staging {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.0 {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 async fn upload(
     State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
+    let limit = if authed.admin() {
+        server.max_upload
+    } else {
+        server.max_upload.min(MEMBER_UPLOAD)
+    };
     let declared = headers
         .get(CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-    if declared.is_some_and(|n| n > server.max_upload) {
-        return too_large(server.max_upload);
+    if declared.is_some_and(|n| n > limit) {
+        return too_large(limit);
     }
     let Some(name) = query.get("name").cloned() else {
         return error(StatusCode::BAD_REQUEST, "the upload needs a name");
@@ -969,14 +1032,13 @@ async fn upload(
         Ok(Err(err)) => return error(StatusCode::BAD_REQUEST, &err),
         Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
-    match receive(&path, body, server.max_upload).await {
-        Ok(()) => Json(json!({ "token": token })).into_response(),
-        Err(response) => {
-            if let Some(dir) = path.parent() {
-                let _ = tokio::fs::remove_dir_all(dir).await;
-            }
-            response.into_response()
+    let staging = Staging(path.parent().map(Path::to_path_buf));
+    match receive(&path, body, limit).await {
+        Ok(()) => {
+            staging.keep();
+            Json(json!({ "token": token })).into_response()
         }
+        Err(response) => response.into_response(),
     }
 }
 

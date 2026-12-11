@@ -71,6 +71,54 @@ fn names_are_trimmed_limited_and_unique_without_regard_to_case() {
 }
 
 #[test]
+fn names_with_hidden_or_direction_changing_characters_are_refused() {
+    let (_dir, accounts) = open();
+    for name in [
+        "a\u{200b}b",
+        "a\u{200c}b",
+        "a\u{200d}b",
+        "a\u{200e}b",
+        "a\u{200f}b",
+        "a\u{202a}b",
+        "a\u{202e}b",
+        "a\u{2028}b",
+        "a\u{2029}b",
+        "a\u{2060}b",
+        "a\u{2065}b",
+        "a\u{2066}b",
+        "a\u{2069}b",
+        "a\u{206f}b",
+        "a\u{feff}b",
+        "\u{feff}ann",
+        "a\u{00ad}b",
+        "a\u{0085}b",
+        "a\u{007f}b",
+        "a\u{0000}b",
+        "a\u{e0041}b",
+    ] {
+        assert!(matches!(clean(name), Err(Error::Invalid(_))), "{name:?}");
+        let refused = accounts.create(name, Some(PASSWORD), Role::Member);
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{name:?}");
+        assert!(
+            accounts.proxy_user(name, None).unwrap().is_none(),
+            "{name:?}"
+        );
+    }
+    for name in [
+        "Zoë",
+        "李雷",
+        "o'brien",
+        "ann-2",
+        "a b",
+        "Ünal",
+        "ann\u{fe0f}",
+    ] {
+        assert_eq!(clean(name).unwrap(), name);
+    }
+    assert_eq!(accounts.count().unwrap(), 0);
+}
+
+#[test]
 fn passwords_are_stored_as_argon2id_and_checked_by_length() {
     let (_dir, accounts) = open();
     for short in ["", "eleven char"] {
@@ -600,29 +648,19 @@ fn setup_creates_the_first_admin_exactly_once() {
 }
 
 #[test]
-fn proxy_users_are_created_on_first_sight() {
+fn without_an_admin_name_the_first_proxy_user_is_the_admin() {
     let (_dir, accounts) = open();
-    let (first, was_first) = accounts.proxy_user("alice", Some("root")).unwrap().unwrap();
-    assert!(was_first);
+    let first = accounts.proxy_user("alice", None).unwrap().unwrap();
     assert_eq!(
         (first.id, first.role, first.has_password),
         (1, Role::Admin, false)
     );
-
-    let (again, was_first) = accounts
-        .proxy_user(" ALICE ", Some("root"))
-        .unwrap()
-        .unwrap();
-    assert!(!was_first);
+    let again = accounts.proxy_user(" ALICE ", None).unwrap().unwrap();
     assert_eq!(again, first);
-
-    let (bob, was_first) = accounts.proxy_user("bob", Some("root")).unwrap().unwrap();
-    assert!(!was_first);
+    let bob = accounts.proxy_user("bob", None).unwrap().unwrap();
     assert_eq!((bob.id, bob.role), (2, Role::Member));
-    let (root, _) = accounts.proxy_user("Root", Some("root")).unwrap().unwrap();
-    assert_eq!(root.role, Role::Admin);
-    let (cy, _) = accounts.proxy_user("cy", None).unwrap().unwrap();
-    assert_eq!(cy.role, Role::Member);
+    let admin = accounts.proxy_user("admin", None).unwrap().unwrap();
+    assert_eq!(admin.role, Role::Member);
 
     assert!(accounts.proxy_user("", None).unwrap().is_none());
     assert!(accounts.proxy_user("a\nb", None).unwrap().is_none());
@@ -632,7 +670,7 @@ fn proxy_users_are_created_on_first_sight() {
             .unwrap()
             .is_none()
     );
-    assert_eq!(accounts.count().unwrap(), 4);
+    assert_eq!(accounts.count().unwrap(), 3);
 
     accounts
         .update(
@@ -644,7 +682,22 @@ fn proxy_users_are_created_on_first_sight() {
         )
         .unwrap();
     assert!(accounts.proxy_user("bob", None).unwrap().is_none());
-    assert_eq!(accounts.count().unwrap(), 4);
+    assert_eq!(accounts.count().unwrap(), 3);
+}
+
+#[test]
+fn with_an_admin_name_only_that_name_becomes_an_admin() {
+    let (_dir, accounts) = open();
+    let alice = accounts.proxy_user("alice", Some("root")).unwrap().unwrap();
+    assert_eq!((alice.id, alice.role), (1, Role::Member));
+    assert!(accounts.adopter().unwrap().is_none());
+    let bob = accounts.proxy_user("bob", Some("root")).unwrap().unwrap();
+    assert_eq!(bob.role, Role::Member);
+    let root = accounts.proxy_user("Root", Some("root")).unwrap().unwrap();
+    assert_eq!((root.id, root.role), (3, Role::Admin));
+    assert_eq!(accounts.adopter().unwrap().unwrap().id, root.id);
+    let again = accounts.proxy_user("ROOT", Some("root")).unwrap().unwrap();
+    assert_eq!(again, root);
 }
 
 #[test]
@@ -652,8 +705,7 @@ fn the_admin_name_does_not_promote_a_user_that_already_exists() {
     let (_dir, accounts) = open();
     add(&accounts, "ann", Role::Admin);
     add(&accounts, "root", Role::Member);
-    let (root, was_first) = accounts.proxy_user("root", Some("root")).unwrap().unwrap();
-    assert!(!was_first);
+    let root = accounts.proxy_user("root", Some("root")).unwrap().unwrap();
     assert_eq!(root.role, Role::Member);
 }
 
@@ -678,31 +730,34 @@ fn preferences_round_trip_per_user_and_obey_their_limits() {
     assert_eq!(accounts.get(ann.id).unwrap()["reader"], json!({"font": 2}));
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM prefs"), 3);
 
-    let key = "k".repeat(MAX_KEY);
-    accounts.set(ann.id, &key, json!(1)).unwrap();
-    for refused in ["".to_string(), "k".repeat(MAX_KEY + 1)] {
-        assert!(
-            accounts.set(ann.id, &refused, json!(1)).is_err(),
-            "{refused:?}"
-        );
+    for refused in [
+        "",
+        "k",
+        "Reader",
+        "reader ",
+        "library:2",
+        "__proto__",
+        "big",
+    ] {
+        let err = accounts.set(ann.id, refused, json!(1)).unwrap_err();
+        assert!(err.contains("library, reader"), "{refused:?}: {err}");
     }
-    let wide = "é".repeat(MAX_KEY);
-    accounts.set(ann.id, &wide, json!(1)).unwrap();
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM prefs"), 3);
 
     let fits = Value::String("v".repeat(MAX_VALUE - 2));
-    accounts.set(ann.id, "big", fits.clone()).unwrap();
-    assert_eq!(accounts.get(ann.id).unwrap()["big"], fits);
+    accounts.set(ann.id, "library", fits.clone()).unwrap();
+    assert_eq!(accounts.get(ann.id).unwrap()["library"], fits);
     let large = Value::String("v".repeat(MAX_VALUE - 1));
-    let refused = accounts.set(ann.id, "big", large).unwrap_err();
+    let refused = accounts.set(ann.id, "library", large).unwrap_err();
     assert!(refused.contains("64 KiB"), "{refused}");
     assert_eq!(
-        accounts.get(ann.id).unwrap()["big"],
+        accounts.get(ann.id).unwrap()["library"],
         fits,
         "a refused write changes nothing"
     );
     assert!(
         accounts
-            .set(ann.id, "big", json!(["é".repeat(MAX_VALUE / 2)]))
+            .set(ann.id, "library", json!(["é".repeat(MAX_VALUE / 2)]))
             .is_err()
     );
 }
@@ -721,7 +776,7 @@ fn the_database_survives_a_reopen_and_refuses_a_newer_schema() {
     assert!(accounts.resolve(&token, T0).unwrap().is_some());
     assert_eq!(accounts.get(1).unwrap(), json!({"reader": 1}));
     assert!(accounts.login("ann", PASSWORD, "", T0).unwrap().is_some());
-    assert_eq!(rows(&accounts, "PRAGMA user_version"), 1);
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
     let mode: String = accounts
         .conn()
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
@@ -730,11 +785,12 @@ fn the_database_survives_a_reopen_and_refuses_a_newer_schema() {
     drop(accounts);
 
     let conn = Connection::open(dir.path().join("accounts.db")).unwrap();
-    conn.pragma_update(None, "user_version", 2).unwrap();
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
     drop(conn);
     assert!(matches!(
         Accounts::open(dir.path()),
-        Err(Error::SchemaVersion(2))
+        Err(Error::SchemaVersion(v)) if v == SCHEMA_VERSION + 1
     ));
 }
 
@@ -748,4 +804,219 @@ fn the_database_is_private_to_its_owner() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        add(&accounts, "ann", Role::Admin);
+        let conn = accounts.conn();
+        conn.execute_batch("DROP TABLE meta; PRAGMA user_version = 1;")
+            .unwrap();
+    }
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
+    assert_eq!(accounts.count().unwrap(), 1);
+    assert!(!accounts.adopted().unwrap());
+    accounts.mark_adopted().unwrap();
+    assert!(accounts.adopted().unwrap());
+}
+
+#[test]
+fn adoption_is_remembered_across_reopens_and_goes_to_the_first_enabled_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        assert!(!accounts.adopted().unwrap());
+        assert!(accounts.adopter().unwrap().is_none());
+        add(&accounts, "mem", Role::Member);
+        assert!(accounts.adopter().unwrap().is_none());
+        let off = add(&accounts, "off", Role::Admin);
+        let on = add(&accounts, "on", Role::Admin);
+        add(&accounts, "later", Role::Admin);
+        accounts
+            .update(
+                off.id,
+                Patch {
+                    disabled: Some(true),
+                    ..Patch::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(accounts.adopter().unwrap().unwrap().id, on.id);
+        accounts.mark_adopted().unwrap();
+        accounts.mark_adopted().unwrap();
+    }
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert!(accounts.adopted().unwrap());
+}
+
+#[test]
+fn a_user_keeps_at_most_twenty_sessions_and_the_least_recently_seen_go_first() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let bob = add(&accounts, "bob", Role::Member);
+    let theirs = accounts.begin(ann.id, "ann", T0).unwrap();
+    let tokens: Vec<String> = (0..20)
+        .map(|i| accounts.begin(bob.id, "bob", T0 + i).unwrap())
+        .collect();
+    let live = |user: i64| {
+        rows(
+            &accounts,
+            &format!("SELECT COUNT(*) FROM sessions WHERE user_id = {user}"),
+        )
+    };
+    assert_eq!(live(bob.id), 20);
+    assert!(
+        accounts
+            .resolve(&tokens[0], T0 + 5 * MINUTE)
+            .unwrap()
+            .unwrap()
+            .touched
+    );
+
+    let newest = accounts.begin(bob.id, "bob", T0 + 10 * MINUTE).unwrap();
+    assert_eq!(live(bob.id), 20);
+    assert!(
+        accounts
+            .resolve(&newest, T0 + 10 * MINUTE)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        accounts
+            .resolve(&tokens[0], T0 + 10 * MINUTE)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        accounts
+            .resolve(&tokens[1], T0 + 10 * MINUTE)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        accounts
+            .resolve(&tokens[2], T0 + 10 * MINUTE)
+            .unwrap()
+            .is_some()
+    );
+
+    for i in 0..30 {
+        accounts.begin(bob.id, "bob", T0 + 20 * MINUTE + i).unwrap();
+    }
+    assert_eq!(live(bob.id), 20);
+    assert_eq!(live(ann.id), 1);
+    assert!(
+        accounts
+            .resolve(&theirs, T0 + 20 * MINUTE)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        accounts
+            .resolve(&tokens[0], T0 + 20 * MINUTE)
+            .unwrap()
+            .is_none()
+    );
+
+    let (token, _) = accounts
+        .login("bob", PASSWORD, "again", T0 + 30 * MINUTE)
+        .unwrap()
+        .unwrap();
+    assert!(
+        accounts
+            .resolve(&token, T0 + 30 * MINUTE)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(live(bob.id), 20);
+}
+
+#[test]
+fn signing_in_drops_the_sessions_that_already_expired() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    for i in 0..5 {
+        accounts.begin(ann.id, "old", T0 + i).unwrap();
+    }
+    accounts.begin(ann.id, "new", T0 + LIFETIME + 10).unwrap();
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM sessions"), 1);
+}
+
+#[test]
+fn resetting_a_password_enables_the_user_makes_them_admin_and_ends_their_sessions() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let bob = add(&accounts, "Bob", Role::Member);
+    let token = sign_in(&accounts, &bob);
+    accounts
+        .update(
+            bob.id,
+            Patch {
+                disabled: Some(true),
+                ..Patch::default()
+            },
+        )
+        .unwrap();
+    sign_in(&accounts, &ann);
+
+    let new = "a brand new passphrase";
+    let reset = accounts.reset(" bob ", new, false).unwrap();
+    assert_eq!(
+        (reset.id, reset.role, reset.disabled, reset.has_password),
+        (bob.id, Role::Admin, false, true)
+    );
+    assert!(accounts.resolve(&token, T0).unwrap().is_none());
+    assert_eq!(
+        rows(
+            &accounts,
+            &format!("SELECT COUNT(*) FROM sessions WHERE user_id = {}", bob.id)
+        ),
+        0
+    );
+    assert_eq!(
+        rows(
+            &accounts,
+            &format!("SELECT COUNT(*) FROM sessions WHERE user_id = {}", ann.id)
+        ),
+        1
+    );
+    assert!(accounts.login("bob", PASSWORD, "", T0).unwrap().is_none());
+    assert!(accounts.login("bob", new, "", T0).unwrap().is_some());
+    assert_eq!(accounts.count().unwrap(), 2);
+}
+
+#[test]
+fn resetting_needs_a_usable_password_and_only_creates_a_user_when_asked() {
+    let (_dir, accounts) = open();
+    assert!(matches!(
+        accounts.reset("admin", PASSWORD, false),
+        Err(Error::Missing)
+    ));
+    assert!(matches!(
+        accounts.reset("admin", "short", true),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        accounts.reset("a\u{202e}b", PASSWORD, true),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(accounts.count().unwrap(), 0);
+    let made = accounts.reset("admin", PASSWORD, true).unwrap();
+    assert_eq!(
+        (made.id, made.role, made.has_password),
+        (1, Role::Admin, true)
+    );
+    assert!(accounts.login("admin", PASSWORD, "", T0).unwrap().is_some());
+    let proxied = accounts
+        .proxy_user("viewer", Some("nobody"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(proxied.role, Role::Member);
+    let again = accounts.reset("viewer", PASSWORD, true).unwrap();
+    assert_eq!((again.id, again.role), (proxied.id, Role::Admin));
+    assert_eq!(accounts.count().unwrap(), 2);
 }

@@ -11,6 +11,7 @@ thiserror.workspace = true
 rusqlite = { version = "0.43", features = ["bundled"] }
 argon2 = "0.6"
 ring = "0.17"
+regex = "1"
 
 [dev-dependencies]
 tempfile = "3"

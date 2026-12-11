@@ -1,9 +1,10 @@
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
+use regex::Regex;
 use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -16,10 +17,11 @@ pub const MAX_PASSWORD: usize = 512;
 pub const MAX_NAME: usize = 64;
 pub const LIFETIME: i64 = 30 * 24 * 60 * 60 * 1000;
 const TOUCH: i64 = 60 * 1000;
-const MAX_KEY: usize = 64;
 const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
-const SCHEMA_VERSION: i64 = 1;
+const MAX_SESSIONS: i64 = 20;
+const PREFS: [&str; 2] = ["library", "reader"];
+const SCHEMA_VERSION: i64 = 2;
 const USER: &str = "id, name, role, disabled, created, password_hash IS NOT NULL";
 
 #[derive(Debug, Error)]
@@ -86,12 +88,16 @@ pub fn now() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Cc}\p{Cf}\x{2028}\x{2029}\x{2060}-\x{206F}]").expect("a valid pattern")
+});
+
 pub fn clean(name: &str) -> Result<String> {
     let name = name.trim();
     let length = name.chars().count();
-    if length == 0 || length > MAX_NAME || name.chars().any(char::is_control) {
+    if length == 0 || length > MAX_NAME || HIDDEN.is_match(name) {
         return Err(Error::Invalid(format!(
-            "A name has 1 to {MAX_NAME} characters and no control characters"
+            "A name has 1 to {MAX_NAME} characters and no control, direction or invisible characters"
         )));
     }
     Ok(name.to_string())
@@ -263,6 +269,17 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 2 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE meta (
+               key   TEXT PRIMARY KEY,
+               value TEXT NOT NULL
+             );
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
     Ok(())
 }
 
@@ -336,27 +353,78 @@ impl Accounts {
         Ok(user)
     }
 
-    pub fn proxy_user(&self, name: &str, admin: Option<&str>) -> Result<Option<(User, bool)>> {
+    pub fn proxy_user(&self, name: &str, admin: Option<&str>) -> Result<Option<User>> {
         let Ok(name) = clean(name) else {
             return Ok(None);
         };
         let mut conn = self.conn();
         if let Some(user) = named(&conn, &name)? {
-            return Ok((!user.disabled).then_some((user, false)));
+            return Ok((!user.disabled).then_some(user));
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(user) = named(&tx, &name)? {
-            return Ok((!user.disabled).then_some((user, false)));
+            return Ok((!user.disabled).then_some(user));
         }
-        let first = count(&tx)? == 0;
-        let role = if first || admin.is_some_and(|a| a.eq_ignore_ascii_case(&name)) {
-            Role::Admin
-        } else {
-            Role::Member
+        let promote = match admin {
+            Some(admin) => admin.eq_ignore_ascii_case(&name),
+            None => count(&tx)? == 0,
         };
+        let role = if promote { Role::Admin } else { Role::Member };
         let user = insert(&tx, &name, None, role)?;
         tx.commit()?;
-        Ok(Some((user, first)))
+        Ok(Some(user))
+    }
+
+    pub fn reset(&self, name: &str, password: &str, create: bool) -> Result<User> {
+        let name = clean(name)?;
+        check(password)?;
+        let hash = hash(password)?;
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user = match named(&tx, &name)? {
+            Some(user) => {
+                tx.execute(
+                    "UPDATE users SET password_hash = ?2, role = 'admin', disabled = 0 WHERE id = ?1",
+                    params![user.id, hash],
+                )?;
+                tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user.id])?;
+                find(&tx, user.id)?.ok_or(Error::Missing)?
+            }
+            None if create => insert(&tx, &name, Some(&hash), Role::Admin)?,
+            None => return Err(Error::Missing),
+        };
+        tx.commit()?;
+        Ok(user)
+    }
+
+    pub fn adopted(&self) -> Result<bool> {
+        Ok(self
+            .conn()
+            .query_row("SELECT 1 FROM meta WHERE key = 'adopted'", [], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    pub fn mark_adopted(&self) -> Result<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('adopted', '1')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn adopter(&self) -> Result<Option<User>> {
+        Ok(self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT {USER} FROM users WHERE role = 'admin' AND disabled = 0
+                     ORDER BY id LIMIT 1"
+                ),
+                [],
+                |r| user(r, 0),
+            )
+            .optional()?)
     }
 
     pub fn update(&self, id: i64, patch: Patch) -> Result<User> {
@@ -440,16 +508,31 @@ impl Accounts {
 
     pub fn begin(&self, user: i64, agent: &str, now: i64) -> Result<String> {
         let token = hex(&random()?);
+        let key = key(&token);
         let agent: String = agent
             .chars()
             .filter(|c| !c.is_control())
             .take(MAX_AGENT)
             .collect();
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND expires <= ?2",
+            params![user, now],
+        )?;
+        tx.execute(
             "INSERT INTO sessions (token_hash, user_id, created, last_seen, expires, agent)
              VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
-            params![key(&token), user, now, now + LIFETIME, agent],
+            params![key, user, now, now + LIFETIME, agent],
         )?;
+        tx.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2
+             AND token_hash NOT IN (
+               SELECT token_hash FROM sessions WHERE user_id = ?1 AND token_hash != ?2
+               ORDER BY last_seen DESC, created DESC LIMIT ?3)",
+            params![user, key, MAX_SESSIONS - 1],
+        )?;
+        tx.commit()?;
         Ok(token)
     }
 
@@ -587,9 +670,10 @@ impl Accounts {
     }
 
     fn put(&self, user: i64, key: &str, value: &Value) -> Result<()> {
-        if key.is_empty() || key.chars().count() > MAX_KEY {
+        if !PREFS.contains(&key) {
             return Err(Error::Invalid(format!(
-                "A preference key has 1 to {MAX_KEY} characters"
+                "A preference is one of {}",
+                PREFS.join(", ")
             )));
         }
         let value = value.to_string();

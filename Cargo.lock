@@ -4128,6 +4128,7 @@ name = "shelfmark-accounts"
 version = "1.4.0"
 dependencies = [
  "argon2",
+ "regex",
  "ring",
  "rusqlite",
  "serde_json",

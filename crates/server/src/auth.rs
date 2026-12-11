@@ -3,11 +3,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::http::header::COOKIE;
-use axum::http::{HeaderMap, HeaderName};
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use shelfmark_accounts::{Accounts, User, now};
-use shelfmark_app::{Caller, Role};
+use shelfmark_app::{Caller, Role, Service};
 use tokio::time::Instant;
 
 pub const NAME: &str = "shelfmark_session";
@@ -17,6 +17,7 @@ pub const MIN_PROXY_SECRET: usize = 32;
 pub const PROXY_HEADER: &str = "x-shelfmark-proxy-secret";
 pub const USER_HEADER: &str = "Remote-User";
 pub const ADMIN_USER: &str = "admin";
+const MAX_TOKENS: usize = 2;
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 pub enum Gate {
@@ -28,7 +29,7 @@ pub struct Proxy {
     accounts: Arc<Accounts>,
     secret: Option<Secret>,
     header: HeaderName,
-    admin: String,
+    admin: Option<String>,
 }
 
 pub struct Secret {
@@ -47,7 +48,6 @@ pub struct Cookies {
 pub struct Authed {
     pub user: User,
     pub session: String,
-    pub first: bool,
     pub renew: Option<String>,
 }
 
@@ -97,15 +97,37 @@ fn squeeze(code: &str) -> String {
         .collect()
 }
 
+fn well_formed(token: &str) -> bool {
+    token.len() == 64
+        && token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 pub fn tokens(headers: &HeaderMap) -> Vec<String> {
-    headers
+    let mut found: Vec<String> = Vec::new();
+    for token in headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().strip_prefix(NAME)?.strip_prefix('='))
-        .map(str::to_string)
-        .collect()
+        .filter(|token| well_formed(token))
+    {
+        if !found.iter().any(|seen| seen == token) {
+            found.push(token.to_string());
+            if found.len() == MAX_TOKENS {
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn single<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a HeaderValue> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    (values.next().is_none() && !value.as_bytes().is_empty()).then_some(value)
 }
 
 impl Secret {
@@ -121,8 +143,7 @@ impl Secret {
     }
 
     fn matches(&self, headers: &HeaderMap) -> bool {
-        headers
-            .get(PROXY_HEADER)
+        single(headers, &HeaderName::from_static(PROXY_HEADER))
             .is_some_and(|value| self.check(value.as_bytes()))
     }
 }
@@ -132,16 +153,15 @@ impl Proxy {
         if self.secret.as_ref().is_some_and(|s| !s.matches(headers)) {
             return None;
         }
-        let name = std::str::from_utf8(headers.get(&self.header)?.as_bytes())
+        let name = std::str::from_utf8(single(headers, &self.header)?.as_bytes())
             .ok()?
             .to_string();
         let (accounts, admin) = (self.accounts.clone(), self.admin.clone());
-        let found = blocking(move || accounts.proxy_user(&name, Some(&admin))).await;
+        let found = blocking(move || accounts.proxy_user(&name, admin.as_deref())).await;
         match found {
-            Ok(found) => found.map(|(user, first)| Authed {
+            Ok(found) => found.map(|user| Authed {
                 user,
                 session: String::new(),
-                first,
                 renew: None,
             }),
             Err(err) => {
@@ -160,20 +180,22 @@ impl Cookies {
         }
         let accounts = self.accounts.clone();
         let found = blocking(move || {
-            tokens
-                .into_iter()
-                .find_map(|token| {
-                    let signed = accounts.resolve(&token, now()).transpose()?;
-                    Some(signed.map(|signed| (signed, token)))
-                })
-                .transpose()
+            let mut live = Vec::new();
+            for token in tokens {
+                if let Some(signed) = accounts.resolve(&token, now())? {
+                    live.push((signed, token));
+                }
+            }
+            Ok::<_, shelfmark_accounts::Error>(match live.len() {
+                1 => live.pop(),
+                _ => None,
+            })
         })
         .await;
         match found {
             Ok(found) => found.map(|(signed, token)| Authed {
                 user: signed.user,
                 session: signed.session,
-                first: false,
                 renew: signed.touched.then_some(token),
             }),
             Err(err) => {
@@ -245,14 +267,14 @@ impl Gate {
         accounts: Arc<Accounts>,
         secret: Option<&str>,
         header: &str,
-        admin: &str,
+        admin: Option<&str>,
     ) -> Result<Self, String> {
         Ok(Gate::Proxy(Box::new(Proxy {
             accounts,
             secret: secret.map(Secret::new).transpose()?,
             header: HeaderName::from_bytes(header.as_bytes())
                 .map_err(|_| format!("{header} is not a header name"))?,
-            admin: admin.to_string(),
+            admin: admin.map(str::to_string),
         })))
     }
 
@@ -281,6 +303,31 @@ impl Gate {
         match self {
             Gate::Proxy(_) => false,
             Gate::Accounts(cookies) => cookies.open_for_setup(),
+        }
+    }
+}
+
+pub fn adopt(accounts: &Accounts, service: &Service) -> Result<bool, String> {
+    if accounts.adopted().map_err(|err| err.to_string())? {
+        return Ok(true);
+    }
+    let Some(admin) = accounts.adopter().map_err(|err| err.to_string())? else {
+        return Ok(false);
+    };
+    service.reassign(0, admin.id)?;
+    accounts.mark_adopted().map_err(|err| err.to_string())?;
+    Ok(true)
+}
+
+pub async fn adopt_now(accounts: &Arc<Accounts>, service: &Service) -> bool {
+    let (accounts, service) = (accounts.clone(), service.clone());
+    match blocking(move || adopt(&accounts, &service)).await {
+        Ok(done) => done,
+        Err(err) => {
+            eprintln!(
+                "shelfmark-server: could not hand the existing reading data to the admin yet, will try again: {err}"
+            );
+            false
         }
     }
 }

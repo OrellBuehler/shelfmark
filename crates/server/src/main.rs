@@ -1,4 +1,5 @@
 mod auth;
+mod reset;
 mod routes;
 #[cfg(test)]
 mod tests;
@@ -28,7 +29,9 @@ use tokio::sync::Semaphore;
 use tokio::time::Sleep;
 use tower::ServiceExt;
 
-use crate::auth::{ADMIN_USER, Gate, MIN_PROXY_SECRET, USER_HEADER, blocking, setup_code};
+use crate::auth::{
+    ADMIN_USER, Gate, MIN_PROXY_SECRET, USER_HEADER, adopt_now, blocking, setup_code,
+};
 use crate::routes::Server;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8080";
@@ -49,7 +52,7 @@ struct Config {
     bind: String,
     static_dir: PathBuf,
     password: Option<String>,
-    admin: String,
+    admin: Option<String>,
     proxy: bool,
     proxy_secret: Option<String>,
     proxy_header: String,
@@ -85,8 +88,10 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
     };
     let proxy_secret = var("SHELFMARK_PROXY_SECRET");
     let proxy_header = var("SHELFMARK_PROXY_USER_HEADER");
-    let admin = var("SHELFMARK_ADMIN_USER").unwrap_or_else(|| ADMIN_USER.into());
-    clean(&admin).map_err(|err| format!("SHELFMARK_ADMIN_USER: {err}"))?;
+    let admin = var("SHELFMARK_ADMIN_USER");
+    if let Some(admin) = &admin {
+        clean(admin).map_err(|err| format!("SHELFMARK_ADMIN_USER: {err}"))?;
+    }
     let proxy = match var("SHELFMARK_AUTH").as_deref() {
         Some("proxy") => true,
         None | Some("password") => false,
@@ -363,6 +368,7 @@ async fn bootstrap(
         if password.is_some() {
             println!("shelfmark-server: accounts exist, so SHELFMARK_PASSWORD is ignored");
         }
+        adopt_now(accounts, service).await;
         return Ok(None);
     }
     let Some(password) = password else {
@@ -372,20 +378,15 @@ async fn bootstrap(
         );
         return Ok(Some(code));
     };
-    let (accounts, service) = (accounts.clone(), service.clone());
-    let (admin, password) = (admin.to_string(), password.to_string());
-    let user = blocking(move || {
-        let user = accounts
-            .setup(&admin, &password)
-            .map_err(|err| err.to_string())?;
-        service.reassign(0, user.id)?;
-        Ok::<_, String>(user)
-    })
-    .await?;
+    let (created, admin, password) = (accounts.clone(), admin.to_string(), password.to_string());
+    let user = blocking(move || created.setup(&admin, &password))
+        .await
+        .map_err(|err| err.to_string())?;
     println!(
         "shelfmark-server: created the admin {} from SHELFMARK_PASSWORD",
         user.name
     );
+    adopt_now(accounts, service).await;
     Ok(None)
 }
 
@@ -420,17 +421,24 @@ async fn run() -> Result<(), String> {
         eprintln!("shelfmark-server: {problem}");
     }
     let gate = if config.proxy {
+        if config.proxy_secret.is_none() {
+            eprintln!(
+                "shelfmark-server: SHELFMARK_PROXY_SECRET is not set, so anyone who can reach this port directly can sign in as any user by sending the {} header; set a secret that the proxy also sends, or make sure only the proxy can reach this port",
+                config.proxy_header
+            );
+        }
+        adopt_now(&accounts, &service).await;
         Gate::proxy(
             accounts.clone(),
             config.proxy_secret.as_deref(),
             &config.proxy_header,
-            &config.admin,
+            config.admin.as_deref(),
         )?
     } else {
         let code = bootstrap(
             &accounts,
             &service,
-            &config.admin,
+            config.admin.as_deref().unwrap_or(ADMIN_USER),
             config.password.as_deref(),
         )
         .await?;
@@ -486,7 +494,15 @@ async fn run() -> Result<(), String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run().await {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        None => run().await,
+        Some("reset-password") => reset::run(&args[1..]),
+        Some(other) => Err(format!(
+            "unknown command {other}; start the server without arguments or run: shelfmark-server reset-password <name> [--create]"
+        )),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("shelfmark-server: {err}");
