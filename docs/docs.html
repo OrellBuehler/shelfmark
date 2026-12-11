@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation · Shelfmark</title>
+<meta name="description" content="Documentation for Shelfmark: install the desktop app, use it with a calibre library, self-host it with Docker, configure accounts and proxy authentication, back up and build from source.">
+<meta property="og:title" content="Shelfmark documentation">
+<meta property="og:description" content="Install, self-host with Docker, configure and build Shelfmark.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://orellbuehler.github.io/shelfmark/docs.html">
+<meta property="og:image" content="https://orellbuehler.github.io/shelfmark/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root {
+	--bg: #fbfaf7;
+	--bg-alt: #f3f0e9;
+	--ink: #23201a;
+	--muted: #6b655a;
+	--line: #e3ded2;
+	--card: #ffffff;
+	--amber: #f2b632;
+	--amber-ink: #8a5e00;
+	--red: #c8321e;
+	--shadow: 0 1px 2px rgb(35 32 26 / 6%), 0 12px 32px -8px rgb(35 32 26 / 18%), 0 40px 80px -24px rgb(35 32 26 / 22%);
+	--serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+	--sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #151310;
+		--bg-alt: #1c1a16;
+		--ink: #f1ede4;
+		--muted: #a59e90;
+		--line: #2e2a24;
+		--card: #1f1c18;
+		--amber-ink: #f2b632;
+		--shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px -8px rgb(0 0 0 / 55%), 0 40px 80px -24px rgb(0 0 0 / 60%);
+	}
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: 17px/1.6 var(--sans);
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-inline: 24px; }
+
+header {
+	position: sticky; top: 0; z-index: 10;
+	background: color-mix(in srgb, var(--bg) 82%, transparent);
+	backdrop-filter: blur(12px);
+	border-bottom: 1px solid var(--line);
+}
+header .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; letter-spacing: -0.01em; }
+.brand img { width: 28px; height: 28px; }
+nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; }
+nav a { text-decoration: none; color: var(--muted); }
+nav a:hover { color: var(--ink); }
+
+.hero { padding: 88px 0 0; text-align: center; overflow: hidden; }
+.eyebrow {
+	display: inline-block; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+	color: var(--amber-ink); margin-bottom: 20px;
+}
+h1 {
+	font: 500 clamp(40px, 7vw, 76px)/1.04 var(--serif);
+	letter-spacing: -0.025em; margin: 0 auto 22px; max-width: 14ch; text-wrap: balance;
+}
+h1 em { font-style: italic; position: relative; white-space: nowrap; }
+h1 em::after {
+	content: ""; position: absolute; left: -2%; right: -2%; bottom: 0.08em; height: 0.3em;
+	background: var(--amber); opacity: 0.55; z-index: -1; border-radius: 3px;
+}
+.lede { font-size: clamp(18px, 2.2vw, 21px); color: var(--muted); max-width: 56ch; margin: 0 auto 34px; text-wrap: pretty; }
+.cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.btn {
+	display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 10px;
+	font-weight: 600; font-size: 16px; text-decoration: none; border: 1px solid var(--line); background: var(--card);
+	transition: transform 0.15s, box-shadow 0.15s;
+}
+.btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%); }
+.btn.primary { background: var(--amber); border-color: var(--amber); color: #23201a; }
+.btn svg { width: 18px; height: 18px; }
+.platforms { margin-top: 16px; font-size: 14px; color: var(--muted); }
+
+.shot {
+	border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; background: var(--card);
+}
+.hero .shot { margin: 64px auto -1px; max-width: 1180px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.hero-shot-wrap { padding-inline: 24px; position: relative; }
+.hero-shot-wrap::before {
+	content: ""; position: absolute; inset: 10% 5% 0; z-index: -1; filter: blur(90px); opacity: 0.35;
+	background: radial-gradient(60% 60% at 30% 40%, var(--amber), transparent), radial-gradient(50% 50% at 75% 50%, var(--red), transparent);
+}
+
+section { padding: 96px 0; }
+.band { background: var(--bg-alt); border-block: 1px solid var(--line); }
+h2 { font: 500 clamp(30px, 4.2vw, 44px)/1.12 var(--serif); letter-spacing: -0.02em; margin: 0 0 16px; text-wrap: balance; }
+h3 { font-size: 17px; margin: 0 0 6px; letter-spacing: -0.005em; }
+p { margin: 0 0 16px; }
+.sub { color: var(--muted); font-size: 19px; max-width: 60ch; }
+
+.calibre { display: grid; grid-template-columns: 1.1fr 1fr; gap: 56px; align-items: center; }
+.tree {
+	font: 14px/1.9 var(--mono); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px 26px;
+	white-space: pre; overflow-x: auto; color: var(--muted);
+}
+.tree b { color: var(--ink); font-weight: 600; }
+.tree i { font-style: normal; color: var(--amber-ink); }
+
+.feature { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; align-items: center; padding: 56px 0; }
+.feature:nth-of-type(even) .copy { order: 2; }
+.feature ul { padding: 0; margin: 20px 0 0; list-style: none; }
+.feature li { padding-left: 26px; position: relative; margin-bottom: 9px; color: var(--muted); }
+.feature li::before {
+	content: ""; position: absolute; left: 2px; top: 0.5em; width: 9px; height: 13px; border-radius: 2px; background: var(--amber);
+}
+.feature li:nth-child(3n + 2)::before { background: var(--red); }
+.feature li:nth-child(3n)::before { background: var(--ink); }
+.num { font: italic 500 15px var(--serif); color: var(--amber-ink); margin-bottom: 10px; display: block; }
+code, kbd { font: 0.88em var(--mono); }
+code { background: color-mix(in srgb, var(--amber) 22%, transparent); padding: 2px 6px; border-radius: 5px; color: var(--ink); }
+kbd {
+	background: var(--card); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--ink);
+}
+
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+.card p { color: var(--muted); font-size: 15.5px; margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.chip {
+	font: 600 11.5px var(--mono); letter-spacing: 0.04em; padding: 3px 8px; border-radius: 5px;
+	background: var(--bg-alt); border: 1px solid var(--line);
+}
+
+.build { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+pre {
+	margin: 0; font: 14.5px/1.8 var(--mono); background: #1c1a16; color: #f1ede4; border-radius: 12px; padding: 22px 26px; overflow-x: auto;
+	border: 1px solid #2e2a24;
+}
+pre .c { color: #8f887a; }
+pre .p { color: #f2b632; user-select: none; }
+
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14.5px; }
+footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+footer a { color: var(--muted); }
+footer .sp { margin-left: auto; }
+
+@media (max-width: 860px) {
+	nav a:not(.keep) { display: none; }
+	.hero { padding-top: 56px; }
+	section { padding: 64px 0; }
+	.calibre, .feature, .build { grid-template-columns: 1fr; gap: 28px; }
+	.feature { padding: 36px 0; }
+	.feature:nth-of-type(even) .copy { order: 0; }
+	.grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+	html { scroll-behavior: auto; }
+	.btn { transition: none; }
+}
+
+nav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+
+.docs { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 56px; padding-block: 56px 96px; align-items: start; }
+.side {
+	position: sticky; top: 84px; max-height: calc(100vh - 104px); overflow-y: auto; font-size: 14.5px;
+	padding-right: 8px;
+}
+.side ol, .side ul, .mtoc ol, .mtoc ul { list-style: none; margin: 0; padding: 0; }
+.side > ol > li, .mtoc > ol > li { margin-bottom: 2px; }
+.side ul, .mtoc ul { margin: 2px 0 6px 12px; border-left: 1px solid var(--line); }
+.side a, .mtoc a { display: block; padding: 4px 10px; color: var(--muted); text-decoration: none; border-radius: 6px; }
+.side a:hover, .mtoc a:hover { color: var(--ink); background: var(--bg-alt); }
+.side > ol > li > a, .mtoc > ol > li > a { color: var(--ink); font-weight: 600; }
+.side-title { font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px 10px; }
+.mtoc { display: none; margin-bottom: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.mtoc summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
+.mtoc nav { display: block; margin: 0; padding: 0 8px 12px; font-size: 15px; }
+
+.doc { min-width: 0; max-width: 780px; }
+.doc h1 { font-size: clamp(36px, 6vw, 56px); max-width: none; margin: 0 0 14px; text-align: left; }
+.doc .lede { margin: 0 0 40px; max-width: 60ch; }
+.doc section { padding: 0; margin-bottom: 64px; }
+.doc h2 { font-size: clamp(28px, 4vw, 38px); padding-top: 24px; border-top: 1px solid var(--line); margin-bottom: 18px; }
+.doc h3 { font: 600 21px/1.3 var(--sans); letter-spacing: -0.01em; margin: 40px 0 10px; }
+.doc h2, .doc h3 { scroll-margin-top: 84px; }
+.doc h2 a, .doc h3 a { text-decoration: none; }
+.doc h2 a:hover, .doc h3 a:hover { text-decoration: underline; text-decoration-color: var(--amber); }
+.doc p, .doc li { overflow-wrap: break-word; }
+.doc a { text-decoration-color: color-mix(in srgb, var(--amber) 80%, transparent); text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.doc a:hover { text-decoration-color: var(--amber-ink); }
+.doc ul, .doc ol { padding-left: 24px; margin: 0 0 16px; }
+.doc li { margin-bottom: 6px; }
+.doc code { overflow-wrap: anywhere; }
+.doc pre { margin: 0 0 20px; font-size: 14px; line-height: 1.7; tab-size: 2; }
+.doc pre code { background: none; padding: 0; color: inherit; font-size: 1em; overflow-wrap: normal; }
+.doc :focus-visible, .mtoc :focus-visible, .side :focus-visible, header :focus-visible, footer :focus-visible { outline: 2px solid var(--amber-ink); outline-offset: 2px; border-radius: 4px; }
+
+.note {
+	margin: 0 0 20px; padding: 14px 18px; border: 1px solid var(--line); border-left: 4px solid var(--amber);
+	border-radius: 8px; background: var(--card);
+}
+.note.warn { border-left-color: var(--red); }
+.note p:last-child { margin-bottom: 0; }
+.note strong { font-weight: 650; }
+
+.tbl { margin: 0 0 24px; }
+.doc table { width: 100%; border-collapse: collapse; font-size: 15px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.doc th { background: var(--bg-alt); font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.doc tr:last-child td { border-bottom: 0; }
+.doc td:first-child { white-space: nowrap; }
+.doc .env td:first-child { white-space: normal; width: 17rem; }
+.doc .env td:nth-child(2) { width: 10rem; }
+.doc .env td:nth-child(2) code { overflow-wrap: normal; white-space: nowrap; }
+.doc .env td:first-child code { overflow-wrap: anywhere; }
+.doc .keys td:first-child { width: 14rem; }
+
+@media (max-width: 960px) {
+	.docs { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 36px 64px; }
+	.side { display: none; }
+	.mtoc { display: block; }
+}
+@media (max-width: 640px) {
+	.doc table.stack, .doc table.stack tbody, .doc table.stack tr, .doc table.stack td { display: block; width: 100%; }
+	.doc table.stack { border: 0; background: none; }
+	.doc table.stack thead { position: absolute; left: -9999px; }
+	.doc table.stack tr { margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px 0; }
+	.doc table.stack td { border: 0; padding: 6px 14px; white-space: normal; width: auto; }
+	.doc table.stack td::before {
+		content: attr(data-label); display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.06em;
+		text-transform: uppercase; color: var(--muted);
+	}
+	.doc table.stack td:first-child::before { display: none; }
+	.doc table.stack td:first-child { font-weight: 600; }
+	.doc .env td:first-child, .doc .keys td:first-child { width: auto; }
+	.doc table.plain td:first-child { white-space: normal; }
+}
+
+nav.toc { margin: 0; display: block; }
+</style>
+</head>
+<body>
+
+<header>
+	<div class="wrap">
+		<a class="brand" href="index.html"><img src="icon.svg" alt="">Shelfmark</a>
+		<nav>
+			<a class="keep" href="index.html">Home</a>
+			<a class="keep" href="docs.html" aria-current="page">Docs</a>
+			<a class="keep" href="https://github.com/OrellBuehler/shelfmark">GitHub</a>
+		</nav>
+	</div>
+</header>
+
+<main>
+<div class="wrap docs">
+<aside class="side" aria-label="Table of contents">
+<p class="side-title">On this page</p>
+<nav class="toc" aria-label="Table of contents">
+<ol>
+<li><a href="#install">Install the desktop app</a></li>
+<li><a href="#using">Using Shelfmark</a>
+<ul>
+<li><a href="#calibre">With a calibre library</a></li>
+<li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#keyboard">Keyboard shortcuts</a></li>
+</ul></li>
+<li><a href="#self-hosting">Self-hosting</a>
+<ul>
+<li><a href="#docker">Docker</a></li>
+<li><a href="#compose">Docker Compose</a></li>
+<li><a href="#setup-code">Setup code</a></li>
+<li><a href="#volumes">Volumes and user</a></li>
+<li><a href="#reverse-proxy">Reverse proxy</a></li>
+<li><a href="#without-docker">Without Docker</a></li>
+</ul></li>
+<li><a href="#configuration">Configuration</a></li>
+<li><a href="#accounts">Accounts and roles</a>
+<ul>
+<li><a href="#sessions">Sessions and sign-in</a></li>
+<li><a href="#upgrading">Upgrading from one password</a></li>
+</ul></li>
+<li><a href="#proxy-auth">Proxy authentication</a></li>
+<li><a href="#password-recovery">Password recovery</a></li>
+<li><a href="#backups">Backups</a></li>
+<li><a href="#limits">Server limits</a></li>
+<li><a href="#building">Building from source</a></li>
+</ol>
+</nav>
+</aside>
+
+<article class="doc">
+<details class="mtoc">
+<summary>On this page</summary>
+<nav class="toc" aria-label="Table of contents, compact">
+<ol>
+<li><a href="#install">Install the desktop app</a></li>
+<li><a href="#using">Using Shelfmark</a>
+<ul>
+<li><a href="#calibre">With a calibre library</a></li>
+<li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#keyboard">Keyboard shortcuts</a></li>
+</ul></li>
+<li><a href="#self-hosting">Self-hosting</a>
+<ul>
+<li><a href="#docker">Docker</a></li>
+<li><a href="#compose">Docker Compose</a></li>
+<li><a href="#setup-code">Setup code</a></li>
+<li><a href="#volumes">Volumes and user</a></li>
+<li><a href="#reverse-proxy">Reverse proxy</a></li>
+<li><a href="#without-docker">Without Docker</a></li>
+</ul></li>
+<li><a href="#configuration">Configuration</a></li>
+<li><a href="#accounts">Accounts and roles</a>
+<ul>
+<li><a href="#sessions">Sessions and sign-in</a></li>
+<li><a href="#upgrading">Upgrading from one password</a></li>
+</ul></li>
+<li><a href="#proxy-auth">Proxy authentication</a></li>
+<li><a href="#password-recovery">Password recovery</a></li>
+<li><a href="#backups">Backups</a></li>
+<li><a href="#limits">Server limits</a></li>
+<li><a href="#building">Building from source</a></li>
+</ol>
+</nav>
+</details>
+
+<h1>Documentation</h1>
+<p class="lede">Install the desktop app, point it at a calibre library, or run <code>shelfmark-server</code> for everyone at home. The full source of truth is the <a href="https://github.com/OrellBuehler/shelfmark#readme">README</a>.</p>
+
+<section id="install">
+<h2><a href="#install">Install the desktop app</a></h2>
+<p>Installers for Windows, macOS and Linux, plus a portable Windows build, are attached to each <a href="https://github.com/OrellBuehler/shelfmark/releases">release</a>.</p>
+<p>Shelfmark checks the GitHub releases for a new version on startup and offers to install it. Click the version number in the status bar to check by hand. The portable Windows build cannot replace itself and links to the download page instead.</p>
+<p>To use Google Books as a metadata source, set <code>SHELFMARK_GOOGLE_BOOKS_KEY</code> to your API key.</p>
+</section>
+
+<section id="using">
+<h2><a href="#using">Using Shelfmark</a></h2>
+
+<h3 id="calibre"><a href="#calibre">With a calibre library</a></h3>
+<p>Shelfmark reads and writes calibre's <code>metadata.db</code> and folder layout directly. There is nothing to import or migrate: point it at the library you already have, and keep using calibre next to it whenever you like.</p>
+<p>Reading positions, highlights and notes are stored in a separate <code>shelfmark.db</code> next to <code>metadata.db</code>, so calibre's own data stays as calibre expects it.</p>
+<p>The library view offers a cover grid and a table, calibre search syntax (<code>tags:fantasy and rating:&gt;=4</code>), a browser for authors, series, tags, publishers, languages and formats, and saved searches. You can edit the metadata of one book or many at once, read embedded metadata from EPUB and PDF, and download metadata and covers from Open Library and Google Books. The reader opens EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes.</p>
+<p>Devices: send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, and copy books from a device back into the library.</p>
+
+<h3 id="audiobooks"><a href="#audiobooks">Audiobooks</a></h3>
+<p>Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:</p>
+<ul>
+<li><strong>Separate folder:</strong> point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are and never moved or renamed.</li>
+<li><strong>Inside the library:</strong> audiobooks live in an <code>Audiobooks</code> folder next to your ebooks. calibre ignores it, but its Check Library tool lists <code>Audiobooks</code> and <code>shelfmark.db</code> as unknown items; add both to "Names to ignore" there.</li>
+</ul>
+<p>Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands <code>audio:true</code>, <code>ebook:false</code>, <code>narrators:"Name"</code>, <code>duration:&gt;10</code> (hours) and <code>downloaded:false</code>.</p>
+<p>If <a href="https://github.com/rmcrackan/Libation">Libation</a> is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.</p>
+<p>Titles you own but have not downloaded can be downloaded from Shelfmark: choose <strong>Download</strong> in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.</p>
+
+<h3 id="keyboard"><a href="#keyboard">Keyboard shortcuts</a></h3>
+<div class="tbl">
+<table class="keys">
+<thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Search</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Read the selected book</td></tr>
+<tr><td><kbd>E</kbd></td><td>Edit metadata</td></tr>
+<tr><td><kbd>I</kbd></td><td>Toggle the details panel</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Toggle the sidebar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>Delete the selected books</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="self-hosting">
+<h2><a href="#self-hosting">Self-hosting</a></h2>
+<p><code>shelfmark-server</code> serves the same interface over HTTP, with an account for each person who uses it. It opens a single library, creating it if the folder holds none, and runs on Linux, most easily in Docker.</p>
+
+<h3 id="docker"><a href="#docker">Docker</a></h3>
+<pre><code>docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
+  -v /srv/books:/library -v shelfmark-data:/data -v /srv/audiobooks:/audiobooks \
+  ghcr.io/orellbuehler/shelfmark:latest
+docker logs shelfmark</code></pre>
+<p>The image <code>ghcr.io/orellbuehler/shelfmark:latest</code> is published for <code>linux/amd64</code> and <code>linux/arm64</code> with every release, tagged <code>latest</code>, the version (<code>1.5.1</code>) and the minor version (<code>1.5</code>). To build it yourself instead, run <code>docker build -t shelfmark-server .</code> and use <code>shelfmark-server</code> as the image.</p>
+
+<h3 id="compose"><a href="#compose">Docker Compose</a></h3>
+<p>The same setup as a Compose file, from <code>docker-compose.example.yml</code> in the repository:</p>
+<pre><code>services:
+  shelfmark:
+    image: ghcr.io/orellbuehler/shelfmark:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    # Optional: create the first admin from a password file. The admin is
+    # called SHELFMARK_ADMIN_USER (default: admin), and the file is ignored once
+    # accounts exist. Without it, the first start prints a one-time setup code
+    # in `docker logs shelfmark`; enter it in the browser to create the admin.
+    # environment:
+    #   SHELFMARK_PASSWORD_FILE: /run/secrets/shelfmark_password
+    # secrets:
+    #   - shelfmark_password
+    volumes:
+      - ./library:/library
+      - ./data:/data
+      - ./audiobooks:/audiobooks
+    restart: unless-stopped
+
+# secrets:
+#   shelfmark_password:
+#     file: ./shelfmark-password.txt</code></pre>
+
+<h3 id="setup-code"><a href="#setup-code">Setup code</a></h3>
+<p>The log shows a one-time setup code such as <code>K7QD-4WMX-H2PA-TGNB</code>. Open the server in a browser and enter the code with a name and password for the first admin (see <a href="#accounts">Accounts and roles</a>). The code works once, only while no account exists, and is forgotten when the server stops; a new one is printed on the next start.</p>
+<p>To create that admin from a secret instead, set <code>SHELFMARK_PASSWORD_FILE</code> to a file holding its password. With <code>docker run</code>, add:</p>
+<pre><code>-e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password \
+-v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro"</code></pre>
+<p>The admin is then called <code>admin</code> unless <code>SHELFMARK_ADMIN_USER</code> says otherwise.</p>
+
+<h3 id="volumes"><a href="#volumes">Volumes and user</a></h3>
+<div class="tbl">
+<table class="stack plain">
+<thead><tr><th scope="col">Path in the image</th><th scope="col">Holds</th></tr></thead>
+<tbody>
+<tr><td data-label="Path"><code>/library</code></td><td data-label="Holds">The library folder in calibre's layout, created if missing. Also holds <code>shelfmark.db</code> with the reading data (<code>SHELFMARK_LIBRARY</code>)</td></tr>
+<tr><td data-label="Path"><code>/data</code></td><td data-label="Holds">Accounts and sessions (<code>accounts.db</code>), settings, the cover cache and uploads in progress (<code>SHELFMARK_DATA_DIR</code>)</td></tr>
+<tr><td data-label="Path"><code>/audiobooks</code></td><td data-label="Holds">A folder that may be chosen as an audiobook location or transfer target (<code>SHELFMARK_MEDIA_ROOTS</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<p>The image runs as user 1000, so the mounted folders must be writable by that user.</p>
+
+<h3 id="reverse-proxy"><a href="#reverse-proxy">Reverse proxy</a></h3>
+<p>The examples publish the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely.</p>
+<div class="note">
+<p>The session cookie is always marked <code>Secure</code>, so browsers only send it back over HTTPS (Chrome and Firefox also over <code>http://localhost</code>). Signing in over plain HTTP from another machine therefore does not last: the sign-in appears to succeed, but the next request is signed out again. Only set <code>SHELFMARK_INSECURE_COOKIE=1</code> if you must run without HTTPS on a network you trust.</p>
+</div>
+<p>Behind a reverse proxy the server sees the proxy's address, so a wrong password pauses sign-ins for everyone for a second (see <a href="#sessions">Sessions and sign-in</a>). Every request is logged with the client's address, and with <code>X-Forwarded-For</code> when a proxy sends it.</p>
+
+<h3 id="without-docker"><a href="#without-docker">Without Docker</a></h3>
+<p>Build the interface and the server and point the server at them:</p>
+<pre><code>bun install &amp;&amp; bun run build
+cargo build --profile server -p shelfmark-server
+SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
+  target/server/shelfmark-server</code></pre>
+</section>
+
+<section id="configuration">
+<h2><a href="#configuration">Configuration</a></h2>
+<p>The server is configured with environment variables. Defaults in parentheses are the values set in the Docker image.</p>
+<div class="tbl">
+<table class="stack env">
+<thead><tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td data-label="Variable"><code>SHELFMARK_LIBRARY</code></td><td data-label="Default">required (<code>/library</code> in the image)</td><td data-label="Meaning">The library folder, in calibre's layout; created if missing</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_DATA_DIR</code></td><td data-label="Default">required (<code>/data</code>)</td><td data-label="Meaning">Accounts and sessions (<code>accounts.db</code>), settings, the cover cache and uploads in progress</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_MEDIA_ROOTS</code></td><td data-label="Default">none (<code>/audiobooks</code>)</td><td data-label="Meaning">Folders that may be chosen as audiobook locations or transfer targets, separated by <code>:</code> (<code>;</code> on Windows). The library folder is always allowed</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_BIND</code></td><td data-label="Default"><code>0.0.0.0:8080</code></td><td data-label="Meaning">Address and port to listen on</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_STATIC_DIR</code></td><td data-label="Default"><code>./build</code> (<code>/app/build</code>)</td><td data-label="Meaning">The built interface</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_PASSWORD</code></td><td data-label="Default">none</td><td data-label="Meaning">Creates the first admin from this password, at least 12 characters, when the server starts without accounts. Ignored once accounts exist</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_PASSWORD_FILE</code></td><td data-label="Default">none</td><td data-label="Meaning">A file holding that password instead; a trailing newline is ignored</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_ADMIN_USER</code></td><td data-label="Default"><code>admin</code></td><td data-label="Meaning">The name of the admin created from <code>SHELFMARK_PASSWORD</code>. With <code>SHELFMARK_AUTH=proxy</code> there is no default: set, only this user name becomes an admin when it first appears; unset, the first user to appear becomes the admin</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_INSECURE_COOKIE</code></td><td data-label="Default"><code>0</code></td><td data-label="Meaning"><code>1</code> leaves <code>Secure</code> off the session cookie, for plain HTTP on a network you trust</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_AUTH</code></td><td data-label="Default"><code>password</code></td><td data-label="Meaning"><code>password</code> signs people in with their accounts. <code>proxy</code> takes the user from a header set by a reverse proxy that authenticates users itself; read <a href="#proxy-auth">Proxy authentication</a> first</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_PROXY_USER_HEADER</code></td><td data-label="Default"><code>Remote-User</code></td><td data-label="Meaning">With <code>SHELFMARK_AUTH=proxy</code>: the request header that names the signed-in user</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_PROXY_SECRET</code></td><td data-label="Default">none</td><td data-label="Meaning">With <code>SHELFMARK_AUTH=proxy</code>: a secret of at least 32 characters that the proxy must send as the <code>X-Shelfmark-Proxy-Secret</code> header</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_MAX_UPLOAD_MB</code></td><td data-label="Default"><code>1024</code></td><td data-label="Meaning">Largest file an admin can upload. Members can upload files of up to 1 MB, enough for an Audible sign-in file</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_GOOGLE_BOOKS_KEY</code></td><td data-label="Default">none</td><td data-label="Meaning">Google Books API key, as on the desktop</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="accounts">
+<h2><a href="#accounts">Accounts and roles</a></h2>
+<p>Every person has an account with a name (1 to 64 characters, unique without regard to case) and a password of at least 12 characters, stored as an Argon2id hash. Names cannot contain control characters, invisible characters (such as zero-width spaces and byte order marks) or characters that change the text direction.</p>
+<p>There are two roles:</p>
+<div class="tbl">
+<table class="stack plain">
+<thead><tr><th scope="col">Role</th><th scope="col">Can do</th></tr></thead>
+<tbody>
+<tr><td data-label="Role">Member</td><td data-label="Can do">Browse and read the library, keep reading progress, annotations, ratings and a read, reading or want-to-read status of their own, connect their own Audible account, sync and download from it, and keep their own interface settings</td></tr>
+<tr><td data-label="Role">Admin</td><td data-label="Can do">Everything a member can, and also change the library, upload files, manage audiobook locations, and manage accounts in the interface: create users, change roles, set passwords, disable and delete users</td></tr>
+</tbody>
+</table>
+</div>
+<p>Members get "This needs an admin account" (status 403) for the rest. There is always at least one enabled admin: the last one cannot be demoted, disabled or deleted.</p>
+<p>Reading state, ratings, annotations and Audible connections are separate for each person, while the books themselves are shared. The titles a person syncs from Audible are theirs alone, even when two people use the same Audible account; the files they download go to the shared audiobook folder and stay there.</p>
+<p>Deleting a user deletes their reading progress, annotations, ratings and status, their interface settings and sessions, the titles synced from their Audible account and their Audible connection, and stops their running jobs. Disabling a user, or taking away their admin role, also stops their running jobs.</p>
+<p>The first admin is created with the <a href="#setup-code">setup code</a> or from <code>SHELFMARK_PASSWORD</code> or <code>SHELFMARK_PASSWORD_FILE</code>.</p>
+
+<h3 id="sessions"><a href="#sessions">Sessions and sign-in</a></h3>
+<ul>
+<li>A sign-in is a random token that lasts 30 days from its last use; the server stores only a hash of it.</li>
+<li>Signing out ends that one session, and the interface lists a person's sessions so they can end the others. Changing your password ends your other sessions, and an admin who sets someone's password or disables them ends all of theirs.</li>
+<li>A person has at most 20 sessions: signing in a 21st time ends the one used least recently.</li>
+<li>The server looks at no more than the first two well-formed session cookies of a request. When they are two different valid sessions (a cookie planted from a sibling domain) it treats the request as signed out.</li>
+</ul>
+<p>After a wrong password, every sign-in attempt in the following second from the same address, and every one for the same name from anywhere, is refused at once with "Too many sign-in attempts" (status 429 with <code>Retry-After: 1</code>) without its password being checked. Each address and each name therefore has at most one password checked per second.</p>
+<ul>
+<li>Unknown names count too, and a name that does not exist, a disabled user and a wrong password get the same answer and take about the same time.</li>
+<li>The pause is fixed: more failures do not lengthen it, a right password does not start one, and no attempt waits in a queue, so after your own typo the next try a second later gets in.</li>
+<li>Behind a reverse proxy a wrong password pauses sign-ins for everyone for that second; while someone keeps guessing, you may be refused until the guessing stops or is blocked at the proxy or firewall.</li>
+<li>A sign-in attempt is logged with the client's address only, never with the name or the password.</li>
+<li>Every JSON answer under <code>/api/</code> carries <code>Cache-Control: no-store</code>.</li>
+</ul>
+
+<h3 id="upgrading"><a href="#upgrading">Upgrading from one password</a></h3>
+<p>Upgrading from the single password keeps working: if <code>SHELFMARK_PASSWORD</code> or <code>SHELFMARK_PASSWORD_FILE</code> is still set, the first start of a version with accounts creates the admin from that password and hands it the reading progress, annotations, ratings and Audible connection the single user had. Sign in as <code>admin</code> (or <code>SHELFMARK_ADMIN_USER</code>) with the old password; browsers sign in again once.</p>
+<p>The hand-over happens once the server has an enabled admin, always to the admin with the lowest id, and is remembered in <code>accounts.db</code> only after it worked. If it fails, for example because the disk is full, the server logs it and tries again at the next start and, while it is still pending, whenever an admin makes a request. After that the variable is ignored, so changing the password there does nothing: change it in the interface, and remove the variable if you like.</p>
+</section>
+
+<section id="proxy-auth">
+<h2><a href="#proxy-auth">Proxy authentication</a></h2>
+<p><code>SHELFMARK_AUTH=proxy</code> hands sign-in to a reverse proxy that authenticates users itself (Authelia, Authentik, oauth2-proxy and the like). The server takes the user's name from the <code>Remote-User</code> header, or the one named by <code>SHELFMARK_PROXY_USER_HEADER</code>.</p>
+<div class="note warn">
+<p><strong>Read this first.</strong> This mode is only safe if the server trusts the header completely: anyone who can reach its port can claim to be any user, including an admin, and read and change the library, upload files and use every folder the server may use. The port must be reachable by the proxy alone, and the proxy must remove any such header from the request and set its own.</p>
+</div>
+<ul>
+<li>A name the server has not seen yet becomes a member without a password, except for the admin. When <code>SHELFMARK_ADMIN_USER</code> is set, only that name becomes an admin, and nobody else is promoted, not even the first user. When it is not set, the first user becomes the admin.</li>
+<li>Admins can change roles and disable users in the interface. The admin also takes over the reading state the single user had, as soon as it first appears.</li>
+<li>A request is not signed in when the header is missing, empty or sent more than once, or when the user is disabled.</li>
+<li>Set <code>SHELFMARK_PROXY_SECRET</code> to a random value (for example from <code>openssl rand -hex 32</code>) and have the proxy add it to every request as the <code>X-Shelfmark-Proxy-Secret</code> header. Requests to <code>/api/</code> without it, or with it empty or sent more than once, are refused with status 401. Without <code>SHELFMARK_PROXY_SECRET</code> the server prints a warning when it starts.</li>
+<li>The server refuses to start in this mode if a password is also set.</li>
+</ul>
+<p>To go from proxy mode back to password sign-in, which gives users no passwords yet, stop using the proxy variables, set <code>SHELFMARK_AUTH=password</code> (or remove it), restart, and run <code>reset-password</code> (see <a href="#password-recovery">Password recovery</a>) for the name of an admin that the proxy had created. That admin can then give the others passwords in the interface.</p>
+</section>
+
+<section id="password-recovery">
+<h2><a href="#password-recovery">Password recovery</a></h2>
+<p>If nobody can sign in any more, run <code>shelfmark-server reset-password &lt;name&gt;</code> on the machine that holds the data directory. In Docker:</p>
+<pre><code>docker exec -i shelfmark shelfmark-server reset-password admin</code></pre>
+<p>The command reads the new password, at least 12 characters, from one line of standard input (<code>-i</code> keeps it open). A terminal shows what you type, so prefer:</p>
+<pre><code>printf '%s\n' "$PASSWORD" | docker exec -i shelfmark shelfmark-server reset-password admin</code></pre>
+<p>It sets the password for that user, turns the user on, makes them an admin and signs them out everywhere. It only needs <code>SHELFMARK_DATA_DIR</code> (set in the image) and can run while the server runs. <code>--create</code> makes the user when there is none, which also creates the first admin of an empty data directory.</p>
+</section>
+
+<section id="backups">
+<h2><a href="#backups">Backups</a></h2>
+<p><code>accounts.db</code> in <code>SHELFMARK_DATA_DIR</code> holds the accounts, password hashes, sessions and interface settings. Back it up together with the library, which holds the reading data: <code>/data</code> and <code>/library</code> in the image.</p>
+<p>The session key and sign-out record of earlier versions, <code>session.key</code> and <code>session.revoked</code>, are no longer used and can be deleted.</p>
+</section>
+
+<section id="limits">
+<h2><a href="#limits">Server limits</a></h2>
+<ul>
+<li>Request headers must arrive within 15 seconds, and idle connections are closed after 15 seconds.</li>
+<li>Uploads and downloads have no overall time limit, but are dropped after 60 seconds without progress. An upload that is cut off leaves nothing behind in the data directory.</li>
+<li>A sign-in, setup or account request may be at most 4 KB and must arrive within 30 seconds.</li>
+<li>At most 512 connections are served at once, or a quarter of the open file limit if that is lower. On Linux and macOS the server raises its open file limit to the hard limit, up to 65536, when it starts.</li>
+<li>Book and audio files are always sent as downloads with a sandboxing <code>Content-Security-Policy</code>, and formats a browser would display, such as FB2, as <code>application/octet-stream</code>.</li>
+<li>When reading books, Shelfmark skips EPUB and CBZ metadata entries larger than 16 MB and covers larger than 64 MB, and refuses images over 16384 pixels a side or needing more than 256 MB to decode. Covers that are not JPEG are stored at most 4096 pixels on their longer side. These limits apply to the desktop app as well.</li>
+<li>Files reach the server by upload. Folders picked in the interface must be inside the library or one of <code>SHELFMARK_MEDIA_ROOTS</code>. Covers from a web address are only fetched from public addresses.</li>
+<li>Audiobook locations an earlier setup stored in the library that lie elsewhere stay listed, but scanning them, downloading or transferring to or from them and acting on their duplicates are refused until they are turned off or removed in Settings; the server names them when it starts.</li>
+<li>E-readers, switching libraries and opening files in other programs remain desktop features.</li>
+</ul>
+</section>
+
+<section id="building">
+<h2><a href="#building">Building from source</a></h2>
+<p>You need Rust, <a href="https://bun.sh">Bun</a> and the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a> for your platform.</p>
+<pre><code>bun install
+bun run tauri dev</code></pre>
+<p>Check and test, then build installers:</p>
+<pre><code>bun run check
+cargo test --workspace
+bun run tauri build</code></pre>
+<p><code>bun run dev</code> runs the interface in a browser against an in-memory mock library, no Rust build required. Add <code>?update</code> to the URL to preview the update dialog, or <code>?throttle</code> to see what happens when Audible limits downloads.</p>
+<p>Release builds are made by <code>.github/workflows/release.yml</code> when a GitHub release is published. It signs the update packages with the <code>TAURI_SIGNING_PRIVATE_KEY</code> repository secret; the matching public key is in <code>src-tauri/tauri.conf.json</code>.</p>
+<p>To build the self-hosted server without Docker, see <a href="#without-docker">Without Docker</a>.</p>
+<h3 id="layout"><a href="#layout">Repository layout</a></h3>
+<div class="tbl">
+<table class="stack plain">
+<thead><tr><th scope="col">Path</th><th scope="col">Contents</th></tr></thead>
+<tbody>
+<tr><td data-label="Path"><code>crates/model</code></td><td data-label="Contents">Shared types</td></tr>
+<tr><td data-label="Path"><code>crates/library</code></td><td data-label="Contents">calibre database access and search</td></tr>
+<tr><td data-label="Path"><code>crates/formats</code></td><td data-label="Contents">Ebook metadata, covers and online sources</td></tr>
+<tr><td data-label="Path"><code>crates/devices</code></td><td data-label="Contents">E-reader detection and transfer</td></tr>
+<tr><td data-label="Path"><code>crates/reading</code></td><td data-label="Contents">Reading positions and annotations</td></tr>
+<tr><td data-label="Path"><code>crates/audio</code></td><td data-label="Contents">Audiobook index, folder scanning and transfers</td></tr>
+<tr><td data-label="Path"><code>crates/aax</code></td><td data-label="Contents">Turns Audible downloads into M4B files</td></tr>
+<tr><td data-label="Path"><code>crates/audible</code></td><td data-label="Contents">Audible library sync and downloads</td></tr>
+<tr><td data-label="Path"><code>crates/app</code></td><td data-label="Contents">Every command the interface calls, application state, background jobs and Audible download runs</td></tr>
+<tr><td data-label="Path"><code>crates/server</code></td><td data-label="Contents">Web server for a self-hosted Shelfmark</td></tr>
+<tr><td data-label="Path"><code>src-tauri</code></td><td data-label="Contents">Desktop shell: forwards commands to <code>crates/app</code> and opens files and folders</td></tr>
+<tr><td data-label="Path"><code>src</code></td><td data-label="Contents">Svelte interface</td></tr>
+<tr><td data-label="Path"><code>docs</code></td><td data-label="Contents">Website</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+</article>
+</div>
+</main>
+
+<footer>
+	<div class="wrap">
+		<a class="brand" href="index.html" style="color:var(--ink)"><img src="icon.svg" alt="" style="width:22px;height:22px">Shelfmark</a>
+		<span>GPL-3.0-or-later. Not affiliated with calibre.</span>
+		<span class="sp"><a href="docs.html">Docs</a> · <a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/releases">Releases</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a></span>
+	</div>
+</footer>
+
+</body>
+</html>

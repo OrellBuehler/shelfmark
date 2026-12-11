@@ -344,13 +344,27 @@ footer .sp { margin-left: auto; }
 <span class="p">$ </span>bun run tauri build  <span class="c"># build installers</span></pre>
 	</div>
 </section>
+
+<section id="self-host" class="band">
+	<div class="wrap build">
+		<div>
+			<h2>Run it on your NAS</h2>
+			<p class="sub">The same interface runs as a small server with an account for each person. One Docker image for amd64 and arm64, with a one-time setup code for the first admin.</p>
+			<p class="sub"><a href="docs.html#self-hosting">Read the self-hosting guide</a></p>
+		</div>
+<pre><span class="p">$ </span>docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
+    -v /srv/books:/library -v shelfmark-data:/data \
+    ghcr.io/orellbuehler/shelfmark:latest
+<span class="p">$ </span>docker logs shelfmark  <span class="c"># setup code</span></pre>
+	</div>
+</section>
 </main>
 
 <footer>
 	<div class="wrap">
 		<a class="brand" href="#" style="color:var(--ink)"><img src="icon.svg" alt="" style="width:22px;height:22px">Shelfmark</a>
 		<span>GPL-3.0-or-later. Not affiliated with calibre.</span>
-		<span class="sp"><a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/releases">Releases</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a></span>
+		<span class="sp"><a href="docs.html">Docs</a> · <a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/releases">Releases</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a></span>
 	</div>
 </footer>
 
