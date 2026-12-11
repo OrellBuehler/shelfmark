@@ -768,7 +768,7 @@ impl AudioStore {
             let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             let labels = account_labels(&conn, owner)?;
             for row in &mut rows {
-                row.accounts = labels_for(&labels, &row);
+                row.accounts = labels_for(&labels, row);
             }
             Arc::new(rows)
         };
