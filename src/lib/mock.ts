@@ -1632,7 +1632,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			return {
 				id: "mock-login",
 				url: `https://www.amazon.com/ap/signin?mock=${a.locale}`,
-				landing: "https://www.amazon.com/ap/maplanding"
+				landing: "https://www.audible.com/ap/maplanding"
 			};
 		case "audible_sign_in_window":
 			await sleep(600);

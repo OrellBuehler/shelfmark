@@ -50,7 +50,7 @@
 					</span>
 				</p>
 			{/if}
-			<Input bind:value={pasted} placeholder="https://www.amazon.com/ap/maplanding?…" aria-label="Address of the page Amazon showed" spellcheck={false} autocomplete="off" />
+			<Input bind:value={pasted} placeholder="https://www.audible.com/ap/maplanding?…" aria-label="Address of the page Amazon showed" spellcheck={false} autocomplete="off" />
 			<div class="flex flex-wrap gap-2">
 				<Button type="submit" size="sm" disabled={!pasted.trim() || login.phase === "finishing"}>
 					{#if login.phase === "finishing"}<LoaderCircle class="animate-spin" />{/if}Finish sign-in

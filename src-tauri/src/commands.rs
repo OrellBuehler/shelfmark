@@ -100,13 +100,14 @@ pub fn restart(app: AppHandle) {
 const SIGN_IN_LABEL: &str = "audible-login";
 const SIGN_IN_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
 
-fn amazon_url(raw: &str) -> R<Url> {
+fn site_url(raw: &str, site: &str) -> R<(Url, String)> {
     let url = Url::parse(raw).map_err(|_| "That is not a valid sign-in address".to_string())?;
     let host = url.host_str().unwrap_or_default();
-    if url.scheme() != "https" || !host.starts_with("www.amazon.") || url.port().is_some() {
+    let tld = host.strip_prefix(&format!("www.{site}.")).unwrap_or_default().to_string();
+    if url.scheme() != "https" || tld.is_empty() || url.port().is_some() {
         return Err("The sign-in address is not an Amazon address".into());
     }
-    Ok(url)
+    Ok((url, tld))
 }
 
 #[tauri::command]
@@ -115,9 +116,9 @@ pub async fn audible_sign_in_window(
     url: String,
     landing: String,
 ) -> R<Option<String>> {
-    let start = amazon_url(&url)?;
-    let landing = amazon_url(&landing)?;
-    if start.host_str() != landing.host_str() {
+    let (start, market) = site_url(&url, "amazon")?;
+    let (landing, landing_market) = site_url(&landing, "audible")?;
+    if market != landing_market {
         return Err("The sign-in address does not match the return address".into());
     }
     if let Some(open) = app.get_webview_window(SIGN_IN_LABEL) {
