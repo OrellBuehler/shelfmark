@@ -31,7 +31,7 @@ impl Signer {
         let key = if pkcs8 {
             RsaKeyPair::from_pkcs8(&der)
         } else {
-            RsaKeyPair::from_der(&der)
+            RsaKeyPair::from_der(&der).or_else(|_| RsaKeyPair::from_pkcs8(&der))
         }
         .map_err(|_| Error::Account("the device key could not be loaded".into()))?;
         Ok(Self {
@@ -101,6 +101,17 @@ mod tests {
             assert_eq!(signer.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap(), wanted);
         }
         assert!(Signer::new("-----BEGIN RSA PRIVATE KEY-----\\n-----END RSA PRIVATE KEY-----", "x").is_err());
+    }
+
+    #[test]
+    fn loads_a_bare_pkcs8_key_as_amazon_hands_it_out() {
+        let wanted = Signer::new(&key(), "t").unwrap().sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap();
+        let bare = include_str!("../tests/test_key_pkcs8.txt").trim();
+        let wrapped = format!("-----BEGIN PRIVATE KEY-----\n{bare}\n-----END PRIVATE KEY-----\n");
+        for stored in [bare.to_string(), wrapped] {
+            let signer = Signer::new(&stored, "t").expect("the key must load");
+            assert_eq!(signer.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap(), wanted);
+        }
     }
 
     #[test]

@@ -430,6 +430,116 @@ fn remote_titles_belong_to_the_user_who_synced_them() {
 }
 
 #[test]
+fn titles_name_the_accounts_that_own_them() {
+    use shelfmark_audio::RemoteBook;
+    let dir = Dir::new();
+    let store = AudioStore::open(dir.path()).unwrap();
+    let r = root(&store, "/books");
+    store
+        .upsert_books(
+            r,
+            1,
+            &[
+                book("a", "Dune", Some("B000000001")),
+                book("b", "Local", None),
+            ],
+        )
+        .unwrap();
+    let remote = |asin: &str| RemoteBook {
+        asin: asin.into(),
+        title: asin.into(),
+        ..Default::default()
+    };
+    store
+        .sync_remote(1, "one", &[remote("B000000001"), remote("B000000002")])
+        .unwrap();
+    store
+        .sync_remote(1, "two", &[remote("B000000001"), remote("B000000003")])
+        .unwrap();
+    store
+        .sync_remote(2, "one", &[remote("B000000002")])
+        .unwrap();
+    store.label_remote(1, "one", "Ann · audible.de").unwrap();
+    store.label_remote(1, "two", "Bob · audible.com").unwrap();
+    let accounts = |owner, title: &str| {
+        store
+            .list(owner)
+            .unwrap()
+            .iter()
+            .filter(|b| b.title == title)
+            .map(|b| b.accounts.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        accounts(1, "Dune"),
+        [["Ann · audible.de", "Bob · audible.com"]],
+        "a downloaded title lists every account that synced it"
+    );
+    assert_eq!(accounts(1, "B000000002"), [["Ann · audible.de"]]);
+    assert_eq!(accounts(1, "B000000003"), [["Bob · audible.com"]]);
+    assert!(accounts(1, "Local")[0].is_empty());
+    assert!(
+        accounts(2, "B000000002")[0].is_empty(),
+        "labels are per user"
+    );
+    assert!(accounts(2, "Dune")[0].is_empty());
+
+    let id = store
+        .list(1)
+        .unwrap()
+        .iter()
+        .find(|b| b.title == "Dune")
+        .unwrap()
+        .id;
+    assert_eq!(
+        store.detail_for(1, id).unwrap().row.accounts,
+        ["Ann · audible.de", "Bob · audible.com"]
+    );
+    assert!(store.detail_for(2, id).unwrap().row.accounts.is_empty());
+
+    store
+        .label_remote(1, "one", "Ann Renamed · audible.de")
+        .unwrap();
+    assert_eq!(accounts(1, "B000000002"), [["Ann Renamed · audible.de"]]);
+    assert_eq!(
+        store.remote_accounts(1, "B000000001").unwrap(),
+        ["one", "two"]
+    );
+}
+
+#[test]
+fn remote_titles_of_accounts_that_are_gone_are_pruned_for_that_user_only() {
+    use shelfmark_audio::RemoteBook;
+    let dir = Dir::new();
+    let store = AudioStore::open(dir.path()).unwrap();
+    let remote = |asin: &str| RemoteBook {
+        asin: asin.into(),
+        title: asin.into(),
+        ..Default::default()
+    };
+    store
+        .sync_remote(1, "old", &[remote("B000000001"), remote("B000000002")])
+        .unwrap();
+    store
+        .sync_remote(1, "new", &[remote("B000000001")])
+        .unwrap();
+    store
+        .sync_remote(2, "old", &[remote("B000000003")])
+        .unwrap();
+    assert_eq!(store.remote_count(1).unwrap(), 3);
+    assert_eq!(store.prune_remote(1, &["new".into()]).unwrap(), 2);
+    assert_eq!(store.remote_count(1).unwrap(), 1);
+    assert_eq!(store.remote_accounts(1, "B000000001").unwrap(), ["new"]);
+    assert_eq!(
+        store.remote_count(2).unwrap(),
+        1,
+        "another user keeps their rows"
+    );
+    assert_eq!(store.prune_remote(1, &["new".into()]).unwrap(), 0);
+    assert_eq!(store.prune_remote(1, &[]).unwrap(), 1);
+}
+
+#[test]
 fn reassigning_remote_titles_moves_them_and_drops_the_copies_the_new_owner_has() {
     use shelfmark_audio::RemoteBook;
     let dir = Dir::new();

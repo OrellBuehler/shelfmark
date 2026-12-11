@@ -27,6 +27,7 @@ pub fn run() {
             commands::audio_open,
             commands::is_portable,
             commands::restart,
+            commands::audible_sign_in_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

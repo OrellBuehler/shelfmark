@@ -22,6 +22,7 @@
 		identifiers: "Identifiers",
 		audio: "Formats owned",
 		narrators: "Narrators",
+		accounts: "Audible accounts",
 		status: "Reading status"
 	};
 	const ROW = 30;

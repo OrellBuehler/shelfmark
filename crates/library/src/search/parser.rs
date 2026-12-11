@@ -34,6 +34,8 @@ pub const LOCATIONS: &[&str] = &[
     "uuid",
     "narrators",
     "narrator",
+    "accounts",
+    "account",
     "audiobook",
     "audio",
     "ebook",

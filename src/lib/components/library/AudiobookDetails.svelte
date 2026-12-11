@@ -65,6 +65,7 @@
 	const download = $derived(id === null ? null : (downloads.byId.get(id) ?? null));
 	const downloading = $derived(!!download && download.state !== "failed");
 	const narrators = $derived(detail?.narrators ?? brief?.narrators ?? []);
+	const accounts = $derived(detail?.accounts ?? brief?.accounts ?? []);
 	const html = $derived(detail?.description ? sanitizeHtml(detail.description) : "");
 	const chapters = $derived(detail?.chapters ?? []);
 	const files = $derived(detail?.files ?? []);
@@ -271,6 +272,21 @@
 		{/if}
 		<dt class="text-muted-foreground">Added</dt>
 		<dd>{formatDateTime(entry.timestamp)}</dd>
+		{#if accounts.length}
+			<dt class="text-muted-foreground">Audible account</dt>
+			<dd class="min-w-0">
+				{#each accounts as account (account)}
+					<div>
+						<button
+							type="button"
+							class="max-w-full truncate rounded-sm text-left underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+							title={account}
+							onclick={() => lib.addFilter(`accounts:"=${account}"`)}>{account}</button
+						>
+					</div>
+				{/each}
+			</dd>
+		{/if}
 		{#if detail?.asin}
 			<dt class="text-muted-foreground">ASIN</dt>
 			<dd class="min-w-0 truncate font-mono text-xs">{detail.asin}</dd>

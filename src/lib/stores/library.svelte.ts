@@ -55,6 +55,7 @@ const FIELD_LABELS: Record<string, string> = {
 	identifiers: "Identifier",
 	narrators: "Narrator",
 	narrator: "Narrator",
+	accounts: "Audible account",
 	duration: "Length"
 };
 

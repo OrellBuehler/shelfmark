@@ -55,6 +55,7 @@ pub struct AudioFacet {
     pub ids: Vec<AudiobookId>,
     pub narrators: Vec<String>,
     pub formats: Vec<String>,
+    pub accounts: Vec<String>,
     pub duration_ms: u64,
     pub size: u64,
     pub file_count: u32,
@@ -75,6 +76,7 @@ impl AudioFacet {
             state: self.state,
             count: self.ids.len() as u32,
             has_cover: self.has_cover,
+            accounts: self.accounts.clone(),
         }
     }
 }
