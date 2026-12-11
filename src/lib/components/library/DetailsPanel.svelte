@@ -15,7 +15,8 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
-	import { lib } from "#lib/stores/library.svelte";
+	import { STATUS_OPTIONS, lib } from "#lib/stores/library.svelte";
+	import { cn } from "#lib/utils";
 	import AudiobookDetails from "./AudiobookDetails.svelte";
 	import AudiobookSection from "./AudiobookSection.svelte";
 	import Cover from "./Cover.svelte";
@@ -96,8 +97,17 @@
 						{summary.series} <span class="tabular-nums">#{summary.seriesIndex}</span>
 					</button>
 				{/if}
-				<div class="mt-2.5">
+				<div class="mt-2.5 grid grid-cols-[4.5rem_1fr] items-center gap-y-0.5 text-[13px]">
+					<span class="text-muted-foreground">Rating</span>
 					<Stars value={summary.rating} size={16} onchange={session.isAdmin ? (r) => lib.setRating(summary.id, r) : undefined} class="-ml-0.5" />
+					<span class="text-muted-foreground">My rating</span>
+					<Stars
+						value={summary.myRating ?? null}
+						size={16}
+						label="My rating"
+						onchange={(r) => lib.setBookStatus(summary.id, { myRating: r || null })}
+						class="-ml-0.5"
+					/>
 				</div>
 			</div>
 
@@ -111,6 +121,21 @@
 						<Send />
 					</Button>
 				{/if}
+			</div>
+
+			<div class="flex rounded-md bg-muted/70 p-0.5" role="group" aria-label="Reading status">
+				{#each STATUS_OPTIONS as o (o.value)}
+					{@const on = summary.status === o.value}
+					<Button
+						variant={on ? "secondary" : "ghost"}
+						size="xs"
+						class={cn("flex-1", on && "bg-background shadow-xs hover:bg-background")}
+						aria-pressed={on}
+						onclick={() => lib.setBookStatus(summary.id, { status: on ? null : o.value })}
+					>
+						{o.label}
+					</Button>
+				{/each}
 			</div>
 
 			{#if summary.tags.length}

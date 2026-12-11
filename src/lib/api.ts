@@ -46,6 +46,11 @@ export interface Metadata {
 
 export type ReadStatus = "want" | "reading" | "read";
 
+export interface BookStatus {
+	status: ReadStatus | null;
+	rating: number | null;
+}
+
 export interface BookSummary {
 	id: BookId;
 	title: string;
@@ -546,6 +551,10 @@ export const api = {
 		invoke<AddOutcome[]>("import_from_device", { deviceId, paths }),
 	deleteDeviceBook: (deviceId: string, path: string) =>
 		invoke<void>("delete_device_book", { deviceId, path }),
+
+	bookStatus: (id: BookId) => invoke<BookStatus>("book_status", { id }),
+	setBookStatus: (id: BookId, status: ReadStatus | null, rating: number | null) =>
+		invoke<BookStatus>("set_book_status", { id, status, rating }),
 
 	readingProgress: () => invoke<Record<string, number>>("reading_progress"),
 	readingState: (id: BookId) => invoke<ReadingState | null>("reading_state", { id }),

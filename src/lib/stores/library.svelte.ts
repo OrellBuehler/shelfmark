@@ -11,6 +11,7 @@ import {
 	type Category,
 	type CategoryItem,
 	type LibraryInfo,
+	type ReadStatus,
 	type SavedSearch,
 	type Scope,
 	type SortField,
@@ -61,8 +62,20 @@ const FLAG_LABELS: Record<string, string> = {
 	"ebook:true": "Has ebook",
 	"ebook:false": "No ebook",
 	"downloaded:true": "Downloaded",
-	"downloaded:false": "Not downloaded"
+	"downloaded:false": "Not downloaded",
+	"status:want": "Want to read",
+	"status:reading": "Reading",
+	"status:read": "Read",
+	"status:none": "No status"
 };
+
+export const STATUS_OPTIONS: { value: ReadStatus; label: string }[] = [
+	{ value: "want", label: "Want to read" },
+	{ value: "reading", label: "Reading" },
+	{ value: "read", label: "Read" }
+];
+
+const isStatusFilter = (search: string) => search.startsWith("status:");
 
 function labelFor(search: string): string {
 	const parts = splitAnd(search);
@@ -126,7 +139,7 @@ class LibraryState {
 	info = $state<LibraryInfo | null>(null);
 	recents = $state.raw<LibraryInfo[]>([]);
 
-	books = $state.raw<BookSummary[]>([]);
+	rows = $state.raw<BookSummary[]>([]);
 	loaded = $state(false);
 	loading = $state(false);
 	categories = $state.raw<Category[]>([]);
@@ -150,7 +163,7 @@ class LibraryState {
 	detailsOpen = $state(true);
 	sidebarSize = $state(defaultPane(paneSizes.sidebar));
 	detailsSize = $state(defaultPane(paneSizes.details));
-	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false });
+	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false, status: false });
 	columnWidths = $state.raw<Record<string, number>>({});
 
 	selected = $state.raw<Set<number>>(new Set());
@@ -177,8 +190,25 @@ class LibraryState {
 	dragging = $state(false);
 	searchEl: HTMLInputElement | null = null;
 
+	statusFilter = $derived(this.filters.find((f) => isStatusFilter(f.search))?.search.slice("status:".length) ?? null);
+
+	books = $derived.by(() => {
+		const status = this.statusFilter;
+		return status === null ? this.rows : this.rows.filter((b) => (b.status ?? "none") === status);
+	});
+
+	statusCategory = $derived.by<Category | null>(() => {
+		const counts: Record<string, number> = { want: 0, reading: 0, read: 0, none: 0 };
+		for (const b of this.rows) counts[b.status ?? "none"]++;
+		if (counts.none === this.rows.length && !this.statusFilter) return null;
+		const items: CategoryItem[] = [...STATUS_OPTIONS, { value: "none", label: "No status" }]
+			.filter((o) => counts[o.value] > 0 || o.value === this.statusFilter)
+			.map((o) => ({ id: null, name: o.label, count: counts[o.value], search: `status:${o.value}` }));
+		return { key: "status", items };
+	});
+
 	query = $derived.by(() => {
-		const parts = this.filters.map((f) => f.search);
+		const parts = this.filters.filter((f) => !isStatusFilter(f.search)).map((f) => f.search);
 		const t = this.appliedText.trim();
 		if (t) parts.push(/\bor\b/i.test(t) && parts.length ? `(${t})` : t);
 		return parts.join(" and ");
@@ -250,7 +280,7 @@ class LibraryState {
 			if (typeof p.sortBy === "string") this.sortBy = p.sortBy;
 			if (typeof p.descending === "boolean") this.descending = p.descending;
 			if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
-			if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, ...p.collapsed };
+			if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
 			if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
 		} catch {
 			/* ignore */
@@ -321,7 +351,7 @@ class LibraryState {
 		audio.reset();
 		audible.reset();
 		downloads.reset();
-		this.books = [];
+		this.rows = [];
 		this.categories = [];
 		this.progress = {};
 		this.loaded = false;
@@ -379,7 +409,7 @@ class LibraryState {
 				scope: this.scope
 			});
 			if (token !== this.booksToken) return;
-			this.books = books;
+			this.rows = books;
 			this.loaded = true;
 			if (!this.query && this.info) this.totalBooks = books.length;
 			this.pruneSelection();
@@ -487,8 +517,10 @@ class LibraryState {
 	toggleFilter(item: CategoryItem, additive: boolean) {
 		const active = this.isActive(item);
 		if (active) this.filters = this.filters.filter((f) => f.search !== item.search);
-		else if (additive) this.filters = [...this.filters, { search: item.search, label: labelFor(item.search) }];
-		else {
+		else if (additive) {
+			const kept = isStatusFilter(item.search) ? this.filters.filter((f) => !isStatusFilter(f.search)) : this.filters;
+			this.filters = [...kept, { search: item.search, label: labelFor(item.search) }];
+		} else {
 			this.filters = [{ search: item.search, label: labelFor(item.search) }];
 			this.applyTextNow("");
 		}
@@ -598,13 +630,37 @@ class LibraryState {
 	}
 
 	patchBook(book: Book) {
-		const i = this.indexById.get(book.id);
-		if (i === undefined) return;
+		const i = this.rows.findIndex((b) => b.id === book.id);
+		if (i < 0) return;
 		const { comments: _c, uuid: _u, path: _p, files: _f, ...summary } = book;
-		const next = this.books.slice();
+		const next = this.rows.slice();
 		const old = next[i];
 		next[i] = { ...summary, kind: old.kind, audiobookId: old.audiobookId, audio: old.audio, pairedBookId: old.pairedBookId };
-		this.books = next;
+		this.rows = next;
+	}
+
+	private updateRow(id: number, patch: Partial<BookSummary>) {
+		const i = this.rows.findIndex((b) => b.id === id);
+		if (i < 0) return;
+		const next = this.rows.slice();
+		next[i] = { ...next[i], ...patch };
+		this.rows = next;
+		this.pruneSelection();
+	}
+
+	async setBookStatus(id: number, patch: { status?: ReadStatus | null; myRating?: number | null }) {
+		const row = this.rows.find((b) => b.id === id);
+		if (!row) return;
+		const prev = { status: row.status ?? null, myRating: row.myRating ?? null };
+		const next = { ...prev, ...patch };
+		this.updateRow(id, next);
+		try {
+			const saved = await api.setBookStatus(id, next.status, next.myRating || null);
+			this.updateRow(id, { status: saved.status, myRating: saved.rating });
+		} catch (e) {
+			this.updateRow(id, prev);
+			this.fail("Could not update reading status", e);
+		}
 	}
 
 	async setRating(id: number, rating: number) {

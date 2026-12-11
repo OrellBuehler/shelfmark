@@ -6,11 +6,13 @@
 		value,
 		size = 14,
 		onchange,
+		label = "Rating",
 		class: className
 	}: {
 		value: number | null;
 		size?: number;
 		onchange?: (rating: number) => void;
+		label?: string;
 		class?: string;
 	} = $props();
 
@@ -23,7 +25,7 @@
 	<div
 		class={cn("inline-flex items-center gap-0.5", className)}
 		role="group"
-		aria-label="Rating"
+		aria-label={label}
 		onmouseleave={() => (hover = null)}
 	>
 		{#each [1, 2, 3, 4, 5] as n (n)}
@@ -46,7 +48,7 @@
 		{/each}
 	</div>
 {:else}
-	<span class={cn("inline-flex items-center gap-px", className)} role="img" aria-label={`${stars} of 5 stars`}>
+	<span class={cn("inline-flex items-center gap-px", className)} role="img" aria-label={`${label}: ${stars} of 5 stars`}>
 		{#each [1, 2, 3, 4, 5] as n (n)}
 			<Star
 				style="width:{size}px;height:{size}px"

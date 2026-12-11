@@ -513,6 +513,14 @@ function init(): State {
 	const r = mulberry32(99);
 	const progress: Record<string, number> = {};
 	for (const b of books) if (r() < 0.14) progress[b.id] = r() < 0.3 ? 1 : Math.round(r() * 100) / 100;
+	for (const b of books) {
+		const p = progress[b.id];
+		if (p === 1) {
+			b.status = "read";
+			if (r() < 0.6) b.myRating = Math.ceil(r() * 5) * 2;
+		} else if (p) b.status = "reading";
+		else if (r() < 0.03) b.status = "want";
+	}
 	const dev = (id: string) => books.slice(0, 6).map<DeviceBook>((b, i) => ({
 		path: `/media/${id}/Books/${b.title}.epub`,
 		relPath: `Books/${b.title}.epub`,
@@ -1481,6 +1489,16 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "delete_device_book":
 			s.deviceFiles.set(a.deviceId, (s.deviceFiles.get(a.deviceId) ?? []).filter((b) => b.path !== a.path));
 			return null;
+		case "book_status": {
+			const b = find(s, a.id);
+			return { status: b.status ?? null, rating: b.myRating ?? null };
+		}
+		case "set_book_status": {
+			const b = find(s, a.id);
+			b.status = a.status ?? null;
+			b.myRating = a.rating || null;
+			return { status: b.status, rating: b.myRating };
+		}
 		case "reading_progress":
 			return s.progress;
 		case "reading_state":

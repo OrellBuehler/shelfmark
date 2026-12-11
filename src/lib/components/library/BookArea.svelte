@@ -58,12 +58,16 @@
 	</div>
 {:else if !lib.books.length}
 	<div class="flex size-full flex-col items-center justify-center gap-3 p-8 text-center">
-		{#if lib.query}
+		{#if lib.query || lib.statusFilter}
 			<div class="flex size-12 items-center justify-center rounded-full bg-muted"><SearchX class="size-5 text-muted-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">No books found</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
-					Nothing matches <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground select-text">{lib.query}</code>
+					{#if lib.query}
+						Nothing matches <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground select-text">{lib.query}</code>
+					{:else}
+						No books have this reading status.
+					{/if}
 				</p>
 			</div>
 			<Button variant="outline" size="sm" onclick={() => lib.clearAll()}>Clear search</Button>
