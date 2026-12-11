@@ -198,7 +198,7 @@ function generate(count: number, seed: number): MockBook[] {
 	return books;
 }
 
-interface MockAudio extends Omit<AudiobookInfo, "location" | "link" | "candidates"> {
+interface MockAudio extends Omit<AudiobookInfo, "location" | "link" | "candidates" | "accounts"> {
 	auto: number | null;
 	willBeMissing: boolean;
 	status?: ReadStatus | null;
@@ -214,7 +214,7 @@ interface AudioMock {
 	nextRoot: number;
 	nextJob: number;
 	remotePool: MockAudio[];
-	audible: { source: string | null; lastSync: string | null };
+	audible: { source: string | null; lastSync: string | null; removed: string[] };
 	downloadRoot: number | null;
 	downloaded: number;
 }
@@ -323,8 +323,8 @@ function generateAudio(books: MockBook[], seed: number): MockAudio[] {
 const LIBATION_FILE = "/home/reader/.local/share/Libation/AccountsSettings.json";
 
 const AUDIBLE_ACCOUNTS: AudibleAccount[] = [
-	{ key: "k1", name: "Reader (personal)", locale: "germany", problem: null },
-	{ key: "k2", name: "Family account", locale: "us", problem: "Libation stores this sign-in encrypted" }
+	{ key: "k1", name: "Reader (personal)", label: "Reader (personal) · audible.de", locale: "germany", problem: null },
+	{ key: "k2", name: "Family account", label: "Family account · audible.com", locale: "us", problem: "Libation stores this sign-in encrypted" }
 ];
 
 function generateRemote(books: MockBook[], seed: number): MockAudio[] {
@@ -380,7 +380,7 @@ function newAudio(books: MockBook[], scanned: boolean): AudioMock {
 		nextRoot: 1,
 		nextJob: 0,
 		remotePool: generateRemote(books, 4242),
-		audible: { source: null, lastSync: null },
+		audible: { source: null, lastSync: null, removed: [] },
 		downloadRoot: null,
 		downloaded: 0
 	};
@@ -465,7 +465,7 @@ function sampleCopies(path: string): AudioCopy[] {
 
 function brief(list: MockAudio[]): AudioBrief {
 	const a = list[0];
-	return { narrators: a.narrators, durationMs: a.durationMs, format: a.format, fileCount: a.fileCount, size: a.size, asin: a.asin, state: a.state, count: list.length, hasCover: a.hasCover };
+	return { narrators: a.narrators, durationMs: a.durationMs, format: a.format, fileCount: a.fileCount, size: a.size, asin: a.asin, state: a.state, accounts: [], count: list.length, hasCover: a.hasCover };
 }
 
 function pairOf(au: AudioMock, a: MockAudio, byId: Map<number, MockBook>): { bookId: number; manual: boolean } | null {
@@ -996,6 +996,7 @@ function audiobookInfo(s: State, id: number): AudiobookInfo {
 	const book = pair && byId.get(pair.bookId);
 	return {
 		...row,
+		accounts: [],
 		location: base && a.dir ? `${base}/${a.dir}` : base,
 		link: book && pair ? { book: summary(book), manual: pair.manual } : null,
 		candidates: book ? [] : candidatesFor(s, a)
@@ -1097,7 +1098,7 @@ function audibleStatus(s: State): AudibleStatus {
 	return {
 		source,
 		detected: params().nolibation ? null : LIBATION_FILE,
-		accounts: source === null ? [] : source === LIBATION_FILE ? AUDIBLE_ACCOUNTS : [AUDIBLE_ACCOUNTS[0]],
+		accounts: (source === null ? [] : source === LIBATION_FILE ? AUDIBLE_ACCOUNTS : [AUDIBLE_ACCOUNTS[0]]).filter((x) => !s.audio.audible.removed.includes(x.key)),
 		error: null,
 		lastSync: s.audio.audible.lastSync,
 		titles: s.audio.books.filter((a) => a.state === "remote").length,
@@ -1627,10 +1628,35 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			s.audio.audible.source = path;
 			return audibleStatus(s);
 		}
+		case "audible_login_start":
+			await sleep(150);
+			return {
+				id: "mock-login",
+				url: `https://www.amazon.com/ap/signin?mock=${a.locale}`,
+				landing: "https://www.audible.com/ap/maplanding"
+			};
+		case "audible_sign_in_window":
+			await sleep(600);
+			return `${a.landing}?openid.oa2.authorization_code=mock`;
+		case "audible_login_finish": {
+			await sleep(300);
+			if (!String(a.redirect).includes("authorization_code")) {
+				throw "That address doesn't contain a sign-in code. Copy the whole address of the page Amazon showed after signing in.";
+			}
+			s.audio.audible.source = "/home/reader/.config/shelfmark/audible-accounts.json";
+			return audibleStatus(s);
+		}
+		case "audible_login_cancel":
+			return null;
 		case "audible_disconnect":
-			s.audio.audible = { source: null, lastSync: null };
+			s.audio.audible = { source: null, lastSync: null, removed: [] };
 			clearRemote(s.audio);
 			return audibleStatus(s);
+		case "audible_remove_account": {
+			if (!audibleStatus(s).accounts.some((x) => x.key === a.key)) throw "This Audible account is not saved.";
+			s.audio.audible = { ...s.audio.audible, source: `${LIBATION_FILE}.own`, removed: [...s.audio.audible.removed, a.key] };
+			return audibleStatus(s);
+		}
 		case "audible_sync":
 			return startSync(s, a.onEvent);
 		case "audible_download_target":

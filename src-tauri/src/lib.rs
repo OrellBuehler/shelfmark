@@ -12,6 +12,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("cover", protocols::cover)
         .register_asynchronous_uri_scheme_protocol("bookfile", protocols::bookfile)
+        .register_asynchronous_uri_scheme_protocol("audiofile", protocols::audiofile)
         .setup(|app| {
             let service = Service::new(&app.path().app_config_dir()?, &app.path().app_cache_dir()?);
             app.manage(service);
@@ -27,6 +28,7 @@ pub fn run() {
             commands::audio_open,
             commands::is_portable,
             commands::restart,
+            commands::audible_sign_in_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -18,6 +18,7 @@ const DESKTOP: &[&str] = &[
     "audio_issue_reveal",
     "audio_show_in_folder",
     "audio_open",
+    "audible_sign_in_window",
     "is_portable",
     "restart",
 ];
@@ -1092,6 +1093,8 @@ fn a_member_is_refused_admin_ops_and_allowed_reading_ones() {
         ("audio_status", json!({})),
         ("audible_status", json!({})),
         ("audible_download_target", json!({})),
+        ("audible_login_start", json!({"locale": "us"})),
+        ("audible_login_cancel", json!({"id": "unknown"})),
         ("job_cancel", json!({"id": 1})),
     ] {
         let result = call_as(&ann, &service, op, args);
@@ -1240,6 +1243,41 @@ fn every_user_connects_their_own_audible_account() {
 }
 
 #[test]
+fn members_sign_in_to_audible_with_logins_of_their_own() {
+    let (_dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let expired = Err("The sign-in expired. Start again.".to_string());
+    let no_code = |result: Result<Value, String>| {
+        assert!(
+            result.unwrap_err().contains("doesn't contain a sign-in code"),
+            "the login should still be open"
+        )
+    };
+
+    let started = call_as(&ann, &service, "audible_login_start", json!({"locale": "us"})).unwrap();
+    let id = started["id"].as_str().unwrap().to_string();
+    assert_eq!(started["landing"], "https://www.audible.com/ap/maplanding");
+    assert!(started["url"].as_str().unwrap().starts_with("https://www.amazon.com/ap/signin?"));
+    assert!(call_as(&ann, &service, "audible_login_start", json!({"locale": "mars"})).is_err());
+
+    let finish = |caller: &Caller| {
+        call_as(caller, &service, "audible_login_finish", json!({"id": id, "redirect": "nonsense"}))
+    };
+    assert_eq!(finish(&bob), expired);
+    assert_eq!(
+        call_as(&bob, &service, "audible_login_cancel", json!({"id": id})),
+        Ok(Value::Null)
+    );
+    no_code(finish(&ann));
+    assert_eq!(
+        call_as(&ann, &service, "audible_login_cancel", json!({"id": id})),
+        Ok(Value::Null)
+    );
+    assert_eq!(finish(&ann), expired);
+    assert_eq!(audible_status(&ann, &service)["accounts"], json!([]));
+}
+
+#[test]
 fn forgetting_a_user_deletes_their_audible_file_only() {
     let (dir, service) = hosted();
     let (ann, bob) = (member(1), member(2));
@@ -1376,6 +1414,14 @@ fn synced_audible_titles_are_seen_and_counted_by_their_user_only() {
     store.set_cover(dune, &[0], "audible", 0).unwrap();
     assert!(store.visible(1, dune).unwrap() && !store.visible(2, dune).unwrap());
     assert!(service.audiobook_cover(&bob, dune, None).is_none());
+    assert_eq!(
+        service.audiobook_file(&bob, dune, 0),
+        Err(format!("No such audiobook: {dune}"))
+    );
+    assert_eq!(
+        service.audiobook_file(&ann, dune, 0),
+        Err("This audiobook has not been downloaded".to_string())
+    );
 
     let forged = call_as(&bob, &service, "audible_disconnect", json!({})).unwrap();
     assert_eq!(forged["titles"], 0);

@@ -111,3 +111,17 @@ fn mime(format: &str) -> &'static str {
 pub fn book_file(state: &AppState, id: BookId, format: &str) -> R<(PathBuf, &'static str)> {
     Ok((format_path(state, id, format)?, mime(format)))
 }
+
+pub fn audio_mime(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("m4b" | "m4a" | "mp4" | "aac") => "audio/mp4",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg" | "oga" | "opus") => "audio/ogg",
+        Some("flac") => "audio/flac",
+        Some("wav") => "audio/wav",
+        _ => "application/octet-stream",
+    }
+}

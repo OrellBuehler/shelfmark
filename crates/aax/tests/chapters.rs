@@ -252,6 +252,20 @@ fn removes_stale_nero_chapters() {
     assert_chapters(&out, &chapters(), built.duration_ms);
 }
 
+#[test]
+fn reads_nero_chapters_when_there_is_no_chapter_track() {
+    let spec = Spec {
+        chpl: true,
+        text_track: false,
+        ..long_spec()
+    };
+    let (_dir, out, built) = decrypt_built(&spec);
+    let got = read_chapters(&out).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].title.as_str(), got[0].start_ms), ("Stale", 0));
+    assert!(got[0].length_ms.abs_diff(built.duration_ms) <= 2);
+}
+
 fn path_of_udta(bytes: &[u8]) -> Vec<u8> {
     child(moov_of(bytes), b"udta").unwrap().to_vec()
 }

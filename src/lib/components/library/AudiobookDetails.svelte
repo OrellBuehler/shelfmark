@@ -65,6 +65,7 @@
 	const download = $derived(id === null ? null : (downloads.byId.get(id) ?? null));
 	const downloading = $derived(!!download && download.state !== "failed");
 	const narrators = $derived(detail?.narrators ?? brief?.narrators ?? []);
+	const accounts = $derived(detail?.accounts ?? brief?.accounts ?? []);
 	const html = $derived(detail?.description ? sanitizeHtml(detail.description) : "");
 	const chapters = $derived(detail?.chapters ?? []);
 	const files = $derived(detail?.files ?? []);
@@ -170,7 +171,17 @@
 			</Button>
 		{:else}
 			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}>
-				{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
+				<Play />Play
+			</Button>
+			<Button
+				variant="outline"
+				size="icon"
+				aria-label={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
+				title={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
+				disabled={audioState !== "present"}
+				onclick={() => lib.openAudioExternally(entry)}
+			>
+				{#if platform.caps.externalPlayer}<ExternalLink />{:else}<Download />{/if}
 			</Button>
 			{#if platform.caps.revealInFolder}
 				<Button
@@ -271,6 +282,21 @@
 		{/if}
 		<dt class="text-muted-foreground">Added</dt>
 		<dd>{formatDateTime(entry.timestamp)}</dd>
+		{#if accounts.length}
+			<dt class="text-muted-foreground">Audible account</dt>
+			<dd class="min-w-0">
+				{#each accounts as account (account)}
+					<div>
+						<button
+							type="button"
+							class="max-w-full truncate rounded-sm text-left underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+							title={account}
+							onclick={() => lib.addFilter(`accounts:"=${account}"`)}>{account}</button
+						>
+					</div>
+				{/each}
+			</dd>
+		{/if}
 		{#if detail?.asin}
 			<dt class="text-muted-foreground">ASIN</dt>
 			<dd class="min-w-0 truncate font-mono text-xs">{detail.asin}</dd>
@@ -350,9 +376,17 @@
 			{#if chaptersShown}
 				<ol class="space-y-0.5 text-[13px]">
 					{#each chapters as c, i (i)}
-						<li class="flex items-baseline gap-2">
-							<span class="min-w-0 flex-1 truncate" title={c.title}>{c.title}</span>
-							<span class="text-xs text-muted-foreground tabular-nums">{formatClock(c.startMs)}</span>
+						<li>
+							<button
+								type="button"
+								class="-mx-1 flex w-[calc(100%+0.5rem)] items-baseline gap-2 rounded-sm px-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
+								title="Play from “{c.title}”"
+								disabled={audioState !== "present"}
+								onclick={() => lib.playAudio(entry, c.startMs)}
+							>
+								<span class="min-w-0 flex-1 truncate">{c.title}</span>
+								<span class="text-xs text-muted-foreground tabular-nums">{formatClock(c.startMs)}</span>
+							</button>
 						</li>
 					{/each}
 				</ol>

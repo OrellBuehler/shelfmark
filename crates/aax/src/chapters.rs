@@ -60,10 +60,10 @@ pub fn read_chapters(path: &Path) -> Result<Vec<Chapter>> {
     let payload = read_at(&mut file, top.data_start(), top.size - top.header)?;
     let moov = Node::from_payload(*b"moov", &payload)?;
     let Some(audio) = tables::find_track(&moov, b"soun") else {
-        return Ok(Vec::new());
+        return Ok(nero_chapters(&moov, None));
     };
     let Some(text) = chapter_track(&moov, audio) else {
-        return Ok(Vec::new());
+        return Ok(nero_chapters(&moov, Some(audio)));
     };
     let trak = &moov.kids[text];
     let table = Table::read(trak)?;
@@ -100,6 +100,55 @@ pub fn read_chapters(path: &Path) -> Result<Vec<Chapter>> {
         }
     }
     Ok(out)
+}
+
+fn nero_chapters(moov: &Node, audio: Option<usize>) -> Vec<Chapter> {
+    let Some(chpl) = moov.find(&[b"udta", b"chpl"]) else {
+        return Vec::new();
+    };
+    let d = &chpl.data;
+    let mut at = if d.first().is_some_and(|&v| v > 0) {
+        8
+    } else {
+        4
+    };
+    let Some(&count) = d.get(at) else {
+        return Vec::new();
+    };
+    at += 1;
+    let mut starts = Vec::with_capacity(usize::from(count));
+    for _ in 0..count {
+        let Some(head) = d.get(at..at + 9) else { break };
+        let start = u64::from_be_bytes(head[..8].try_into().unwrap_or_default()) / 10_000;
+        let len = usize::from(head[8]);
+        let Some(title) = d.get(at + 9..at + 9 + len) else {
+            break;
+        };
+        starts.push((String::from_utf8_lossy(title).into_owned(), start));
+        at += 9 + len;
+    }
+    let total = audio
+        .and_then(|a| {
+            let header = tables::media_header(&moov.kids[a]).ok()?;
+            let scale = u128::from(tables::timescale(header).ok()?.max(1));
+            Some((u128::from(tables::duration(header).ok()?) * 1000 / scale) as u64)
+        })
+        .unwrap_or(0);
+    let ends: Vec<u64> = starts
+        .iter()
+        .skip(1)
+        .map(|(_, s)| *s)
+        .chain([total])
+        .collect();
+    starts
+        .into_iter()
+        .zip(ends)
+        .map(|((title, start_ms), end)| Chapter {
+            title,
+            start_ms,
+            length_ms: end.saturating_sub(start_ms),
+        })
+        .collect()
 }
 
 fn read_title(file: &mut File, len: u64, at: u64, size: u32) -> Result<String> {

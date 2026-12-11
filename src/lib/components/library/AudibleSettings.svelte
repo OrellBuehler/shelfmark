@@ -5,6 +5,8 @@
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 	import type { JobProgress } from "#lib/api";
+	import { marketplaceName } from "#lib/audible";
+	import AudibleSignIn from "#lib/components/library/AudibleSignIn.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import { Progress } from "#lib/components/ui/progress";
 	import * as Select from "#lib/components/ui/select";
@@ -17,23 +19,10 @@
 	import { pickFile } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 
-	const MARKETPLACES: Record<string, string> = {
-		us: "United States",
-		uk: "United Kingdom",
-		germany: "Germany",
-		france: "France",
-		canada: "Canada",
-		australia: "Australia",
-		italy: "Italy",
-		spain: "Spain",
-		india: "India",
-		japan: "Japan",
-		brazil: "Brazil"
-	};
-
 	let { onaudiobooks }: { onaudiobooks: () => void } = $props();
 
 	let confirming = $state(false);
+	let removing = $state<string | null>(null);
 
 	const status = $derived(audible.status);
 	const detected = $derived(platform.caps.nativePickers ? status.detected : null);
@@ -49,7 +38,7 @@
 
 	function marketplace(locale: string) {
 		const key = locale.replace(/^pre-amazon - /, "");
-		const name = MARKETPLACES[key] ?? key;
+		const name = marketplaceName(key);
 		return locale.startsWith("pre-amazon") ? `${name} (pre-Amazon)` : name;
 	}
 
@@ -60,6 +49,11 @@
 	async function chooseFile() {
 		const file = await pickFile("Choose Libation's AccountsSettings.json", ["json"]);
 		if (file) await audible.connect(file);
+	}
+
+	async function remove(key: string, name: string) {
+		removing = null;
+		await audible.removeAccount(key, name);
 	}
 
 	async function disconnect() {
@@ -81,12 +75,17 @@
 
 	{#if !audible.connected}
 		<p class="text-[13px] text-muted-foreground">
+			Sign in with your Amazon account and Shelfmark can list your Audible library and download the titles you own as M4B files.
+		</p>
+		<AudibleSignIn variant="default" />
+		<p class="text-[13px] text-muted-foreground">
+			Already use Libation? Import its sign-in instead.
 			{#if !platform.caps.nativePickers}
-				If you use Libation, upload its AccountsSettings.json file, found in Libation's settings folder on your computer. Shelfmark keeps a copy of the sign-in on the server and uses it to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
+				Upload its AccountsSettings.json file, found in Libation's settings folder on your computer. Shelfmark keeps a copy of the sign-in on the server and uses it to list your Audible library and download the titles you own as M4B files.
 			{:else if detected}
-				Shelfmark can use Libation's sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
+				Shelfmark can use Libation's sign-in.
 			{:else}
-				Libation was not found on this computer. If you use Libation, choose its AccountsSettings.json file and Shelfmark can use its sign-in to list your Audible library and download the titles you own as M4B files. Signing in to a new account still happens in Libation.
+				Libation was not found on this computer. Choose its AccountsSettings.json file and Shelfmark can use its sign-in.
 			{/if}
 		</p>
 		{#if detected}
@@ -103,7 +102,7 @@
 	{:else}
 		{#if status.imported}
 			<p class="text-[13px] text-muted-foreground">
-				The sign-in is stored in Shelfmark's own settings, so syncing and downloading work without Libation. Signing in to a new account still happens in Libation. Don't remove the accounts inside Libation before uninstalling it: that can sign this copy out too.
+				The sign-in is stored in Shelfmark's own settings, so syncing and downloading work without Libation. Don't remove the accounts inside Libation before uninstalling it: that can sign this copy out too.
 			</p>
 		{/if}
 		{#if status.source}
@@ -122,7 +121,25 @@
 						<div class="flex items-baseline gap-2">
 							<span class="min-w-0 truncate text-sm font-medium">{account.name}</span>
 							<span class="shrink-0 text-xs text-muted-foreground">{marketplace(account.locale)}</span>
+							<Button
+								class="ml-auto"
+								size="xs"
+								variant="ghost"
+								disabled={!!audible.job}
+								onclick={() => (removing = removing === account.key ? null : account.key)}
+							>
+								Remove
+							</Button>
 						</div>
+						{#if removing === account.key}
+							<div class="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 p-2 text-[13px]">
+								<span class="min-w-0 flex-1">
+									Remove {account.name}? Its not-downloaded titles are removed from Shelfmark. Your downloaded audiobooks and your files are not touched.
+								</span>
+								<Button size="xs" variant="ghost" onclick={() => (removing = null)}>Cancel</Button>
+								<Button size="xs" variant="destructive" onclick={() => remove(account.key, account.name)}>Remove</Button>
+							</div>
+						{/if}
 						{#if account.problem}
 							<p class="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
 								<TriangleAlert class="mt-px size-3 shrink-0" />{account.problem}
@@ -194,6 +211,8 @@
 				{/if}
 			</div>
 		{/if}
+
+		<AudibleSignIn variant="outline" />
 
 		<div class="flex flex-wrap items-center gap-2">
 			<Button size="sm" variant="outline" disabled={!!audible.job || !!status.error} onclick={() => audible.sync()}>

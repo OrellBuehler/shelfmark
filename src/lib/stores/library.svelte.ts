@@ -27,6 +27,7 @@ import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
+import { player } from "#lib/stores/player.svelte";
 
 function preview(titles: string[]) {
 	return titles.slice(0, 3).join(", ") + (titles.length > 3 ? ` and ${titles.length - 3} more` : "");
@@ -55,6 +56,7 @@ const FIELD_LABELS: Record<string, string> = {
 	identifiers: "Identifier",
 	narrators: "Narrator",
 	narrator: "Narrator",
+	accounts: "Audible account",
 	duration: "Length"
 };
 
@@ -807,9 +809,15 @@ class LibraryState {
 		void downloads.add([{ id: book.audiobookId, title: book.title }]);
 	}
 
-	playAudio(book: BookSummary) {
+	playAudio(book: BookSummary, startMs?: number) {
 		if (book.audiobookId === null || book.audio?.state === "remote") return;
-		if (!platform.caps.playAudio) return void this.saveAudio(book.audiobookId);
+		void player.open(book, startMs);
+	}
+
+	openAudioExternally(book: BookSummary) {
+		if (book.audiobookId === null || book.audio?.state === "remote") return;
+		if (!platform.caps.externalPlayer) return void this.saveAudio(book.audiobookId);
+		player.pause();
 		api.audioOpen(book.audiobookId).then(
 			() => toast.info(`Opened "${book.title}" in your audio player`),
 			(e) => this.fail("Could not open audiobook", e)
