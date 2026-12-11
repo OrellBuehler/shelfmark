@@ -38,6 +38,7 @@ const MEMBER_OPS: &[&str] = &[
     "audible_status",
     "audible_connect",
     "audible_disconnect",
+    "audible_remove_account",
     "audible_login_start",
     "audible_login_finish",
     "audible_login_cancel",

@@ -10,6 +10,7 @@ use serde::Serialize;
 use shelfmark_audible::{
     Account, MAX_ACCOUNTS_FILE, Pending, default_libation_path, fetch_cover, fetch_library,
     load_libation, merge_accounts, parse_libation, read_libation, register, register_at,
+    remove_account,
 };
 use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
@@ -54,6 +55,7 @@ pub struct LoginStart {
 pub struct AudibleAccount {
     key: String,
     name: String,
+    label: String,
     locale: String,
     problem: Option<String>,
 }
@@ -106,6 +108,7 @@ fn describe(a: &Account) -> AudibleAccount {
     AudibleAccount {
         key: a.key.clone(),
         name: a.name.clone(),
+        label: a.label(),
         locale: a.locale.clone(),
         problem: a.problem.clone(),
     }
@@ -181,6 +184,11 @@ fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
         },
         None => (Vec::new(), None),
     };
+    for account in &accounts {
+        store
+            .label_remote(user, &account.key, &account.label)
+            .map_err(e)?;
+    }
     Ok(AudibleStatus {
         imported: source.as_deref().map(Path::new) == Some(own.as_path()),
         source,
@@ -324,6 +332,41 @@ fn store_login(
         .map_err(e)
 }
 
+pub fn audible_remove_account(state: &AppState, user: i64, key: String) -> R<AudibleStatus> {
+    let open = state.current()?;
+    let remaining = {
+        let _saving = lock(&state.saving);
+        let own = state.audible_file(user);
+        let source = open.audio.setting(&setting(SOURCE, user)).map_err(e)?;
+        let live = source
+            .as_deref()
+            .map(Path::new)
+            .filter(|path| *path != own)
+            .and_then(|path| read_libation(path).ok());
+        let existing = match live {
+            Some(text) => text,
+            None if own.is_file() => read_libation(&own).map_err(e)?,
+            None => return Err("Audible is not connected".into()),
+        };
+        let kept = remove_account(&existing, &key)
+            .map_err(e)?
+            .ok_or("This Audible account is not saved.")?;
+        write_private(&own, kept.as_bytes())?;
+        lock(&state.seen).remove(&own);
+        open.audio
+            .set_setting(&setting(SOURCE, user), Some(&own.to_string_lossy()))
+            .map_err(e)?;
+        parse_libation(&kept)
+            .map_err(e)?
+            .into_iter()
+            .map(|a| a.key)
+            .collect::<Vec<_>>()
+    };
+    open.audio.prune_remote(user, &remaining).map_err(e)?;
+    let _ = open.forget_gone_audiobooks();
+    status(state, &open.audio, user)
+}
+
 pub fn audible_login_cancel(state: &AppState, user: i64, id: String) {
     let mut logins = lock(&state.logins);
     if logins.get(&id).is_some_and(|login| login.user == user) {
@@ -360,6 +403,14 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
     Ok(Box::new(move |reporter, cancel| {
         let mut summary = SyncSummary::default();
         let mut cancelled = false;
+        let keys: Vec<String> = accounts.iter().map(|a| a.key.clone()).collect();
+        match open.audio.prune_remote(user, &keys) {
+            Ok(removed) => summary.removed += removed,
+            Err(err) => summary.failed.push(SyncFailure {
+                name: "Audible".into(),
+                message: err.to_string(),
+            }),
+        }
         for account in &accounts {
             if cancel.load(Ordering::Relaxed) {
                 cancelled = true;
@@ -414,6 +465,9 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
                     continue;
                 }
             };
+            let _ = open
+                .audio
+                .label_remote(user, &account.key, &account.label());
             summary.accounts += 1;
             summary.titles += synced.total;
             summary.added += synced.added;

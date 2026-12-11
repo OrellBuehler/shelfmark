@@ -270,6 +270,9 @@ impl Service {
             "audible_status" => out(audible::audible_status(s, user)),
             "audible_connect" => out(audible::audible_connect(s, user, a.get("path")?)),
             "audible_disconnect" => out(audible::audible_disconnect(s, user)),
+            "audible_remove_account" => {
+                out(audible::audible_remove_account(s, user, a.get("key")?))
+            }
             "audible_login_start" => out(audible::audible_login_start(s, user, a.get("locale")?)),
             "audible_login_cancel" => {
                 audible::audible_login_cancel(s, user, a.get("id")?);

@@ -28,7 +28,7 @@ impl fmt::Debug for Account {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Account")
             .field("key", &self.key)
-            .field("name", &self.name)
+            .field("name", &redacted(&self.name))
             .field("locale", &self.locale)
             .field("domain", &self.domain)
             .field("problem", &self.problem)
@@ -67,7 +67,14 @@ impl Account {
         Ok(parts.map(|(value, _)| value.as_str()))
     }
 
-    pub(crate) fn obsolete_registration(&self) -> bool {
+    pub fn label(&self) -> String {
+        match self.domain {
+            Some(domain) => format!("{} · audible.{domain}", self.name),
+            None => format!("{} · {}", self.name, self.locale),
+        }
+    }
+
+    pub fn obsolete_registration(&self) -> bool {
         self.device_type != ANDROID_DEVICE_TYPE
             || self.device_serial.len() != 20
             || !self.device_serial.bytes().all(|b| b.is_ascii_hexdigit())
@@ -116,6 +123,14 @@ fn secret(tokens: &Value, field: &str) -> std::result::Result<String, String> {
     }
 }
 
+fn redacted(name: &str) -> String {
+    if name.contains('@') {
+        mask(name)
+    } else {
+        name.to_string()
+    }
+}
+
 fn mask(id: &str) -> String {
     let short = |s: &str| {
         let head: String = s.chars().take(2).collect();
@@ -160,7 +175,7 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
             Account {
                 key: stable_key(id, &locale),
                 name: if nickname.is_empty() || nickname.contains('@') {
-                    mask(id)
+                    id.to_string()
                 } else {
                     nickname.to_string()
                 },
@@ -175,6 +190,23 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
             }
         })
         .collect())
+}
+
+pub fn remove_account(existing: &str, key: &str) -> Result<Option<String>> {
+    let mut root: Value = serde_json::from_str(existing.trim_start_matches('\u{feff}'))?;
+    let list = root["Accounts"]
+        .as_array_mut()
+        .ok_or_else(|| Error::Account("the file has no accounts".into()))?;
+    let found = list.iter().position(|a| {
+        let id = a["AccountId"].as_str().unwrap_or_default();
+        let locale = a["IdentityTokens"]["LocaleName"].as_str().unwrap_or_default();
+        stable_key(id, locale) == key
+    });
+    let Some(at) = found else {
+        return Ok(None);
+    };
+    list.remove(at);
+    Ok(Some(serde_json::to_string_pretty(&root)?))
 }
 
 pub fn read_libation(path: &Path) -> Result<String> {
@@ -213,7 +245,7 @@ mod tests {
         ]}"#;
         let a = parse_libation(json).unwrap();
         assert_eq!(a.len(), 4);
-        assert_eq!((a[0].name.as_str(), a[0].domain, a[0].problem.as_ref()), ("so…@example.com", Some("com"), None));
+        assert_eq!((a[0].name.as_str(), a[0].domain, a[0].problem.as_ref()), ("someone@example.com", Some("com"), None));
         assert_eq!(
             a[0].device().unwrap(),
             ["A10KISP2GWF0E4", "0123456789ABCDEF0123", "A1TESTCUSTOMER0001"]
@@ -261,6 +293,31 @@ mod tests {
             assert!(!shown.contains(secret), "{shown}");
         }
         assert!(shown.contains("Full"));
+    }
+
+    #[test]
+    fn an_account_without_a_nickname_shows_its_full_id_but_not_in_debug_output() {
+        let json = r#"{"Accounts":[{"AccountId":"someone@example.com","AccountName":"someone@example.com - de",
+          "IdentityTokens":{"LocaleName":"germany","AdpToken":{"Value":"t"},"PrivateKey":{"Value":"k"}}}]}"#;
+        let a = &parse_libation(json).unwrap()[0];
+        assert_eq!(a.name, "someone@example.com");
+        assert_eq!(a.label(), "someone@example.com · audible.de");
+        assert!(!format!("{a:?}").contains("someone@"));
+    }
+
+    #[test]
+    fn one_account_is_removed_by_its_key() {
+        let json = r#"{"Other":1,"Accounts":[
+          {"AccountId":"a","AccountName":"A","IdentityTokens":{"LocaleName":"us"}},
+          {"AccountId":"b","AccountName":"B","IdentityTokens":{"LocaleName":"germany"}}]}"#;
+        let accounts = parse_libation(json).unwrap();
+        let left = remove_account(json, &accounts[0].key).unwrap().unwrap();
+        let kept = parse_libation(&left).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].key, accounts[1].key);
+        assert!(left.contains("\"Other\""));
+        assert_eq!(remove_account(json, "missing").unwrap(), None);
+        assert!(remove_account("{}", "k").is_err());
     }
 
     #[test]

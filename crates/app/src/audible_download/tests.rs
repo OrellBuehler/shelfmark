@@ -1120,6 +1120,91 @@ fn titles_already_in_the_library_are_skipped() {
     assert!(fake.calls().is_empty());
 }
 
+fn registered(id: &str, current: bool) -> Value {
+    let (device, serial) = if current {
+        ("A10KISP2GWF0E4", "0123456789abcdef0123")
+    } else {
+        ("A2CZJZGLK2JJVM", "0123456789ABCDEF0123456789ABCDEF01234567")
+    };
+    json!({"AccountId": id, "AccountName": id, "IdentityTokens": {
+        "LocaleName": "germany", "AdpToken": {"Value": "t"}, "PrivateKey": {"Value": "k"},
+        "DeviceType": device, "DeviceSerialNumber": serial, "AmazonAccountId": id}})
+}
+
+fn used_for(old: Value, new: Value, pick: usize) -> (String, Vec<Account>) {
+    let accounts = parse_libation(&json!({"Accounts": [old, new]}).to_string()).unwrap();
+    let rig = Rig::new(AudioLayout::Libation);
+    for account in &accounts {
+        rig.add(&account.key, &[remote("B000000009", "Dune")]);
+    }
+    let id_of = |account: &Account| {
+        rig.store
+            .list(0)
+            .unwrap()
+            .iter()
+            .find(|r| {
+                rig.store
+                    .remote_row(0, r.id)
+                    .unwrap()
+                    .is_some_and(|(key, _)| key.contains(&account.key))
+            })
+            .unwrap()
+            .id
+    };
+    let ids = [id_of(&accounts[0]), id_of(&accounts[1])];
+    let used = RefCell::new(Vec::new());
+    let fake = Fake::new(synthetic().bytes);
+    let summary = run_batch(
+        &rig.store,
+        0,
+        &rig.root,
+        &[ids[pick]],
+        &accounts,
+        &|account| {
+            used.borrow_mut().push(account.key.clone());
+            &fake
+        },
+        &AtomicBool::new(false),
+        &|_| {},
+    );
+    assert_eq!(summary.done, 1, "{:?}", summary.failed);
+    let used = used.into_inner();
+    assert_eq!(used.len(), 1);
+    (used[0].clone(), accounts)
+}
+
+#[test]
+fn a_title_owned_by_several_accounts_downloads_with_the_current_registration() {
+    let (used, accounts) = used_for(registered("old", false), registered("new", true), 0);
+    assert_eq!(
+        used, accounts[1].key,
+        "the old tile downloads through the new account"
+    );
+
+    let (used, accounts) = used_for(registered("old", false), registered("new", true), 1);
+    assert_eq!(used, accounts[1].key);
+
+    let (used, accounts) = used_for(registered("first", true), registered("second", true), 1);
+    assert_eq!(
+        used, accounts[1].key,
+        "a current account keeps its own tile"
+    );
+
+    let (used, accounts) = used_for(registered("old", false), registered("older", false), 1);
+    assert_eq!(
+        used, accounts[1].key,
+        "without a current account the tile decides"
+    );
+
+    let mut broken = registered("broken", true);
+    broken["IdentityTokens"]["LocaleName"] = json!("mars");
+    let (used, accounts) = used_for(registered("old", false), broken, 0);
+    assert_eq!(
+        used, accounts[0].key,
+        "an account with a problem is not preferred"
+    );
+}
+
 #[test]
 fn throttling_stops_the_batch_and_lists_what_was_left() {
     let rig = Rig::new(AudioLayout::Libation);

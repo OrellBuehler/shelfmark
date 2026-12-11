@@ -321,3 +321,51 @@ fn forgetting_a_user_drops_their_open_logins() {
     assert_eq!(logins.len(), 1);
     assert!(logins.contains_key(&kept.id));
 }
+
+#[test]
+fn removing_an_account_leaves_libations_file_alone_and_drops_only_its_titles() {
+    let (dir, state) = state();
+    let libation = dir.path().join("Libation").join("AccountsSettings.json");
+    std::fs::create_dir_all(libation.parent().unwrap()).unwrap();
+    let entry = |id: &str, name: &str| {
+        json!({"AccountId": id, "AccountName": name,
+            "IdentityTokens": {"LocaleName": "germany", "AdpToken": {"Value": "t"}, "PrivateKey": {"Value": "k"}}})
+    };
+    let original = json!({"Accounts": [entry("a@example.com", "Ann"), entry("b@example.com", "Bob")]}).to_string();
+    std::fs::write(&libation, &original).unwrap();
+    let open = state.current().unwrap();
+    open.audio
+        .set_setting(&setting(SOURCE, 1), Some(libation.to_str().unwrap()))
+        .unwrap();
+    let before = audible_status(&state, 1).unwrap();
+    assert_eq!(names(&before), ["Ann", "Bob"]);
+    let (ann, bob) = (before.accounts[0].key.clone(), before.accounts[1].key.clone());
+    let book = |asin: &str| shelfmark_audio::RemoteBook {
+        asin: asin.into(),
+        title: asin.into(),
+        ..Default::default()
+    };
+    open.audio.sync_remote(1, &ann, &[book("B000000001")]).unwrap();
+    open.audio.sync_remote(1, &bob, &[book("B000000002")]).unwrap();
+    open.audio.sync_remote(2, &ann, &[book("B000000003")]).unwrap();
+
+    assert_eq!(
+        audible_remove_account(&state, 2, ann.clone()).unwrap_err(),
+        "Audible is not connected"
+    );
+    assert_eq!(
+        audible_remove_account(&state, 1, "nope".into()).unwrap_err(),
+        "This Audible account is not saved."
+    );
+    let status = audible_remove_account(&state, 1, ann.clone()).unwrap();
+
+    let own = state.audible_file(1);
+    assert_eq!(std::fs::read_to_string(&libation).unwrap(), original);
+    assert_eq!(names(&status), ["Bob"]);
+    assert_eq!(status.titles, 1);
+    assert!(status.imported);
+    assert_eq!(file_accounts(&own).len(), 1);
+    assert_eq!(open.audio.remote_count(2).unwrap(), 1, "another user keeps their titles");
+    assert_eq!(open.audio.remote_accounts(1, "B000000001").unwrap(), Vec::<String>::new());
+    assert_eq!(open.audio.remote_accounts(1, "B000000002").unwrap(), [bob]);
+}
