@@ -48,6 +48,7 @@ class AudibleState {
 
 	private running: { cancel: () => void } | null = null;
 	private token = 0;
+	private attempt = 0;
 
 	reset() {
 		this.token++;
@@ -59,6 +60,7 @@ class AudibleState {
 	}
 
 	private dropLogin() {
+		this.attempt++;
 		const id = this.login?.id;
 		this.login = null;
 		this.loginError = null;
@@ -69,12 +71,18 @@ class AudibleState {
 		if (this.login) return;
 		this.loginError = null;
 		this.login = { id: null, url: "", phase: "starting", blocked: false };
+		const attempt = this.attempt;
 		let start;
 		try {
 			start = await api.audibleLoginStart(locale);
 		} catch (e) {
+			if (this.attempt !== attempt) return;
 			this.login = null;
 			this.loginError = errorMessage(e);
+			return;
+		}
+		if (this.attempt !== attempt) {
+			api.audibleLoginCancel(start.id).catch(() => {});
 			return;
 		}
 		if (platform.caps.nativePickers) return this.signInInWindow(start.id, start.url, start.landing);
