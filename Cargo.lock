@@ -4100,7 +4100,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde_json",
  "shelfmark-app",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-aax"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "aes",
  "cbc",
@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-accounts"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "argon2",
  "regex",
@@ -4139,7 +4139,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-app"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "aes",
  "cbc",
@@ -4164,7 +4164,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-audible"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -4181,7 +4181,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-audio"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -4200,7 +4200,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-convert"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -4214,7 +4214,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-devices"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "fs4",
  "rusqlite",
@@ -4228,7 +4228,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-formats"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "encoding_rs",
  "futures-util",
@@ -4245,7 +4245,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-library"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "chrono",
  "deunicode",
@@ -4263,7 +4263,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-model"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-reading"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -4283,7 +4283,7 @@ dependencies = [
 
 [[package]]
 name = "shelfmark-server"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
