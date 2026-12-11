@@ -105,6 +105,22 @@ impl AppState {
         dir.join(NAME)
     }
 
+    pub fn forget_user(&self, user: i64) -> Result<(), String> {
+        if user == 0 {
+            return Err("The desktop user cannot be removed".into());
+        }
+        let dir = self
+            .config_path
+            .with_file_name("users")
+            .join(user.to_string());
+        match std::fs::remove_dir_all(&dir) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("{}: {err}", dir.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn current(&self) -> Result<Arc<OpenLibrary>, String> {
         self.open
             .read()

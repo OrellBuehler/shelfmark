@@ -320,6 +320,10 @@ impl Service {
         audible::reassign(&self.state, &open.audio, from, to)
     }
 
+    pub fn forget_user(&self, user: i64) -> R<()> {
+        self.state.forget_user(user)
+    }
+
     pub fn jobs(&self, caller: &Caller) -> Vec<JobSnapshot> {
         self.state.jobs.snapshots(caller)
     }

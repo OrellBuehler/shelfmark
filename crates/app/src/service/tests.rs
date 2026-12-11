@@ -1240,6 +1240,25 @@ fn every_user_connects_their_own_audible_account() {
 }
 
 #[test]
+fn forgetting_a_user_deletes_their_audible_file_only() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    connect(&ann, &service, "ann@example.com");
+    connect(&bob, &service, "bob@example.com");
+    connect(&Caller::local(), &service, "admin@example.com");
+    let config = dir.path().join("config");
+
+    service.forget_user(1).unwrap();
+    assert!(!config.join("users").join("1").exists());
+    assert!(config.join("users").join("2").is_dir());
+    assert!(config.join("audible-accounts.json").is_file());
+    service.forget_user(1).unwrap();
+    service.forget_user(99).unwrap();
+    assert!(service.forget_user(0).is_err());
+    assert!(config.join("audible-accounts.json").is_file());
+}
+
+#[test]
 fn disconnecting_audible_removes_only_that_users_synced_titles() {
     let (dir, service) = hosted();
     let (ann, bob) = (member(1), member(2));

@@ -15,7 +15,7 @@ mod state;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use caller::{Caller, Role};
-pub use policy::Hosted;
+pub use policy::{Hosted, NEEDS_ADMIN};
 pub use prefs::PrefsStore;
 pub use service::Service;
 

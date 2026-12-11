@@ -45,7 +45,7 @@ const MEMBER_OPS: &[&str] = &[
     "get_prefs",
     "set_prefs",
 ];
-const NEEDS_ADMIN: &str = "This needs an admin account";
+pub const NEEDS_ADMIN: &str = "This needs an admin account";
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);
 const NAME_LIMIT: usize = 200;
 
