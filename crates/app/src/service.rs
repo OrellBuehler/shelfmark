@@ -83,9 +83,9 @@ impl Service {
         })
     }
 
-    fn admit(&self, op: &str, a: &mut Args) -> R<Staged> {
+    fn admit(&self, caller: &Caller, op: &str, a: &mut Args) -> R<Staged> {
         match &self.state.hosted {
-            Some(policy) => policy.admit(op, &mut a.map),
+            Some(policy) => policy.admit(caller, op, &mut a.map),
             None => Ok(Staged::default()),
         }
     }
@@ -100,10 +100,17 @@ impl Service {
         let s = &*self.state;
         let result = match op {
             "set_cover_from_url" => {
+                self.admit(caller, op, &mut a)?;
                 out(library::set_cover_from_url(s, a.get("id")?, a.get("url")?).await)
             }
-            "identify" => out(library::identify(a.get("query")?).await),
-            "best_metadata" => out(library::best_metadata(s, a.get("id")?).await),
+            "identify" => {
+                self.admit(caller, op, &mut a)?;
+                out(library::identify(a.get("query")?).await)
+            }
+            "best_metadata" => {
+                self.admit(caller, op, &mut a)?;
+                out(library::best_metadata(s, a.get("id")?).await)
+            }
             _ => {
                 let service = self.clone();
                 let caller = *caller;
@@ -118,7 +125,7 @@ impl Service {
     }
 
     fn dispatch(&self, caller: &Caller, op: &str, mut a: Args) -> R<Box<RawValue>> {
-        let _staged = self.admit(op, &mut a)?;
+        let _staged = self.admit(caller, op, &mut a)?;
         let s = &*self.state;
         let user = caller.user;
         let result = match op {
@@ -258,7 +265,7 @@ impl Service {
         sink: impl Fn(JobEvent) + Send + Sync + 'static,
     ) -> Result<u64, String> {
         let mut a = Args::new(op, args)?;
-        let _staged = self.admit(op, &mut a)?;
+        let _staged = self.admit(caller, op, &mut a)?;
         let s = &self.state;
         let work = match op {
             "audio_scan" => audio::audio_scan(s, a.get("rootIds")?)?,

@@ -874,10 +874,10 @@ fn audible_connect_on_a_server_does_not_look_for_a_local_libation() {
     );
 }
 
-fn add_book(dir: &TempDir, service: &Service, name: &str) -> Value {
-    let file = dir.path().join(name);
+fn add_book(service: &Service, name: &str) -> Value {
+    let (token, file) = service.upload(name).unwrap();
     std::fs::write(&file, b"not a book").unwrap();
-    let outcomes = call(service, "add_books", json!({"paths": [file]})).unwrap();
+    let outcomes = call(service, "add_books", json!({"paths": [token]})).unwrap();
     outcomes[0]["bookId"].clone()
 }
 
@@ -894,9 +894,9 @@ fn list_row(caller: &Caller, service: &Service, id: &Value) -> Value {
 
 #[test]
 fn two_users_keep_their_own_reading_state_annotations_and_book_status() {
-    let (dir, service) = with_library();
-    let book = add_book(&dir, &service, "Dune.epub");
-    let other = add_book(&dir, &service, "Emma.epub");
+    let (_dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let other = add_book(&service, "Emma.epub");
     let (ann, bob) = (member(1), member(2));
     let local = Caller::local();
 
@@ -1016,4 +1016,132 @@ fn two_users_keep_their_own_reading_state_annotations_and_book_status() {
     assert_eq!(at(&bob), Ok(Value::Null));
     assert_eq!(notes(&bob), json!([]));
     assert_eq!(status(&bob), Ok(json!({"status": null, "rating": null})));
+}
+
+#[test]
+fn a_member_is_refused_admin_ops_and_allowed_reading_ones() {
+    let (_dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let ann = member(1);
+    let refusal = Err("This needs an admin account".to_string());
+    for (op, args) in [
+        (
+            "update_book",
+            json!({"id": book, "patch": {"title": "Hacked"}}),
+        ),
+        (
+            "bulk_update",
+            json!({"ids": [book], "patch": {"publisher": "x"}}),
+        ),
+        ("delete_books", json!({"ids": [book]})),
+        ("remove_cover", json!({"id": book})),
+        ("remove_format", json!({"id": book, "format": "EPUB"})),
+        ("embed_metadata", json!({"ids": [book]})),
+        ("set_saved_searches", json!({"searches": []})),
+        ("add_books", json!({"paths": []})),
+        ("audio_add_root", json!({"path": null, "inLibrary": true})),
+        ("audio_remove_root", json!({"id": 1})),
+        ("audio_link", json!({"audiobookId": 1, "bookId": book})),
+        ("audible_set_download_target", json!({"rootId": 1})),
+        ("browse_dirs", json!({})),
+        (
+            "set_cover_from_url",
+            json!({"id": book, "url": "http://example.com/cover.jpg"}),
+        ),
+        ("identify", json!({"query": {}})),
+        ("best_metadata", json!({"id": book})),
+    ] {
+        assert_eq!(call_as(&ann, &service, op, args), refusal, "{op}");
+    }
+    let never = |_| panic!("no events for a refused job");
+    for op in ["audio_scan", "audio_transfer"] {
+        assert_eq!(
+            service.start(&ann, op, json!({}), never),
+            Err("This needs an admin account".to_string()),
+            "{op}"
+        );
+    }
+    let unchanged = call(&service, "get_book", json!({"id": book})).unwrap();
+    assert_eq!(unchanged["title"], "Dune");
+    assert_eq!(
+        call_as(&ann, &service, "get_book", json!({"id": book})).unwrap()["title"],
+        "Dune"
+    );
+
+    for (op, args) in [
+        ("current_library", json!({})),
+        ("recent_libraries", json!({})),
+        ("list_books", json!({"query": {}})),
+        ("get_categories", json!({})),
+        ("completions", json!({"field": "authors"})),
+        ("saved_searches", json!({})),
+        ("reading_progress", json!({})),
+        ("reading_state", json!({"id": book})),
+        ("annotations", json!({"id": book})),
+        ("book_status", json!({"id": book})),
+        (
+            "set_book_status",
+            json!({"id": book, "status": "want", "rating": null}),
+        ),
+        ("audio_status", json!({})),
+        ("audible_status", json!({})),
+        ("audible_download_target", json!({})),
+        ("job_cancel", json!({"id": 1})),
+    ] {
+        let result = call_as(&ann, &service, op, args);
+        assert!(result.is_ok(), "{op}: {result:?}");
+    }
+    assert_eq!(
+        call_as(&ann, &service, "list_books", json!({"query": {}}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_ne!(
+        call_as(&ann, &service, "audiobook", json!({"id": 1})),
+        refusal
+    );
+    assert_ne!(
+        service.start(&ann, "audible_sync", json!({}), never),
+        Err("This needs an admin account".to_string())
+    );
+    assert_ne!(
+        service.start(&ann, "audible_download", json!({"ids": []}), never),
+        Err("This needs an admin account".to_string())
+    );
+
+    assert_eq!(
+        call(&service, "delete_books", json!({"ids": [book]})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call_as(&ann, &service, "list_books", json!({"query": {}})),
+        Ok(json!([]))
+    );
+}
+
+#[test]
+fn a_desktop_caller_is_never_checked_for_a_role() {
+    let (dir, service) = with_library();
+    let guest = member(5);
+    assert!(
+        call_as(
+            &guest,
+            &service,
+            "audio_add_root",
+            json!({"path": dir.path(), "inLibrary": false})
+        )
+        .is_ok()
+    );
+    assert!(
+        call_as(
+            &guest,
+            &service,
+            "set_saved_searches",
+            json!({"searches": []})
+        )
+        .is_ok()
+    );
 }
