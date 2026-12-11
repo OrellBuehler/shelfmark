@@ -2,7 +2,7 @@
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import LogOut from "@lucide/svelte/icons/log-out";
 	import { toast } from "svelte-sonner";
-	import { MIN_PASSWORD, accounts, type AccountSession } from "#lib/accounts";
+	import { MIN_PASSWORD, accounts, tooShort, type AccountSession } from "#lib/accounts";
 	import { Badge } from "#lib/components/ui/badge";
 	import { Button } from "#lib/components/ui/button";
 	import * as Dialog from "#lib/components/ui/dialog";
@@ -27,7 +27,7 @@
 	const ready = $derived(!!current && !!next && !!confirm);
 
 	$effect(() => {
-		if (open) void load();
+		if (open && !session.proxy) void load();
 		else {
 			current = next = confirm = passwordError = listError = "";
 			list = null;
@@ -46,7 +46,7 @@
 	async function changePassword(e: SubmitEvent) {
 		e.preventDefault();
 		if (saving || !ready) return;
-		if (next.length < MIN_PASSWORD) return void (passwordError = `The new password needs at least ${MIN_PASSWORD} characters`);
+		if (tooShort(next)) return void (passwordError = `The new password needs at least ${MIN_PASSWORD} characters`);
 		if (next !== confirm) return void (passwordError = "The new passwords do not match");
 		saving = true;
 		passwordError = "";
@@ -142,37 +142,39 @@
 				</section>
 			{/if}
 
-			<section class="space-y-3" aria-labelledby="account-sessions">
-				<h3 id="account-sessions" class="text-sm font-semibold">Sessions</h3>
-				{#if listError}
-					<p class="text-[13px] text-destructive" role="alert">{listError}</p>
-				{/if}
-				{#if sorted}
-					<ul class="space-y-2">
-						{#each sorted as s (s.id)}
-							<li class="flex items-center gap-3 rounded-lg border bg-card p-3">
-								<div class="min-w-0 flex-1">
-									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-										<span class="truncate text-sm font-medium" title={s.agent}>{device(s.agent)}</span>
-										{#if s.current}<Badge variant="secondary">This device</Badge>{/if}
+			{#if !session.proxy}
+				<section class="space-y-3" aria-labelledby="account-sessions">
+					<h3 id="account-sessions" class="text-sm font-semibold">Sessions</h3>
+					{#if listError}
+						<p class="text-[13px] text-destructive" role="alert">{listError}</p>
+					{/if}
+					{#if sorted}
+						<ul class="space-y-2">
+							{#each sorted as s (s.id)}
+								<li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+									<div class="min-w-0 flex-1">
+										<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+											<span class="truncate text-sm font-medium" title={s.agent}>{device(s.agent)}</span>
+											{#if s.current}<Badge variant="secondary">This device</Badge>{/if}
+										</div>
+										<p class="mt-0.5 text-xs text-muted-foreground">
+											Signed in {when(s.created)}{#if !s.current}{" · "}Last active {when(s.lastSeen)}{/if}
+										</p>
 									</div>
-									<p class="mt-0.5 text-xs text-muted-foreground">
-										Signed in {when(s.created)}{#if !s.current}{" · "}Last active {when(s.lastSeen)}{/if}
-									</p>
-								</div>
-								{#if !s.current}
-									<Button size="xs" variant="outline" disabled={revoking === s.id} onclick={() => revoke(s)}>
-										{#if revoking === s.id}<LoaderCircle class="animate-spin" />{/if}
-										Sign out
-									</Button>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{:else if !listError}
-					<div class="h-14 animate-pulse rounded-lg bg-muted"></div>
-				{/if}
-			</section>
+									{#if !s.current}
+										<Button size="xs" variant="outline" disabled={revoking === s.id} onclick={() => revoke(s)}>
+											{#if revoking === s.id}<LoaderCircle class="animate-spin" />{/if}
+											Sign out
+										</Button>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{:else if !listError}
+						<div class="h-14 animate-pulse rounded-lg bg-muted"></div>
+					{/if}
+				</section>
+			{/if}
 		</div>
 
 		{#if platform.caps.signIn}

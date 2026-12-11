@@ -3,6 +3,8 @@ import type { Role } from "./platform/session.svelte";
 
 export const MIN_PASSWORD = 12;
 
+export const tooShort = (password: string) => [...password].length < MIN_PASSWORD;
+
 export interface AccountSession {
 	id: string;
 	created: number;

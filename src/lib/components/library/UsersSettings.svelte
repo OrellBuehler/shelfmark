@@ -4,7 +4,7 @@
 	import UserPlus from "@lucide/svelte/icons/user-plus";
 	import Users from "@lucide/svelte/icons/users";
 	import { onMount } from "svelte";
-	import { MIN_PASSWORD, accounts, type AccountUser, type UserPatch } from "#lib/accounts";
+	import { MIN_PASSWORD, accounts, tooShort, type AccountUser, type UserPatch } from "#lib/accounts";
 	import { Badge } from "#lib/components/ui/badge";
 	import { Button } from "#lib/components/ui/button";
 	import { Input } from "#lib/components/ui/input";
@@ -57,7 +57,7 @@
 	async function add(e: SubmitEvent) {
 		e.preventDefault();
 		if (adding || !canAdd) return;
-		if (!proxy && password.length < MIN_PASSWORD) return void (addError = `The password needs at least ${MIN_PASSWORD} characters`);
+		if (!proxy && tooShort(password)) return void (addError = `The password needs at least ${MIN_PASSWORD} characters`);
 		adding = true;
 		addError = "";
 		try {
@@ -90,7 +90,7 @@
 	async function setPassword(e: SubmitEvent, u: AccountUser) {
 		e.preventDefault();
 		if (!resetPassword) return;
-		if (resetPassword.length < MIN_PASSWORD) return void (resetError = `The password needs at least ${MIN_PASSWORD} characters`);
+		if (tooShort(resetPassword)) return void (resetError = `The password needs at least ${MIN_PASSWORD} characters`);
 		resetError = "";
 		if (await update(u, { password: resetPassword })) resetting = null;
 	}

@@ -3,7 +3,7 @@
 	import { Button } from "#lib/components/ui/button";
 	import { Input } from "#lib/components/ui/input";
 	import { Label } from "#lib/components/ui/label";
-	import { MIN_PASSWORD } from "#lib/accounts";
+	import { MIN_PASSWORD, tooShort } from "#lib/accounts";
 	import { errorMessage } from "#lib/format";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
@@ -27,7 +27,7 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy || !ready) return;
-		if (password.length < MIN_PASSWORD) return void (error = `The password needs at least ${MIN_PASSWORD} characters`);
+		if (tooShort(password)) return void (error = `The password needs at least ${MIN_PASSWORD} characters`);
 		if (password !== confirm) return void (error = "The passwords do not match");
 		busy = true;
 		error = "";
