@@ -8,6 +8,7 @@ mod library;
 mod media;
 mod net;
 mod policy;
+mod prefs;
 mod service;
 mod state;
 
@@ -15,6 +16,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use caller::{Caller, Role};
 pub use policy::Hosted;
+pub use prefs::PrefsStore;
 pub use service::Service;
 
 type R<T> = Result<T, String>;

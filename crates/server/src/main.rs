@@ -356,7 +356,7 @@ async fn run() -> Result<(), String> {
     };
     let data = config.data.clone();
     let service = tokio::task::spawn_blocking(move || {
-        Service::hosted(&data.join("config"), &data.join("cache"), hosted)
+        Service::hosted(&data.join("config"), &data.join("cache"), hosted, None)
     })
     .await
     .map_err(|err| err.to_string())??;

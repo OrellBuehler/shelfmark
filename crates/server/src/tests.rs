@@ -48,6 +48,7 @@ fn fixture(gate: impl FnOnce(&Path) -> Gate, max_upload: u64) -> Fixture {
             media_roots: vec![dir.path().join("media")],
             uploads: dir.path().join("data").join("uploads"),
         },
+        None,
     )
     .unwrap();
     let app = router(Server::new(service, gate, &build, max_upload));

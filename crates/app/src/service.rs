@@ -11,7 +11,7 @@ use shelfmark_model::{AudiobookId, BookId};
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{Caller, R, audible, audio, devices, e, library, media};
+use crate::{Caller, PrefsStore, R, audible, audio, devices, e, library, media};
 
 #[derive(Clone)]
 pub struct Service {
@@ -69,6 +69,13 @@ fn unknown(op: &str) -> String {
     format!("Command {op} not found")
 }
 
+fn prefs(state: &AppState) -> R<&Arc<dyn PrefsStore>> {
+    state
+        .prefs
+        .as_ref()
+        .ok_or_else(|| "Preferences are only available on a Shelfmark server".to_string())
+}
+
 impl Service {
     pub fn new(config_dir: &Path, cache_dir: &Path) -> Self {
         Service {
@@ -76,10 +83,15 @@ impl Service {
         }
     }
 
-    pub fn hosted(config_dir: &Path, cache_dir: &Path, hosted: Hosted) -> R<Self> {
+    pub fn hosted(
+        config_dir: &Path,
+        cache_dir: &Path,
+        hosted: Hosted,
+        prefs: Option<Arc<dyn PrefsStore>>,
+    ) -> R<Self> {
         let policy = Policy::new(&hosted)?;
         Ok(Service {
-            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy)?),
+            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy, prefs)?),
         })
     }
 
@@ -247,6 +259,8 @@ impl Service {
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
             }
+            "get_prefs" => out(prefs(s)?.get(user)),
+            "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
             "browse_dirs" => match &s.hosted {
                 Some(policy) => out(policy.browse(a.get("path")?)),
                 None => return Err(unknown(op)),

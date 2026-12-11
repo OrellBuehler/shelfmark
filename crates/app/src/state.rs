@@ -7,6 +7,7 @@ use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
 
+use crate::PrefsStore;
 use crate::lock;
 use crate::policy::Policy;
 
@@ -40,10 +41,16 @@ pub struct AppState {
     pub downloading: Arc<AtomicBool>,
     pub pace: crate::audible_download::Pace,
     pub hosted: Option<Policy>,
+    pub prefs: Option<Arc<dyn PrefsStore>>,
 }
 
 impl AppState {
-    fn new(config_dir: &Path, cache_dir: &Path, hosted: Option<Policy>) -> Self {
+    fn new(
+        config_dir: &Path,
+        cache_dir: &Path,
+        hosted: Option<Policy>,
+        prefs: Option<Arc<dyn PrefsStore>>,
+    ) -> Self {
         let cache_dir = cache_dir.join("covers");
         let _ = std::fs::create_dir_all(config_dir);
         let config_path = config_dir.join("config.json");
@@ -60,11 +67,12 @@ impl AppState {
             downloading: Arc::new(AtomicBool::new(false)),
             pace: crate::audible_download::Pace::default(),
             hosted,
+            prefs,
         }
     }
 
     pub fn load(config_dir: &Path, cache_dir: &Path) -> Self {
-        let state = Self::new(config_dir, cache_dir, None);
+        let state = Self::new(config_dir, cache_dir, None, None);
         let last = lock(&state.config).recent.first().cloned();
         if let Some(last) = last {
             let _ = state.open(Path::new(&last.path), false);
@@ -72,9 +80,14 @@ impl AppState {
         state
     }
 
-    pub fn hosted(config_dir: &Path, cache_dir: &Path, policy: Policy) -> Result<Self, String> {
+    pub fn hosted(
+        config_dir: &Path,
+        cache_dir: &Path,
+        policy: Policy,
+        prefs: Option<Arc<dyn PrefsStore>>,
+    ) -> Result<Self, String> {
         let library = policy.library().to_path_buf();
-        let state = Self::new(config_dir, cache_dir, Some(policy));
+        let state = Self::new(config_dir, cache_dir, Some(policy), prefs);
         state.open(&library, !library.join("metadata.db").exists())?;
         Ok(state)
     }

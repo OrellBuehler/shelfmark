@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -9,7 +10,7 @@ use tempfile::TempDir;
 
 use super::{Args, Service, unknown};
 use crate::audible_download::NO_FOLDER;
-use crate::{Caller, Hosted, Role};
+use crate::{Caller, Hosted, PrefsStore, Role};
 
 const DESKTOP: &[&str] = &[
     "show_in_folder",
@@ -30,6 +31,10 @@ fn service() -> (TempDir, Service) {
 }
 
 fn hosted() -> (TempDir, Service) {
+    hosted_with(None)
+}
+
+fn hosted_with(prefs: Option<Arc<dyn PrefsStore>>) -> (TempDir, Service) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("media").join("audiobooks")).unwrap();
     let service = Service::hosted(
@@ -40,6 +45,7 @@ fn hosted() -> (TempDir, Service) {
             media_roots: vec![dir.path().join("media")],
             uploads: dir.path().join("uploads"),
         },
+        prefs,
     )
     .unwrap();
     (dir, service)
@@ -1335,4 +1341,93 @@ fn reassigning_a_user_moves_their_reading_and_audible_state() {
         call_as(&admin, &service, "reading_state", json!({"id": book})),
         Ok(Value::Null)
     );
+}
+
+#[derive(Default)]
+struct Memory(Mutex<HashMap<i64, serde_json::Map<String, Value>>>);
+
+impl PrefsStore for Memory {
+    fn get(&self, user: i64) -> Result<Value, String> {
+        let all = self.0.lock().unwrap();
+        Ok(Value::Object(all.get(&user).cloned().unwrap_or_default()))
+    }
+
+    fn set(&self, user: i64, key: &str, value: Value) -> Result<(), String> {
+        if key.is_empty() {
+            return Err("A preference needs a name".into());
+        }
+        self.0
+            .lock()
+            .unwrap()
+            .entry(user)
+            .or_default()
+            .insert(key.to_string(), value);
+        Ok(())
+    }
+}
+
+#[test]
+fn preferences_need_a_store_and_belong_to_the_calling_user() {
+    let unavailable = Err("Preferences are only available on a Shelfmark server".to_string());
+    let (_dir, desktop) = service();
+    assert_eq!(call(&desktop, "get_prefs", json!({})), unavailable);
+    assert_eq!(
+        call(
+            &desktop,
+            "set_prefs",
+            json!({"key": "theme", "value": "dark"})
+        ),
+        unavailable
+    );
+    let (_dir, bare) = hosted();
+    assert_eq!(
+        call_as(&member(1), &bare, "get_prefs", json!({})),
+        unavailable
+    );
+    assert_eq!(
+        call_as(
+            &member(1),
+            &bare,
+            "set_prefs",
+            json!({"key": "a", "value": 1})
+        ),
+        unavailable
+    );
+
+    let (_dir, service) = hosted_with(Some(Arc::new(Memory::default())));
+    let (ann, bob) = (member(1), member(2));
+    assert_eq!(
+        call_as(&ann, &service, "get_prefs", json!({})),
+        Ok(json!({}))
+    );
+    assert_eq!(
+        call_as(
+            &ann,
+            &service,
+            "set_prefs",
+            json!({"key": "theme", "value": {"mode": "dark"}})
+        ),
+        Ok(Value::Null)
+    );
+    call_as(
+        &bob,
+        &service,
+        "set_prefs",
+        json!({"key": "theme", "value": "light"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call_as(&ann, &service, "get_prefs", json!({})),
+        Ok(json!({"theme": {"mode": "dark"}}))
+    );
+    assert_eq!(
+        call_as(&bob, &service, "get_prefs", json!({})),
+        Ok(json!({"theme": "light"}))
+    );
+    assert_eq!(call(&service, "get_prefs", json!({})), Ok(json!({})));
+    assert_eq!(
+        call_as(&ann, &service, "set_prefs", json!({"key": "", "value": 1})),
+        Err("A preference needs a name".to_string())
+    );
+    assert!(call_as(&ann, &service, "set_prefs", json!({"value": 1})).is_err());
 }
