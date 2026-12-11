@@ -295,9 +295,13 @@ fn a_refusal_ends_the_login_but_an_unreachable_amazon_does_not() {
     assert_eq!(finish(&state, 0, &start.id, &redirect, &refusing.base).unwrap_err(), EXPIRED);
     assert!(!state.audible_file(0).exists());
 
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", closed.local_addr().unwrap());
-    drop(closed);
+    let hangup = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", hangup.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in hangup.incoming() {
+            drop(stream);
+        }
+    });
     let start = audible_login_start(&state, 0, "us".into()).unwrap();
     let redirect = landing_with(&start, "C");
     assert!(finish(&state, 0, &start.id, &redirect, &base).unwrap_err().contains("Could not reach Amazon"));
