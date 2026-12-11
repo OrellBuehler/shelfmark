@@ -22,6 +22,7 @@
 	let { onaudiobooks }: { onaudiobooks: () => void } = $props();
 
 	let confirming = $state(false);
+	let removing = $state<string | null>(null);
 
 	const status = $derived(audible.status);
 	const detected = $derived(platform.caps.nativePickers ? status.detected : null);
@@ -48,6 +49,11 @@
 	async function chooseFile() {
 		const file = await pickFile("Choose Libation's AccountsSettings.json", ["json"]);
 		if (file) await audible.connect(file);
+	}
+
+	async function remove(key: string, name: string) {
+		removing = null;
+		await audible.removeAccount(key, name);
 	}
 
 	async function disconnect() {
@@ -115,7 +121,25 @@
 						<div class="flex items-baseline gap-2">
 							<span class="min-w-0 truncate text-sm font-medium">{account.name}</span>
 							<span class="shrink-0 text-xs text-muted-foreground">{marketplace(account.locale)}</span>
+							<Button
+								class="ml-auto"
+								size="xs"
+								variant="ghost"
+								disabled={!!audible.job}
+								onclick={() => (removing = removing === account.key ? null : account.key)}
+							>
+								Remove
+							</Button>
 						</div>
+						{#if removing === account.key}
+							<div class="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 p-2 text-[13px]">
+								<span class="min-w-0 flex-1">
+									Remove {account.name}? Its not-downloaded titles are removed from Shelfmark. Your downloaded audiobooks and your files are not touched.
+								</span>
+								<Button size="xs" variant="ghost" onclick={() => (removing = null)}>Cancel</Button>
+								<Button size="xs" variant="destructive" onclick={() => remove(account.key, account.name)}>Remove</Button>
+							</div>
+						{/if}
 						{#if account.problem}
 							<p class="mt-0.5 flex items-start gap-1.5 text-xs text-muted-foreground">
 								<TriangleAlert class="mt-px size-3 shrink-0" />{account.problem}

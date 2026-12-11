@@ -23,6 +23,7 @@ export interface AudioBrief {
 	size: number;
 	asin: string | null;
 	state: AudioState;
+	accounts: string[];
 	count: number;
 	hasCover: boolean;
 }
@@ -357,6 +358,7 @@ export interface TransferResult {
 export interface AudibleAccount {
 	key: string;
 	name: string;
+	label: string;
 	locale: string;
 	problem: string | null;
 }
@@ -468,6 +470,7 @@ export interface AudiobookInfo {
 	hasCover: boolean;
 	added: string;
 	modified: string;
+	accounts: string[];
 	dir: string | null;
 	files: AudiobookFile[];
 	chapters: AudiobookChapter[];
@@ -614,6 +617,7 @@ export const api = {
 	audibleLoginCancel: (id: string) => invoke<null>("audible_login_cancel", { id }),
 	audibleSignInWindow: (url: string, landing: string) => invoke<string | null>("audible_sign_in_window", { url, landing }),
 	audibleDisconnect: () => invoke<AudibleStatus>("audible_disconnect"),
+	audibleRemoveAccount: (key: string) => invoke<AudibleStatus>("audible_remove_account", { key }),
 	audibleSync: (onProgress: (p: JobProgress) => void) => runJob<AudibleSyncResult>("audible_sync", {}, onProgress),
 	audibleDownload: (ids: AudiobookId[], onProgress: (p: JobProgress) => void) =>
 		runJob<AudibleDownloadResult>("audible_download", { ids }, onProgress),

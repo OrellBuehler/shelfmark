@@ -178,6 +178,16 @@ class AudibleState {
 		}
 	}
 
+	async removeAccount(key: string, name: string) {
+		try {
+			this.status = await api.audibleRemoveAccount(key);
+			await audio.refresh();
+			toast.success(`Removed ${name}`, { description: "Its not-downloaded titles were removed from Shelfmark. Your files were not touched." });
+		} catch (e) {
+			toast.error(`Could not remove the account: ${errorMessage(e)}`);
+		}
+	}
+
 	sync() {
 		if (this.job) return;
 		const token = ++this.token;
