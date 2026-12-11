@@ -240,9 +240,9 @@ impl Service {
                 a.get("destRootId")?,
                 a.get("destFolder")?,
             )),
-            "audible_status" => out(audible::audible_status(s)),
-            "audible_connect" => out(audible::audible_connect(s, a.get("path")?)),
-            "audible_disconnect" => out(audible::audible_disconnect(s)),
+            "audible_status" => out(audible::audible_status(s, user)),
+            "audible_connect" => out(audible::audible_connect(s, user, a.get("path")?)),
+            "audible_disconnect" => out(audible::audible_disconnect(s, user)),
             "audible_download_target" => out(audible::audible_download_target(s)),
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
@@ -277,8 +277,8 @@ impl Service {
                 a.get("mode")?,
                 a.get("verify")?,
             )?,
-            "audible_sync" => audible::audible_sync(s)?,
-            "audible_download" => audible::audible_download(s, a.get("ids")?)?,
+            "audible_sync" => audible::audible_sync(s, caller.user)?,
+            "audible_download" => audible::audible_download(s, caller.user, a.get("ids")?)?,
             _ => return Err(unknown(op)),
         };
         a.done();
@@ -298,6 +298,12 @@ impl Service {
             state.jobs.finish(job);
         });
         Ok(job)
+    }
+
+    pub fn reassign(&self, from: i64, to: i64) -> R<()> {
+        let open = self.state.current()?;
+        open.reading.reassign(from, to).map_err(e)?;
+        audible::reassign(&self.state, &open.audio, from, to)
     }
 
     pub fn jobs(&self, caller: &Caller) -> Vec<JobSnapshot> {

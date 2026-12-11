@@ -1145,3 +1145,194 @@ fn a_desktop_caller_is_never_checked_for_a_role() {
         .is_ok()
     );
 }
+
+fn libation(id: &str) -> String {
+    json!({"Accounts": [{
+        "AccountId": id,
+        "AccountName": format!("{id} - us"),
+        "IdentityTokens": {
+            "LocaleName": "us",
+            "AdpToken": {"Value": "{enc:x}"},
+            "PrivateKey": {"Value": "PEM"},
+            "DeviceType": "A10KISP2GWF0E4",
+            "DeviceSerialNumber": "0123456789ABCDEF0123",
+            "AmazonAccountId": "A1TESTCUSTOMER0001"
+        }
+    }]})
+    .to_string()
+}
+
+fn connect(caller: &Caller, service: &Service, id: &str) -> Value {
+    let (token, file) = service.upload("AccountsSettings.json").unwrap();
+    std::fs::write(&file, libation(id)).unwrap();
+    call_as(caller, service, "audible_connect", json!({"path": token})).unwrap()
+}
+
+fn audible_status(caller: &Caller, service: &Service) -> Value {
+    call_as(caller, service, "audible_status", json!({})).unwrap()
+}
+
+fn remote(asin: &str, title: &str) -> shelfmark_audio::RemoteBook {
+    shelfmark_audio::RemoteBook {
+        asin: asin.into(),
+        title: title.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn every_user_connects_their_own_audible_account() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let config = dir.path().join("config");
+
+    let status = connect(&ann, &service, "ann@example.com");
+    assert_eq!(status["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(status["imported"], true);
+    assert!(
+        config
+            .join("users")
+            .join("1")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    assert!(!config.join("audible-accounts.json").exists());
+
+    for other in [&bob, &Caller::local()] {
+        let status = audible_status(other, &service);
+        assert_eq!(status["accounts"], json!([]));
+        assert_eq!(status["source"], Value::Null);
+        assert_eq!(status["imported"], false);
+        assert_eq!(
+            call_as(other, &service, "audible_connect", json!({"path": null})),
+            Err("No Libation accounts file was found".to_string())
+        );
+    }
+    let never = |_| panic!("no events for a refused job");
+    assert_eq!(
+        service.start(&bob, "audible_sync", json!({}), never),
+        Err("Audible is not connected".to_string())
+    );
+
+    connect(&bob, &service, "bob@example.com");
+    assert!(
+        config
+            .join("users")
+            .join("2")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    let (a, b) = (
+        audible_status(&ann, &service),
+        audible_status(&bob, &service),
+    );
+    assert_ne!(a["accounts"][0]["key"], b["accounts"][0]["key"]);
+
+    let local = connect(&Caller::local(), &service, "admin@example.com");
+    assert_eq!(local["accounts"].as_array().unwrap().len(), 1);
+    assert!(config.join("audible-accounts.json").is_file());
+}
+
+#[test]
+fn disconnecting_audible_removes_only_that_users_synced_titles() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let key = |status: Value| status["accounts"][0]["key"].as_str().unwrap().to_string();
+    let ann_key = key(connect(&ann, &service, "ann@example.com"));
+    let bob_key = key(connect(&bob, &service, "bob@example.com"));
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(&ann_key, &[remote("B000000001", "Dune")])
+        .unwrap();
+    store
+        .sync_remote(&bob_key, &[remote("B000000002", "Emma")])
+        .unwrap();
+    assert_eq!(store.remote_count().unwrap(), 2);
+
+    let after = call_as(&bob, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(after["accounts"], json!([]));
+    assert_eq!(after["source"], Value::Null);
+    assert_eq!(store.remote_count().unwrap(), 1);
+    let kept = audible_status(&ann, &service);
+    assert_eq!(kept["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(kept["titles"], 1);
+
+    let local = Caller::local();
+    connect(&local, &service, "admin@example.com");
+    call_as(&local, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(store.remote_count().unwrap(), 0);
+}
+
+#[test]
+fn reassigning_a_user_moves_their_reading_and_audible_state() {
+    let (dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let local = Caller::local();
+    let (admin, other) = (member(5), member(6));
+    call_as(
+        &local,
+        &service,
+        "set_reading_state",
+        json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": 0.5, "updated": ""}}),
+    )
+    .unwrap();
+    call_as(
+        &local,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": "read", "rating": 9}),
+    )
+    .unwrap();
+    connect(&local, &service, "admin@example.com");
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .set_setting("audible_last_sync", Some("2026-01-01T00:00:00Z"))
+        .unwrap();
+
+    service.reassign(0, admin.user).unwrap();
+
+    let status = audible_status(&admin, &service);
+    assert_eq!(status["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(status["imported"], true);
+    assert_eq!(status["lastSync"], "2026-01-01T00:00:00Z");
+    let config = dir.path().join("config");
+    assert!(
+        config
+            .join("users")
+            .join("5")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    assert!(!config.join("audible-accounts.json").exists());
+    assert_eq!(audible_status(&local, &service)["accounts"], json!([]));
+    assert_eq!(audible_status(&local, &service)["lastSync"], Value::Null);
+
+    let state = call_as(&admin, &service, "reading_state", json!({"id": book})).unwrap();
+    assert_eq!(state["progress"], 0.5);
+    assert_eq!(
+        call_as(&admin, &service, "book_status", json!({"id": book})),
+        Ok(json!({"status": "read", "rating": 9}))
+    );
+    assert_eq!(
+        call_as(&local, &service, "reading_state", json!({"id": book})),
+        Ok(Value::Null)
+    );
+
+    let kept = audible_status(&admin, &service)["accounts"][0]["key"].clone();
+    let theirs = connect(&other, &service, "other@example.com")["accounts"][0]["key"].clone();
+    assert_ne!(kept, theirs);
+    service.reassign(admin.user, other.user).unwrap();
+    assert_eq!(
+        audible_status(&other, &service)["accounts"][0]["key"],
+        theirs
+    );
+    assert_eq!(audible_status(&admin, &service)["accounts"][0]["key"], kept);
+    assert_eq!(
+        call_as(&other, &service, "reading_state", json!({"id": book})).unwrap()["progress"],
+        0.5
+    );
+    assert_eq!(
+        call_as(&admin, &service, "reading_state", json!({"id": book})),
+        Ok(Value::Null)
+    );
+}

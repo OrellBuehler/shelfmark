@@ -59,6 +59,13 @@ struct SyncFailure {
     message: String,
 }
 
+fn setting(name: &str, user: i64) -> String {
+    match user {
+        0 => name.to_string(),
+        user => format!("{name}:{user}"),
+    }
+}
+
 fn libation(state: &AppState) -> Option<PathBuf> {
     match state.hosted {
         Some(_) => None,
@@ -99,15 +106,17 @@ fn import(from: &Path, to: &Path) -> R<()> {
     std::fs::rename(&tmp, to).map_err(e)
 }
 
-fn status(state: &AppState, store: &AudioStore) -> R<AudibleStatus> {
-    let own = state.audible_file();
-    let mut source = store.setting(SOURCE).map_err(e)?;
+fn status(state: &AppState, store: &AudioStore, user: i64) -> R<AudibleStatus> {
+    let own = state.audible_file(user);
+    let mut source = store.setting(&setting(SOURCE, user)).map_err(e)?;
     if let Some(path) = &source
         && Path::new(path) != own
         && import(Path::new(path), &own).is_ok()
     {
         let moved = own.to_string_lossy().into_owned();
-        store.set_setting(SOURCE, Some(&moved)).map_err(e)?;
+        store
+            .set_setting(&setting(SOURCE, user), Some(&moved))
+            .map_err(e)?;
         source = Some(moved);
     }
     let (accounts, error) = match &source {
@@ -125,19 +134,19 @@ fn status(state: &AppState, store: &AudioStore) -> R<AudibleStatus> {
             .map(|p| p.to_string_lossy().into_owned()),
         accounts,
         error,
-        last_sync: store.setting(LAST_SYNC).map_err(e)?,
+        last_sync: store.setting(&setting(LAST_SYNC, user)).map_err(e)?,
         titles: store.remote_count().map_err(e)?,
         not_downloaded: store.remote_missing_count().map_err(e)?,
     })
 }
 
-pub fn audible_status(state: &AppState) -> R<AudibleStatus> {
-    status(state, &state.current()?.audio)
+pub fn audible_status(state: &AppState, user: i64) -> R<AudibleStatus> {
+    status(state, &state.current()?.audio, user)
 }
 
-pub fn audible_connect(state: &AppState, path: Option<String>) -> R<AudibleStatus> {
+pub fn audible_connect(state: &AppState, user: i64, path: Option<String>) -> R<AudibleStatus> {
     let open = state.current()?;
-    let own = state.audible_file();
+    let own = state.audible_file(user);
     let path = path
         .map(PathBuf::from)
         .or_else(|| libation(state))
@@ -145,24 +154,39 @@ pub fn audible_connect(state: &AppState, path: Option<String>) -> R<AudibleStatu
         .ok_or("No Libation accounts file was found")?;
     import(&path, &own)?;
     open.audio
-        .set_setting(SOURCE, Some(&own.to_string_lossy()))
+        .set_setting(&setting(SOURCE, user), Some(&own.to_string_lossy()))
         .map_err(e)?;
-    status(state, &open.audio)
+    status(state, &open.audio, user)
 }
 
-pub fn audible_disconnect(state: &AppState) -> R<AudibleStatus> {
+pub fn audible_disconnect(state: &AppState, user: i64) -> R<AudibleStatus> {
     let open = state.current()?;
-    open.audio.set_setting(SOURCE, None).map_err(e)?;
-    open.audio.set_setting(LAST_SYNC, None).map_err(e)?;
-    open.audio.clear_remote().map_err(e)?;
-    status(state, &open.audio)
+    let source = open.audio.setting(&setting(SOURCE, user)).map_err(e)?;
+    open.audio
+        .set_setting(&setting(SOURCE, user), None)
+        .map_err(e)?;
+    open.audio
+        .set_setting(&setting(LAST_SYNC, user), None)
+        .map_err(e)?;
+    if user == 0 {
+        open.audio.clear_remote().map_err(e)?;
+    } else {
+        let owned: Vec<String> = source
+            .and_then(|path| load_libation(&PathBuf::from(path)).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|account| account.key)
+            .collect();
+        open.audio.clear_remote_accounts(&owned).map_err(e)?;
+    }
+    status(state, &open.audio, user)
 }
 
-pub fn audible_sync(state: &AppState) -> R<Job> {
+pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
     let open: Arc<OpenLibrary> = state.current()?;
     let source = open
         .audio
-        .setting(SOURCE)
+        .setting(&setting(SOURCE, user))
         .map_err(e)?
         .ok_or("Audible is not connected")?;
     let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
@@ -252,7 +276,9 @@ pub fn audible_sync(state: &AppState) -> R<Job> {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as i64),
             );
-            let _ = open.audio.set_setting(LAST_SYNC, Some(&now));
+            let _ = open
+                .audio
+                .set_setting(&setting(LAST_SYNC, user), Some(&now));
         }
         if cancelled {
             JobEvent::Cancelled
@@ -274,14 +300,14 @@ pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download
     download::set_target(&open.audio, root_id)
 }
 
-pub fn audible_download(state: &Arc<AppState>, ids: Vec<AudiobookId>) -> R<Job> {
+pub fn audible_download(state: &Arc<AppState>, user: i64, ids: Vec<AudiobookId>) -> R<Job> {
     let open: Arc<OpenLibrary> = state.current()?;
     let root = download::chosen_root(&open.audio)?.ok_or(NO_FOLDER)?;
     usable(state, &open.audio, &root)?;
     shelfmark_audio::scan::probe_root(&open.audio.root_dir(&root)).map_err(e)?;
     let source = open
         .audio
-        .setting(SOURCE)
+        .setting(&setting(SOURCE, user))
         .map_err(e)?
         .ok_or("Audible is not connected")?;
     let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
@@ -308,4 +334,33 @@ pub fn audible_download(state: &Arc<AppState>, ids: Vec<AudiobookId>) -> R<Job> 
         );
         download::outcome(summary)
     }))
+}
+
+pub fn reassign(state: &AppState, store: &AudioStore, from: i64, to: i64) -> R<()> {
+    if from == to || store.setting(&setting(SOURCE, to)).map_err(e)?.is_some() {
+        return Ok(());
+    }
+    let Some(source) = store.setting(&setting(SOURCE, from)).map_err(e)? else {
+        return Ok(());
+    };
+    let (old, new) = (state.audible_file(from), state.audible_file(to));
+    let source = if Path::new(&source) == old {
+        let _ = std::fs::remove_file(&new);
+        std::fs::rename(&old, &new).map_err(e)?;
+        new.to_string_lossy().into_owned()
+    } else {
+        source
+    };
+    store
+        .set_setting(&setting(SOURCE, to), Some(&source))
+        .map_err(e)?;
+    if let Some(synced) = store.setting(&setting(LAST_SYNC, from)).map_err(e)? {
+        store
+            .set_setting(&setting(LAST_SYNC, to), Some(&synced))
+            .map_err(e)?;
+    }
+    store.set_setting(&setting(SOURCE, from), None).map_err(e)?;
+    store
+        .set_setting(&setting(LAST_SYNC, from), None)
+        .map_err(e)
 }

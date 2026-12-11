@@ -921,6 +921,23 @@ impl AudioStore {
         Ok(n as u32)
     }
 
+    pub fn clear_remote_accounts(&self, accounts: &[String]) -> Result<u32> {
+        let mut removed = 0;
+        {
+            let mut conn = self.conn()?;
+            let tx = conn.transaction()?;
+            for account in accounts {
+                removed += tx.execute(
+                    "DELETE FROM audiobook WHERE root_id IS NULL AND key LIKE ?1 || '%'",
+                    [format!("audible:{account}:")],
+                )?;
+            }
+            tx.commit()?;
+        }
+        self.bump();
+        Ok(removed as u32)
+    }
+
     pub fn remote_row(&self, id: AudiobookId) -> Result<Option<(String, AudiobookRow)>> {
         Ok(self
             .conn()?

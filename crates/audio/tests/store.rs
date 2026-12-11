@@ -368,6 +368,38 @@ fn remote_titles_sync_and_hide_behind_downloaded_copies() {
 }
 
 #[test]
+fn clearing_remote_accounts_leaves_other_accounts_and_downloads_alone() {
+    use shelfmark_audio::RemoteBook;
+    let dir = Dir::new();
+    let store = AudioStore::open(dir.path()).unwrap();
+    let r = root(&store, "/books");
+    store
+        .upsert_books(r, 1, &[book("a", "Dune", Some("B000000001"))])
+        .unwrap();
+    let remote = |asin: &str| RemoteBook {
+        asin: asin.into(),
+        title: asin.into(),
+        ..Default::default()
+    };
+    store.sync_remote("one", &[remote("B000000002")]).unwrap();
+    store.sync_remote("two", &[remote("B000000003")]).unwrap();
+    store.sync_remote("three", &[remote("B000000004")]).unwrap();
+    assert_eq!(store.remote_count().unwrap(), 3);
+
+    assert_eq!(store.clear_remote_accounts(&[]).unwrap(), 0);
+    assert_eq!(store.clear_remote_accounts(&["none".into()]).unwrap(), 0);
+    assert_eq!(
+        store
+            .clear_remote_accounts(&["one".into(), "three".into()])
+            .unwrap(),
+        2
+    );
+    assert_eq!(store.remote_count().unwrap(), 1);
+    assert!(store.list().unwrap().iter().any(|b| b.title == "B000000003"));
+    assert_eq!(store.indexed_books(r).unwrap().len(), 1);
+}
+
+#[test]
 fn remote_rows_are_read_with_their_key_and_disk_rows_are_not() {
     use shelfmark_audio::RemoteBook;
     let dir = Dir::new();

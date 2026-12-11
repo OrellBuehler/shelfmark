@@ -79,8 +79,17 @@ impl AppState {
         Ok(state)
     }
 
-    pub fn audible_file(&self) -> PathBuf {
-        self.config_path.with_file_name("audible-accounts.json")
+    pub fn audible_file(&self, user: i64) -> PathBuf {
+        const NAME: &str = "audible-accounts.json";
+        if user == 0 {
+            return self.config_path.with_file_name(NAME);
+        }
+        let dir = self
+            .config_path
+            .with_file_name("users")
+            .join(user.to_string());
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join(NAME)
     }
 
     pub fn current(&self) -> Result<Arc<OpenLibrary>, String> {
