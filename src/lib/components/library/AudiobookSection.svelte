@@ -10,6 +10,7 @@
 	import { Button } from "#lib/components/ui/button";
 	import { formatDuration, formatSize, plural } from "#lib/format";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -101,25 +102,29 @@
 							<FolderOpen />
 						</Button>
 					{/if}
+					{#if session.isAdmin}
+						<Button
+							variant="outline"
+							size="icon-sm"
+							aria-label="Copy or move audiobook"
+							title="Copy or move…"
+							disabled={summary.audiobookId === null}
+							onclick={() => summary.audiobookId !== null && lib.openTransfer([summary.audiobookId])}
+						>
+							<ArrowRightLeft />
+						</Button>
+					{/if}
+				{/if}
+				{#if session.isAdmin}
 					<Button
 						variant="outline"
-						size="icon-sm"
-						aria-label="Copy or move audiobook"
-						title="Copy or move…"
+						size="sm"
 						disabled={summary.audiobookId === null}
-						onclick={() => summary.audiobookId !== null && lib.openTransfer([summary.audiobookId])}
+						onclick={() => summary.audiobookId !== null && lib.unlinkAudio(summary.audiobookId, summary.id)}
 					>
-						<ArrowRightLeft />
+						<Unlink />Unlink
 					</Button>
 				{/if}
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={summary.audiobookId === null}
-					onclick={() => summary.audiobookId !== null && lib.unlinkAudio(summary.audiobookId, summary.id)}
-				>
-					<Unlink />Unlink
-				</Button>
 			</div>
 		</div>
 	</section>

@@ -15,6 +15,7 @@
 	import { baseName, formatClock, formatDate, formatDateTime, formatDuration, formatSize, languageName } from "#lib/format";
 	import { openLink } from "#lib/links";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
@@ -93,7 +94,7 @@
 			<div class="truncate text-xs text-muted-foreground">{book.authors.join(", ") || "Unknown"}</div>
 			{#if score !== undefined}<div class="mt-0.5 text-[11px] text-muted-foreground tabular-nums">{percent(score)} match</div>{/if}
 		</div>
-		{#if score !== undefined && id !== null}
+		{#if score !== undefined && id !== null && session.isAdmin}
 			<Button size="xs" variant="outline" onclick={() => act(() => lib.linkAudio(id, book.id))}><Link />Link</Button>
 		{/if}
 	</div>
@@ -178,15 +179,17 @@
 					<FolderOpen />
 				</Button>
 			{/if}
-			<Button
-				variant="outline"
-				size="icon"
-				aria-label="Copy or move"
-				title="Copy or move…"
-				onclick={() => lib.openTransfer([entry.audiobookId!])}
-			>
-				<ArrowRightLeft />
-			</Button>
+			{#if session.isAdmin}
+				<Button
+					variant="outline"
+					size="icon"
+					aria-label="Copy or move"
+					title="Copy or move…"
+					onclick={() => lib.openTransfer([entry.audiobookId!])}
+				>
+					<ArrowRightLeft />
+				</Button>
+			{/if}
 		{/if}
 	</div>
 
@@ -282,13 +285,15 @@
 				<p class="text-[11px] text-muted-foreground">{link.manual ? "Linked manually" : "Matched automatically"}</p>
 				<div class="flex flex-wrap gap-1.5">
 					<Button size="sm" variant="outline" onclick={() => lib.readBook(link.book)}><BookOpen />Open ebook</Button>
-					<Button size="sm" variant="ghost" onclick={() => id !== null && act(() => lib.unlinkAudio(id, link.book.id))}>
-						<Unlink />Unlink
-					</Button>
-					{#if link.manual}
-						<Button size="sm" variant="ghost" onclick={() => id !== null && act(() => lib.resetAudioLink(id))}>
-							<RotateCcw />Match automatically
+					{#if session.isAdmin}
+						<Button size="sm" variant="ghost" onclick={() => id !== null && act(() => lib.unlinkAudio(id, link.book.id))}>
+							<Unlink />Unlink
 						</Button>
+						{#if link.manual}
+							<Button size="sm" variant="ghost" onclick={() => id !== null && act(() => lib.resetAudioLink(id))}>
+								<RotateCcw />Match automatically
+							</Button>
+						{/if}
 					{/if}
 				</div>
 			</div>
@@ -306,17 +311,19 @@
 				{:else}
 					<p class="text-[13px] text-muted-foreground">Not linked to an ebook.</p>
 				{/if}
-				<div class="flex flex-wrap gap-1.5">
-					<Button size="sm" variant="outline" onclick={() => (pickerOpen = true)}><Link />Link to ebook…</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						title="Forget manual links and rejected matches for this audiobook"
-						onclick={() => id !== null && act(() => lib.resetAudioLink(id))}
-					>
-						<RotateCcw />Reset matching
-					</Button>
-				</div>
+				{#if session.isAdmin}
+					<div class="flex flex-wrap gap-1.5">
+						<Button size="sm" variant="outline" onclick={() => (pickerOpen = true)}><Link />Link to ebook…</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							title="Forget manual links and rejected matches for this audiobook"
+							onclick={() => id !== null && act(() => lib.resetAudioLink(id))}
+						>
+							<RotateCcw />Reset matching
+						</Button>
+					</div>
+				{/if}
 			</div>
 		{/if}
 	</section>
@@ -394,6 +401,6 @@
 	{/if}
 </div>
 
-{#if id !== null}
+{#if id !== null && session.isAdmin}
 	<LinkEbookDialog bind:open={pickerOpen} audiobookId={id} query={pickerQuery} onlinked={() => version++} />
 {/if}

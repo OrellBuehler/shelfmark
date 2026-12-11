@@ -17,6 +17,7 @@
 	import Welcome from "#lib/components/library/Welcome.svelte";
 	import { isEditable, plural } from "#lib/format";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 
 	const vw = typeof window === "undefined" ? 1400 : Math.max(window.innerWidth, 900);
@@ -25,7 +26,7 @@
 	onMount(() => {
 		void lib.init();
 		return platform.onFileDrop((e) => {
-			if (e.type === "over") lib.dragging = true;
+			if (e.type === "over") lib.dragging = session.isAdmin;
 			else if (e.type === "drop") {
 				lib.dragging = false;
 				if (lib.info) void lib.addFiles(e.files);
@@ -165,13 +166,17 @@
 		</div>
 	{/if}
 
-	<EditMetadataDialog bind:open={lib.editOpen} bookId={lib.editId} onsaved={() => lib.reload()} />
-	<BulkEditDialog bind:open={lib.bulkOpen} bookIds={lib.bulkIds} onsaved={() => lib.reload()} />
+	{#if session.isAdmin}
+		<EditMetadataDialog bind:open={lib.editOpen} bookId={lib.editId} onsaved={() => lib.reload()} />
+		<BulkEditDialog bind:open={lib.bulkOpen} bookIds={lib.bulkIds} onsaved={() => lib.reload()} />
+	{/if}
 	{#if platform.caps.devices}
 		<DevicesSheet bind:open={lib.devicesOpen} selectedIds={lib.selectedIds} onchanged={() => lib.reload()} />
 	{/if}
 	<SettingsDialog bind:open={lib.settingsOpen} />
-	<TransferDialog bind:open={lib.transferOpen} ids={lib.transferIds} />
+	{#if session.isAdmin}
+		<TransferDialog bind:open={lib.transferOpen} ids={lib.transferIds} />
+	{/if}
 
 	<AlertDialog.Root bind:open={lib.metaOpen}>
 		<AlertDialog.Content>

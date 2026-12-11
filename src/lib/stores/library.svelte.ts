@@ -20,6 +20,7 @@ import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { openLink, saveFile } from "#lib/links";
 import { fileName, platform, type FileRef } from "#lib/platform";
+import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
@@ -692,7 +693,7 @@ class LibraryState {
 	}
 
 	openTransfer(ids: number[] = this.selectedAudiobookIds) {
-		if (!ids.length) return;
+		if (!ids.length || !session.isAdmin) return;
 		this.transferIds = ids;
 		this.transferOpen = true;
 	}
@@ -737,6 +738,7 @@ class LibraryState {
 	}
 
 	editSelected() {
+		if (!session.isAdmin) return;
 		const ids = this.selectedIds;
 		if (ids.length === 1) {
 			this.editId = ids[0];
@@ -757,7 +759,7 @@ class LibraryState {
 	}
 
 	askDelete() {
-		if (this.selectedIds.length) this.deleteOpen = true;
+		if (this.selectedIds.length && session.isAdmin) this.deleteOpen = true;
 	}
 
 	async deleteSelected() {
@@ -786,7 +788,7 @@ class LibraryState {
 	}
 
 	askDownloadMetadata() {
-		if (this.selectedIds.length && !this.metaRunning) this.metaOpen = true;
+		if (this.selectedIds.length && !this.metaRunning && session.isAdmin) this.metaOpen = true;
 	}
 
 	async downloadMetadataSelected() {
@@ -844,6 +846,7 @@ class LibraryState {
 	}
 
 	async addFiles(files: FileRef[]) {
+		if (!session.isAdmin) return;
 		const wanted = files.filter((f) => {
 			const name = fileName(f);
 			const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -884,6 +887,7 @@ class LibraryState {
 	}
 
 	async pickAndAdd() {
+		if (!session.isAdmin) return;
 		try {
 			const picked = await platform.pickFiles({
 				multiple: true,

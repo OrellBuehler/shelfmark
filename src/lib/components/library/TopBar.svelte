@@ -69,11 +69,13 @@
 				<Slider type="single" bind:value={lib.coverSize} min={110} max={280} step={2} aria-label="Cover size" />
 			</div>
 		{/if}
-		<Button size="sm" class="gap-1.5 px-2.5" onclick={() => lib.pickAndAdd()}>
-			<Plus />
-			<span class="hidden xl:inline">Add books</span>
-			<span class="sr-only xl:hidden">Add books</span>
-		</Button>
+		{#if session.isAdmin}
+			<Button size="sm" class="gap-1.5 px-2.5" onclick={() => lib.pickAndAdd()}>
+				<Plus />
+				<span class="hidden xl:inline">Add books</span>
+				<span class="sr-only xl:hidden">Add books</span>
+			</Button>
+		{/if}
 		{#if platform.caps.devices}
 			<IconButton label="Devices" icon={Tablet} onclick={() => (lib.devicesOpen = true)} />
 		{/if}

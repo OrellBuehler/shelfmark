@@ -13,6 +13,7 @@
 	import { identifierLinks, formatDate, formatDateTime, formatSize, languageName, plural } from "#lib/format";
 	import { openLink, saveFile } from "#lib/links";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { lib } from "#lib/stores/library.svelte";
 	import AudiobookDetails from "./AudiobookDetails.svelte";
@@ -96,13 +97,15 @@
 					</button>
 				{/if}
 				<div class="mt-2.5">
-					<Stars value={summary.rating} size={16} onchange={(r) => lib.setRating(summary.id, r)} class="-ml-0.5" />
+					<Stars value={summary.rating} size={16} onchange={session.isAdmin ? (r) => lib.setRating(summary.id, r) : undefined} class="-ml-0.5" />
 				</div>
 			</div>
 
 			<div class="flex gap-2">
 				<Button class="flex-1" onclick={() => lib.readBook(summary)}><BookOpen />Read</Button>
-				<Button variant="outline" onclick={() => lib.editSelected()}><Pencil />Edit</Button>
+				{#if session.isAdmin}
+					<Button variant="outline" onclick={() => lib.editSelected()}><Pencil />Edit</Button>
+				{/if}
 				{#if platform.caps.devices}
 					<Button variant="outline" size="icon" aria-label="Send to device" title="Send to device" onclick={() => lib.sendSelected()}>
 						<Send />
@@ -251,17 +254,21 @@
 				<p class="mt-0.5 text-[13px] text-muted-foreground tabular-nums">{formatSize(lib.selectedSize)} in total</p>
 			</div>
 			<div class="flex flex-col gap-2">
-				{#if lib.selectedAudiobookIds.length}
+				{#if session.isAdmin && lib.selectedAudiobookIds.length}
 					<Button variant="outline" onclick={() => lib.openTransfer()}>
 						<ArrowRightLeft />Copy or move {plural(lib.selectedAudiobookIds.length, "audiobook")}…
 					</Button>
 				{/if}
 				{#if lib.selectedIds.length}
-					<Button onclick={() => lib.editSelected()}><Pencil />Edit {plural(lib.selectedIds.length, "book")}</Button>
+					{#if session.isAdmin}
+						<Button onclick={() => lib.editSelected()}><Pencil />Edit {plural(lib.selectedIds.length, "book")}</Button>
+					{/if}
 					{#if platform.caps.devices}
 						<Button variant="outline" onclick={() => lib.sendSelected()}><Send />Send to device</Button>
 					{/if}
-					<Button variant="destructive" onclick={() => lib.askDelete()}><Trash />Delete</Button>
+					{#if session.isAdmin}
+						<Button variant="destructive" onclick={() => lib.askDelete()}><Trash />Delete</Button>
+					{/if}
 				{/if}
 			</div>
 		</div>
