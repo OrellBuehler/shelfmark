@@ -393,7 +393,7 @@ nav.toc { margin: 0; display: block; }
   -v /srv/books:/library -v shelfmark-data:/data -v /srv/audiobooks:/audiobooks \
   ghcr.io/orellbuehler/shelfmark:latest
 docker logs shelfmark</code></pre>
-<p>The image <code>ghcr.io/orellbuehler/shelfmark:latest</code> is published for <code>linux/amd64</code> and <code>linux/arm64</code> with every release, tagged <code>latest</code>, the version (<code>1.5.1</code>) and the minor version (<code>1.5</code>). To build it yourself instead, run <code>docker build -t shelfmark-server .</code> and use <code>shelfmark-server</code> as the image.</p>
+<p>The image <code>ghcr.io/orellbuehler/shelfmark:latest</code> is published for <code>linux/amd64</code> and <code>linux/arm64</code> with every release, tagged <code>latest</code>, its version (such as <code>1.5.1</code>) and its minor version (such as <code>1.5</code>). To build it yourself instead, run <code>docker build -t shelfmark-server .</code> and use <code>shelfmark-server</code> as the image.</p>
 
 <h3 id="compose"><a href="#compose">Docker Compose</a></h3>
 <p>The same setup as a Compose file, from <code>docker-compose.example.yml</code> in the repository:</p>

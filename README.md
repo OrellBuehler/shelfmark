@@ -91,7 +91,7 @@ docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
 docker logs shelfmark
 ```
 
-The image is published for `linux/amd64` and `linux/arm64` with every release, tagged `latest`, the version (`1.5.1`) and the minor version (`1.5`). To build it yourself instead, run `docker build -t shelfmark-server .` and use `shelfmark-server` as the image.
+The image is published for `linux/amd64` and `linux/arm64` with every release, tagged `latest`, its version (such as `1.5.1`) and its minor version (such as `1.5`). To build it yourself instead, run `docker build -t shelfmark-server .` and use `shelfmark-server` as the image.
 
 The log shows a one-time setup code. Open the server in a browser and enter the code with a name and password for the first admin (see Accounts below). To create that admin from a secret instead, set `SHELFMARK_PASSWORD_FILE` to a file holding its password (`-e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password -v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro"`); the admin is then called `admin` unless `SHELFMARK_ADMIN_USER` says otherwise.
 
