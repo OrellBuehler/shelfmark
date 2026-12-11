@@ -18,6 +18,7 @@ shelfmark-audible = { path = "crates/audible" }
 shelfmark-aax = { path = "crates/aax" }
 shelfmark-convert = { path = "crates/convert" }
 shelfmark-app = { path = "crates/app" }
+shelfmark-accounts = { path = "crates/accounts" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -32,3 +33,9 @@ strip = true
 [profile.server]
 inherits = "release"
 panic = "unwind"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
