@@ -35,6 +35,18 @@ export async function loadPref<T>(key: string): Promise<T | null> {
 	return value as T | null;
 }
 
+export function takeLegacyPref<T>(base: string): T | null {
+	if (platform.kind !== "web" || !session.user) return null;
+	try {
+		const raw = localStorage.getItem(base);
+		if (raw === null) return null;
+		localStorage.removeItem(base);
+		return JSON.parse(raw) as T;
+	} catch {
+		return null;
+	}
+}
+
 export function savePref(key: string, value: unknown) {
 	if (platform.kind !== "web" || dropped || !ready.has(key)) return;
 	const json = canonical(value);

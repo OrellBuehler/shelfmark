@@ -20,7 +20,7 @@ import {
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { openLink, saveFile } from "#lib/links";
-import { cacheKey, loadPref, savePref } from "#lib/prefs-sync";
+import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
 import { fileName, platform, type FileRef } from "#lib/platform";
 import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
@@ -264,25 +264,32 @@ class LibraryState {
 	private catsToken = 0;
 	private debounce: ReturnType<typeof setTimeout> | undefined;
 	private loadedPrefs = false;
+	private cachedPrefs = false;
+	private baseline: Record<string, string> = {};
 
 	loadPrefs() {
 		if (this.loadedPrefs) return;
 		this.loadedPrefs = true;
 		try {
 			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
+			this.cachedPrefs = raw !== null;
 			if (!raw && window.innerWidth < 1200) this.detailsOpen = false;
 			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
 		}
+		this.baseline = this.stamp();
 		void this.loadServerPrefs();
 	}
 
 	private async loadServerPrefs() {
 		const remote = await loadPref<Record<string, unknown>>("library");
-		if (remote && typeof remote === "object") {
+		const seed = remote && typeof remote === "object" ? remote : this.cachedPrefs ? null : takeLegacyPref<Record<string, unknown>>(PREFS_KEY);
+		if (seed && typeof seed === "object") {
+			const now = this.stamp();
+			const untouched = Object.fromEntries(Object.entries(seed).filter(([k]) => !(k in now) || now[k] === this.baseline[k]));
 			const before = `${this.sortBy}|${this.descending}|${this.scopePref}`;
-			this.applyPrefs(remote);
+			this.applyPrefs(untouched);
 			if (this.info && before !== `${this.sortBy}|${this.descending}|${this.scopePref}`) {
 				if (this.loaded) this.normalizeSort();
 				this.queryChanged();
@@ -305,8 +312,8 @@ class LibraryState {
 		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
 	}
 
-	savePrefs() {
-		const p = {
+	private snapshot() {
+		return {
 			view: this.view,
 			coverSize: this.coverSize,
 			sidebarOpen: this.sidebarOpen,
@@ -319,6 +326,14 @@ class LibraryState {
 			collapsed: this.collapsed,
 			columnWidths: this.columnWidths
 		};
+	}
+
+	private stamp() {
+		return Object.fromEntries(Object.entries(this.snapshot()).map(([k, v]) => [k, JSON.stringify(v)]));
+	}
+
+	savePrefs() {
+		const p = this.snapshot();
 		try {
 			localStorage.setItem(cacheKey(PREFS_KEY), JSON.stringify(p));
 		} catch {

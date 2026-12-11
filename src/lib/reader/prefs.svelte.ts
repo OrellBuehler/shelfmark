@@ -1,4 +1,4 @@
-import { cacheKey, loadPref, savePref } from "#lib/prefs-sync";
+import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
 
 export type ThemeChoice = "auto" | "light" | "sepia" | "dark";
 export type ThemeName = "light" | "sepia" | "dark";
@@ -43,14 +43,14 @@ export const limits = {
 
 const KEY = "shelfmark.reader.prefs";
 
-function load(): Prefs {
+function load(): Prefs | null {
 	try {
 		const raw = localStorage.getItem(cacheKey(KEY));
 		if (raw) return { ...defaultPrefs, ...JSON.parse(raw) };
 	} catch {
 		// storage unavailable
 	}
-	return { ...defaultPrefs };
+	return null;
 }
 
 function persist(value: Prefs) {
@@ -70,12 +70,14 @@ class PrefsStore {
 	init() {
 		if (this.#started) return;
 		this.#started = true;
-		this.value = load();
+		const cached = load();
+		this.value = cached ?? { ...defaultPrefs };
 		void loadPref<Partial<Prefs>>("reader").then((remote) => {
-			if (remote && typeof remote === "object" && !this.#touched) {
-				this.value = { ...defaultPrefs, ...remote };
-				persist(this.value);
-			} else persist(this.value);
+			if (!this.#touched) {
+				const seed = remote && typeof remote === "object" ? remote : cached ? null : takeLegacyPref<Partial<Prefs>>(KEY);
+				if (seed && typeof seed === "object") this.value = { ...defaultPrefs, ...seed };
+			}
+			persist(this.value);
 		});
 	}
 
