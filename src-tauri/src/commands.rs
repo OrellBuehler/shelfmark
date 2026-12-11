@@ -3,8 +3,11 @@ use serde_json::value::RawValue;
 use shelfmark_app::jobs::JobEvent;
 use shelfmark_app::{Caller, Service};
 use shelfmark_model::{AudiobookId, BookId};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 type R<T> = Result<T, String>;
@@ -92,4 +95,82 @@ pub fn is_portable() -> bool {
 #[tauri::command]
 pub fn restart(app: AppHandle) {
     app.restart()
+}
+
+const SIGN_IN_LABEL: &str = "audible-login";
+const SIGN_IN_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+
+fn amazon_url(raw: &str) -> R<Url> {
+    let url = Url::parse(raw).map_err(|_| "That is not a valid sign-in address".to_string())?;
+    let host = url.host_str().unwrap_or_default();
+    if url.scheme() != "https" || !host.starts_with("www.amazon.") || url.port().is_some() {
+        return Err("The sign-in address is not an Amazon address".into());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn audible_sign_in_window(
+    app: AppHandle,
+    url: String,
+    landing: String,
+) -> R<Option<String>> {
+    let start = amazon_url(&url)?;
+    let landing = amazon_url(&landing)?;
+    if start.host_str() != landing.host_str() {
+        return Err("The sign-in address does not match the return address".into());
+    }
+    if let Some(open) = app.get_webview_window(SIGN_IN_LABEL) {
+        let _ = open.set_focus();
+        return Err("A sign-in window is already open".into());
+    }
+
+    let (tx, rx) = channel::<Option<String>>();
+    let tx: Arc<Mutex<Option<Sender<Option<String>>>>> = Arc::new(Mutex::new(Some(tx)));
+    let finish = {
+        let tx = tx.clone();
+        move |result: Option<String>| {
+            if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
+                let _ = tx.send(result);
+            }
+        }
+    };
+
+    let hit = {
+        let finish = finish.clone();
+        move |next: &Url| {
+            let reached = next.scheme() == landing.scheme()
+                && next.host_str() == landing.host_str()
+                && next.path() == landing.path();
+            if reached {
+                finish(Some(next.to_string()));
+            }
+            !reached
+        }
+    };
+
+    let mut builder = WebviewWindowBuilder::new(&app, SIGN_IN_LABEL, WebviewUrl::External(start))
+        .title("Sign in to Audible")
+        .inner_size(480.0, 760.0)
+        .min_inner_size(380.0, 560.0)
+        .center()
+        .incognito(true)
+        .user_agent(SIGN_IN_USER_AGENT)
+        .on_navigation(hit)
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some(main) = app.get_webview_window("main") {
+        builder = builder.parent(&main).map_err(e)?;
+    }
+    let window = builder.build().map_err(e)?;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            finish(None);
+        }
+    });
+
+    let result = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(e)?;
+    let _ = window.destroy();
+    Ok(result)
 }
