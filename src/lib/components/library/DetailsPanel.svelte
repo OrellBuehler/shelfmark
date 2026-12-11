@@ -15,12 +15,13 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
-	import { STATUS_OPTIONS, lib } from "#lib/stores/library.svelte";
-	import { cn } from "#lib/utils";
+	import { lib } from "#lib/stores/library.svelte";
 	import AudiobookDetails from "./AudiobookDetails.svelte";
 	import AudiobookSection from "./AudiobookSection.svelte";
 	import Cover from "./Cover.svelte";
+	import MyRating from "./MyRating.svelte";
 	import Stars from "./Stars.svelte";
+	import StatusToggle from "./StatusToggle.svelte";
 
 	const summary = $derived(lib.selectedBooks.length === 1 ? lib.selectedBooks[0] : null);
 	const key = $derived(summary ? `${summary.id}:${summary.lastModified}` : null);
@@ -100,14 +101,7 @@
 				<div class="mt-2.5 grid grid-cols-[4.5rem_1fr] items-center gap-y-0.5 text-[13px]">
 					<span class="text-muted-foreground">Rating</span>
 					<Stars value={summary.rating} size={16} onchange={session.isAdmin ? (r) => lib.setRating(summary.id, r) : undefined} class="-ml-0.5" />
-					<span class="text-muted-foreground">My rating</span>
-					<Stars
-						value={summary.myRating ?? null}
-						size={16}
-						label="My rating"
-						onchange={(r) => lib.setBookStatus(summary.id, { myRating: r || null })}
-						class="-ml-0.5"
-					/>
+					<MyRating book={summary} />
 				</div>
 			</div>
 
@@ -123,20 +117,7 @@
 				{/if}
 			</div>
 
-			<div class="flex rounded-md bg-muted/70 p-0.5" role="group" aria-label="Reading status">
-				{#each STATUS_OPTIONS as o (o.value)}
-					{@const on = summary.status === o.value}
-					<Button
-						variant={on ? "secondary" : "ghost"}
-						size="xs"
-						class={cn("flex-1", on && "bg-background shadow-xs hover:bg-background")}
-						aria-pressed={on}
-						onclick={() => lib.setBookStatus(summary.id, { status: on ? null : o.value })}
-					>
-						{o.label}
-					</Button>
-				{/each}
-			</div>
+			<StatusToggle book={summary} />
 
 			{#if summary.tags.length}
 				<div class="flex flex-wrap gap-1.5">

@@ -23,6 +23,8 @@
 	import Cover from "./Cover.svelte";
 	import DownloadStatus from "./DownloadStatus.svelte";
 	import LinkEbookDialog from "./LinkEbookDialog.svelte";
+	import MyRating from "./MyRating.svelte";
+	import StatusToggle from "./StatusToggle.svelte";
 
 	const LONG = 8;
 
@@ -142,6 +144,9 @@
 				{entry.series} <span class="tabular-nums">#{entry.seriesIndex}</span>
 			</button>
 		{/if}
+		<div class="mt-2.5 grid grid-cols-[4.5rem_1fr] items-center gap-y-0.5 text-[13px]">
+			<MyRating book={entry} />
+		</div>
 	</div>
 
 	<div class="flex gap-2">
@@ -192,6 +197,8 @@
 			{/if}
 		{/if}
 	</div>
+
+	<StatusToggle book={entry} />
 
 	{#if audioState === "missing"}
 		<p class="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
