@@ -1,7 +1,6 @@
 services:
   shelfmark:
-    build: .
-    image: shelfmark-server
+    image: ghcr.io/orellbuehler/shelfmark:latest
     ports:
       - "127.0.0.1:8080:8080"
     # Optional: create the first admin from a password file. The admin is
