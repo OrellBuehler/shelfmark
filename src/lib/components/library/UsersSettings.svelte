@@ -4,6 +4,7 @@
 	import UserPlus from "@lucide/svelte/icons/user-plus";
 	import Users from "@lucide/svelte/icons/users";
 	import { onMount } from "svelte";
+	import { toast } from "svelte-sonner";
 	import { MIN_PASSWORD, accounts, tooShort, type AccountUser, type UserPatch } from "#lib/accounts";
 	import { Badge } from "#lib/components/ui/badge";
 	import { Button } from "#lib/components/ui/button";
@@ -92,7 +93,10 @@
 		if (!resetPassword) return;
 		if (tooShort(resetPassword)) return void (resetError = `The password needs at least ${MIN_PASSWORD} characters`);
 		resetError = "";
-		if (await update(u, { password: resetPassword })) resetting = null;
+		if (await update(u, { password: resetPassword })) {
+			resetting = null;
+			toast.success(`Password changed for ${u.name}`);
+		}
 	}
 
 	async function remove(u: AccountUser) {
