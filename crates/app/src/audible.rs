@@ -3,11 +3,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
 use shelfmark_audible::{
-    Account, default_libation_path, fetch_cover, fetch_library, load_libation, parse_libation,
-    read_libation,
+    Account, MAX_ACCOUNTS_FILE, Pending, default_libation_path, fetch_cover, fetch_library,
+    load_libation, merge_accounts, parse_libation, read_libation, register, register_at,
 };
 use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
@@ -20,8 +22,34 @@ use crate::{R, e, lock};
 
 const SOURCE: &str = "audible_source";
 const LAST_SYNC: &str = "audible_last_sync";
+const LOGIN_LIFETIME: Duration = Duration::from_secs(15 * 60);
+const MAX_LOGINS: usize = 3;
+const LOGIN_EXPIRED: &str = "The sign-in expired. Start again.";
 
-#[derive(Serialize, Clone)]
+pub(crate) struct PendingLogin {
+    user: i64,
+    started: Instant,
+    pending: Pending,
+}
+
+impl PendingLogin {
+    pub(crate) fn owned_by(&self, user: i64) -> bool {
+        self.user == user
+    }
+
+    fn expired(&self) -> bool {
+        self.started.elapsed() >= LOGIN_LIFETIME
+    }
+}
+
+#[derive(Serialize)]
+pub struct LoginStart {
+    id: String,
+    url: String,
+    landing: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AudibleAccount {
     key: String,
@@ -30,7 +58,7 @@ pub struct AudibleAccount {
     problem: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct AudibleStatus {
     source: Option<String>,
@@ -91,6 +119,10 @@ fn import(from: &Path, to: &Path) -> R<()> {
     if parse_libation(&text).map_err(e)?.is_empty() {
         return Err("Libation has no accounts".into());
     }
+    write_private(to, text.as_bytes())
+}
+
+fn write_private(to: &Path, bytes: &[u8]) -> R<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(e)?;
     }
@@ -103,7 +135,7 @@ fn import(from: &Path, to: &Path) -> R<()> {
         options.mode(0o600);
     }
     let mut file = options.open(&tmp).map_err(e)?;
-    file.write_all(text.as_bytes()).map_err(e)?;
+    file.write_all(bytes).map_err(e)?;
     file.sync_all().map_err(e)?;
     drop(file);
     std::fs::rename(&tmp, to).map_err(e)
@@ -181,6 +213,117 @@ pub fn audible_connect(state: &AppState, user: i64, path: Option<String>) -> R<A
         .set_setting(&setting(SOURCE, user), Some(&own.to_string_lossy()))
         .map_err(e)?;
     status(state, &open.audio, user)
+}
+
+pub fn audible_login_start(state: &AppState, user: i64, locale: String) -> R<LoginStart> {
+    let pending = Pending::new(&locale).map_err(e)?;
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "Could not create a secure random number")?;
+    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let started = LoginStart {
+        id: id.clone(),
+        url: pending.url(),
+        landing: pending.landing(),
+    };
+    let mut logins = lock(&state.logins);
+    logins.retain(|_, login| !login.expired());
+    while logins.values().filter(|l| l.user == user).count() >= MAX_LOGINS {
+        let oldest = logins
+            .iter()
+            .filter(|(_, l)| l.user == user)
+            .min_by_key(|(_, l)| l.started)
+            .map(|(id, _)| id.clone());
+        match oldest {
+            Some(oldest) => logins.remove(&oldest),
+            None => break,
+        };
+    }
+    logins.insert(
+        id,
+        PendingLogin {
+            user,
+            started: Instant::now(),
+            pending,
+        },
+    );
+    Ok(started)
+}
+
+pub async fn audible_login_finish(
+    state: &AppState,
+    user: i64,
+    id: String,
+    redirect: String,
+) -> R<AudibleStatus> {
+    finish_login(state, user, &id, &redirect, None).await
+}
+
+async fn finish_login(
+    state: &AppState,
+    user: i64,
+    id: &str,
+    redirect: &str,
+    base: Option<&str>,
+) -> R<AudibleStatus> {
+    let open = state.current()?;
+    let pending = {
+        let mut logins = lock(&state.logins);
+        logins.retain(|_, login| !login.expired());
+        logins
+            .get(id)
+            .filter(|login| login.user == user)
+            .map(|login| login.pending.clone())
+            .ok_or(LOGIN_EXPIRED)?
+    };
+    let code = pending.authorization_code(redirect).map_err(e)?;
+    let registered = match base {
+        Some(base) => register_at(base, &pending, &code).await,
+        None => register(&pending, &code).await,
+    };
+    if !matches!(registered, Err(shelfmark_audible::Error::Unavailable(_))) {
+        lock(&state.logins).remove(id);
+    }
+    let registered = registered.map_err(e)?;
+    store_login(state, &open.audio, user, &registered.entry)?;
+    status(state, &open.audio, user)
+}
+
+fn store_login(
+    state: &AppState,
+    store: &AudioStore,
+    user: i64,
+    entry: &serde_json::Value,
+) -> R<()> {
+    let own = state.audible_file(user);
+    let source = store.setting(&setting(SOURCE, user)).map_err(e)?;
+    let live = source
+        .as_deref()
+        .map(Path::new)
+        .filter(|path| *path != own)
+        .and_then(|path| read_libation(path).ok());
+    let existing = match live {
+        Some(text) => text,
+        None if own.is_file() => read_libation(&own).map_err(e)?,
+        None => String::new(),
+    };
+    let merged = merge_accounts(&existing, entry).map_err(e)?;
+    if merged.len() as u64 > MAX_ACCOUNTS_FILE {
+        return Err("There are too many Audible accounts saved to add another".into());
+    }
+    write_private(&own, merged.as_bytes())?;
+    lock(&state.seen).remove(&own);
+    store
+        .set_setting(&setting(SOURCE, user), Some(&own.to_string_lossy()))
+        .map_err(e)
+}
+
+pub fn audible_login_cancel(state: &AppState, user: i64, id: String) {
+    let mut logins = lock(&state.logins);
+    if logins.get(&id).is_some_and(|login| login.user == user) {
+        logins.remove(&id);
+    }
 }
 
 pub fn audible_disconnect(state: &AppState, user: i64) -> R<AudibleStatus> {
@@ -395,3 +538,6 @@ pub fn reassign(state: &AppState, store: &AudioStore, from: i64, to: i64) -> R<(
     changes.push((synced_from.as_str(), None));
     store.set_settings(&changes).map_err(e)
 }
+
+#[cfg(test)]
+mod tests;

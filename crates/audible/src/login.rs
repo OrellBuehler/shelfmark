@@ -147,6 +147,8 @@ impl Pending {
         }
         let url = if text.contains("://") {
             reqwest::Url::parse(text)
+        } else if !text.contains('/') {
+            return Err(Error::Account(NO_CODE.into()));
         } else {
             reqwest::Url::parse(&format!("https://{text}"))
         }
@@ -522,6 +524,8 @@ mod tests {
         assert!(no_code(""));
         assert!(no_code("   "));
         assert!(no_code("not a web address at all"));
+        assert!(no_code("nonsense"));
+        assert!(no_code("ABC123"));
         let wrong = |text: &str| matches!(p.authorization_code(text), Err(Error::Account(m)) if m.contains("not the page Amazon shows"));
         let code = "openid.oa2.authorization_code=ABC";
         assert!(wrong(&format!("https://www.amazon.com/ap/maplanding?{code}")));

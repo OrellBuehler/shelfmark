@@ -133,6 +133,10 @@ impl Service {
                 self.admit(caller, op, &mut a)?;
                 out(library::best_metadata(s, a.get("id")?).await)
             }
+            "audible_login_finish" => {
+                self.admit(caller, op, &mut a)?;
+                out(audible::audible_login_finish(s, caller.user, a.get("id")?, a.get("redirect")?).await)
+            }
             _ => {
                 let service = self.clone();
                 let caller = *caller;
@@ -266,6 +270,11 @@ impl Service {
             "audible_status" => out(audible::audible_status(s, user)),
             "audible_connect" => out(audible::audible_connect(s, user, a.get("path")?)),
             "audible_disconnect" => out(audible::audible_disconnect(s, user)),
+            "audible_login_start" => out(audible::audible_login_start(s, user, a.get("locale")?)),
+            "audible_login_cancel" => {
+                audible::audible_login_cancel(s, user, a.get("id")?);
+                out(Ok(()))
+            }
             "audible_download_target" => out(audible::audible_download_target(s)),
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))

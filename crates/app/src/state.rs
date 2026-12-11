@@ -9,7 +9,7 @@ use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
 
-use crate::audible::{self, AudibleAccount};
+use crate::audible::{self, AudibleAccount, PendingLogin};
 use crate::policy::Policy;
 use crate::{PrefsStore, R, e, lock};
 
@@ -47,6 +47,7 @@ pub struct AppState {
     pub hosted: Option<Policy>,
     pub prefs: Option<Arc<dyn PrefsStore>>,
     pub(crate) seen: Mutex<Seen>,
+    pub(crate) logins: Mutex<HashMap<String, PendingLogin>>,
 }
 
 impl OpenLibrary {
@@ -81,6 +82,7 @@ impl AppState {
             hosted,
             prefs,
             seen: Mutex::new(HashMap::new()),
+            logins: Mutex::new(HashMap::new()),
         }
     }
 
@@ -131,6 +133,7 @@ impl AppState {
             Err(_) => Ok(()),
         };
         lock(&self.seen).remove(&self.audible_file(user));
+        lock(&self.logins).retain(|_, login| !login.owned_by(user));
         let dir = self.user_dir(user);
         let removed = match std::fs::remove_dir_all(&dir) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
