@@ -161,17 +161,17 @@
 		<div class={cn("grid gap-3", proxy ? "sm:grid-cols-[1fr_auto]" : "sm:grid-cols-[1fr_1fr_auto]")}>
 			<div class="grid gap-2">
 				<Label for="user-name">Name</Label>
-				<Input id="user-name" autocomplete="off" bind:value={name} />
+				<Input id="user-name" autocomplete="off" bind:value={name} oninput={() => (addError = "")} />
 			</div>
 			{#if !proxy}
 				<div class="grid gap-2">
 					<Label for="user-password">Password</Label>
-					<Input id="user-password" type="password" autocomplete="new-password" bind:value={password} aria-describedby="user-password-hint" />
+					<Input id="user-password" type="password" autocomplete="new-password" bind:value={password} oninput={() => (addError = "")} aria-describedby="user-password-hint" />
 				</div>
 			{/if}
 			<div class="grid content-start gap-2">
 				<Label>Role</Label>
-				{@render roleSelect(role, (r) => (role = r), "Role for the new user")}
+				{@render roleSelect(role, (r) => ((role = r), (addError = "")), "Role for the new user")}
 			</div>
 		</div>
 		{#if !proxy}
