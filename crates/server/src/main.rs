@@ -14,25 +14,27 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::ConnectInfo;
-use axum::http::Request;
+use axum::http::{HeaderName, Request};
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
+use shelfmark_accounts::{Accounts, MIN_PASSWORD, clean, now};
 use shelfmark_app::jobs::JobEvent;
-use shelfmark_app::{Caller, Hosted, Service};
+use shelfmark_app::{Caller, Hosted, PrefsStore, Service};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::time::Sleep;
 use tower::ServiceExt;
 
-use crate::auth::{Gate, MIN_PASSWORD, MIN_PROXY_SECRET, ProxySecret, Sessions};
+use crate::auth::{ADMIN_USER, Gate, MIN_PROXY_SECRET, USER_HEADER, blocking, setup_code};
 use crate::routes::Server;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8080";
 const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
+const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -47,7 +49,10 @@ struct Config {
     bind: String,
     static_dir: PathBuf,
     password: Option<String>,
+    admin: String,
+    proxy: bool,
     proxy_secret: Option<String>,
+    proxy_header: String,
     secure_cookie: bool,
     max_upload: u64,
 }
@@ -79,43 +84,54 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         (None, None) => None,
     };
     let proxy_secret = var("SHELFMARK_PROXY_SECRET");
-    let password = match var("SHELFMARK_AUTH").as_deref() {
-        Some("proxy") => {
-            if password.is_some() {
-                return Err("SHELFMARK_AUTH=proxy turns the password off; unset SHELFMARK_PASSWORD and SHELFMARK_PASSWORD_FILE".into());
-            }
-            if proxy_secret
-                .as_ref()
-                .is_some_and(|s| s.chars().count() < MIN_PROXY_SECRET)
-            {
-                return Err(format!(
-                    "SHELFMARK_PROXY_SECRET must be at least {MIN_PROXY_SECRET} characters long"
-                ));
-            }
-            None
-        }
-        None | Some("password") => {
-            if proxy_secret.is_some() {
-                return Err("SHELFMARK_PROXY_SECRET is only used with SHELFMARK_AUTH=proxy".into());
-            }
-            match password.filter(|p| !p.is_empty()) {
-                Some(password) if password.chars().count() < MIN_PASSWORD => {
-                    return Err(format!(
-                        "the password must be at least {MIN_PASSWORD} characters long"
-                    ));
-                }
-                Some(password) => Some(password),
-                None => {
-                    return Err("set SHELFMARK_PASSWORD or SHELFMARK_PASSWORD_FILE, or SHELFMARK_AUTH=proxy behind a proxy that signs users in".into());
-                }
-            }
-        }
+    let proxy_header = var("SHELFMARK_PROXY_USER_HEADER");
+    let admin = var("SHELFMARK_ADMIN_USER").unwrap_or_else(|| ADMIN_USER.into());
+    clean(&admin).map_err(|err| format!("SHELFMARK_ADMIN_USER: {err}"))?;
+    let proxy = match var("SHELFMARK_AUTH").as_deref() {
+        Some("proxy") => true,
+        None | Some("password") => false,
         Some(other) => {
             return Err(format!(
                 "SHELFMARK_AUTH must be proxy or password, not {other}"
             ));
         }
     };
+    let password = password.filter(|p| !p.is_empty());
+    if proxy {
+        if password.is_some() {
+            return Err("SHELFMARK_AUTH=proxy signs users in by header, so there are no passwords; unset SHELFMARK_PASSWORD and SHELFMARK_PASSWORD_FILE".into());
+        }
+        if proxy_secret
+            .as_ref()
+            .is_some_and(|s| s.chars().count() < MIN_PROXY_SECRET)
+        {
+            return Err(format!(
+                "SHELFMARK_PROXY_SECRET must be at least {MIN_PROXY_SECRET} characters long"
+            ));
+        }
+        if let Some(header) = &proxy_header {
+            HeaderName::from_bytes(header.as_bytes()).map_err(|_| {
+                format!("SHELFMARK_PROXY_USER_HEADER is not a header name: {header}")
+            })?;
+        }
+    } else {
+        if proxy_secret.is_some() {
+            return Err("SHELFMARK_PROXY_SECRET is only used with SHELFMARK_AUTH=proxy".into());
+        }
+        if proxy_header.is_some() {
+            return Err(
+                "SHELFMARK_PROXY_USER_HEADER is only used with SHELFMARK_AUTH=proxy".into(),
+            );
+        }
+        if password
+            .as_ref()
+            .is_some_and(|p| p.chars().count() < MIN_PASSWORD)
+        {
+            return Err(format!(
+                "the password must be at least {MIN_PASSWORD} characters long"
+            ));
+        }
+    }
     let secure_cookie = match var("SHELFMARK_INSECURE_COOKIE").as_deref() {
         None | Some("0") => true,
         Some("1") => false,
@@ -145,7 +161,10 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         static_dir: var("SHELFMARK_STATIC_DIR")
             .map_or_else(|| PathBuf::from("build"), PathBuf::from),
         password,
+        admin,
+        proxy,
         proxy_secret,
+        proxy_header: proxy_header.unwrap_or_else(|| USER_HEADER.into()),
         secure_cookie,
         max_upload: max_upload.saturating_mul(1 << 20),
     })
@@ -328,26 +347,57 @@ fn running(service: &Service) -> Vec<u64> {
         .collect()
 }
 
+async fn bootstrap(
+    accounts: &Arc<Accounts>,
+    service: &Service,
+    admin: &str,
+    password: Option<&str>,
+) -> Result<Option<String>, String> {
+    let existing = {
+        let accounts = accounts.clone();
+        blocking(move || accounts.count())
+            .await
+            .map_err(|err| err.to_string())?
+    };
+    if existing > 0 {
+        if password.is_some() {
+            println!("shelfmark-server: accounts exist, so SHELFMARK_PASSWORD is ignored");
+        }
+        return Ok(None);
+    }
+    let Some(password) = password else {
+        let code = setup_code()?;
+        println!(
+            "shelfmark-server: there are no accounts yet. Open the server in a browser and create the first admin with this setup code:\n\n    {code}\n"
+        );
+        return Ok(Some(code));
+    };
+    let (accounts, service) = (accounts.clone(), service.clone());
+    let (admin, password) = (admin.to_string(), password.to_string());
+    let user = blocking(move || {
+        let user = accounts
+            .setup(&admin, &password)
+            .map_err(|err| err.to_string())?;
+        service.reassign(0, user.id)?;
+        Ok::<_, String>(user)
+    })
+    .await?;
+    println!(
+        "shelfmark-server: created the admin {} from SHELFMARK_PASSWORD",
+        user.name
+    );
+    Ok(None)
+}
+
 async fn run() -> Result<(), String> {
     let config = config(|name| std::env::var(name).ok())?;
     std::fs::create_dir_all(&config.data)
         .map_err(|err| format!("SHELFMARK_DATA_DIR {}: {err}", config.data.display()))?;
-    let gate = match &config.password {
-        Some(password) => Gate::Password(Box::new(Sessions::new(
-            &auth::secret(&config.data.join("session.key"))?,
-            password,
-            config.data.join("session.revoked"),
-            config.secure_cookie,
-        )?)),
-        None => Gate::Proxy(
-            config
-                .proxy_secret
-                .as_deref()
-                .map(ProxySecret::new)
-                .transpose()?
-                .map(Box::new),
-        ),
-    };
+    let accounts = Arc::new(
+        Accounts::open(&config.data)
+            .map_err(|err| format!("{}: {err}", config.data.join("accounts.db").display()))?,
+    );
+    accounts.purge(now()).map_err(|err| err.to_string())?;
     let connections = connection_limit();
     let hosted = Hosted {
         library: config.library.clone(),
@@ -355,14 +405,47 @@ async fn run() -> Result<(), String> {
         uploads: config.data.join("uploads"),
     };
     let data = config.data.clone();
+    let prefs: Arc<dyn PrefsStore> = accounts.clone();
     let service = tokio::task::spawn_blocking(move || {
-        Service::hosted(&data.join("config"), &data.join("cache"), hosted, None)
+        Service::hosted(
+            &data.join("config"),
+            &data.join("cache"),
+            hosted,
+            Some(prefs),
+        )
     })
     .await
     .map_err(|err| err.to_string())??;
     for problem in service.unavailable_locations() {
         eprintln!("shelfmark-server: {problem}");
     }
+    let gate = if config.proxy {
+        Gate::proxy(
+            accounts.clone(),
+            config.proxy_secret.as_deref(),
+            &config.proxy_header,
+            &config.admin,
+        )?
+    } else {
+        let code = bootstrap(
+            &accounts,
+            &service,
+            &config.admin,
+            config.password.as_deref(),
+        )
+        .await?;
+        Gate::accounts(accounts.clone(), config.secure_cookie, code)?
+    };
+    let sweeper = accounts.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(PURGE_EVERY).await;
+            let accounts = sweeper.clone();
+            if let Err(err) = blocking(move || accounts.purge(now())).await {
+                eprintln!("shelfmark-server: could not remove expired sessions: {err}");
+            }
+        }
+    });
     let server = Server::new(service.clone(), gate, &config.static_dir, config.max_upload);
     let listener = tokio::net::TcpListener::bind(&config.bind)
         .await

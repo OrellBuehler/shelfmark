@@ -9,19 +9,22 @@ use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, RawQuery, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
-    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{any, delete, get, patch, post};
 use axum::{Extension, Router};
 use axum::{Json, extract::Path as Params};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use shelfmark_app::{Caller, Service};
+use shelfmark_accounts::{Error as AccountsError, Patch, User, now};
+use shelfmark_app::{NEEDS_ADMIN, Role, Service};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -29,7 +32,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
-use crate::auth::{self, Attempt, Gate, LIFETIME};
+use crate::auth::{self, Authed, Gate, LIFETIME, blocking};
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
@@ -58,6 +61,85 @@ impl Server {
             static_dir: static_dir.to_path_buf(),
             csp: HeaderValue::from_str(&csp(&index)).expect("the policy is plain ASCII"),
             max_upload,
+        }
+    }
+
+    async fn caller(&self, headers: &HeaderMap) -> Option<Authed> {
+        let authed = self.gate.authenticate(headers).await?;
+        if authed.first {
+            let (service, id) = (self.service.clone(), authed.user.id);
+            if let Err(err) = blocking(move || service.reassign(0, id)).await {
+                eprintln!(
+                    "shelfmark-server: could not hand the existing reading data to {}: {err}",
+                    authed.user.name
+                );
+            }
+        }
+        Some(authed)
+    }
+}
+
+struct Denied(Box<Response>);
+
+type Reply = Result<Response, Denied>;
+
+impl From<Response> for Denied {
+    fn from(response: Response) -> Self {
+        Denied(Box::new(response))
+    }
+}
+
+impl IntoResponse for Denied {
+    fn into_response(self) -> Response {
+        *self.0
+    }
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    code: String,
+    name: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    name: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    current: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Admin,
+    Member,
+}
+
+#[derive(Deserialize)]
+struct NewUser {
+    name: String,
+    password: Option<String>,
+    role: Kind,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    role: Option<Kind>,
+    disabled: Option<bool>,
+    password: Option<String>,
+}
+
+impl Kind {
+    fn role(&self) -> Role {
+        match self {
+            Kind::Admin => Role::Admin,
+            Kind::Member => Role::Member,
         }
     }
 }
@@ -99,10 +181,32 @@ pub fn router(server: Server) -> Router {
     Router::new()
         .route("/api/session", get(session))
         .route(
+            "/api/setup",
+            post(setup).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
             "/api/login",
             post(login).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
         .route("/api/logout", post(logout))
+        .route(
+            "/api/account/password",
+            post(change_password).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/account/sessions", get(own_sessions))
+        .route("/api/account/sessions/{id}", delete(revoke_session))
+        .route(
+            "/api/users",
+            get(users)
+                .post(create_user)
+                .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/users/{id}",
+            patch(update_user)
+                .delete(delete_user)
+                .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
         .route("/api/covers/{id}", get(book_cover))
         .route("/api/covers/a/{id}", get(audiobook_cover))
         .route("/api/books/{id}/{format}", get(book_file))
@@ -131,11 +235,15 @@ fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not found")
 }
 
-async fn guard(State(server): State<Server>, request: Request, next: Next) -> Response {
+async fn guard(State(server): State<Server>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if !path.starts_with("/api/") {
         return next.run(request).await;
     }
+    let open = matches!(
+        path,
+        "/api/session" | "/api/setup" | "/api/login" | "/api/logout"
+    );
     let safe = matches!(*request.method(), Method::GET | Method::HEAD);
     if !safe
         && request
@@ -145,11 +253,22 @@ async fn guard(State(server): State<Server>, request: Request, next: Next) -> Re
     {
         return error(StatusCode::FORBIDDEN, "missing X-Shelfmark header");
     }
-    let open = matches!(path, "/api/session" | "/api/login" | "/api/logout");
-    if !open && !server.gate.allows(request.headers()) {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    if open {
+        return next.run(request).await;
     }
-    next.run(request).await
+    let Some(authed) = server.caller(request.headers()).await else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let renew = authed.renew.clone();
+    request.extensions_mut().insert(authed);
+    let mut response = next.run(request).await;
+    if let (Some(token), Gate::Accounts(cookies)) = (renew, &*server.gate)
+        && !response.headers().contains_key(SET_COOKIE)
+        && let Ok(cookie) = HeaderValue::from_str(&auth::cookie(&token, LIFETIME, cookies.secure))
+    {
+        response.headers_mut().insert(SET_COOKIE, cookie);
+    }
+    response
 }
 
 struct Logged {
@@ -219,13 +338,139 @@ async fn headers(State(server): State<Server>, request: Request, next: Next) -> 
     response
 }
 
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
+}
+
+fn user_json(user: &User) -> Value {
+    json!({
+        "id": user.id,
+        "name": user.name,
+        "role": role_name(user.role),
+        "disabled": user.disabled,
+        "created": user.created,
+        "hasPassword": user.has_password,
+    })
+}
+
+fn failure(err: AccountsError) -> Response {
+    match err {
+        AccountsError::Invalid(message) => error(StatusCode::BAD_REQUEST, &message),
+        AccountsError::Conflict(message) => error(StatusCode::CONFLICT, &message),
+        AccountsError::Missing => error(StatusCode::NOT_FOUND, "No such user"),
+        err => {
+            eprintln!("shelfmark-server: {err}");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+        }
+    }
+}
+
+fn throttled(wait: Duration) -> Response {
+    let seconds = wait.as_millis().div_ceil(1000).max(1);
+    let mut response = error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Too many sign-in attempts. Wait a second and try again.",
+    );
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(seconds as u64));
+    response
+}
+
+fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Denied> {
+    serde_json::from_slice(body)
+        .map_err(|err| error(StatusCode::BAD_REQUEST, &format!("invalid request: {err}")).into())
+}
+
+fn admin(authed: &Authed) -> Result<(), Denied> {
+    if authed.admin() {
+        Ok(())
+    } else {
+        Err(error(StatusCode::FORBIDDEN, NEEDS_ADMIN).into())
+    }
+}
+
+fn ip(info: &Option<Extension<ConnectInfo<SocketAddr>>>) -> String {
+    info.as_ref().map_or_else(
+        || "unknown".to_string(),
+        |Extension(ConnectInfo(peer))| peer.ip().to_string(),
+    )
+}
+
+fn agent(headers: &HeaderMap) -> String {
+    headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn signed_in(token: &str, secure: bool) -> Response {
+    let cookie = auth::cookie(token, LIFETIME, secure);
+    (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response()
+}
+
 async fn session(State(server): State<Server>, headers: HeaderMap) -> Response {
+    let authed = server.caller(&headers).await;
     Json(json!({
-        "authenticated": server.gate.allows(&headers),
+        "authenticated": authed.is_some(),
         "auth": server.gate.kind(),
         "version": env!("CARGO_PKG_VERSION"),
+        "setup": server.gate.setup(),
+        "user": authed.map(|a| json!({
+            "id": a.user.id,
+            "name": a.user.name,
+            "role": role_name(a.user.role),
+        })),
     }))
     .into_response()
+}
+
+async fn setup(
+    State(server): State<Server>,
+    info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply {
+    let Gate::Accounts(cookies) = &*server.gate else {
+        return Ok(not_found());
+    };
+    let request: Setup = parse(&body)?;
+    let accounts = server.gate.users().clone();
+    let existing = {
+        let accounts = accounts.clone();
+        blocking(move || accounts.count()).await.map_err(failure)?
+    };
+    if existing > 0 {
+        return Err(error(StatusCode::CONFLICT, "Accounts already exist").into());
+    }
+    let keys = cookies.enter(&ip(&info), "setup").map_err(throttled)?;
+    let from = origin(info.map(|Extension(ConnectInfo(peer))| peer), &headers);
+    println!("setup attempt from {from}");
+    if !cookies.code_matches(&request.code) {
+        return Err(error(StatusCode::FORBIDDEN, "Wrong setup code").into());
+    }
+    cookies.leave(&keys);
+    let agent = agent(&headers);
+    let (user, token) = blocking(move || {
+        let user = accounts.setup(&request.name, &request.password)?;
+        let token = accounts.begin(user.id, &agent, now())?;
+        Ok::<_, AccountsError>((user, token))
+    })
+    .await
+    .map_err(failure)?;
+    cookies.close_setup();
+    let (service, id) = (server.service.clone(), user.id);
+    if let Err(err) = blocking(move || service.reassign(0, id)).await {
+        eprintln!(
+            "shelfmark-server: could not hand the existing reading data to {}: {err}",
+            user.name
+        );
+    }
+    Ok(signed_in(&token, cookies.secure))
 }
 
 async fn login(
@@ -233,48 +478,196 @@ async fn login(
     info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Response {
-    let Gate::Password(sessions) = &*server.gate else {
-        return StatusCode::NO_CONTENT.into_response();
+) -> Reply {
+    let Gate::Accounts(cookies) = &*server.gate else {
+        return Ok(StatusCode::NO_CONTENT.into_response());
     };
-    let password = serde_json::from_slice::<Value>(&body)
-        .ok()
-        .and_then(|v| v.get("password")?.as_str().map(str::to_string));
-    let Some(password) = password else {
-        return error(StatusCode::BAD_REQUEST, "expected {\"password\": \"...\"}");
-    };
+    let request: Credentials = parse(&body)?;
+    let keys = cookies
+        .enter(&ip(&info), &request.name)
+        .map_err(throttled)?;
     let from = origin(info.map(|Extension(ConnectInfo(peer))| peer), &headers);
-    match sessions.attempt(&password, &from) {
-        Attempt::Accepted => {
-            let cookie = auth::cookie(&sessions.issue(auth::now()), LIFETIME, sessions.secure);
-            (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response()
+    println!("sign-in attempt for {:?} from {from}", request.name);
+    let accounts = server.gate.users().clone();
+    let agent = agent(&headers);
+    let found = blocking(move || accounts.login(&request.name, &request.password, &agent, now()))
+        .await
+        .map_err(failure)?;
+    match found {
+        Some((token, _)) => {
+            cookies.leave(&keys);
+            Ok(signed_in(&token, cookies.secure))
         }
-        Attempt::Wrong => error(StatusCode::UNAUTHORIZED, "Wrong password"),
-        Attempt::Throttled(wait) => {
-            let seconds = wait.as_millis().div_ceil(1000).max(1);
-            let mut response = error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many sign-in attempts. Wait a second and try again.",
-            );
-            response
-                .headers_mut()
-                .insert(RETRY_AFTER, HeaderValue::from(seconds as u64));
-            response
-        }
+        None => Err(error(StatusCode::UNAUTHORIZED, "Wrong name or password").into()),
     }
 }
 
 async fn logout(State(server): State<Server>, headers: HeaderMap) -> Response {
-    let Gate::Password(sessions) = &*server.gate else {
+    let Gate::Accounts(cookies) = &*server.gate else {
         return StatusCode::NO_CONTENT.into_response();
     };
-    if server.gate.allows(&headers)
-        && let Err(err) = sessions.revoke(auth::now())
-    {
+    let tokens = auth::tokens(&headers);
+    let accounts = server.gate.users().clone();
+    let ended = blocking(move || tokens.iter().try_for_each(|token| accounts.end(token))).await;
+    if let Err(err) = ended {
         eprintln!("shelfmark-server: could not save the sign-out: {err}");
     }
-    let cookie = auth::cookie("", 0, sessions.secure);
+    let cookie = auth::cookie("", 0, cookies.secure);
     (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response()
+}
+
+async fn change_password(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    info: Option<Extension<ConnectInfo<SocketAddr>>>,
+    body: Bytes,
+) -> Reply {
+    let Gate::Accounts(cookies) = &*server.gate else {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "Passwords are managed by the proxy",
+        )
+        .into());
+    };
+    let request: Change = parse(&body)?;
+    if !authed.user.has_password {
+        return Err(error(StatusCode::BAD_REQUEST, "This account has no password").into());
+    }
+    let keys = cookies
+        .enter(&ip(&info), &authed.user.name)
+        .map_err(throttled)?;
+    let accounts = server.gate.users().clone();
+    let (id, session) = (authed.user.id, authed.session);
+    let changed = blocking(move || {
+        accounts.change_password(id, &request.current, &request.password, &session)
+    })
+    .await;
+    if !matches!(changed, Ok(false)) {
+        cookies.leave(&keys);
+    }
+    if !changed.map_err(failure)? {
+        return Err(error(StatusCode::FORBIDDEN, "Wrong password").into());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn own_sessions(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
+    let accounts = server.gate.users().clone();
+    let (id, session) = (authed.user.id, authed.session);
+    let listed = blocking(move || accounts.sessions(id, &session, now()))
+        .await
+        .map_err(failure)?;
+    let listed: Vec<Value> = listed
+        .into_iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "created": s.created,
+                "lastSeen": s.last_seen,
+                "agent": s.agent,
+                "current": s.current,
+            })
+        })
+        .collect();
+    Ok(Json(listed).into_response())
+}
+
+async fn revoke_session(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<String>,
+) -> Reply {
+    let accounts = server.gate.users().clone();
+    let (user, target) = (authed.user.id, id.clone());
+    blocking(move || accounts.revoke(user, &target))
+        .await
+        .map_err(failure)?;
+    match &*server.gate {
+        Gate::Accounts(cookies) if id == authed.session => {
+            let cookie = auth::cookie("", 0, cookies.secure);
+            Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+        }
+        _ => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+async fn users(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
+    admin(&authed)?;
+    let accounts = server.gate.users().clone();
+    let all = blocking(move || accounts.list()).await.map_err(failure)?;
+    let all: Vec<Value> = all.iter().map(user_json).collect();
+    Ok(Json(all).into_response())
+}
+
+async fn create_user(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    body: Bytes,
+) -> Reply {
+    admin(&authed)?;
+    let request: NewUser = parse(&body)?;
+    if request.password.is_none() && matches!(&*server.gate, Gate::Accounts(_)) {
+        return Err(error(StatusCode::BAD_REQUEST, "A password is needed").into());
+    }
+    let accounts = server.gate.users().clone();
+    let user = blocking(move || {
+        accounts.create(
+            &request.name,
+            request.password.as_deref(),
+            request.role.role(),
+        )
+    })
+    .await
+    .map_err(failure)?;
+    Ok((StatusCode::CREATED, Json(user_json(&user))).into_response())
+}
+
+async fn update_user(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<String>,
+    body: Bytes,
+) -> Reply {
+    admin(&authed)?;
+    let Ok(id) = id.parse() else {
+        return Ok(error(StatusCode::NOT_FOUND, "No such user"));
+    };
+    let edit: Edit = parse(&body)?;
+    let patch = Patch {
+        role: edit.role.as_ref().map(Kind::role),
+        disabled: edit.disabled,
+        password: edit.password,
+    };
+    let accounts = server.gate.users().clone();
+    let user = blocking(move || accounts.update(id, patch))
+        .await
+        .map_err(failure)?;
+    Ok(Json(user_json(&user)).into_response())
+}
+
+async fn delete_user(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<String>,
+) -> Reply {
+    admin(&authed)?;
+    let Ok(id) = id.parse::<i64>() else {
+        return Ok(error(StatusCode::NOT_FOUND, "No such user"));
+    };
+    if id == authed.user.id {
+        return Err(error(StatusCode::CONFLICT, "You cannot delete your own account").into());
+    }
+    let (accounts, service) = (server.gate.users().clone(), server.service.clone());
+    blocking(move || {
+        accounts.delete(id)?;
+        if let Err(err) = service.forget_user(id) {
+            eprintln!("shelfmark-server: could not remove the files of user {id}: {err}");
+        }
+        Ok::<_, AccountsError>(())
+    })
+    .await
+    .map_err(failure)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 fn args(body: &[u8]) -> Result<Value, String> {
@@ -284,19 +677,34 @@ fn args(body: &[u8]) -> Result<Value, String> {
     serde_json::from_slice(body).map_err(|err| format!("invalid JSON body: {err}"))
 }
 
-async fn rpc(State(server): State<Server>, Params(op): Params<String>, body: Bytes) -> Response {
+fn refusal(err: &str) -> Response {
+    let status = if err == NEEDS_ADMIN {
+        StatusCode::FORBIDDEN
+    } else {
+        StatusCode::BAD_REQUEST
+    };
+    error(status, err)
+}
+
+async fn rpc(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(op): Params<String>,
+    body: Bytes,
+) -> Response {
     let args = match args(&body) {
         Ok(args) => args,
         Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
-    match server.service.call(&Caller::local(), &op, args).await {
+    match server.service.call(&authed.caller(), &op, args).await {
         Ok(raw) => ([(CONTENT_TYPE, "application/json")], raw.get().to_string()).into_response(),
-        Err(err) => error(StatusCode::BAD_REQUEST, &err),
+        Err(err) => refusal(&err),
     }
 }
 
 async fn start_job(
     State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
     Params(op): Params<String>,
     body: Bytes,
 ) -> Response {
@@ -305,24 +713,27 @@ async fn start_job(
         Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
     let service = server.service.clone();
-    match tokio::task::spawn_blocking(move || service.start(&Caller::local(), &op, args, |_| {}))
-        .await
-    {
+    let caller = authed.caller();
+    match tokio::task::spawn_blocking(move || service.start(&caller, &op, args, |_| {})).await {
         Ok(Ok(id)) => Json(json!({ "id": id })).into_response(),
-        Ok(Err(err)) => error(StatusCode::BAD_REQUEST, &err),
+        Ok(Err(err)) => refusal(&err),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
 }
 
-async fn jobs(State(server): State<Server>) -> Response {
-    Json(server.service.jobs(&Caller::local())).into_response()
+async fn jobs(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Response {
+    Json(server.service.jobs(&authed.caller())).into_response()
 }
 
-async fn job(State(server): State<Server>, Params(key): Params<String>) -> Response {
+async fn job(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(key): Params<String>,
+) -> Response {
     match key
         .parse()
         .ok()
-        .and_then(|id| server.service.job(&Caller::local(), id))
+        .and_then(|id| server.service.job(&authed.caller(), id))
     {
         Some(job) => Json(job).into_response(),
         None => not_found(),
@@ -503,7 +914,7 @@ async fn audio_file(
     serve(request, path, mime).await
 }
 
-async fn receive(path: &Path, body: Body, limit: u64) -> Result<(), Response> {
+async fn receive(path: &Path, body: Body, limit: u64) -> Result<(), Denied> {
     let failed = |err: std::io::Error| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
     let mut file = tokio::fs::File::create(path).await.map_err(failed)?;
     let mut stream = body.into_data_stream();
@@ -517,11 +928,12 @@ async fn receive(path: &Path, body: Body, limit: u64) -> Result<(), Response> {
         })?;
         size += chunk.len() as u64;
         if size > limit {
-            return Err(too_large(limit));
+            return Err(too_large(limit).into());
         }
         file.write_all(&chunk).await.map_err(failed)?;
     }
-    file.sync_all().await.map_err(failed)
+    file.sync_all().await.map_err(failed)?;
+    Ok(())
 }
 
 fn too_large(limit: u64) -> Response {
@@ -561,7 +973,7 @@ async fn upload(
             if let Some(dir) = path.parent() {
                 let _ = tokio::fs::remove_dir_all(dir).await;
             }
-            response
+            response.into_response()
         }
     }
 }

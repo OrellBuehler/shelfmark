@@ -56,6 +56,7 @@ pub struct User {
 pub struct Signed {
     pub user: User,
     pub session: String,
+    pub touched: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -474,7 +475,8 @@ impl Accounts {
         if expires <= now || user.disabled {
             return Ok(None);
         }
-        if now - seen >= TOUCH {
+        let touched = now - seen >= TOUCH;
+        if touched {
             conn.execute(
                 "UPDATE sessions SET last_seen = ?2, expires = ?3 WHERE token_hash = ?1",
                 params![key, now, now + LIFETIME],
@@ -483,6 +485,7 @@ impl Accounts {
         Ok(Some(Signed {
             user,
             session: id(&key),
+            touched,
         }))
     }
 

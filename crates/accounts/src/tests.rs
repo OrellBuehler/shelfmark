@@ -209,17 +209,25 @@ fn a_session_slides_for_thirty_days_and_is_written_once_a_minute() {
 
     let signed = accounts.resolve(&token, T0 + MINUTE - 1).unwrap().unwrap();
     assert_eq!(signed.user, ann);
+    assert!(!signed.touched);
     assert_eq!(
         times(&accounts),
         (T0, T0 + LIFETIME),
         "no write within a minute"
     );
-    accounts.resolve(&token, T0 + MINUTE).unwrap().unwrap();
+    assert!(
+        accounts
+            .resolve(&token, T0 + MINUTE)
+            .unwrap()
+            .unwrap()
+            .touched
+    );
     assert_eq!(times(&accounts), (T0 + MINUTE, T0 + MINUTE + LIFETIME));
-    accounts
+    let quiet = accounts
         .resolve(&token, T0 + MINUTE + 5000)
         .unwrap()
         .unwrap();
+    assert!(!quiet.touched);
     assert_eq!(times(&accounts).0, T0 + MINUTE);
 
     let later = T0 + 20 * 24 * 60 * MINUTE;
