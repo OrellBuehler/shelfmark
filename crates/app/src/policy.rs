@@ -5,7 +5,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::{R, e};
+use crate::{Caller, R, Role, e};
 
 const REFUSED: &[&str] = &[
     "open_library",
@@ -17,6 +17,35 @@ const REFUSED: &[&str] = &[
     "import_from_device",
     "delete_device_book",
 ];
+const MEMBER_OPS: &[&str] = &[
+    "current_library",
+    "recent_libraries",
+    "list_books",
+    "get_book",
+    "get_categories",
+    "completions",
+    "saved_searches",
+    "reading_progress",
+    "reading_state",
+    "set_reading_state",
+    "annotations",
+    "save_annotation",
+    "delete_annotation",
+    "book_status",
+    "set_book_status",
+    "audio_status",
+    "audiobook",
+    "audible_status",
+    "audible_connect",
+    "audible_disconnect",
+    "audible_download_target",
+    "audible_sync",
+    "audible_download",
+    "job_cancel",
+    "get_prefs",
+    "set_prefs",
+];
+pub const NEEDS_ADMIN: &str = "This needs an admin account";
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);
 const NAME_LIMIT: usize = 200;
 
@@ -121,11 +150,14 @@ impl Policy {
         &self.library
     }
 
-    pub fn admit(&self, op: &str, args: &mut Map<String, Value>) -> R<Staged> {
+    pub fn admit(&self, caller: &Caller, op: &str, args: &mut Map<String, Value>) -> R<Staged> {
         if REFUSED.contains(&op) {
             return Err(format!(
                 "Command {op} is not available on a Shelfmark server"
             ));
+        }
+        if caller.role != Role::Admin && !MEMBER_OPS.contains(&op) {
+            return Err(NEEDS_ADMIN.to_string());
         }
         let mut staged = Vec::new();
         match op {

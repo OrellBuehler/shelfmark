@@ -1,0 +1,706 @@
+use std::path::Path;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
+use regex::Regex;
+use ring::digest::{SHA256, digest};
+use ring::rand::{SecureRandom, SystemRandom};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde_json::{Map, Value};
+use shelfmark_app::{PrefsStore, Role};
+use thiserror::Error;
+
+pub const MIN_PASSWORD: usize = 12;
+pub const MAX_PASSWORD: usize = 512;
+pub const MAX_NAME: usize = 64;
+pub const LIFETIME: i64 = 30 * 24 * 60 * 60 * 1000;
+const TOUCH: i64 = 60 * 1000;
+const MAX_VALUE: usize = 64 * 1024;
+const MAX_AGENT: usize = 200;
+const MAX_SESSIONS: i64 = 20;
+const PREFS: [&str; 2] = ["library", "reader"];
+const SCHEMA_VERSION: i64 = 2;
+const USER: &str = "id, name, role, disabled, created, password_hash IS NOT NULL";
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("No such user")]
+    Missing,
+    #[error("{0}")]
+    Failed(String),
+    #[error("database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("unsupported database schema version {0}")]
+    SchemaVersion(i64),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+    pub disabled: bool,
+    pub created: i64,
+    pub has_password: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signed {
+    pub user: User,
+    pub session: String,
+    pub touched: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: String,
+    pub created: i64,
+    pub last_seen: i64,
+    pub agent: String,
+    pub current: bool,
+}
+
+#[derive(Default)]
+pub struct Patch {
+    pub role: Option<Role>,
+    pub disabled: Option<bool>,
+    pub password: Option<String>,
+}
+
+pub struct Accounts {
+    conn: Mutex<Connection>,
+    dummy: String,
+}
+
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+static HIDDEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Cc}\p{Cf}\x{2028}\x{2029}\x{2060}-\x{206F}]").expect("a valid pattern")
+});
+
+pub fn clean(name: &str) -> Result<String> {
+    let name = name.trim();
+    let length = name.chars().count();
+    if length == 0 || length > MAX_NAME || HIDDEN.is_match(name) {
+        return Err(Error::Invalid(format!(
+            "A name has 1 to {MAX_NAME} characters and no control, direction or invisible characters"
+        )));
+    }
+    Ok(name.to_string())
+}
+
+fn check(password: &str) -> Result<()> {
+    let length = password.chars().count();
+    if length < MIN_PASSWORD {
+        return Err(Error::Invalid(format!(
+            "The password must be at least {MIN_PASSWORD} characters long"
+        )));
+    }
+    if length > MAX_PASSWORD {
+        return Err(Error::Invalid(format!(
+            "The password must be at most {MAX_PASSWORD} characters long"
+        )));
+    }
+    Ok(())
+}
+
+fn hash(password: &str) -> Result<String> {
+    Argon2::default()
+        .hash_password(password.as_bytes())
+        .map(|hash| hash.to_string())
+        .map_err(|err| Error::Failed(format!("could not hash the password: {err}")))
+}
+
+fn matches(password: &str, hash: &str) -> bool {
+    Argon2::default()
+        .verify_password(password.as_bytes(), hash)
+        .is_ok()
+}
+
+fn random() -> Result<[u8; 32]> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| Error::Failed("could not create a random value".into()))?;
+    Ok(bytes)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    if text.len() != N * 2 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    let mut bytes = [0u8; N];
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(bytes)
+}
+
+fn key(token: &str) -> Vec<u8> {
+    digest(&SHA256, token.as_bytes()).as_ref().to_vec()
+}
+
+fn id(key: &[u8]) -> String {
+    hex(&key[..8])
+}
+
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
+}
+
+fn user(r: &Row, at: usize) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(at)?,
+        name: r.get(at + 1)?,
+        role: match r.get::<_, String>(at + 2)?.as_str() {
+            "admin" => Role::Admin,
+            _ => Role::Member,
+        },
+        disabled: r.get(at + 3)?,
+        created: r.get(at + 4)?,
+        has_password: r.get(at + 5)?,
+    })
+}
+
+fn find(conn: &Connection, id: i64) -> Result<Option<User>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {USER} FROM users WHERE id = ?1"),
+            [id],
+            |r| user(r, 0),
+        )
+        .optional()?)
+}
+
+fn named(conn: &Connection, name: &str) -> Result<Option<User>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {USER} FROM users WHERE name = ?1"),
+            [name],
+            |r| user(r, 0),
+        )
+        .optional()?)
+}
+
+fn count(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?)
+}
+
+fn insert(conn: &Connection, name: &str, hash: Option<&str>, role: Role) -> Result<User> {
+    if named(conn, name)?.is_some() {
+        return Err(Error::Conflict("That name is already taken".into()));
+    }
+    conn.execute(
+        "INSERT INTO users (name, password_hash, role, disabled, created)
+         VALUES (?1, ?2, ?3, 0, ?4)",
+        params![name, hash, role_name(role), now()],
+    )?;
+    find(conn, conn.last_insert_rowid())?.ok_or(Error::Missing)
+}
+
+fn guard(conn: &Connection) -> Result<()> {
+    let admins: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0",
+        [],
+        |r| r.get(0),
+    )?;
+    if admins == 0 {
+        return Err(Error::Conflict(
+            "There must be at least one enabled admin".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(Error::SchemaVersion(version));
+    }
+    if version < 1 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE users (
+               id            INTEGER PRIMARY KEY AUTOINCREMENT CHECK (id > 0),
+               name          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+               password_hash TEXT,
+               role          TEXT    NOT NULL CHECK (role IN ('admin', 'member')),
+               disabled      INTEGER NOT NULL DEFAULT 0,
+               created       INTEGER NOT NULL
+             );
+             CREATE TABLE sessions (
+               token_hash BLOB    PRIMARY KEY,
+               user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               created    INTEGER NOT NULL,
+               last_seen  INTEGER NOT NULL,
+               expires    INTEGER NOT NULL,
+               agent      TEXT    NOT NULL DEFAULT ''
+             );
+             CREATE INDEX sessions_user ON sessions (user_id);
+             CREATE INDEX sessions_expires ON sessions (expires);
+             CREATE TABLE prefs (
+               user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               key     TEXT    NOT NULL,
+               value   TEXT    NOT NULL,
+               PRIMARY KEY (user_id, key)
+             );
+             PRAGMA user_version = 1;
+             COMMIT;",
+        )?;
+    }
+    if version < 2 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE meta (
+               key   TEXT PRIMARY KEY,
+               value TEXT NOT NULL
+             );
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
+    Ok(())
+}
+
+impl Accounts {
+    pub fn open(dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join("accounts.db");
+        let conn = Connection::open(&path)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        migrate(&conn)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(Accounts {
+            conn: Mutex::new(conn),
+            dummy: hash(&hex(&random()?))?,
+        })
+    }
+
+    fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn count(&self) -> Result<i64> {
+        count(&self.conn())
+    }
+
+    pub fn list(&self) -> Result<Vec<User>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!("SELECT {USER} FROM users ORDER BY id"))?;
+        let rows = stmt.query_map([], |r| user(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn user(&self, id: i64) -> Result<Option<User>> {
+        find(&self.conn(), id)
+    }
+
+    pub fn setup(&self, name: &str, password: &str) -> Result<User> {
+        let name = clean(name)?;
+        check(password)?;
+        let hash = hash(password)?;
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if count(&tx)? > 0 {
+            return Err(Error::Conflict("Accounts already exist".into()));
+        }
+        let user = insert(&tx, &name, Some(&hash), Role::Admin)?;
+        tx.commit()?;
+        Ok(user)
+    }
+
+    pub fn create(&self, name: &str, password: Option<&str>, role: Role) -> Result<User> {
+        let name = clean(name)?;
+        let hash = match password {
+            Some(password) => {
+                check(password)?;
+                Some(hash(password)?)
+            }
+            None => None,
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user = insert(&tx, &name, hash.as_deref(), role)?;
+        tx.commit()?;
+        Ok(user)
+    }
+
+    pub fn proxy_user(&self, name: &str, admin: Option<&str>) -> Result<Option<User>> {
+        let Ok(name) = clean(name) else {
+            return Ok(None);
+        };
+        let mut conn = self.conn();
+        if let Some(user) = named(&conn, &name)? {
+            return Ok((!user.disabled).then_some(user));
+        }
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(user) = named(&tx, &name)? {
+            return Ok((!user.disabled).then_some(user));
+        }
+        let promote = match admin {
+            Some(admin) => admin.eq_ignore_ascii_case(&name),
+            None => count(&tx)? == 0,
+        };
+        let role = if promote { Role::Admin } else { Role::Member };
+        let user = insert(&tx, &name, None, role)?;
+        tx.commit()?;
+        Ok(Some(user))
+    }
+
+    pub fn reset(&self, name: &str, password: &str, create: bool) -> Result<User> {
+        let name = clean(name)?;
+        check(password)?;
+        let hash = hash(password)?;
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user = match named(&tx, &name)? {
+            Some(user) => {
+                tx.execute(
+                    "UPDATE users SET password_hash = ?2, role = 'admin', disabled = 0 WHERE id = ?1",
+                    params![user.id, hash],
+                )?;
+                tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user.id])?;
+                find(&tx, user.id)?.ok_or(Error::Missing)?
+            }
+            None if create => insert(&tx, &name, Some(&hash), Role::Admin)?,
+            None => return Err(Error::Missing),
+        };
+        tx.commit()?;
+        Ok(user)
+    }
+
+    pub fn adopted(&self) -> Result<bool> {
+        Ok(self
+            .conn()
+            .query_row("SELECT 1 FROM meta WHERE key = 'adopted'", [], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    pub fn mark_adopted(&self) -> Result<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('adopted', '1')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn adopter(&self) -> Result<Option<User>> {
+        Ok(self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT {USER} FROM users WHERE role = 'admin' AND disabled = 0
+                     ORDER BY id LIMIT 1"
+                ),
+                [],
+                |r| user(r, 0),
+            )
+            .optional()?)
+    }
+
+    pub fn update(&self, id: i64, patch: Patch) -> Result<User> {
+        let hash = match &patch.password {
+            Some(password) => {
+                check(password)?;
+                Some(hash(password)?)
+            }
+            None => None,
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        find(&tx, id)?.ok_or(Error::Missing)?;
+        if let Some(role) = patch.role {
+            tx.execute(
+                "UPDATE users SET role = ?2 WHERE id = ?1",
+                params![id, role_name(role)],
+            )?;
+        }
+        if let Some(disabled) = patch.disabled {
+            tx.execute(
+                "UPDATE users SET disabled = ?2 WHERE id = ?1",
+                params![id, disabled],
+            )?;
+        }
+        if patch.disabled == Some(true) || hash.is_some() {
+            tx.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+        }
+        if let Some(hash) = hash {
+            tx.execute(
+                "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+                params![id, hash],
+            )?;
+        }
+        guard(&tx)?;
+        let user = find(&tx, id)?.ok_or(Error::Missing)?;
+        tx.commit()?;
+        Ok(user)
+    }
+
+    pub fn delete(&self, id: i64) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute("DELETE FROM users WHERE id = ?1", [id])? == 0 {
+            return Err(Error::Missing);
+        }
+        guard(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn login(
+        &self,
+        name: &str,
+        password: &str,
+        agent: &str,
+        now: i64,
+    ) -> Result<Option<(String, User)>> {
+        let found = {
+            let conn = self.conn();
+            conn.query_row(
+                &format!("SELECT {USER}, password_hash FROM users WHERE name = ?1"),
+                [name.trim()],
+                |r| Ok((user(r, 0)?, r.get::<_, Option<String>>(6)?)),
+            )
+            .optional()?
+        };
+        let stored = found
+            .as_ref()
+            .and_then(|(_, hash)| hash.as_deref())
+            .unwrap_or(&self.dummy);
+        let right = matches(password, stored);
+        match found {
+            Some((user, Some(_))) if right && !user.disabled => {
+                let token = self.begin(user.id, agent, now)?;
+                Ok(Some((token, user)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub fn begin(&self, user: i64, agent: &str, now: i64) -> Result<String> {
+        let token = hex(&random()?);
+        let key = key(&token);
+        let agent: String = agent
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_AGENT)
+            .collect();
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND expires <= ?2",
+            params![user, now],
+        )?;
+        tx.execute(
+            "INSERT INTO sessions (token_hash, user_id, created, last_seen, expires, agent)
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+            params![key, user, now, now + LIFETIME, agent],
+        )?;
+        tx.execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2
+             AND token_hash NOT IN (
+               SELECT token_hash FROM sessions WHERE user_id = ?1 AND token_hash != ?2
+               ORDER BY last_seen DESC, created DESC LIMIT ?3)",
+            params![user, key, MAX_SESSIONS - 1],
+        )?;
+        tx.commit()?;
+        Ok(token)
+    }
+
+    pub fn resolve(&self, token: &str, now: i64) -> Result<Option<Signed>> {
+        if unhex::<32>(token).is_none() {
+            return Ok(None);
+        }
+        let key = key(token);
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                "SELECT s.last_seen, s.expires, u.id, u.name, u.role, u.disabled, u.created,
+                        u.password_hash IS NOT NULL
+                 FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1",
+                [&key],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, user(r, 2)?)),
+            )
+            .optional()?;
+        let Some((seen, expires, user)) = found else {
+            return Ok(None);
+        };
+        if expires <= now || user.disabled {
+            return Ok(None);
+        }
+        let touched = now - seen >= TOUCH;
+        if touched {
+            conn.execute(
+                "UPDATE sessions SET last_seen = ?2, expires = ?3 WHERE token_hash = ?1",
+                params![key, now, now + LIFETIME],
+            )?;
+        }
+        Ok(Some(Signed {
+            user,
+            session: id(&key),
+            touched,
+        }))
+    }
+
+    pub fn end(&self, token: &str) -> Result<()> {
+        self.conn()
+            .execute("DELETE FROM sessions WHERE token_hash = ?1", [key(token)])?;
+        Ok(())
+    }
+
+    pub fn sessions(&self, user: i64, current: &str, now: i64) -> Result<Vec<Session>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT token_hash, created, last_seen, agent FROM sessions
+             WHERE user_id = ?1 AND expires > ?2 ORDER BY last_seen DESC, created DESC",
+        )?;
+        let rows = stmt.query_map(params![user, now], |r| {
+            let hash: Vec<u8> = r.get(0)?;
+            Ok(Session {
+                id: id(&hash),
+                created: r.get(1)?,
+                last_seen: r.get(2)?,
+                agent: r.get(3)?,
+                current: false,
+            })
+        })?;
+        let mut sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        for session in &mut sessions {
+            session.current = session.id == current;
+        }
+        Ok(sessions)
+    }
+
+    pub fn revoke(&self, user: i64, session: &str) -> Result<bool> {
+        let Some(prefix) = unhex::<8>(session) else {
+            return Ok(false);
+        };
+        let removed = self.conn().execute(
+            "DELETE FROM sessions WHERE user_id = ?1 AND substr(token_hash, 1, 8) = ?2",
+            params![user, prefix.as_slice()],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn change_password(&self, user: i64, current: &str, new: &str, keep: &str) -> Result<bool> {
+        let stored: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT password_hash FROM users WHERE id = ?1",
+                [user],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::Missing)?;
+        let Some(stored) = stored else {
+            return Err(Error::Invalid("This account has no password".into()));
+        };
+        if !matches(current, &stored) {
+            return Ok(false);
+        }
+        check(new)?;
+        let hash = hash(new)?;
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+            params![user, hash],
+        )?;
+        match unhex::<8>(keep) {
+            Some(prefix) => tx.execute(
+                "DELETE FROM sessions WHERE user_id = ?1 AND substr(token_hash, 1, 8) != ?2",
+                params![user, prefix.as_slice()],
+            )?,
+            None => tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?,
+        };
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn purge(&self, now: i64) -> Result<usize> {
+        Ok(self
+            .conn()
+            .execute("DELETE FROM sessions WHERE expires <= ?1", [now])?)
+    }
+
+    fn prefs(&self, user: i64) -> Result<Value> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT key, value FROM prefs WHERE user_id = ?1")?;
+        let rows = stmt.query_map([user], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut all = Map::new();
+        for row in rows {
+            let (key, value) = row?;
+            let value = serde_json::from_str(&value)
+                .map_err(|err| Error::Failed(format!("preference {key}: {err}")))?;
+            all.insert(key, value);
+        }
+        Ok(Value::Object(all))
+    }
+
+    fn put(&self, user: i64, key: &str, value: &Value) -> Result<()> {
+        if !PREFS.contains(&key) {
+            return Err(Error::Invalid(format!(
+                "A preference is one of {}",
+                PREFS.join(", ")
+            )));
+        }
+        let value = value.to_string();
+        if value.len() > MAX_VALUE {
+            return Err(Error::Invalid(format!(
+                "A preference may be at most {} KiB",
+                MAX_VALUE / 1024
+            )));
+        }
+        self.conn().execute(
+            "INSERT INTO prefs (user_id, key, value) VALUES (?1, ?2, ?3)
+             ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
+            params![user, key, value],
+        )?;
+        Ok(())
+    }
+}
+
+impl PrefsStore for Accounts {
+    fn get(&self, user: i64) -> std::result::Result<Value, String> {
+        self.prefs(user).map_err(|err| err.to_string())
+    }
+
+    fn set(&self, user: i64, key: &str, value: Value) -> std::result::Result<(), String> {
+        self.put(user, key, &value).map_err(|err| err.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;

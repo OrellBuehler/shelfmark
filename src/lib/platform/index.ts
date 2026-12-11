@@ -12,6 +12,10 @@ export interface PickOptions {
 	filters?: { name: string; extensions: string[] }[];
 }
 
+export interface InvokeOptions {
+	keepalive?: boolean;
+}
+
 export interface Caps {
 	devices: boolean;
 	revealInFolder: boolean;
@@ -21,11 +25,12 @@ export interface Caps {
 	switchLibrary: boolean;
 	nativePickers: boolean;
 	signIn: boolean;
+	accounts: boolean;
 }
 
 export interface Adapter {
 	start(): Promise<void>;
-	invoke<T>(op: string, args?: Args): Promise<T>;
+	invoke<T>(op: string, args?: Args, options?: InvokeOptions): Promise<T>;
 	command<T>(cmd: string, args?: Args): Promise<T>;
 	startJob<E>(op: string, args: Args, onEvent: (e: E) => void): Promise<number>;
 	coverUrl(path: string): string;
@@ -38,7 +43,8 @@ export interface Adapter {
 	stage(files: FileRef[], onProgress?: (sent: number, total: number) => void): Promise<string[]>;
 	onFileDrop(handler: (e: DropEvent) => void): () => void;
 	toggleFullscreen(): Promise<boolean>;
-	login?(password: string): Promise<void>;
+	login?(name: string, password: string): Promise<void>;
+	setup?(code: string, name: string, password: string): Promise<void>;
 	logout?(): Promise<void>;
 }
 
@@ -57,7 +63,8 @@ const caps: Caps = {
 	nativePickers: local,
 	get signIn() {
 		return !local && !session.proxy;
-	}
+	},
+	accounts: !local
 };
 
 export const platform = {

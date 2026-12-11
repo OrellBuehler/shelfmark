@@ -1,6 +1,7 @@
 import { toast } from "svelte-sonner";
 import { api, type AudibleDownloadResult, type DownloadPhase, type DownloadTarget, type JobEnd, type JobProgress } from "#lib/api";
 import { errorMessage, plural } from "#lib/format";
+import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 
@@ -32,6 +33,7 @@ const NO_FOLDER = "No download folder";
 
 const NO_FOLDER_HELP = 'Turn on "Shelfmark may add files here" for an audiobook location in Settings.';
 const NO_FOLDER_TOAST = 'Turn on "Shelfmark may add files here" for an audiobook location in Settings, then try again.';
+const NO_FOLDER_MEMBER = "Downloads need a folder to go to. Ask an admin to set one up.";
 const THROTTLED = "Audible is limiting downloads for this account. Try again later.";
 const NOT_STARTED = "Not started: the previous downloads failed. Fix the problem and try again.";
 const MAX_FAILED_IN_A_ROW = 3;
@@ -225,9 +227,9 @@ class DownloadsState {
 	private noFolder() {
 		toast.error("No download folder", {
 			id: "download-no-folder",
-			description: NO_FOLDER_TOAST,
+			description: session.isAdmin ? NO_FOLDER_TOAST : NO_FOLDER_MEMBER,
 			duration: 10000,
-			action: this.openSettings ? { label: "Open settings", onClick: () => this.openSettings?.() } : undefined
+			action: this.openSettings && session.isAdmin ? { label: "Open settings", onClick: () => this.openSettings?.() } : undefined
 		});
 	}
 
@@ -323,7 +325,7 @@ class DownloadsState {
 		this.progress = null;
 		const raw = errorMessage(e);
 		const noFolder = raw.startsWith(NO_FOLDER);
-		const message = noFolder ? NO_FOLDER_HELP : raw;
+		const message = noFolder ? (session.isAdmin ? NO_FOLDER_HELP : NO_FOLDER_MEMBER) : raw;
 		const run = this.run ?? newRun(1);
 		for (const i of this.items) {
 			if (i.id === item.id || i.state === "queued") run.failed.push({ title: i.title, message });

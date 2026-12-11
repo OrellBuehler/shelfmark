@@ -1,10 +1,13 @@
 import type { JobEvent } from "#lib/api";
 import { browseFolder } from "#lib/components/library/FolderBrowser.svelte";
-import type { Args, DropEvent, FileRef, PickOptions } from "./index";
-import { session } from "./session.svelte";
+import { dropPrefs, flushPrefs } from "#lib/prefs-sync";
+import type { Args, DropEvent, FileRef, InvokeOptions, PickOptions } from "./index";
+import { session, type SessionInfo } from "./session.svelte";
 
 const POLL_MS = 500;
 const MAX_BACKOFF_MS = 8000;
+const RECHECK_MS = 5000;
+const FLUSH_WAIT_MS = 2000;
 const OFFLINE = "Could not reach the Shelfmark server";
 const GONE = "The server no longer knows about this job";
 const NOT_RENEWED = "Your sign-in could not be renewed automatically. Reload the page to sign in again.";
@@ -14,6 +17,8 @@ const JSON_POST = { ...POST, "Content-Type": "application/json" };
 
 let reloaded = false;
 let reloading = false;
+let checkedAt = 0;
+let checking = false;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const never = () => new Promise<void>(() => {});
@@ -25,6 +30,7 @@ function failure(status: number, statusText: string, text: string) {
 	} catch {
 		// not JSON
 	}
+	if (status === 413) return "The file is larger than the server accepts";
 	return `The server answered ${status}${statusText ? ` ${statusText}` : ""}`;
 }
 
@@ -64,13 +70,80 @@ async function request(url: string, init?: RequestInit) {
 	}
 }
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-	const res = await request(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body ?? {}) });
+async function fetchSession(): Promise<SessionInfo> {
+	const res = await fetch("/api/session");
+	return res.status === 401 ? { authenticated: false, auth: "proxy" } : await res.json();
+}
+
+function switched() {
+	dropPrefs();
+	location.reload();
+}
+
+function adopt(info: SessionInfo) {
+	const user = info.authenticated ? info.user : null;
+	if (!user) return;
+	const previous = session.user;
+	if (previous && previous.id !== user.id) return switched();
+	if (!previous || previous.name !== user.name || previous.role !== user.role) session.user = user;
+}
+
+async function refreshUser() {
+	const seen = session.generation;
+	try {
+		const info = await fetchSession();
+		if (seen === session.generation) adopt(info);
+	} catch {
+		// offline
+	}
+}
+
+async function recheck() {
+	if (checking || !session.authenticated || Date.now() - checkedAt < RECHECK_MS) return;
+	checking = true;
+	checkedAt = Date.now();
+	const seen = session.generation;
+	try {
+		const info = await fetchSession();
+		if (seen !== session.generation) return;
+		if (info.authenticated) adopt(info);
+		else void expired(seen);
+	} catch {
+		// offline
+	} finally {
+		checking = false;
+	}
+}
+
+export async function http<T>(method: string, url: string, body?: unknown, keepalive = false): Promise<T> {
+	const res = await request(url, {
+		method,
+		headers: JSON_POST,
+		body: body === undefined ? undefined : JSON.stringify(body),
+		keepalive
+	});
 	const text = await res.text().catch(() => {
 		throw OFFLINE;
 	});
+	if (res.status === 403) void refreshUser();
 	if (!res.ok) throw failure(res.status, res.statusText, text);
 	return (text ? JSON.parse(text) : null) as T;
+}
+
+const post = <T>(url: string, body: unknown, keepalive = false) => http<T>("POST", url, body ?? {}, keepalive);
+
+async function enter() {
+	const previous = session.user;
+	let info: SessionInfo;
+	try {
+		info = await fetchSession();
+	} catch {
+		throw OFFLINE;
+	}
+	if (!info.authenticated) throw "The server did not accept the sign-in";
+	if (previous && info.user && previous.id !== info.user.id) return switched();
+	session.apply(info);
+	session.signedIn();
 }
 
 export async function start() {
@@ -79,18 +152,20 @@ export async function start() {
 	};
 	window.addEventListener("dragover", block);
 	window.addEventListener("drop", block);
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") void recheck();
+	});
+	window.addEventListener("focus", () => void recheck());
 	try {
 		reloaded = sessionStorage.getItem(RELOADED) !== null;
 		sessionStorage.removeItem(RELOADED);
 	} catch {
 		// storage unavailable
 	}
+	session.hosted = true;
 	try {
-		const res = await fetch("/api/session");
-		const s: { authenticated: boolean; version?: string; auth?: string } =
-			res.status === 401 ? { authenticated: false, auth: "proxy" } : await res.json();
-		session.version = s.version ?? "";
-		session.proxy = s.auth === "proxy";
+		const s = await fetchSession();
+		session.apply(s);
 		if (s.authenticated) session.signedIn();
 		else if (session.proxy && reload()) return never();
 	} catch {
@@ -98,24 +173,33 @@ export async function start() {
 	}
 }
 
-export async function login(password: string) {
+async function authenticate(url: string, body: unknown) {
 	let res: Response;
 	try {
-		res = await fetch("/api/login", { method: "POST", headers: JSON_POST, body: JSON.stringify({ password }) });
+		res = await fetch(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body) });
 	} catch {
 		throw OFFLINE;
 	}
 	if (!res.ok) throw failure(res.status, res.statusText, await res.text());
-	session.signedIn();
+	await enter();
+}
+
+export function login(name: string, password: string) {
+	return authenticate("/api/login", { name, password });
+}
+
+export function setup(code: string, name: string, password: string) {
+	return authenticate("/api/setup", { code, name, password });
 }
 
 export async function logout() {
+	await Promise.race([flushPrefs(), sleep(FLUSH_WAIT_MS)]);
 	await fetch("/api/logout", { method: "POST", headers: POST }).catch(() => {});
 	location.assign("/");
 }
 
-export function invoke<T>(op: string, args?: Args) {
-	return post<T>(`/api/rpc/${op}`, args);
+export function invoke<T>(op: string, args?: Args, options?: InvokeOptions) {
+	return post<T>(`/api/rpc/${op}`, args, options?.keepalive);
 }
 
 export function command<T>(cmd: string): Promise<T> {

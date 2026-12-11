@@ -5,6 +5,7 @@
 	import X from "@lucide/svelte/icons/x";
 	import { Button } from "#lib/components/ui/button";
 	import * as Popover from "#lib/components/ui/popover";
+	import { session } from "#lib/platform/session.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import IconButton from "./IconButton.svelte";
 
@@ -82,35 +83,39 @@
 									<div class="truncate text-sm">{s.name}</div>
 									<div class="truncate font-mono text-[11px] text-muted-foreground">{s.query}</div>
 								</button>
-								<IconButton
-									label="Delete saved search"
-									icon={Trash2}
-									size="icon-xs"
-									class="mr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-									onclick={() => lib.deleteSavedSearch(s.name)}
-								/>
+								{#if session.isAdmin}
+									<IconButton
+										label="Delete saved search"
+										icon={Trash2}
+										size="icon-xs"
+										class="mr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+										onclick={() => lib.deleteSavedSearch(s.name)}
+									/>
+								{/if}
 							</li>
 						{/each}
 					</ul>
 				{:else}
 					<p class="text-sm text-muted-foreground">Nothing saved yet.</p>
 				{/if}
-				<form
-					class="flex gap-2 border-t pt-3"
-					onsubmit={(e) => {
-						e.preventDefault();
-						void save();
-					}}
-				>
-					<input
-						bind:value={saveName}
-						placeholder={lib.query ? "Name this search" : "Search for something first"}
-						disabled={!lib.query}
-						aria-label="Saved search name"
-						class="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
-					/>
-					<Button type="submit" size="sm" disabled={!lib.query || !saveName.trim()}>Save</Button>
-				</form>
+				{#if session.isAdmin}
+					<form
+						class="flex gap-2 border-t pt-3"
+						onsubmit={(e) => {
+							e.preventDefault();
+							void save();
+						}}
+					>
+						<input
+							bind:value={saveName}
+							placeholder={lib.query ? "Name this search" : "Search for something first"}
+							disabled={!lib.query}
+							aria-label="Saved search name"
+							class="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
+						/>
+						<Button type="submit" size="sm" disabled={!lib.query || !saveName.trim()}>Save</Button>
+					</form>
+				{/if}
 			</Popover.Content>
 		</Popover.Root>
 	</div>

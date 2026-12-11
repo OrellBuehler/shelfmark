@@ -287,8 +287,8 @@ impl Rig {
     }
 
     fn add(&self, account: &str, books: &[RemoteBook]) -> Vec<AudiobookId> {
-        self.store.sync_remote(account, books).unwrap();
-        let rows = self.store.list().unwrap();
+        self.store.sync_remote(0, account, books).unwrap();
+        let rows = self.store.list(0).unwrap();
         books
             .iter()
             .map(|b| {
@@ -307,7 +307,7 @@ impl Rig {
 
     fn book_of(&self, id: AudiobookId) -> Book {
         Book {
-            row: self.store.remote_row(id).unwrap().unwrap().1,
+            row: self.store.remote_row(0, id).unwrap().unwrap().1,
             thumb: self.store.cover(id).unwrap(),
         }
     }
@@ -475,7 +475,7 @@ fn places_a_title_with_its_sidecars_and_the_next_scan_picks_it_up() {
     let age = SystemTime::now().duration_since(fs::metadata(&path).unwrap().modified().unwrap());
     assert!(age.unwrap() >= Duration::from_secs(30));
     rig.scan();
-    let rows = rig.store.list().unwrap();
+    let rows = rig.store.list(0).unwrap();
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(
@@ -489,7 +489,7 @@ fn places_a_title_with_its_sidecars_and_the_next_scan_picks_it_up() {
     assert_eq!(row.narrators, ["Ryan Holiday", "Second Voice"]);
     assert_eq!(row.series.as_deref(), Some("Stoic"));
     assert!(row.has_cover);
-    assert_eq!(rig.store.remote_missing_count().unwrap(), 0);
+    assert_eq!(rig.store.remote_missing_count(0).unwrap(), 0);
     let detail = rig.store.detail(row.id).unwrap();
     assert_eq!(detail.chapters.len(), 3);
     let kinds: Vec<&str> = detail.files.iter().map(|f| f.kind.as_str()).collect();
@@ -509,8 +509,8 @@ fn the_author_layout_nests_under_the_author() {
             .join(format!("{STEM}.m4b"))
     );
     rig.scan();
-    assert_eq!(rig.store.remote_missing_count().unwrap(), 0);
-    assert_eq!(rig.store.list().unwrap()[0].state, AudioState::Present);
+    assert_eq!(rig.store.remote_missing_count(0).unwrap(), 0);
+    assert_eq!(rig.store.list(0).unwrap()[0].state, AudioState::Present);
 }
 
 #[test]
@@ -779,7 +779,7 @@ fn unprotected_titles_keep_the_mp3_as_delivered() {
         .collect();
     assert_eq!(tree(rig.dir()), expected.into_iter().collect());
     rig.scan();
-    let rows = rig.store.list().unwrap();
+    let rows = rig.store.list(0).unwrap();
     assert_eq!(
         (rows[0].state, rows[0].asin.as_deref()),
         (AudioState::Present, Some(ASIN))
@@ -1042,6 +1042,7 @@ fn disk_book(rig: &Rig, asin: &str, title: &str) -> AudiobookId {
 fn batch(rig: &Rig, ids: &[AudiobookId], fake: &Fake, cancel: &AtomicBool) -> Summary {
     run_batch(
         &rig.store,
+        0,
         &rig.root,
         ids,
         &people(),
@@ -1091,7 +1092,7 @@ fn ids_that_cannot_be_downloaded_fail_one_by_one() {
             .contains("no longer in the imported Libation sign-in")
     );
     assert_eq!(fake.count("license"), 1);
-    assert_eq!(rig.store.remote_missing_count().unwrap(), 1);
+    assert_eq!(rig.store.remote_missing_count(0).unwrap(), 1);
     let json = serde_json::to_value(&summary).unwrap();
     assert_eq!(json["done"], 1);
     assert_eq!(json["cancelled"], false);
@@ -1155,7 +1156,7 @@ fn throttling_stops_the_batch_and_lists_what_was_left() {
         ]
     );
     assert_eq!(fake.count("license"), 2);
-    assert_eq!(rig.store.remote_missing_count().unwrap(), 2);
+    assert_eq!(rig.store.remote_missing_count(0).unwrap(), 2);
 }
 
 #[test]
@@ -1176,6 +1177,7 @@ fn an_account_problem_spares_the_rest_of_that_account() {
     });
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1204,6 +1206,7 @@ fn cancelling_reports_what_finished() {
     let cancel = AtomicBool::new(false);
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1218,7 +1221,7 @@ fn cancelling_reports_what_finished() {
     assert_eq!((summary.done, summary.cancelled), (1, true));
     assert!(summary.failed.is_empty());
     assert_eq!(fake.count("license"), 2);
-    assert_eq!(rig.store.remote_missing_count().unwrap(), 2);
+    assert_eq!(rig.store.remote_missing_count(0).unwrap(), 2);
     let JobEvent::Done { result } = outcome(summary) else {
         panic!("expected Done")
     };
@@ -1232,6 +1235,7 @@ fn cancelling_reports_what_finished() {
     let cancel = AtomicBool::new(false);
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1257,6 +1261,7 @@ fn progress_is_numbered_and_names_the_title() {
     let seen = Mutex::new(Vec::<(u32, u32, &'static str, String)>::new());
     run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1561,6 +1566,7 @@ fn a_title_whose_timestamp_could_not_be_settled_is_still_indexed() {
     fake.readonly = true;
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &people(),
@@ -1589,6 +1595,7 @@ fn the_batch_is_indexed_once_at_the_end() {
     let early = Mutex::new(None);
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1615,6 +1622,7 @@ fn cancelling_the_final_scan_keeps_the_download_a_success() {
     let scanning = Mutex::new(Vec::<&'static str>::new());
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1643,7 +1651,7 @@ fn placed(rig: &Rig) -> Vec<String> {
 
 fn indexed(rig: &Rig) -> usize {
     rig.store
-        .list()
+        .list(0)
         .unwrap()
         .iter()
         .filter(|r| r.root_id.is_some() && r.state == AudioState::Present)
@@ -1659,6 +1667,7 @@ fn the_final_scan_reports_progress_as_finishing() {
     let events = Mutex::new(Vec::<(&'static str, u32, u32, bool)>::new());
     run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,
@@ -1717,6 +1726,7 @@ fn a_throttled_account_only_holds_back_its_own_titles() {
     });
     let summary = run_batch(
         &rig.store,
+        0,
         &rig.root,
         &ids,
         &accounts,

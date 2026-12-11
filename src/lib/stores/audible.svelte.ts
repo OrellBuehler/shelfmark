@@ -4,6 +4,8 @@ import { errorMessage, plural } from "#lib/format";
 import type { FileRef } from "#lib/platform";
 import { audio } from "#lib/stores/audio.svelte";
 
+const SIGN_IN_MAX = 1024 * 1024;
+
 const EMPTY: AudibleStatus = { source: null, detected: null, accounts: [], error: null, lastSync: null, titles: 0, notDownloaded: 0, imported: false };
 
 interface SyncJob {
@@ -54,6 +56,12 @@ class AudibleState {
 	}
 
 	async connect(file?: FileRef) {
+		if (file instanceof File && file.size > SIGN_IN_MAX) {
+			toast.error("Could not connect to Audible", {
+				description: `${file.name} is too large to be a sign-in file. Choose Libation's AccountsSettings.json.`
+			});
+			return;
+		}
 		try {
 			this.status = await api.audibleConnect(file);
 		} catch (e) {

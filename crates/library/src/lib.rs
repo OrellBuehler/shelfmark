@@ -47,7 +47,7 @@ pub struct Library {
     dir: PathBuf,
     conn: Mutex<Connection>,
     cache: Mutex<Option<Cache>>,
-    catalog: Mutex<Option<CatalogCache>>,
+    catalog: Mutex<HashMap<i64, CatalogCache>>,
     rules: text::PathRules,
 }
 
@@ -216,7 +216,7 @@ impl Library {
             dir: dir.to_path_buf(),
             conn: Mutex::new(conn),
             cache: Mutex::new(None),
-            catalog: Mutex::new(None),
+            catalog: Mutex::new(HashMap::new()),
             rules: text::PathRules::default(),
         })
     }
@@ -238,7 +238,7 @@ impl Library {
             dir: dir.to_path_buf(),
             conn: Mutex::new(conn),
             cache: Mutex::new(None),
-            catalog: Mutex::new(None),
+            catalog: Mutex::new(HashMap::new()),
             rules: text::PathRules::default(),
         })
     }
@@ -266,6 +266,14 @@ impl Library {
             dir: &self.dir,
             rules: self.rules,
         }
+    }
+
+    pub fn has_book(&self, id: BookId) -> Result<bool> {
+        Ok(self
+            .conn()
+            .query_row("SELECT 1 FROM books WHERE id=?1", [id], |_| Ok(()))
+            .optional()?
+            .is_some())
     }
 
     pub fn book_count(&self) -> Result<u64> {
@@ -353,8 +361,9 @@ impl Library {
     fn built(&self, recs: &Arc<Vec<Record>>, audio: &dyn AudioIndex) -> Result<Arc<catalog::Built>> {
         let key = Arc::as_ptr(recs) as usize;
         let generation = audio.generation();
+        let owner = audio.owner();
         let mut guard = self.catalog.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = guard.as_ref()
+        if let Some(c) = guard.get(&owner)
             && c.recs == key
             && c.generation == generation
         {
@@ -363,11 +372,15 @@ impl Library {
         let rows = audio.audiobooks().map_err(Error::Audio)?;
         let links = audio.links().map_err(Error::Audio)?;
         let built = Arc::new(catalog::build(recs, &rows, &links));
-        *guard = Some(CatalogCache {
-            recs: key,
-            generation,
-            built: built.clone(),
-        });
+        guard.retain(|_, c| c.recs == key && c.generation == generation);
+        guard.insert(
+            owner,
+            CatalogCache {
+                recs: key,
+                generation,
+                built: built.clone(),
+            },
+        );
         Ok(built)
     }
 

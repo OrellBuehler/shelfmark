@@ -163,11 +163,17 @@ pub fn audio_update_root(state: &AppState, id: i64, patch: RootUpdate) -> R<Audi
 }
 
 pub fn audio_remove_root(state: &AppState, id: i64) -> R<()> {
-    state.current()?.audio.remove_root(id).map_err(e)
+    let open = state.current()?;
+    open.audio.remove_root(id).map_err(e)?;
+    let _ = open.forget_gone_audiobooks();
+    Ok(())
 }
 
 pub fn audio_forget_missing(state: &AppState, id: i64) -> R<u32> {
-    state.current()?.audio.forget_missing(id).map_err(e)
+    let open = state.current()?;
+    let forgotten = open.audio.forget_missing(id).map_err(e)?;
+    let _ = open.forget_gone_audiobooks();
+    Ok(forgotten)
 }
 
 pub fn audio_issue_copies(
@@ -268,9 +274,9 @@ pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job> {
     }))
 }
 
-pub fn audiobook(state: &AppState, id: AudiobookId) -> R<AudiobookInfo> {
+pub fn audiobook(state: &AppState, user: i64, id: AudiobookId) -> R<AudiobookInfo> {
     let open = state.current()?;
-    let detail = open.audio.detail(id).map_err(e)?;
+    let detail = open.audio.detail_for(user, id).map_err(e)?;
     let location = match detail.row.root_id {
         Some(root) => open.audio.root(root).ok().map(|r| {
             let base = open.audio.root_dir(&r);
@@ -283,7 +289,8 @@ pub fn audiobook(state: &AppState, id: AudiobookId) -> R<AudiobookInfo> {
         }),
         None => None,
     };
-    let pairs = open.library.audio_pairs(&open.audio).map_err(e)?;
+    let view = open.audio.view(user);
+    let pairs = open.library.audio_pairs(&view).map_err(e)?;
     let link = match pairs.get(&id) {
         Some(&(book, manual)) => open.library.get_book(book).ok().map(|b| LinkInfo {
             book: b.summary,
@@ -295,7 +302,7 @@ pub fn audiobook(state: &AppState, id: AudiobookId) -> R<AudiobookInfo> {
         Vec::new()
     } else {
         open.library
-            .audio_candidates(id, &open.audio)
+            .audio_candidates(id, &view)
             .map_err(e)?
             .into_iter()
             .map(|(book, score)| Candidate { book, score })

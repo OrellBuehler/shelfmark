@@ -9,28 +9,30 @@
 	import { session } from "#lib/platform/session.svelte";
 	import AppIcon from "./AppIcon.svelte";
 
+	let name = $state(session.user?.name ?? "");
 	let password = $state("");
 	let error = $state("");
 	let busy = $state(false);
-	let input = $state<HTMLInputElement | null>(null);
+	let nameInput = $state<HTMLInputElement | null>(null);
+	let passwordInput = $state<HTMLInputElement | null>(null);
 
 	const message = $derived(error || session.error);
 
 	$effect(() => {
-		if (!session.started) input?.focus();
+		if (!session.started) nameInput?.focus();
 	});
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || !password) return;
+		if (busy || !name.trim() || !password) return;
 		busy = true;
 		error = "";
 		try {
-			await platform.login?.(password);
+			await platform.login?.(name.trim(), password);
 			password = "";
 		} catch (err) {
 			error = errorMessage(err);
-			input?.select();
+			passwordInput?.select();
 		} finally {
 			busy = false;
 		}
@@ -48,12 +50,16 @@
 	{:else}
 		<form class="grid w-full gap-3" onsubmit={submit}>
 			<div class="grid gap-2">
+				<Label for="login-name">Name</Label>
+				<Input id="login-name" autocomplete="username" bind:ref={nameInput} bind:value={name} aria-invalid={!!error} />
+			</div>
+			<div class="grid gap-2">
 				<Label for="login-password">Password</Label>
 				<Input
 					id="login-password"
 					type="password"
 					autocomplete="current-password"
-					bind:ref={input}
+					bind:ref={passwordInput}
 					bind:value={password}
 					aria-invalid={!!error}
 					aria-describedby={message ? "login-error" : undefined}
@@ -62,7 +68,7 @@
 			{#if message}
 				<p id="login-error" class="text-[13px] text-destructive" role="alert">{message}</p>
 			{/if}
-			<Button type="submit" disabled={busy || !password}>
+			<Button type="submit" disabled={busy || !name.trim() || !password}>
 				{#if busy}<LoaderCircle class="animate-spin" />{/if}
 				Sign in
 			</Button>
@@ -72,7 +78,17 @@
 
 {#if session.started}
 	<Dialog.Root open>
-		<Dialog.Content class="sm:max-w-sm" showCloseButton={false} escapeKeydownBehavior="ignore" interactOutsideBehavior="ignore">
+		<Dialog.Content
+			class="sm:max-w-sm"
+			showCloseButton={false}
+			escapeKeydownBehavior="ignore"
+			interactOutsideBehavior="ignore"
+			onOpenAutoFocus={(e) => {
+				if (!name) return;
+				e.preventDefault();
+				passwordInput?.focus();
+			}}
+		>
 			<Dialog.Header>
 				<Dialog.Title>Sign in again</Dialog.Title>
 				<Dialog.Description>

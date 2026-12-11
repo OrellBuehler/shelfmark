@@ -21,7 +21,8 @@
 		rating: "Rating",
 		identifiers: "Identifiers",
 		audio: "Formats owned",
-		narrators: "Narrators"
+		narrators: "Narrators",
+		status: "Reading status"
 	};
 	const ROW = 30;
 
@@ -39,7 +40,7 @@
 	const rows = $derived.by(() => {
 		const f = filter.trim().toLowerCase();
 		const out: Row[] = [];
-		for (const cat of lib.categories) {
+		for (const cat of lib.statusCategory ? [lib.statusCategory, ...lib.categories] : lib.categories) {
 			const items = f ? cat.items.filter((i) => i.name.toLowerCase().includes(f)) : cat.items;
 			if (f && !items.length) continue;
 			if (!cat.items.length) continue;

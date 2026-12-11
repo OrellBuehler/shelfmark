@@ -24,6 +24,7 @@
 
 	let { id, format, src }: { id: number; format: string | null; src: string | null } = $props();
 
+	prefs.init();
 	const reader = untrack(() => new Reader(id, format, src));
 	const root = document.documentElement;
 	const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;

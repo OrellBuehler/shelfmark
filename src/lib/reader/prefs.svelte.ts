@@ -1,3 +1,5 @@
+import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
+
 export type ThemeChoice = "auto" | "light" | "sepia" | "dark";
 export type ThemeName = "light" | "sepia" | "dark";
 export type FontChoice = "publisher" | "serif" | "sans" | "dyslexic";
@@ -41,35 +43,54 @@ export const limits = {
 
 const KEY = "shelfmark.reader.prefs";
 
-function load(): Prefs {
+function load(): Prefs | null {
 	try {
-		const raw = localStorage.getItem(KEY);
+		const raw = localStorage.getItem(cacheKey(KEY));
 		if (raw) return { ...defaultPrefs, ...JSON.parse(raw) };
 	} catch {
 		// storage unavailable
 	}
-	return { ...defaultPrefs };
+	return null;
+}
+
+function persist(value: Prefs) {
+	try {
+		localStorage.setItem(cacheKey(KEY), JSON.stringify(value));
+	} catch {
+		// storage unavailable
+	}
+	savePref("reader", value);
 }
 
 class PrefsStore {
-	value = $state<Prefs>(load());
+	value = $state<Prefs>({ ...defaultPrefs });
+	#started = false;
+	#touched = false;
+
+	init() {
+		if (this.#started) return;
+		this.#started = true;
+		const cached = load();
+		this.value = cached ?? { ...defaultPrefs };
+		void loadPref<Partial<Prefs>>("reader").then((remote) => {
+			if (!this.#touched) {
+				const seed = remote && typeof remote === "object" ? remote : cached ? null : takeLegacyPref<Partial<Prefs>>(KEY);
+				if (seed && typeof seed === "object") this.value = { ...defaultPrefs, ...seed };
+			}
+			persist(this.value);
+		});
+	}
 
 	set<K extends keyof Prefs>(key: K, v: Prefs[K]) {
+		this.#touched = true;
 		this.value[key] = v;
-		try {
-			localStorage.setItem(KEY, JSON.stringify(this.value));
-		} catch {
-			// storage unavailable
-		}
+		persist(this.value);
 	}
 
 	reset() {
+		this.#touched = true;
 		this.value = { ...defaultPrefs, theme: this.value.theme };
-		try {
-			localStorage.setItem(KEY, JSON.stringify(this.value));
-		} catch {
-			// storage unavailable
-		}
+		persist(this.value);
 	}
 }
 

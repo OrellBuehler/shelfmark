@@ -1,35 +1,41 @@
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, Response, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
-use shelfmark_app::{Hosted, Service};
+use shelfmark_accounts::Accounts;
+use shelfmark_app::{Caller, Hosted, PrefsStore, Role, Service};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::auth::{self, Gate, LIFETIME, PENALTY, ProxySecret, Sessions};
+use crate::auth::{self, Gate, PENALTY};
 use crate::routes::{Server, csp, router, snap};
-use crate::{Limits, config, serve};
+use crate::{Limits, bootstrap, config, serve};
 
 const PASSWORD: &str = "correct horse";
-const SECRET: &[u8] = &[7; 32];
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const ADMIN: &str = "admin";
 const INDEX: &str = "<!doctype html><html><head><title>Shelfmark</title></head><body><div><script>\n\tconsole.log(1);\n</script></div><script src=\"/_app/immutable/app.js\"></script></body></html>";
 
 struct Fixture {
     dir: TempDir,
     app: Router,
+    accounts: Arc<Accounts>,
+    service: Service,
 }
 
-fn fixture(gate: impl FnOnce(&Path) -> Gate, max_upload: u64) -> Fixture {
+fn fixture(gate: impl FnOnce(Arc<Accounts>) -> Gate, max_upload: u64) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let gate = gate(dir.path());
+    let accounts = Arc::new(Accounts::open(&dir.path().join("data")).unwrap());
+    let gate = gate(accounts.clone());
     let build = dir.path().join("build");
     std::fs::create_dir_all(build.join("_app").join("immutable")).unwrap();
     std::fs::create_dir_all(dir.path().join("media")).unwrap();
@@ -40,6 +46,7 @@ fn fixture(gate: impl FnOnce(&Path) -> Gate, max_upload: u64) -> Fixture {
     )
     .unwrap();
     std::fs::write(build.join("favicon.svg"), "<svg/>").unwrap();
+    let prefs: Arc<dyn PrefsStore> = accounts.clone();
     let service = Service::hosted(
         &dir.path().join("data").join("config"),
         &dir.path().join("data").join("cache"),
@@ -48,22 +55,33 @@ fn fixture(gate: impl FnOnce(&Path) -> Gate, max_upload: u64) -> Fixture {
             media_roots: vec![dir.path().join("media")],
             uploads: dir.path().join("data").join("uploads"),
         },
+        Some(prefs),
     )
     .unwrap();
-    let app = router(Server::new(service, gate, &build, max_upload));
-    Fixture { dir, app }
+    let app = router(Server::new(service.clone(), gate, &build, max_upload));
+    Fixture {
+        dir,
+        app,
+        accounts,
+        service,
+    }
 }
 
-fn sessions(dir: &Path) -> Sessions {
-    Sessions::new(SECRET, PASSWORD, dir.join("session.revoked"), true).unwrap()
+fn accounts_gate(accounts: Arc<Accounts>) -> Gate {
+    Gate::accounts(accounts, true, None).unwrap()
 }
 
-fn password(dir: &Path) -> Gate {
-    Gate::Password(Box::new(sessions(dir)))
+fn password(accounts: Arc<Accounts>) -> Gate {
+    accounts.create(ADMIN, Some(PASSWORD), Role::Admin).unwrap();
+    accounts_gate(accounts)
 }
 
-fn proxy(_: &Path) -> Gate {
-    Gate::Proxy(None)
+fn proxy(accounts: Arc<Accounts>) -> Gate {
+    Gate::proxy(accounts, None, "Remote-User", None).unwrap()
+}
+
+fn proxy_admin(accounts: Arc<Accounts>) -> Gate {
+    Gate::proxy(accounts, None, "Remote-User", Some("root")).unwrap()
 }
 
 struct Reply {
@@ -113,23 +131,19 @@ fn post(uri: &str, cookie: Option<&str>, body: impl Into<Body>) -> Request<Body>
     request.body(body.into()).unwrap()
 }
 
-async fn sign_in(app: &Router) -> String {
-    let reply = send(
-        app,
-        post(
-            "/api/login",
-            None,
-            json!({ "password": PASSWORD }).to_string(),
-        ),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+async fn sign_in_as(app: &Router, name: &str, password: &str) -> String {
+    let reply = send(app, login_as(name, password)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{:?}", reply.json());
     reply
         .header(header::SET_COOKIE)
         .split(';')
         .next()
         .unwrap()
         .to_string()
+}
+
+async fn sign_in(app: &Router) -> String {
+    sign_in_as(app, ADMIN, PASSWORD).await
 }
 
 async fn rpc(app: &Router, cookie: &str, op: &str, args: Value) -> Reply {
@@ -161,12 +175,16 @@ async fn upload(app: &Router, cookie: &str, name: &str, body: Vec<u8>) -> Reply 
     .await
 }
 
-fn login(password: &str) -> Request<Body> {
+fn login_as(name: &str, password: &str) -> Request<Body> {
     post(
         "/api/login",
         None,
-        json!({ "password": password }).to_string(),
+        json!({ "name": name, "password": password }).to_string(),
     )
+}
+
+fn login(password: &str) -> Request<Body> {
+    login_as(ADMIN, password)
 }
 
 #[tokio::test(start_paused = true)]
@@ -176,18 +194,23 @@ async fn signing_in_and_out_sets_and_clears_the_session_cookie() {
     assert_eq!(session.status, StatusCode::OK);
     assert_eq!(
         session.json(),
-        json!({"authenticated": false, "auth": "password", "version": env!("CARGO_PKG_VERSION")})
+        json!({
+            "authenticated": false,
+            "auth": "accounts",
+            "version": env!("CARGO_PKG_VERSION"),
+            "setup": false,
+            "user": null,
+        })
     );
 
     let wrong = send(&f.app, login("nope")).await;
     assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(wrong.json(), json!({"error": "Wrong password"}));
+    assert_eq!(wrong.json(), json!({"error": "Wrong name or password"}));
     assert!(wrong.headers.get(header::SET_COOKIE).is_none());
+    tokio::time::advance(PENALTY).await;
     let malformed = send(&f.app, post("/api/login", None, "password")).await;
     assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
-    tokio::time::advance(PENALTY).await;
-
-    let login = send(
+    let nameless = send(
         &f.app,
         post(
             "/api/login",
@@ -196,6 +219,9 @@ async fn signing_in_and_out_sets_and_clears_the_session_cookie() {
         ),
     )
     .await;
+    assert_eq!(nameless.status, StatusCode::BAD_REQUEST);
+
+    let login = send(&f.app, login_as(" ADMIN ", PASSWORD)).await;
     assert_eq!(login.status, StatusCode::NO_CONTENT);
     let set = login.header(header::SET_COOKIE).to_string();
     assert!(set.starts_with("shelfmark_session="), "{set}");
@@ -209,8 +235,13 @@ async fn signing_in_and_out_sets_and_clears_the_session_cookie() {
         assert!(set.contains(attribute), "{set} lacks {attribute}");
     }
     let cookie = set.split(';').next().unwrap();
+    assert_eq!(cookie.len(), "shelfmark_session=".len() + 64);
     let session = send(&f.app, get("/api/session", Some(cookie))).await;
     assert_eq!(session.json()["authenticated"], true);
+    assert_eq!(
+        session.json()["user"],
+        json!({"id": 1, "name": "admin", "role": "admin"})
+    );
 
     let logout = send(&f.app, post("/api/logout", Some(cookie), "")).await;
     assert_eq!(logout.status, StatusCode::NO_CONTENT);
@@ -218,6 +249,9 @@ async fn signing_in_and_out_sets_and_clears_the_session_cookie() {
         logout.header(header::SET_COOKIE),
         "shelfmark_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"
     );
+    let after = send(&f.app, get("/api/session", Some(cookie))).await;
+    assert_eq!(after.json()["authenticated"], false);
+    assert_eq!(after.json()["user"], Value::Null);
 }
 
 #[test]
@@ -226,10 +260,22 @@ fn the_cookie_is_only_left_insecure_when_asked() {
         auth::cookie("v", 5, false),
         "shelfmark_session=v; Path=/; HttpOnly; SameSite=Strict; Max-Age=5"
     );
-    let dir = tempfile::tempdir().unwrap();
-    let plain = Sessions::new(SECRET, PASSWORD, dir.path().join("r"), false).unwrap();
-    assert!(!plain.secure);
-    assert!(sessions(dir.path()).secure);
+}
+
+#[tokio::test]
+async fn an_insecure_cookie_drops_the_secure_flag() {
+    let f = fixture(
+        |accounts| {
+            accounts.create(ADMIN, Some(PASSWORD), Role::Admin).unwrap();
+            Gate::accounts(accounts, false, None).unwrap()
+        },
+        1 << 20,
+    );
+    let reply = send(&f.app, login(PASSWORD)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    assert!(!reply.header(header::SET_COOKIE).contains("Secure"));
+    let logout = send(&f.app, post("/api/logout", None, "")).await;
+    assert!(!logout.header(header::SET_COOKIE).contains("Secure"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -287,7 +333,7 @@ async fn a_wrong_password_blocks_every_attempt_for_a_second_without_queueing() {
     );
 
     tokio::time::advance(PENALTY).await;
-    let huge = json!({ "password": "x".repeat(5000) }).to_string();
+    let huge = json!({ "name": ADMIN, "password": "x".repeat(5000) }).to_string();
     let refused = send(&f.app, post("/api/login", None, huge)).await;
     assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
     let accepted = send(&f.app, login(PASSWORD)).await;
@@ -298,39 +344,6 @@ async fn a_wrong_password_blocks_every_attempt_for_a_second_without_queueing() {
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn signing_out_revokes_every_session_and_survives_a_restart() {
-    let f = fixture(password, 1 << 20);
-    let first = sign_in(&f.app).await;
-    let second = sign_in(&f.app).await;
-    let ok = |reply: Reply| reply.status == StatusCode::OK;
-    assert!(ok(send(&f.app, get("/api/jobs", Some(&second))).await));
-
-    let stranger = send(&f.app, post("/api/logout", None, "")).await;
-    assert_eq!(stranger.status, StatusCode::NO_CONTENT);
-    assert!(
-        ok(send(&f.app, get("/api/jobs", Some(&first))).await),
-        "signing out without a session revokes nothing"
-    );
-
-    send(&f.app, post("/api/logout", Some(&first), "")).await;
-    for cookie in [&first, &second] {
-        let reply = send(&f.app, get("/api/jobs", Some(cookie))).await;
-        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
-    }
-    let fresh = sign_in(&f.app).await;
-    assert!(ok(send(&f.app, get("/api/jobs", Some(&fresh))).await));
-
-    let restarted = sessions(f.dir.path());
-    let now = auth::now();
-    let value = |cookie: &str| cookie.split_once('=').unwrap().1.to_string();
-    assert!(!restarted.valid(&value(&first), now));
-    assert!(!restarted.valid(&value(&second), now));
-    assert!(restarted.valid(&value(&fresh), now));
-    std::fs::write(f.dir.path().join("session.revoked"), "garbage").unwrap();
-    assert!(!sessions(f.dir.path()).valid(&value(&fresh), now));
-}
-
 #[tokio::test]
 async fn everything_else_under_api_needs_a_session() {
     let f = fixture(password, 1 << 20);
@@ -338,6 +351,22 @@ async fn everything_else_under_api_needs_a_session() {
         post("/api/rpc/list_books", None, "{}"),
         post("/api/jobs/audio_scan", None, "{}"),
         post("/api/uploads?name=a.epub", None, "x"),
+        post("/api/account/password", None, "{}"),
+        post("/api/users", None, "{}"),
+        Request::patch("/api/users/1")
+            .header("x-shelfmark", "1")
+            .body(Body::from("{}"))
+            .unwrap(),
+        Request::delete("/api/users/1")
+            .header("x-shelfmark", "1")
+            .body(Body::empty())
+            .unwrap(),
+        Request::delete("/api/account/sessions/0123456789abcdef")
+            .header("x-shelfmark", "1")
+            .body(Body::empty())
+            .unwrap(),
+        get("/api/users", None),
+        get("/api/account/sessions", None),
         get("/api/jobs", None),
         get("/api/jobs/1", None),
         get("/api/covers/1", None),
@@ -356,26 +385,31 @@ async fn everything_else_under_api_needs_a_session() {
 }
 
 #[tokio::test]
-async fn forged_and_expired_cookies_are_rejected() {
+async fn forged_expired_and_revoked_cookies_are_rejected() {
     let f = fixture(password, 1 << 20);
-    let scratch = tempfile::tempdir().unwrap();
-    let revocation = scratch.path().join("r");
-    let sessions = sessions(scratch.path());
-    let other_secret = Sessions::new(&[8; 32], PASSWORD, revocation.clone(), true).unwrap();
-    let other_password = Sessions::new(SECRET, "something else!", revocation, true).unwrap();
-    let now = auth::now();
-    let valid = sessions.issue(now);
-    let (expiry, tag) = valid.split_once('.').unwrap();
+    let admin = f.accounts.user(1).unwrap().unwrap();
+    let valid = f
+        .accounts
+        .begin(admin.id, "test", shelfmark_accounts::now())
+        .unwrap();
+    let expired = f
+        .accounts
+        .begin(
+            admin.id,
+            "test",
+            shelfmark_accounts::now() - shelfmark_accounts::LIFETIME - 1,
+        )
+        .unwrap();
     let forged = [
-        sessions.issue(now - LIFETIME * 1000 - 1),
-        other_secret.issue(now),
-        other_password.issue(now),
-        format!("{}.{tag}", expiry.parse::<u64>().unwrap() + 1),
-        format!("{expiry}.{}", "0".repeat(64)),
-        format!("{expiry}.{}", &tag[..62]),
-        format!("+{expiry}.{tag}"),
-        format!("{expiry}{tag}"),
-        "9999999999.zz".into(),
+        expired,
+        "0".repeat(64),
+        "f".repeat(64),
+        valid.to_uppercase(),
+        valid[..63].to_string(),
+        format!("{valid}0"),
+        format!("+{}", &valid[1..]),
+        format!("{} ", &valid[..63]),
+        format!("{valid}{valid}"),
         String::new(),
     ];
     for value in forged {
@@ -400,6 +434,13 @@ async fn forged_and_expired_cookies_are_rejected() {
         .status,
         StatusCode::UNAUTHORIZED
     );
+    f.accounts.end(&valid).unwrap();
+    let reply = send(
+        &f.app,
+        get("/api/jobs", Some(&format!("shelfmark_session={valid}"))),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -415,7 +456,9 @@ async fn posts_without_the_csrf_header_are_forbidden() {
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{value:?}");
     }
     let login = Request::post("/api/login")
-        .body(Body::from(json!({"password": PASSWORD}).to_string()))
+        .body(Body::from(
+            json!({"name": ADMIN, "password": PASSWORD}).to_string(),
+        ))
         .unwrap();
     let reply = send(&f.app, login).await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
@@ -742,44 +785,250 @@ async fn the_interface_is_served_with_an_spa_fallback_and_cache_rules() {
     assert_eq!(api.header(header::CONTENT_SECURITY_POLICY), policy);
 }
 
+fn proxied(uri: &str, user: Option<&str>) -> Request<Body> {
+    let mut request = Request::get(uri);
+    if let Some(user) = user {
+        request = request.header("Remote-User", user);
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+fn proxied_post(uri: &str, user: &str, body: &str) -> Request<Body> {
+    Request::post(uri)
+        .header("x-shelfmark", "1")
+        .header("remote-user", user)
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
 #[tokio::test]
-async fn behind_a_signing_proxy_no_login_is_needed_but_posts_still_need_the_header() {
+async fn behind_a_signing_proxy_the_user_comes_from_the_header() {
     let f = fixture(proxy, 1 << 20);
-    let session = send(&f.app, get("/api/session", None)).await;
-    assert_eq!(session.json()["authenticated"], true);
-    assert_eq!(session.json()["auth"], "proxy");
+    let anonymous = send(&f.app, proxied("/api/session", None)).await;
+    assert_eq!(
+        anonymous.json(),
+        json!({
+            "authenticated": false,
+            "auth": "proxy",
+            "version": env!("CARGO_PKG_VERSION"),
+            "setup": false,
+            "user": null,
+        })
+    );
+    assert_eq!(
+        send(&f.app, proxied("/api/jobs", None)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, proxied("/api/jobs", Some("  "))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(f.accounts.count().unwrap(), 0);
+
+    let first = send(&f.app, proxied("/api/session", Some("alice"))).await;
+    assert_eq!(first.json()["authenticated"], true);
+    assert_eq!(
+        first.json()["user"],
+        json!({"id": 1, "name": "alice", "role": "admin"})
+    );
+    let later = send(&f.app, proxied("/api/session", Some("bob"))).await;
+    assert_eq!(
+        later.json()["user"],
+        json!({"id": 2, "name": "bob", "role": "member"})
+    );
+    let again = send(&f.app, proxied("/api/session", Some("ALICE"))).await;
+    assert_eq!(again.json()["user"]["id"], 1);
+    let named = send(&f.app, proxied("/api/session", Some(ADMIN))).await;
+    assert_eq!(
+        named.json()["user"],
+        json!({"id": 3, "name": "admin", "role": "member"}),
+        "no name is an admin unless it was the first or SHELFMARK_ADMIN_USER"
+    );
+    assert_eq!(f.accounts.count().unwrap(), 3);
+    assert!(!f.accounts.user(2).unwrap().unwrap().has_password);
+
     let books = send(
         &f.app,
-        post(
+        proxied_post(
             "/api/rpc/list_books",
-            None,
-            json!({"query": {}}).to_string(),
+            "bob",
+            &json!({"query": {}}).to_string(),
         ),
     )
     .await;
     assert_eq!(books.status, StatusCode::OK);
-    let login = send(&f.app, post("/api/login", None, "{}")).await;
-    assert_eq!(login.status, StatusCode::NO_CONTENT);
+    let refused = send(
+        &f.app,
+        proxied_post(
+            "/api/rpc/delete_books",
+            "bob",
+            &json!({"ids": []}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let listed = send(&f.app, proxied("/api/users", Some("bob"))).await;
+    assert_eq!(listed.status, StatusCode::FORBIDDEN);
+    let listed = send(&f.app, proxied("/api/users", Some("alice"))).await;
+    assert_eq!(listed.json().as_array().unwrap().len(), 3);
+
     let no_header = Request::post("/api/rpc/list_books")
+        .header("remote-user", "alice")
         .body(Body::from("{}"))
         .unwrap();
     assert_eq!(send(&f.app, no_header).await.status, StatusCode::FORBIDDEN);
+    let login = send(&f.app, post("/api/login", None, "{}")).await;
+    assert_eq!(login.status, StatusCode::NO_CONTENT);
+    assert!(login.headers.get(header::SET_COOKIE).is_none());
     let logout = send(&f.app, post("/api/logout", None, "")).await;
     assert_eq!(logout.status, StatusCode::NO_CONTENT);
     assert!(logout.headers.get(header::SET_COOKIE).is_none());
+    let setup = send(
+        &f.app,
+        post(
+            "/api/setup",
+            None,
+            json!({"code": "x", "name": "x", "password": PASSWORD}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(setup.status, StatusCode::NOT_FOUND);
+    let password = send(
+        &f.app,
+        proxied_post(
+            "/api/account/password",
+            "alice",
+            &json!({"current": PASSWORD, "password": "another password"}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(password.status, StatusCode::BAD_REQUEST);
+
+    let sessions = send(&f.app, proxied("/api/account/sessions", Some("bob"))).await;
+    assert_eq!(sessions.status, StatusCode::OK);
+    assert_eq!(sessions.json(), json!([]));
+    let ended = send(
+        &f.app,
+        Request::delete("/api/account/sessions/0123456789abcdef")
+            .header("x-shelfmark", "1")
+            .header("remote-user", "bob")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    let added = send(
+        &f.app,
+        proxied_post(
+            "/api/users",
+            "alice",
+            &json!({"name": "carol", "role": "member"}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED);
+    assert_eq!(added.json()["name"], "carol");
+    assert_eq!(added.json()["hasPassword"], false);
+    assert!(!f.accounts.user(4).unwrap().unwrap().has_password);
+    let upload = send(
+        &f.app,
+        Request::post("/api/uploads?name=a.epub")
+            .header("x-shelfmark", "1")
+            .header("remote-user", "bob")
+            .body(Body::from(epub()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(upload.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_disabled_proxy_user_is_refused_and_a_removed_one_comes_back_as_a_member() {
+    let f = fixture(proxy, 1 << 20);
+    send(&f.app, proxied("/api/session", Some("alice"))).await;
+    send(&f.app, proxied("/api/session", Some("bob"))).await;
+    let off = |disabled: bool| {
+        Request::patch("/api/users/2")
+            .header("x-shelfmark", "1")
+            .header("remote-user", "alice")
+            .body(Body::from(json!({"disabled": disabled}).to_string()))
+            .unwrap()
+    };
+    assert_eq!(send(&f.app, off(true)).await.status, StatusCode::OK);
+    for uri in ["/api/session", "/api/jobs"] {
+        let reply = send(&f.app, proxied(uri, Some("bob"))).await;
+        if uri == "/api/jobs" {
+            assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+        } else {
+            assert_eq!(reply.json()["authenticated"], false);
+        }
+    }
+    assert_eq!(f.accounts.count().unwrap(), 2);
+    assert_eq!(send(&f.app, off(false)).await.status, StatusCode::OK);
+    assert_eq!(
+        send(&f.app, proxied("/api/jobs", Some("bob"))).await.status,
+        StatusCode::OK
+    );
+    let delete = Request::delete("/api/users/2")
+        .header("x-shelfmark", "1")
+        .header("remote-user", "alice")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&f.app, delete).await.status, StatusCode::NO_CONTENT);
+    let back = send(&f.app, proxied("/api/session", Some("bob"))).await;
+    assert_eq!(
+        back.json()["user"],
+        json!({"id": 3, "name": "bob", "role": "member"}),
+        "ids are never reused"
+    );
+}
+
+#[tokio::test]
+async fn the_first_proxy_user_takes_over_the_existing_reading_state() {
+    let f = fixture(proxy, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let local = Caller::local();
+    f.service
+        .call(
+            &local,
+            "set_reading_state",
+            json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": 0.5, "updated": ""}}),
+        )
+        .await
+        .unwrap();
+    let state = |user: &str| {
+        proxied_post(
+            "/api/rpc/reading_state",
+            user,
+            &json!({"id": book}).to_string(),
+        )
+    };
+    let alice = send(&f.app, state("alice")).await;
+    assert_eq!(alice.json()["progress"], 0.5);
+    let bob = send(&f.app, state("bob")).await;
+    assert_eq!(bob.json(), Value::Null);
+    let mine = f
+        .service
+        .call(&local, "reading_state", json!({"id": book}))
+        .await
+        .unwrap();
+    assert_eq!(mine.get(), "null");
 }
 
 #[tokio::test]
 async fn a_proxy_secret_must_come_with_every_api_request() {
     const SHARED: &str = "0123456789abcdef0123456789abcdef";
     let f = fixture(
-        |_| Gate::Proxy(Some(Box::new(ProxySecret::new(SHARED).unwrap()))),
+        |accounts| Gate::proxy(accounts, Some(SHARED), "X-Forwarded-User", None).unwrap(),
         1 << 20,
     );
-    let with = |value: Option<&str>| {
+    let with = |value: Option<&str>, user: Option<&str>| {
         let mut request = Request::post("/api/rpc/list_books").header("x-shelfmark", "1");
         if let Some(value) = value {
             request = request.header("x-shelfmark-proxy-secret", value);
+        }
+        if let Some(user) = user {
+            request = request.header("x-forwarded-user", user);
         }
         request
             .body(Body::from(json!({"query": {}}).to_string()))
@@ -787,18 +1036,52 @@ async fn a_proxy_secret_must_come_with_every_api_request() {
     };
     for value in [None, Some(""), Some("0123456789abcdef0123456789abcdeX")] {
         assert_eq!(
-            send(&f.app, with(value)).await.status,
+            send(&f.app, with(value, Some("alice"))).await.status,
             StatusCode::UNAUTHORIZED
         );
     }
     assert_eq!(
-        send(&f.app, with(Some(SHARED))).await.status,
+        f.accounts.count().unwrap(),
+        0,
+        "nobody is created without the secret"
+    );
+    assert_eq!(
+        send(&f.app, with(Some(SHARED), None)).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the secret alone is no sign-in"
+    );
+    assert_eq!(
+        send(&f.app, with(Some(SHARED), Some("alice"))).await.status,
         StatusCode::OK
+    );
+    let wrong_header = Request::post("/api/rpc/list_books")
+        .header("x-shelfmark", "1")
+        .header("x-shelfmark-proxy-secret", SHARED)
+        .header("remote-user", "alice")
+        .body(Body::from(json!({"query": {}}).to_string()))
+        .unwrap();
+    assert_eq!(
+        send(&f.app, wrong_header).await.status,
+        StatusCode::UNAUTHORIZED,
+        "only the configured header names the user"
     );
     let session = send(&f.app, get("/api/session", None)).await;
     assert_eq!(session.json()["authenticated"], false);
     assert_eq!(session.json()["auth"], "proxy");
     assert_eq!(send(&f.app, get("/", None)).await.status, StatusCode::OK);
+}
+
+async fn add_book(f: &Fixture, name: &str) -> i64 {
+    let (token, path) = f.service.upload(name).unwrap();
+    std::fs::write(path, epub()).unwrap();
+    let added = f
+        .service
+        .call(&Caller::local(), "add_books", json!({"paths": [token]}))
+        .await
+        .unwrap();
+    serde_json::from_str::<Value>(added.get()).unwrap()[0]["bookId"]
+        .as_i64()
+        .unwrap()
 }
 
 fn fb2() -> Vec<u8> {
@@ -838,6 +1121,1060 @@ async fn book_files_are_inert_attachments_whatever_their_format() {
     let missing = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&cookie))).await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
     assert_eq!(missing.header(header::CONTENT_TYPE), "application/json");
+}
+
+const CODE: &str = "ABCD-EFGH-JKLM-NPQR";
+
+async fn member(f: &Fixture, name: &str) -> String {
+    f.accounts
+        .create(name, Some(PASSWORD), Role::Member)
+        .unwrap();
+    sign_in_as(&f.app, name, PASSWORD).await
+}
+
+fn api(method: &str, uri: &str, cookie: &str, body: Value) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-shelfmark", "1")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn from(mut request: Request<Body>, peer: &str) -> Request<Body> {
+    let peer: std::net::SocketAddr = peer.parse().unwrap();
+    request.extensions_mut().insert(ConnectInfo(peer));
+    request
+}
+
+fn setup_request(code: &str, name: &str, password: &str) -> Request<Body> {
+    post(
+        "/api/setup",
+        None,
+        json!({"code": code, "name": name, "password": password}).to_string(),
+    )
+}
+
+fn with_code(accounts: Arc<Accounts>) -> Gate {
+    Gate::accounts(accounts, true, Some(CODE.into())).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_setup_code_creates_the_first_admin_exactly_once() {
+    let f = fixture(with_code, 1 << 20);
+    let session = send(&f.app, get("/api/session", None)).await;
+    assert_eq!(session.json()["setup"], true);
+    assert_eq!(session.json()["authenticated"], false);
+    assert_eq!(session.json()["auth"], "accounts");
+
+    let wrong = send(
+        &f.app,
+        setup_request("ABCD-EFGH-JKLM-NPQS", "ann", PASSWORD),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong.json(), json!({"error": "Wrong setup code"}));
+    assert!(wrong.headers.get(header::SET_COOKIE).is_none());
+    let throttled = send(&f.app, setup_request(CODE, "ann", PASSWORD)).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(throttled.header(header::RETRY_AFTER), "1");
+    assert_eq!(f.accounts.count().unwrap(), 0);
+    tokio::time::advance(PENALTY).await;
+
+    for (name, password) in [("  ", PASSWORD), ("ann", "short")] {
+        let invalid = send(&f.app, setup_request(CODE, name, password)).await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST, "{name:?}");
+    }
+    let malformed = send(&f.app, post("/api/setup", None, "{}")).await;
+    assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(f.accounts.count().unwrap(), 0);
+    assert_eq!(
+        send(&f.app, get("/api/session", None)).await.json()["setup"],
+        true,
+        "a refused setup keeps the code"
+    );
+
+    let made = send(
+        &f.app,
+        setup_request("abcd efgh-jklm npqr", " Ann ", PASSWORD),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::NO_CONTENT);
+    let cookie = made
+        .header(header::SET_COOKIE)
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(made.header(header::SET_COOKIE).contains("; HttpOnly"));
+    let session = send(&f.app, get("/api/session", Some(&cookie))).await;
+    assert_eq!(session.json()["setup"], false);
+    assert_eq!(session.json()["authenticated"], true);
+    assert_eq!(
+        session.json()["user"],
+        json!({"id": 1, "name": "Ann", "role": "admin"})
+    );
+    let users = send(&f.app, get("/api/users", Some(&cookie))).await;
+    assert_eq!(users.json().as_array().unwrap().len(), 1);
+
+    for code in [CODE, "nope"] {
+        let again = send(&f.app, setup_request(code, "bob", PASSWORD)).await;
+        assert_eq!(again.status, StatusCode::CONFLICT, "{code}");
+    }
+    assert_eq!(f.accounts.count().unwrap(), 1);
+    sign_in_as(&f.app, "ann", PASSWORD).await;
+}
+
+#[tokio::test]
+async fn setup_is_refused_when_accounts_exist_or_no_code_was_made() {
+    let f = fixture(password, 1 << 20);
+    let reply = send(&f.app, setup_request(CODE, "bob", PASSWORD)).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(f.accounts.count().unwrap(), 1);
+    assert_eq!(
+        send(&f.app, get("/api/session", None)).await.json()["setup"],
+        false
+    );
+
+    let f = fixture(accounts_gate, 1 << 20);
+    let reply = send(&f.app, setup_request(CODE, "bob", PASSWORD)).await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(f.accounts.count().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn the_environment_password_creates_the_admin_and_adopts_the_old_reading_state() {
+    let f = fixture(accounts_gate, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let local = Caller::local();
+    f.service
+        .call(
+            &local,
+            "set_reading_state",
+            json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": 0.5, "updated": ""}}),
+        )
+        .await
+        .unwrap();
+    f.service
+        .call(
+            &local,
+            "set_book_status",
+            json!({"id": book, "status": "read", "rating": 9}),
+        )
+        .await
+        .unwrap();
+
+    let code = bootstrap(&f.accounts, &f.service, "Librarian", Some(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(code, None);
+    let users = f.accounts.list().unwrap();
+    assert_eq!(users.len(), 1);
+    assert_eq!(
+        (users[0].id, users[0].name.as_str(), users[0].role),
+        (1, "Librarian", Role::Admin)
+    );
+
+    let cookie = sign_in_as(&f.app, "librarian", PASSWORD).await;
+    let state = rpc(&f.app, &cookie, "reading_state", json!({"id": book})).await;
+    assert_eq!(state.json()["progress"], 0.5);
+    let status = rpc(&f.app, &cookie, "book_status", json!({"id": book})).await;
+    assert_eq!(status.json(), json!({"status": "read", "rating": 9}));
+    let old = f
+        .service
+        .call(&local, "reading_state", json!({"id": book}))
+        .await
+        .unwrap();
+    assert_eq!(old.get(), "null");
+
+    let again = bootstrap(&f.accounts, &f.service, "other", Some("another password"))
+        .await
+        .unwrap();
+    assert_eq!(again, None);
+    assert_eq!(f.accounts.count().unwrap(), 1);
+    let login = f
+        .accounts
+        .login(
+            "librarian",
+            "another password",
+            "",
+            shelfmark_accounts::now(),
+        )
+        .unwrap();
+    assert!(
+        login.is_none(),
+        "the environment password is ignored once accounts exist"
+    );
+}
+
+#[tokio::test]
+async fn without_a_password_a_setup_code_is_made_until_accounts_exist() {
+    let f = fixture(accounts_gate, 1 << 20);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let code = bootstrap(&f.accounts, &f.service, ADMIN, None)
+            .await
+            .unwrap()
+            .unwrap();
+        let groups: Vec<&str> = code.split('-').collect();
+        assert_eq!(groups.len(), 4, "{code}");
+        for group in &groups {
+            assert_eq!(group.len(), 4, "{code}");
+            assert!(
+                group
+                    .chars()
+                    .all(|c| "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(c)),
+                "{code}"
+            );
+        }
+        assert!(!seen.contains(&code));
+        seen.push(code);
+    }
+    assert_eq!(f.accounts.count().unwrap(), 0);
+    f.accounts.setup("ann", PASSWORD).unwrap();
+    assert_eq!(
+        bootstrap(&f.accounts, &f.service, ADMIN, None)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn wrong_unknown_disabled_and_passwordless_logins_all_get_the_same_answer() {
+    let f = fixture(password, 1 << 20);
+    f.accounts
+        .create("dan", Some(PASSWORD), Role::Member)
+        .unwrap();
+    f.accounts.create("ghost", None, Role::Member).unwrap();
+    f.accounts
+        .update(
+            2,
+            shelfmark_accounts::Patch {
+                disabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for (name, password) in [
+        (ADMIN, "wrong password"),
+        ("nobody", PASSWORD),
+        ("dan", PASSWORD),
+        ("ghost", PASSWORD),
+        ("ghost", ""),
+        ("", ""),
+    ] {
+        let reply = send(&f.app, login_as(name, password)).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{name}");
+        assert_eq!(reply.json(), json!({"error": "Wrong name or password"}));
+        assert!(reply.headers.get(header::SET_COOKIE).is_none());
+        tokio::time::advance(PENALTY).await;
+    }
+    let ok = send(&f.app, login_as("AdMiN", PASSWORD)).await;
+    assert_eq!(ok.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn signing_out_ends_only_that_session_and_sessions_survive_a_restart() {
+    let f = fixture(password, 1 << 20);
+    let first = sign_in(&f.app).await;
+    let second = sign_in(&f.app).await;
+    let ok = |reply: Reply| reply.status == StatusCode::OK;
+    assert!(ok(send(&f.app, get("/api/jobs", Some(&second))).await));
+
+    let stranger = send(&f.app, post("/api/logout", None, "")).await;
+    assert_eq!(stranger.status, StatusCode::NO_CONTENT);
+    assert!(
+        ok(send(&f.app, get("/api/jobs", Some(&first))).await),
+        "signing out without a session revokes nothing"
+    );
+
+    send(&f.app, post("/api/logout", Some(&first), "")).await;
+    let reply = send(&f.app, get("/api/jobs", Some(&first))).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert!(ok(send(&f.app, get("/api/jobs", Some(&second))).await));
+
+    let restarted = Accounts::open(&f.dir.path().join("data")).unwrap();
+    let value = |cookie: &str| cookie.split_once('=').unwrap().1.to_string();
+    let now = shelfmark_accounts::now();
+    assert!(restarted.resolve(&value(&first), now).unwrap().is_none());
+    assert!(restarted.resolve(&value(&second), now).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn members_cannot_run_admin_ops_or_manage_users() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let books = rpc(&f.app, &mia, "list_books", json!({"query": {}})).await;
+    assert_eq!(books.status, StatusCode::OK);
+
+    let refusal = json!({"error": "This needs an admin account"});
+    for (op, args) in [
+        ("delete_books", json!({"ids": []})),
+        ("update_book", json!({"id": 1, "patch": {}})),
+        ("add_books", json!({"paths": []})),
+        ("audio_add_root", json!({"path": "/", "inLibrary": false})),
+    ] {
+        let reply = rpc(&f.app, &mia, op, args).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{op}");
+        assert_eq!(reply.json(), refusal, "{op}");
+    }
+    let job = send(&f.app, post("/api/jobs/audio_scan", Some(&mia), "{}")).await;
+    assert_eq!(job.status, StatusCode::FORBIDDEN);
+    assert_eq!(job.json(), refusal);
+    let allowed = send(&f.app, post("/api/jobs/audible_sync", Some(&mia), "{}")).await;
+    assert_eq!(allowed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(allowed.json(), json!({"error": "Audible is not connected"}));
+
+    let body = json!({"name": "eve", "password": PASSWORD, "role": "admin"});
+    for request in [
+        get("/api/users", Some(&mia)),
+        api("POST", "/api/users", &mia, body.clone()),
+        api("PATCH", "/api/users/1", &mia, json!({"role": "member"})),
+        api("PATCH", "/api/users/2", &mia, json!({"role": "admin"})),
+        api("DELETE", "/api/users/1", &mia, json!({})),
+    ] {
+        let uri = request.uri().to_string();
+        let reply = send(&f.app, request).await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(reply.json(), refusal, "{uri}");
+    }
+    assert_eq!(f.accounts.count().unwrap(), 2);
+    assert_eq!(f.accounts.user(2).unwrap().unwrap().role, Role::Member);
+    assert_eq!(
+        send(&f.app, get("/api/users", Some(&admin))).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rpc(&f.app, &admin, "delete_books", json!({"ids": []}))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let own = send(&f.app, get("/api/account/sessions", Some(&mia))).await;
+    assert_eq!(
+        own.status,
+        StatusCode::OK,
+        "members manage their own sessions"
+    );
+    let uploaded = upload(&f.app, &mia, "mine.epub", epub()).await;
+    assert_eq!(uploaded.status, StatusCode::OK, "members may stage uploads");
+}
+
+#[tokio::test]
+async fn two_users_keep_their_own_reading_state_and_book_status() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    for (cookie, progress) in [(&ann, 0.2), (&mia, 0.8)] {
+        let set = rpc(
+            &f.app,
+            cookie,
+            "set_reading_state",
+            json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": progress, "updated": ""}}),
+        )
+        .await;
+        assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    }
+    let progress = |reply: Reply| reply.json()["progress"].as_f64().unwrap();
+    let state =
+        async |cookie: &String| rpc(&f.app, cookie, "reading_state", json!({"id": book})).await;
+    assert_eq!(progress(state(&ann).await), 0.2);
+    assert_eq!(progress(state(&mia).await), 0.8);
+
+    for (cookie, status, rating) in [(&ann, "read", json!(9)), (&mia, "want", Value::Null)] {
+        let set = rpc(
+            &f.app,
+            cookie,
+            "set_book_status",
+            json!({"id": book, "status": status, "rating": rating}),
+        )
+        .await;
+        assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    }
+    let status =
+        async |cookie: &String| rpc(&f.app, cookie, "book_status", json!({"id": book})).await;
+    assert_eq!(
+        status(&ann).await.json(),
+        json!({"status": "read", "rating": 9})
+    );
+    assert_eq!(
+        status(&mia).await.json(),
+        json!({"status": "want", "rating": null})
+    );
+    let listed =
+        async |cookie: &String| rpc(&f.app, cookie, "list_books", json!({"query": {}})).await;
+    let (a, m) = (listed(&ann).await.json(), listed(&mia).await.json());
+    assert_eq!(
+        (a[0]["status"].clone(), a[0]["myRating"].clone()),
+        (json!("read"), json!(9))
+    );
+    assert_eq!(m[0]["status"], "want");
+    assert_eq!(m[0]["myRating"], Value::Null);
+}
+
+#[tokio::test(start_paused = true)]
+async fn changing_the_password_ends_the_other_sessions_and_keeps_this_one() {
+    let f = fixture(password, 1 << 20);
+    let this = sign_in(&f.app).await;
+    let other = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let change = |current: &str, new: &str| {
+        api(
+            "POST",
+            "/api/account/password",
+            &this,
+            json!({"current": current, "password": new}),
+        )
+    };
+
+    let wrong = send(&f.app, change("not the password", "another password")).await;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong.json(), json!({"error": "Wrong password"}));
+    let throttled = send(&f.app, change(PASSWORD, "another password")).await;
+    assert_eq!(throttled.status, StatusCode::TOO_MANY_REQUESTS);
+    tokio::time::advance(PENALTY).await;
+    let short = send(&f.app, change(PASSWORD, "short")).await;
+    assert_eq!(short.status, StatusCode::BAD_REQUEST);
+    assert!(short.json()["error"].as_str().unwrap().contains("12"));
+    let malformed = send(
+        &f.app,
+        api("POST", "/api/account/password", &this, json!({})),
+    )
+    .await;
+    assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&other))).await.status,
+        StatusCode::OK,
+        "nothing changed yet"
+    );
+
+    let changed = send(&f.app, change(PASSWORD, "another password")).await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&this))).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&other))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&mia))).await.status,
+        StatusCode::OK,
+        "other users keep their sessions"
+    );
+    let old = send(&f.app, login(PASSWORD)).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    tokio::time::advance(PENALTY).await;
+    sign_in_as(&f.app, ADMIN, "another password").await;
+}
+
+#[tokio::test]
+async fn an_account_without_a_password_cannot_set_one_here() {
+    let f = fixture(password, 1 << 20);
+    let ghost = f.accounts.create("ghost", None, Role::Member).unwrap();
+    let token = f
+        .accounts
+        .begin(ghost.id, "", shelfmark_accounts::now())
+        .unwrap();
+    let cookie = format!("shelfmark_session={token}");
+    let reply = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/password",
+            &cookie,
+            json!({"current": "", "password": "another password"}),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(start_paused = true)]
+async fn disabling_a_user_or_setting_their_password_ends_their_sessions() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let first = member(&f, "mia").await;
+    let second = sign_in_as(&f.app, "mia", PASSWORD).await;
+    let id = f.accounts.list().unwrap()[1].id;
+    let uri = format!("/api/users/{id}");
+
+    let off = send(
+        &f.app,
+        api("PATCH", &uri, &admin, json!({"disabled": true})),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    assert_eq!(off.json()["disabled"], true);
+    for cookie in [&first, &second] {
+        let reply = send(&f.app, get("/api/jobs", Some(cookie))).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    }
+    let denied = send(&f.app, login_as("mia", PASSWORD)).await;
+    assert_eq!(denied.status, StatusCode::UNAUTHORIZED);
+    tokio::time::advance(PENALTY).await;
+    let on = send(
+        &f.app,
+        api("PATCH", &uri, &admin, json!({"disabled": false})),
+    )
+    .await;
+    assert_eq!(on.json()["disabled"], false);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&first))).await.status,
+        StatusCode::UNAUTHORIZED,
+        "enabling again does not bring the sessions back"
+    );
+    let again = sign_in_as(&f.app, "mia", PASSWORD).await;
+
+    let short = send(
+        &f.app,
+        api("PATCH", &uri, &admin, json!({"password": "short"})),
+    )
+    .await;
+    assert_eq!(short.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&again))).await.status,
+        StatusCode::OK
+    );
+    let set = send(
+        &f.app,
+        api(
+            "PATCH",
+            &uri,
+            &admin,
+            json!({"password": "a brand new password"}),
+        ),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&again))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&admin))).await.status,
+        StatusCode::OK
+    );
+    sign_in_as(&f.app, "mia", "a brand new password").await;
+}
+
+#[tokio::test]
+async fn the_last_enabled_admin_cannot_be_demoted_disabled_or_deleted() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let guarded = |reply: &Reply| reply.status == StatusCode::CONFLICT;
+    for body in [json!({"role": "member"}), json!({"disabled": true})] {
+        let reply = send(&f.app, api("PATCH", "/api/users/1", &ann, body)).await;
+        assert!(guarded(&reply), "{:?}", reply.json());
+    }
+    let own = send(&f.app, api("DELETE", "/api/users/1", &ann, json!({}))).await;
+    assert!(guarded(&own));
+    assert_eq!(f.accounts.user(1).unwrap().unwrap().role, Role::Admin);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&ann))).await.status,
+        StatusCode::OK
+    );
+
+    let made = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/users",
+            &ann,
+            json!({"name": "bob", "password": PASSWORD, "role": "admin"}),
+        ),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED);
+    sign_in_as(&f.app, "bob", PASSWORD).await;
+    let off = send(
+        &f.app,
+        api("PATCH", "/api/users/2", &ann, json!({"disabled": true})),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    let reply = send(
+        &f.app,
+        api("PATCH", "/api/users/1", &ann, json!({"role": "member"})),
+    )
+    .await;
+    assert!(guarded(&reply), "a disabled admin does not count");
+    let on = send(
+        &f.app,
+        api("PATCH", "/api/users/2", &ann, json!({"disabled": false})),
+    )
+    .await;
+    assert_eq!(on.status, StatusCode::OK);
+    let bob = sign_in_as(&f.app, "bob", PASSWORD).await;
+
+    let demote = send(
+        &f.app,
+        api("PATCH", "/api/users/1", &ann, json!({"role": "member"})),
+    )
+    .await;
+    assert_eq!(demote.status, StatusCode::OK);
+    assert_eq!(
+        send(&f.app, get("/api/users", Some(&ann))).await.status,
+        StatusCode::FORBIDDEN,
+        "the demotion applies to open sessions at once"
+    );
+    let last = send(
+        &f.app,
+        api("PATCH", "/api/users/2", &bob, json!({"role": "member"})),
+    )
+    .await;
+    assert!(guarded(&last));
+    let delete = send(&f.app, api("DELETE", "/api/users/1", &bob, json!({}))).await;
+    assert_eq!(delete.status, StatusCode::NO_CONTENT);
+    let myself = send(&f.app, api("DELETE", "/api/users/2", &bob, json!({}))).await;
+    assert!(guarded(&myself));
+    assert_eq!(f.accounts.count().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn admins_create_list_edit_and_delete_users() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let create = |body: Value| api("POST", "/api/users", &admin, body);
+
+    let made = send(
+        &f.app,
+        create(json!({"name": " Mia ", "password": PASSWORD, "role": "member"})),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED);
+    let mia = made.json();
+    assert_eq!(mia["id"], 2);
+    assert_eq!(mia["name"], "Mia");
+    assert_eq!(mia["role"], "member");
+    assert_eq!(mia["disabled"], false);
+    assert_eq!(mia["hasPassword"], true);
+    assert!(mia["created"].as_i64().unwrap() > 1_700_000_000_000);
+    assert!(mia.get("password").is_none() && mia.get("passwordHash").is_none());
+
+    for (body, status) in [
+        (
+            json!({"name": "mia", "password": PASSWORD, "role": "member"}),
+            StatusCode::CONFLICT,
+        ),
+        (
+            json!({"name": "x", "password": "short", "role": "member"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "x", "role": "member"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "x", "password": PASSWORD, "role": "root"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "x", "password": PASSWORD}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "  ", "password": PASSWORD, "role": "member"}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let reply = send(&f.app, create(body.clone())).await;
+        assert_eq!(reply.status, status, "{body}");
+        assert!(reply.json()["error"].is_string());
+    }
+
+    let listed = send(&f.app, get("/api/users", Some(&admin))).await.json();
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    assert_eq!(listed[0]["name"], "admin");
+    assert_eq!(listed[0]["role"], "admin");
+    assert_eq!(listed[1], mia);
+
+    let promoted = send(
+        &f.app,
+        api("PATCH", "/api/users/2", &admin, json!({"role": "admin"})),
+    )
+    .await;
+    assert_eq!(promoted.status, StatusCode::OK);
+    assert_eq!(promoted.json()["role"], "admin");
+    assert_eq!(promoted.json()["name"], "Mia");
+    let same = send(&f.app, api("PATCH", "/api/users/2", &admin, json!({}))).await;
+    assert_eq!(same.json()["role"], "admin");
+    for (uri, body, status) in [
+        (
+            "/api/users/99",
+            json!({"role": "member"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/users/abc",
+            json!({"role": "member"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/users/2",
+            json!({"role": "owner"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "/api/users/2",
+            json!({"disabled": "yes"}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let reply = send(&f.app, api("PATCH", uri, &admin, body.clone())).await;
+        assert_eq!(reply.status, status, "{uri} {body}");
+    }
+
+    let config = f.dir.path().join("data").join("config").join("users");
+    for id in ["2", "3"] {
+        std::fs::create_dir_all(config.join(id)).unwrap();
+        std::fs::write(config.join(id).join("audible-accounts.json"), "{}").unwrap();
+    }
+    let gone = send(&f.app, api("DELETE", "/api/users/2", &admin, json!({}))).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    assert!(
+        !config.join("2").exists(),
+        "the audible file goes with the user"
+    );
+    assert!(config.join("3").exists());
+    for uri in ["/api/users/2", "/api/users/abc"] {
+        let reply = send(&f.app, api("DELETE", uri, &admin, json!({}))).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let denied = send(&f.app, login_as("mia", PASSWORD)).await;
+    assert_eq!(denied.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn own_sessions_are_listed_and_can_be_ended() {
+    let f = fixture(password, 1 << 20);
+    let agent = |name: &'static str| {
+        let mut request = login(PASSWORD);
+        request
+            .headers_mut()
+            .insert(header::USER_AGENT, name.parse().unwrap());
+        request
+    };
+    let cookie = |reply: Reply| {
+        reply
+            .header(header::SET_COOKIE)
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let first = cookie(send(&f.app, agent("Firefox")).await);
+    let second = cookie(send(&f.app, agent("Safari")).await);
+    let mia = member(&f, "mia").await;
+
+    let listed = send(&f.app, get("/api/account/sessions", Some(&first))).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    let sessions = listed.json();
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    for session in sessions {
+        let id = session["id"].as_str().unwrap();
+        assert_eq!(id.len(), 16);
+        assert!(!first.contains(id) && !second.contains(id));
+        assert!(session["created"].as_i64().unwrap() > 1_700_000_000_000);
+        assert!(session["lastSeen"].as_i64().unwrap() >= session["created"].as_i64().unwrap());
+    }
+    let current: Vec<&Value> = sessions.iter().filter(|s| s["current"] == true).collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["agent"], "Firefox");
+    let other = sessions.iter().find(|s| s["current"] == false).unwrap();
+    assert_eq!(other["agent"], "Safari");
+    let other = other["id"].as_str().unwrap().to_string();
+    let theirs = send(&f.app, get("/api/account/sessions", Some(&mia)))
+        .await
+        .json();
+    assert_eq!(theirs.as_array().unwrap().len(), 1);
+
+    let uri = format!("/api/account/sessions/{other}");
+    let not_mine = send(&f.app, api("DELETE", &uri, &mia, json!({}))).await;
+    assert_eq!(not_mine.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&second))).await.status,
+        StatusCode::OK,
+        "another user cannot end it"
+    );
+    let ended = send(&f.app, api("DELETE", &uri, &first, json!({}))).await;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    assert!(ended.headers.get(header::SET_COOKIE).is_none());
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&second))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let unknown = send(
+        &f.app,
+        api(
+            "DELETE",
+            "/api/account/sessions/not-an-id",
+            &first,
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::NO_CONTENT);
+
+    let sessions = send(&f.app, get("/api/account/sessions", Some(&first)))
+        .await
+        .json();
+    let own = sessions[0]["id"].as_str().unwrap().to_string();
+    let uri = format!("/api/account/sessions/{own}");
+    let last = send(&f.app, api("DELETE", &uri, &first, json!({}))).await;
+    assert_eq!(last.status, StatusCode::NO_CONTENT);
+    assert!(last.header(header::SET_COOKIE).contains("Max-Age=0"));
+    assert_eq!(
+        send(&f.app, get("/api/jobs", Some(&first))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn an_active_session_gets_its_cookie_renewed_at_most_once_a_minute() {
+    let f = fixture(password, 1 << 20);
+    let stale = shelfmark_accounts::now() - 5 * 60 * 1000;
+    let token = f.accounts.begin(1, "", stale).unwrap();
+    let cookie = format!("shelfmark_session={token}");
+
+    let first = send(&f.app, get("/api/jobs", Some(&cookie))).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(
+        first.header(header::SET_COOKIE),
+        format!("{cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure")
+    );
+    let second = send(&f.app, get("/api/jobs", Some(&cookie))).await;
+    assert_eq!(second.status, StatusCode::OK);
+    assert!(second.headers.get(header::SET_COOKIE).is_none());
+
+    let other = f.accounts.begin(1, "", stale).unwrap();
+    let other = format!("shelfmark_session={other}");
+    let listed = send(&f.app, get("/api/account/sessions", Some(&other))).await;
+    let current = listed.json()[0]["id"].as_str().unwrap().to_string();
+    let ended = send(
+        &f.app,
+        api(
+            "DELETE",
+            &format!("/api/account/sessions/{current}"),
+            &other,
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    assert_eq!(ended.headers.get_all(header::SET_COOKIE).iter().count(), 1);
+    assert!(ended.header(header::SET_COOKIE).contains("Max-Age=0"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn attempts_are_throttled_per_address_and_per_name() {
+    let f = fixture(password, 1 << 20);
+    f.accounts
+        .create("mia", Some(PASSWORD), Role::Member)
+        .unwrap();
+    let attempt = |name: &str, password: &str, peer: &str| from(login_as(name, password), peer);
+
+    let wrong = send(&f.app, attempt(ADMIN, "guess one", "10.0.0.1:1")).await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    let same_address = send(&f.app, attempt("mia", PASSWORD, "10.0.0.1:2")).await;
+    assert_eq!(same_address.status, StatusCode::TOO_MANY_REQUESTS);
+    let same_name = send(&f.app, attempt("ADMIN", PASSWORD, "10.0.0.2:1")).await;
+    assert_eq!(same_name.status, StatusCode::TOO_MANY_REQUESTS);
+    let elsewhere = send(&f.app, attempt("mia", PASSWORD, "10.0.0.2:2")).await;
+    assert_eq!(elsewhere.status, StatusCode::NO_CONTENT);
+
+    let ghost = send(&f.app, attempt("ghost", "guess", "10.0.0.3:1")).await;
+    assert_eq!(ghost.status, StatusCode::UNAUTHORIZED);
+    let again = send(&f.app, attempt("ghost", "guess", "10.0.0.3:2")).await;
+    assert_eq!(again.status, StatusCode::TOO_MANY_REQUESTS);
+    let again = send(&f.app, attempt("ghost", "guess", "10.0.0.4:1")).await;
+    assert_eq!(again.status, StatusCode::TOO_MANY_REQUESTS);
+
+    tokio::time::advance(PENALTY).await;
+    let accepted = send(&f.app, attempt(ADMIN, PASSWORD, "10.0.0.1:3")).await;
+    assert_eq!(accepted.status, StatusCode::NO_CONTENT);
+}
+
+fn libation(id: &str) -> Vec<u8> {
+    json!({"Accounts": [{
+        "AccountId": id,
+        "AccountName": format!("{id} - us"),
+        "IdentityTokens": {
+            "LocaleName": "us",
+            "AdpToken": {"Value": "{enc:x}"},
+            "PrivateKey": {"Value": "PEM"},
+            "DeviceType": "A10KISP2GWF0E4",
+            "DeviceSerialNumber": "0123456789ABCDEF0123",
+            "AmazonAccountId": "A1TESTCUSTOMER0001"
+        }
+    }]})
+    .to_string()
+    .into_bytes()
+}
+
+async fn connect_audible(f: &Fixture, cookie: &str, id: &str) -> Value {
+    let staged = upload(&f.app, cookie, "AccountsSettings.json", libation(id)).await;
+    assert_eq!(staged.status, StatusCode::OK, "{:?}", staged.json());
+    let token = staged.json()["token"].as_str().unwrap().to_string();
+    let status = rpc(&f.app, cookie, "audible_connect", json!({"path": token})).await;
+    assert_eq!(status.status, StatusCode::OK, "{:?}", status.json());
+    status.json()
+}
+
+async fn finished(f: &Fixture, cookie: &str, id: u64) {
+    for _ in 0..300 {
+        let snapshot = send(&f.app, get(&format!("/api/jobs/{id}"), Some(cookie))).await;
+        if snapshot.json()["event"]["event"]
+            .as_str()
+            .is_some_and(|e| e != "progress")
+        {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("job {id} did not finish");
+}
+
+#[tokio::test]
+async fn a_member_sees_only_their_own_jobs() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let max = member(&f, "max").await;
+    std::fs::create_dir_all(f.dir.path().join("media").join("audiobooks")).unwrap();
+    let root = rpc(
+        &f.app,
+        &admin,
+        "audio_add_root",
+        json!({"path": f.dir.path().join("media").join("audiobooks"), "inLibrary": false}),
+    )
+    .await;
+    assert_eq!(root.status, StatusCode::OK, "{:?}", root.json());
+    let managed = rpc(
+        &f.app,
+        &admin,
+        "audio_update_root",
+        json!({"id": root.json()["id"], "patch": {"managed": true}}),
+    )
+    .await;
+    assert_eq!(managed.status, StatusCode::OK, "{:?}", managed.json());
+    let target = rpc(
+        &f.app,
+        &admin,
+        "audible_set_download_target",
+        json!({"rootId": root.json()["id"]}),
+    )
+    .await;
+    assert_eq!(target.status, StatusCode::OK, "{:?}", target.json());
+    connect_audible(&f, &mia, "mia@example.com").await;
+
+    let started = send(
+        &f.app,
+        post(
+            "/api/jobs/audible_download",
+            Some(&mia),
+            json!({"ids": []}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(started.status, StatusCode::OK, "{:?}", started.json());
+    let id = started.json()["id"].as_u64().unwrap();
+    finished(&f, &mia, id).await;
+
+    for cookie in [&mia, &admin] {
+        let all = send(&f.app, get("/api/jobs", Some(cookie))).await.json();
+        assert_eq!(all.as_array().unwrap().len(), 1);
+        assert_eq!(all[0]["id"], id);
+        let one = send(&f.app, get(&format!("/api/jobs/{id}"), Some(cookie))).await;
+        assert_eq!(one.status, StatusCode::OK);
+    }
+    let theirs = send(&f.app, get("/api/jobs", Some(&max))).await;
+    assert_eq!(theirs.json(), json!([]));
+    let one = send(&f.app, get(&format!("/api/jobs/{id}"), Some(&max))).await;
+    assert_eq!(one.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn preferences_round_trip_per_user_and_obey_their_limits() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let get_prefs = async |cookie: &String| rpc(&f.app, cookie, "get_prefs", json!({})).await;
+    let set = async |cookie: &String, key: &str, value: Value| {
+        rpc(
+            &f.app,
+            cookie,
+            "set_prefs",
+            json!({"key": key, "value": value}),
+        )
+        .await
+    };
+    assert_eq!(get_prefs(&admin).await.json(), json!({}));
+
+    let stored = set(
+        &admin,
+        "library",
+        json!({"view": "grid", "sort": ["title", "asc"]}),
+    )
+    .await;
+    assert_eq!(stored.status, StatusCode::OK);
+    assert_eq!(stored.body, b"null");
+    set(&admin, "reader", json!({"size": 18})).await;
+    set(&mia, "library", json!({"view": "list"})).await;
+    assert_eq!(
+        get_prefs(&admin).await.json(),
+        json!({"library": {"view": "grid", "sort": ["title", "asc"]}, "reader": {"size": 18}})
+    );
+    assert_eq!(
+        get_prefs(&mia).await.json(),
+        json!({"library": {"view": "list"}})
+    );
+    set(&admin, "reader", json!({"size": 20})).await;
+    assert_eq!(
+        get_prefs(&admin).await.json()["reader"],
+        json!({"size": 20})
+    );
+
+    for refused in ["k", "big", "Reader", String::new().as_str()] {
+        let reply = set(&admin, refused, json!(1)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{refused:?}");
+        assert!(
+            reply.json()["error"]
+                .as_str()
+                .unwrap()
+                .contains("library, reader")
+        );
+    }
+    assert_eq!(get_prefs(&admin).await.json().as_object().unwrap().len(), 2);
+    let fits = Value::String("v".repeat(64 * 1024 - 2));
+    assert_eq!(set(&admin, "reader", fits).await.status, StatusCode::OK);
+    let large = Value::String("v".repeat(64 * 1024 - 1));
+    let reply = set(&admin, "reader", large).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert!(reply.json()["error"].as_str().unwrap().contains("64 KiB"));
+    assert_eq!(
+        get_prefs(&admin).await.json()["reader"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64 * 1024 - 2
+    );
+}
+
+#[tokio::test]
+async fn the_health_check_url_needs_no_session_in_either_mode() {
+    for gate in [password as fn(Arc<Accounts>) -> Gate, proxy] {
+        let f = fixture(gate, 1 << 20);
+        let reply = send(&f.app, get("/api/session", None)).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.json()["authenticated"], false);
+    }
 }
 
 async fn listening(
@@ -967,7 +2304,7 @@ fn the_desktop_policy_allows_only_what_the_server_does_plus_its_own_protocols() 
 }
 
 #[test]
-fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
+fn the_server_needs_no_password_but_checks_the_ones_it_gets() {
     let dir = tempfile::tempdir().unwrap();
     let password_file = dir.path().join("password");
     std::fs::write(&password_file, "from a file!\r\n").unwrap();
@@ -993,8 +2330,12 @@ fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
     };
 
     const LONG: &str = "twelve chars";
-    assert!(with(&[]).err().unwrap().contains("SHELFMARK_PASSWORD"));
-    assert!(with(&[("SHELFMARK_PASSWORD", "")]).is_err());
+    let bare = with(&[]).unwrap();
+    assert_eq!(bare.password, None);
+    assert!(!bare.proxy);
+    assert_eq!(bare.admin, None);
+    assert_eq!(bare.proxy_header, "Remote-User");
+    assert_eq!(with(&[("SHELFMARK_PASSWORD", "")]).unwrap().password, None);
     assert!(with(&[("SHELFMARK_AUTH", "none")]).is_err());
     assert!(
         with(&[
@@ -1009,10 +2350,31 @@ fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
         .unwrap();
     assert!(short.contains("at least 12 characters"), "{short}");
     assert!(with(&[("SHELFMARK_PASSWORD", "zwölf zeichen")]).is_ok());
+    assert!(with(&[("SHELFMARK_AUTH", "password")]).is_ok());
+
+    let admin = with(&[("SHELFMARK_ADMIN_USER", "Librarian")]).unwrap();
+    assert_eq!(admin.admin.as_deref(), Some("Librarian"));
+    assert_eq!(with(&[("SHELFMARK_ADMIN_USER", "")]).unwrap().admin, None);
+    for name in ["x".repeat(65), "two\nlines".into()] {
+        let bad = with(&[("SHELFMARK_ADMIN_USER", &name)]).err().unwrap();
+        assert!(bad.contains("SHELFMARK_ADMIN_USER"), "{bad}");
+    }
 
     let proxy = with(&[("SHELFMARK_AUTH", "proxy")]).unwrap();
+    assert!(proxy.proxy);
     assert_eq!(proxy.password, None);
     assert_eq!(proxy.proxy_secret, None);
+    assert_eq!(proxy.proxy_header, "Remote-User");
+    assert_eq!(
+        with(&[
+            ("SHELFMARK_AUTH", "proxy"),
+            ("SHELFMARK_ADMIN_USER", "root")
+        ])
+        .unwrap()
+        .admin
+        .as_deref(),
+        Some("root")
+    );
     for set in ["SHELFMARK_PASSWORD", "SHELFMARK_PASSWORD_FILE"] {
         let value = if set == "SHELFMARK_PASSWORD" {
             LONG
@@ -1022,8 +2384,28 @@ fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
         let refused = with(&[("SHELFMARK_AUTH", "proxy"), (set, value)])
             .err()
             .unwrap();
-        assert!(refused.contains("turns the password off"), "{refused}");
+        assert!(refused.contains("there are no passwords"), "{refused}");
     }
+    let header = with(&[
+        ("SHELFMARK_AUTH", "proxy"),
+        ("SHELFMARK_PROXY_USER_HEADER", "X-Authentik-Username"),
+    ])
+    .unwrap();
+    assert_eq!(header.proxy_header, "X-Authentik-Username");
+    let bad = with(&[
+        ("SHELFMARK_AUTH", "proxy"),
+        ("SHELFMARK_PROXY_USER_HEADER", "not a header"),
+    ])
+    .err()
+    .unwrap();
+    assert!(bad.contains("not a header name"), "{bad}");
+    let stray = with(&[("SHELFMARK_PROXY_USER_HEADER", "X-User")])
+        .err()
+        .unwrap();
+    assert!(
+        stray.contains("only used with SHELFMARK_AUTH=proxy"),
+        "{stray}"
+    );
     let shared = "s".repeat(32);
     let guarded = with(&[
         ("SHELFMARK_AUTH", "proxy"),
@@ -1104,19 +2486,606 @@ fn the_server_needs_a_password_unless_a_proxy_signs_users_in() {
     );
 }
 
+fn cookies(pairs: &[&str]) -> Request<Body> {
+    Request::get("/api/jobs")
+        .header(header::COOKIE, pairs.join("; "))
+        .body(Body::empty())
+        .unwrap()
+}
+
 #[test]
-fn the_session_secret_is_created_once_and_private() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("session.key");
-    let first = auth::secret(&path).unwrap();
-    assert_eq!(first.len(), 32);
-    assert_eq!(auth::secret(&path).unwrap(), first);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+fn only_two_distinct_well_formed_session_cookies_are_ever_considered() {
+    let token = |c: char| c.to_string().repeat(64);
+    let pair = |c: char| format!("{}={}", auth::NAME, token(c));
+    let mut headers = axum::http::HeaderMap::new();
+    let junk = [
+        format!("{}=", auth::NAME),
+        format!("{}=nonsense", auth::NAME),
+        format!("{}={}", auth::NAME, "A".repeat(64)),
+        format!("{}={}", auth::NAME, "a".repeat(63)),
+        format!("{}={}", auth::NAME, "a".repeat(65)),
+        format!("{}={}", auth::NAME, "g".repeat(64)),
+        "other=aaaa".to_string(),
+    ];
+    let line = junk
+        .iter()
+        .cloned()
+        .chain([pair('a'), pair('a'), pair('b'), pair('c')])
+        .collect::<Vec<_>>()
+        .join("; ");
+    headers.append(header::COOKIE, line.parse().unwrap());
+    headers.append(header::COOKIE, pair('d').parse().unwrap());
+    assert_eq!(auth::tokens(&headers), [token('a'), token('b')]);
+
+    let mut none = axum::http::HeaderMap::new();
+    none.append(header::COOKIE, junk.join("; ").parse().unwrap());
+    assert!(auth::tokens(&none).is_empty());
+    let flood = (0..2000)
+        .map(|i| format!("{}={:064x}", auth::NAME, i))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let mut many = axum::http::HeaderMap::new();
+    many.append(header::COOKIE, flood.parse().unwrap());
+    assert_eq!(auth::tokens(&many).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_valid_session_cookies_sign_nobody_in_and_junk_cookies_cost_nothing() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let ok = |reply: &Reply| reply.status == StatusCode::OK;
+
+    assert!(ok(&send(&f.app, cookies(&[&admin])).await));
+    assert!(ok(&send(&f.app, cookies(&[&admin, &admin])).await));
+    for both in [[&admin, &mia], [&mia, &admin]] {
+        let reply = send(&f.app, cookies(&both.map(String::as_str))).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{both:?}");
+        let session = send(
+            &f.app,
+            Request::get("/api/session")
+                .header(header::COOKIE, format!("{}; {}", both[0], both[1]))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(session.json()["authenticated"], false);
     }
-    std::fs::write(&path, b"short").unwrap();
-    assert!(auth::secret(&path).is_err());
+
+    let junk: Vec<String> = (0..500)
+        .map(|i| format!("{}=junk{i}", auth::NAME))
+        .collect();
+    let mut with_junk: Vec<&str> = junk.iter().map(String::as_str).collect();
+    with_junk.push(&admin);
+    assert!(ok(&send(&f.app, cookies(&with_junk)).await));
+
+    let unknown = |c: char| format!("{}={}", auth::NAME, c.to_string().repeat(64));
+    let (x, y) = (unknown('e'), unknown('f'));
+    assert_eq!(
+        send(&f.app, cookies(&[&x, &y, &admin])).await.status,
+        StatusCode::UNAUTHORIZED,
+        "only the first two well-formed cookies are looked up"
+    );
+    assert!(ok(&send(&f.app, cookies(&[&x, &admin])).await));
+
+    let out = send(
+        &f.app,
+        post("/api/logout", Some(&format!("{admin}; {mia}")), ""),
+    )
+    .await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&f.app, cookies(&[&admin])).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, cookies(&[&mia])).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_repeated_or_empty_proxy_header_is_refused() {
+    const SHARED: &str = "0123456789abcdef0123456789abcdef";
+    for secret in [None, Some(SHARED)] {
+        let f = fixture(
+            |accounts| Gate::proxy(accounts, secret, "Remote-User", None).unwrap(),
+            1 << 20,
+        );
+        let build = |users: &[&str], secrets: &[&str]| {
+            let mut request = Request::get("/api/jobs");
+            for user in users {
+                request = request.header("Remote-User", *user);
+            }
+            for value in secrets {
+                request = request.header("x-shelfmark-proxy-secret", *value);
+            }
+            request.body(Body::empty()).unwrap()
+        };
+        let good: &[&str] = if secret.is_some() { &[SHARED] } else { &[] };
+        assert_eq!(
+            send(&f.app, build(&["alice"], good)).await.status,
+            StatusCode::OK
+        );
+        for users in [
+            &["alice", "alice"][..],
+            &["alice", "bob"],
+            &["bob", "alice"],
+            &[""],
+            &["alice", ""],
+        ] {
+            assert_eq!(
+                send(&f.app, build(users, good)).await.status,
+                StatusCode::UNAUTHORIZED,
+                "{users:?}"
+            );
+        }
+        if secret.is_some() {
+            for secrets in [
+                &[SHARED, SHARED][..],
+                &[SHARED, "wrong"],
+                &["wrong", SHARED],
+                &[""],
+            ] {
+                assert_eq!(
+                    send(&f.app, build(&["alice"], secrets)).await.status,
+                    StatusCode::UNAUTHORIZED,
+                    "{secrets:?}"
+                );
+            }
+        }
+        assert_eq!(
+            f.accounts.count().unwrap(),
+            1,
+            "only alice was ever created"
+        );
+    }
+}
+
+#[tokio::test]
+async fn with_an_admin_name_nobody_else_is_promoted_and_that_admin_takes_over_the_old_data() {
+    let f = fixture(proxy_admin, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    f.service
+        .call(
+            &Caller::local(),
+            "set_reading_state",
+            json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": 0.5, "updated": ""}}),
+        )
+        .await
+        .unwrap();
+    let state = |user: &str| {
+        proxied_post(
+            "/api/rpc/reading_state",
+            user,
+            &json!({"id": book}).to_string(),
+        )
+    };
+    let first = send(&f.app, proxied("/api/session", Some("alice"))).await;
+    assert_eq!(first.json()["user"]["role"], "member");
+    assert_eq!(send(&f.app, state("alice")).await.json(), Value::Null);
+    assert_eq!(send(&f.app, state("bob")).await.json(), Value::Null);
+    assert_eq!(
+        send(&f.app, proxied("/api/users", Some("alice")))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert!(f.accounts.adopter().unwrap().is_none());
+    assert!(!f.accounts.adopted().unwrap());
+
+    let root = send(&f.app, proxied("/api/session", Some("Root"))).await;
+    assert_eq!(
+        root.json()["user"],
+        json!({"id": 3, "name": "Root", "role": "admin"})
+    );
+    assert!(f.accounts.adopted().unwrap());
+    assert_eq!(send(&f.app, state("root")).await.json()["progress"], 0.5);
+    assert_eq!(send(&f.app, state("alice")).await.json(), Value::Null);
+}
+
+fn blocked_audible_move(f: &Fixture) -> std::path::PathBuf {
+    let users = f.dir.path().join("data").join("config").join("users");
+    std::fs::create_dir_all(&users).unwrap();
+    users.join("1")
+}
+
+#[tokio::test]
+async fn adoption_is_retried_until_it_works_and_never_repeated() {
+    let f = fixture(accounts_gate, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let local = Caller::local();
+    let (token, path) = f.service.upload("AccountsSettings.json").unwrap();
+    std::fs::write(path, libation("old@example.com")).unwrap();
+    f.service
+        .call(&local, "audible_connect", json!({"path": token}))
+        .await
+        .unwrap();
+    let progress = |progress: f64| json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": progress, "updated": ""}});
+    f.service
+        .call(&local, "set_reading_state", progress(0.5))
+        .await
+        .unwrap();
+    let ann = f
+        .accounts
+        .create("ann", Some(PASSWORD), Role::Admin)
+        .unwrap();
+    let kept = |caller: Caller| {
+        let service = f.service.clone();
+        async move {
+            let state = service
+                .call(&caller, "reading_state", json!({"id": book}))
+                .await
+                .unwrap();
+            serde_json::from_str::<Value>(state.get()).unwrap()
+        }
+    };
+
+    let blocker = blocked_audible_move(&f);
+    std::fs::write(&blocker, "in the way").unwrap();
+    assert!(auth::adopt(&f.accounts, &f.service).is_err());
+    assert!(
+        !f.accounts.adopted().unwrap(),
+        "a failed adoption is not remembered"
+    );
+    assert!(auth::adopt_now(&f.accounts, &f.service).await.eq(&false));
+
+    std::fs::remove_file(&blocker).unwrap();
+    assert_eq!(auth::adopt(&f.accounts, &f.service), Ok(true));
+    assert!(f.accounts.adopted().unwrap());
+    let owner = Caller {
+        user: ann.id,
+        role: Role::Admin,
+    };
+    assert_eq!(kept(owner).await["progress"], 0.5);
+    assert_eq!(kept(local).await, Value::Null);
+    let status = f
+        .service
+        .call(
+            &Caller {
+                user: ann.id,
+                role: Role::Admin,
+            },
+            "audible_status",
+            json!({}),
+        )
+        .await
+        .unwrap();
+    let status: Value = serde_json::from_str(status.get()).unwrap();
+    assert_eq!(status["accounts"].as_array().unwrap().len(), 1);
+
+    f.service
+        .call(&local, "set_reading_state", progress(0.9))
+        .await
+        .unwrap();
+    assert_eq!(auth::adopt(&f.accounts, &f.service), Ok(true));
+    assert_eq!(
+        kept(local).await["progress"],
+        0.9,
+        "once adopted, data written for the desktop user is left alone"
+    );
+}
+
+#[tokio::test]
+async fn adoption_waits_for_an_admin_and_starts_with_the_server() {
+    let f = fixture(accounts_gate, 1 << 20);
+    assert_eq!(auth::adopt(&f.accounts, &f.service), Ok(false));
+    f.accounts
+        .create("mem", Some(PASSWORD), Role::Member)
+        .unwrap();
+    assert_eq!(auth::adopt(&f.accounts, &f.service), Ok(false));
+    assert!(!f.accounts.adopted().unwrap());
+
+    let book = add_book(&f, "Dune.epub").await;
+    f.service
+        .call(
+            &Caller::local(),
+            "set_book_status",
+            json!({"id": book, "status": "read", "rating": 4}),
+        )
+        .await
+        .unwrap();
+    let admin = f
+        .accounts
+        .create("ann", Some(PASSWORD), Role::Admin)
+        .unwrap();
+    assert_eq!(admin.id, 2);
+    let code = bootstrap(&f.accounts, &f.service, "ignored", None)
+        .await
+        .unwrap();
+    assert_eq!(code, None);
+    assert!(f.accounts.adopted().unwrap());
+    let cookie = sign_in_as(&f.app, "ann", PASSWORD).await;
+    let status = rpc(&f.app, &cookie, "book_status", json!({"id": book})).await;
+    assert_eq!(status.json(), json!({"status": "read", "rating": 4}));
+}
+
+#[tokio::test]
+async fn members_may_upload_one_mebibyte_and_admins_up_to_the_limit() {
+    let f = fixture(password, 3 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let uploads = f.dir.path().join("data").join("uploads");
+    let staged = || std::fs::read_dir(&uploads).unwrap().count();
+
+    assert_eq!(
+        upload(&f.app, &mia, "a.epub", vec![0; 1 << 20])
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let before = staged();
+    let over = upload(&f.app, &mia, "b.epub", vec![0; (1 << 20) + 1]).await;
+    assert_eq!(over.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        over.json()["error"],
+        "The file is larger than the 1 MB upload limit"
+    );
+    let streamed = Body::from_stream(futures_util::stream::iter(
+        (0..3).map(|_| Ok::<_, std::io::Error>(vec![0u8; 400 << 10])),
+    ));
+    let chunked = send(
+        &f.app,
+        post("/api/uploads?name=c.epub", Some(&mia), streamed),
+    )
+    .await;
+    assert_eq!(chunked.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(staged(), before, "a refused upload leaves nothing behind");
+
+    assert_eq!(
+        upload(&f.app, &admin, "d.epub", vec![0; 2 << 20])
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        upload(&f.app, &admin, "e.epub", vec![0; (3 << 20) + 1])
+            .await
+            .status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    let small = fixture(password, 1000);
+    let mia = member(&small, "mia").await;
+    assert_eq!(
+        upload(&small.app, &mia, "f.epub", vec![0; 1001])
+            .await
+            .status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "the server limit still applies below one mebibyte"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_that_is_dropped_halfway_leaves_no_staged_file() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let uploads = f.dir.path().join("data").join("uploads");
+    let limits = Limits {
+        header: Duration::from_secs(5),
+        stall: Duration::from_secs(30),
+        connections: 8,
+    };
+    let (addr, stop) = listening(f.app.clone(), limits).await;
+    let watched = uploads.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut stream = std::net::TcpStream::connect(addr).unwrap();
+        stream
+            .write_all(
+                format!(
+                    "POST /api/uploads?name=half.epub HTTP/1.1\r\nHost: x\r\nx-shelfmark: 1\r\nCookie: {cookie}\r\nContent-Length: 500000\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        stream.write_all(&[0u8; 1000]).unwrap();
+        let staged = || std::fs::read_dir(&watched).map_or(0, Iterator::count);
+        let started = Instant::now();
+        while staged() == 0 {
+            assert!(started.elapsed() < Duration::from_secs(5), "never staged");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(stream);
+        let started = Instant::now();
+        while staged() != 0 {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the staged file stayed behind"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    })
+    .await
+    .unwrap();
+    let _ = stop.send(());
+}
+
+#[tokio::test]
+async fn api_answers_are_never_cached_unless_the_route_says_so() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let no_store = |reply: &Reply| reply.header(header::CACHE_CONTROL).to_string();
+
+    for uri in [
+        "/api/session",
+        "/api/jobs",
+        "/api/users",
+        "/api/account/sessions",
+    ] {
+        let reply = send(&f.app, get(uri, Some(&admin))).await;
+        assert_eq!(no_store(&reply), "no-store", "{uri}");
+    }
+    let reply = rpc(&f.app, &admin, "get_prefs", json!({})).await;
+    assert_eq!(no_store(&reply), "no-store");
+    let unauthorised = send(&f.app, get("/api/jobs", None)).await;
+    assert_eq!(unauthorised.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(no_store(&unauthorised), "no-store");
+    let out = send(&f.app, post("/api/logout", Some(&admin), "")).await;
+    assert_eq!(no_store(&out), "no-store");
+
+    let admin = sign_in(&f.app).await;
+    let staged = upload(&f.app, &admin, "Dune.epub", epub()).await;
+    assert_eq!(no_store(&staged), "no-store");
+    let token = staged.json()["token"].as_str().unwrap().to_string();
+    let added = rpc(&f.app, &admin, "add_books", json!({"paths": [token]})).await;
+    let id = added.json()[0]["bookId"].as_i64().unwrap();
+    let image = upload(&f.app, &admin, "cover.png", BASE64.decode(PIXEL).unwrap()).await;
+    let token = image.json()["token"].as_str().unwrap().to_string();
+    rpc(
+        &f.app,
+        &admin,
+        "set_cover_from_file",
+        json!({"id": id, "path": token}),
+    )
+    .await;
+    let cover = send(&f.app, get(&format!("/api/covers/{id}"), Some(&admin))).await;
+    assert_eq!(cover.status, StatusCode::OK);
+    assert_eq!(cover.header(header::CACHE_CONTROL), "private, no-cache");
+    let file = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&admin))).await;
+    assert_eq!(file.header(header::CACHE_CONTROL), "private, no-cache");
+    let page = send(&f.app, get("/", None)).await;
+    assert_eq!(page.header(header::CACHE_CONTROL), "no-cache");
+}
+
+#[tokio::test]
+async fn deleting_a_user_removes_their_reading_data_and_audible_connection() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let book = add_book(&f, "Dune.epub").await;
+    connect_audible(&f, &mia, "mia@example.com").await;
+    let set = rpc(
+        &f.app,
+        &mia,
+        "set_book_status",
+        json!({"id": book, "status": "read", "rating": 7}),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK);
+    let mia_id = f
+        .accounts
+        .list()
+        .unwrap()
+        .iter()
+        .find(|u| u.name == "mia")
+        .unwrap()
+        .id;
+    let theirs = f
+        .dir
+        .path()
+        .join("data")
+        .join("config")
+        .join("users")
+        .join(mia_id.to_string());
+    assert!(theirs.is_dir());
+
+    let gone = send(
+        &f.app,
+        api("DELETE", &format!("/api/users/{mia_id}"), &admin, json!({})),
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    assert!(!theirs.exists());
+    let ghost = Caller {
+        user: mia_id,
+        role: Role::Member,
+    };
+    let status = f
+        .service
+        .call(&ghost, "book_status", json!({"id": book}))
+        .await
+        .unwrap();
+    assert_eq!(status.get(), r#"{"status":null,"rating":null}"#);
+}
+
+fn reset_with(data: &Path, args: &[&str], input: &str) -> Result<String, String> {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    crate::reset::reset(
+        data,
+        &args,
+        &mut std::io::Cursor::new(input.as_bytes().to_vec()),
+    )
+}
+
+#[test]
+fn reset_password_recovers_an_admin_and_can_make_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let new = "a brand new passphrase";
+
+    let none = reset_with(&data, &["admin"], &format!("{new}\n")).unwrap_err();
+    assert!(none.contains("--create"), "{none}");
+    assert!(
+        !data.join("accounts.db").exists(),
+        "nothing is made without --create"
+    );
+    let made = reset_with(&data, &["admin", "--create"], &format!("{new}\r\n")).unwrap();
+    assert!(made.contains("created the admin admin"), "{made}");
+
+    let accounts = Accounts::open(&data).unwrap();
+    let t = shelfmark_accounts::now();
+    assert!(accounts.login("admin", new, "", t).unwrap().is_some());
+    let guest = accounts
+        .proxy_user("viewer", Some("nobody"))
+        .unwrap()
+        .unwrap();
+    let token = accounts.begin(guest.id, "t", t).unwrap();
+    accounts
+        .update(
+            guest.id,
+            shelfmark_accounts::Patch {
+                disabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    drop(accounts);
+
+    let done = reset_with(&data, &["VIEWER"], &format!("{new}\n")).unwrap();
+    assert!(done.contains("signed it out everywhere"), "{done}");
+    let accounts = Accounts::open(&data).unwrap();
+    assert!(accounts.resolve(&token, t).unwrap().is_none());
+    let (_, user) = accounts.login("viewer", new, "", t).unwrap().unwrap();
+    assert_eq!((user.role, user.disabled), (Role::Admin, false));
+    assert_eq!(accounts.count().unwrap(), 2);
+
+    for (args, input) in [
+        (vec![], "x\n"),
+        (vec!["a", "b"], "x\n"),
+        (vec!["admin", "--bogus"], "x\n"),
+        (vec!["admin"], ""),
+        (vec!["admin"], "\n"),
+        (vec!["admin"], "short\n"),
+        (vec!["ghost"], &format!("{new}\n")[..]),
+        (vec!["bad\u{202e}name", "--create"], &format!("{new}\n")[..]),
+    ] {
+        let refused = reset_with(&data, &args, input);
+        assert!(refused.is_err(), "{args:?} {input:?}");
+    }
+    assert_eq!(accounts.count().unwrap(), 2);
+    assert!(
+        accounts.login("admin", new, "", t).unwrap().is_some(),
+        "a refused reset changes nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_reset_user_can_sign_in_after_switching_from_proxy_to_password_mode() {
+    let f = fixture(proxy, 1 << 20);
+    send(&f.app, proxied("/api/session", Some("alice"))).await;
+    send(&f.app, proxied("/api/session", Some("bob"))).await;
+    assert!(!f.accounts.user(1).unwrap().unwrap().has_password);
+    let data = f.dir.path().join("data");
+
+    reset_with(&data, &["alice"], "twelve chars!\n").unwrap();
+    let password_mode = router(Server::new(
+        f.service.clone(),
+        accounts_gate(f.accounts.clone()),
+        &f.dir.path().join("build"),
+        1 << 20,
+    ));
+    let cookie = sign_in_as(&password_mode, "alice", "twelve chars!").await;
+    let users = send(&password_mode, get("/api/users", Some(&cookie))).await;
+    assert_eq!(users.status, StatusCode::OK);
+    assert_eq!(users.json().as_array().unwrap().len(), 2);
 }

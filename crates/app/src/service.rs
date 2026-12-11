@@ -11,7 +11,7 @@ use shelfmark_model::{AudiobookId, BookId};
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{R, audible, audio, devices, e, library, media};
+use crate::{Caller, PrefsStore, R, audible, audio, devices, e, library, media};
 
 #[derive(Clone)]
 pub struct Service {
@@ -51,6 +51,16 @@ impl Args {
         }
     }
 
+    fn given<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
+        if !self.map.contains_key(key) {
+            return Err(format!(
+                "invalid args `{key}` for command `{}`: command {} missing required key {key}",
+                self.op, self.op
+            ));
+        }
+        self.get(key)
+    }
+
     fn done(&self) {
         debug_assert!(
             self.map.is_empty(),
@@ -69,6 +79,13 @@ fn unknown(op: &str) -> String {
     format!("Command {op} not found")
 }
 
+fn prefs(state: &AppState) -> R<&Arc<dyn PrefsStore>> {
+    state
+        .prefs
+        .as_ref()
+        .ok_or_else(|| "Preferences are only available on a Shelfmark server".to_string())
+}
+
 impl Service {
     pub fn new(config_dir: &Path, cache_dir: &Path) -> Self {
         Service {
@@ -76,33 +93,51 @@ impl Service {
         }
     }
 
-    pub fn hosted(config_dir: &Path, cache_dir: &Path, hosted: Hosted) -> R<Self> {
+    pub fn hosted(
+        config_dir: &Path,
+        cache_dir: &Path,
+        hosted: Hosted,
+        prefs: Option<Arc<dyn PrefsStore>>,
+    ) -> R<Self> {
         let policy = Policy::new(&hosted)?;
         Ok(Service {
-            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy)?),
+            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy, prefs)?),
         })
     }
 
-    fn admit(&self, op: &str, a: &mut Args) -> R<Staged> {
+    fn admit(&self, caller: &Caller, op: &str, a: &mut Args) -> R<Staged> {
         match &self.state.hosted {
-            Some(policy) => policy.admit(op, &mut a.map),
+            Some(policy) => policy.admit(caller, op, &mut a.map),
             None => Ok(Staged::default()),
         }
     }
 
-    pub async fn call(&self, op: &str, args: Value) -> Result<Box<RawValue>, String> {
+    pub async fn call(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: Value,
+    ) -> Result<Box<RawValue>, String> {
         let mut a = Args::new(op, args)?;
         let s = &*self.state;
         let result = match op {
             "set_cover_from_url" => {
+                self.admit(caller, op, &mut a)?;
                 out(library::set_cover_from_url(s, a.get("id")?, a.get("url")?).await)
             }
-            "identify" => out(library::identify(a.get("query")?).await),
-            "best_metadata" => out(library::best_metadata(s, a.get("id")?).await),
+            "identify" => {
+                self.admit(caller, op, &mut a)?;
+                out(library::identify(a.get("query")?).await)
+            }
+            "best_metadata" => {
+                self.admit(caller, op, &mut a)?;
+                out(library::best_metadata(s, a.get("id")?).await)
+            }
             _ => {
                 let service = self.clone();
+                let caller = *caller;
                 let op = op.to_string();
-                return tokio::task::spawn_blocking(move || service.dispatch(&op, a))
+                return tokio::task::spawn_blocking(move || service.dispatch(&caller, &op, a))
                     .await
                     .map_err(e)?;
             }
@@ -111,25 +146,27 @@ impl Service {
         result
     }
 
-    fn dispatch(&self, op: &str, mut a: Args) -> R<Box<RawValue>> {
-        let _staged = self.admit(op, &mut a)?;
+    fn dispatch(&self, caller: &Caller, op: &str, mut a: Args) -> R<Box<RawValue>> {
+        let _staged = self.admit(caller, op, &mut a)?;
         let s = &*self.state;
+        let user = caller.user;
         let result = match op {
             "current_library" => out(Ok(library::current_library(s))),
             "recent_libraries" => out(Ok(library::recent_libraries(s))),
             "open_library" => out(library::open_library(s, a.get("path")?)),
             "create_library" => out(library::create_library(s, a.get("path")?)),
-            "list_books" => out(library::list_books(s, a.get("query")?)),
-            "get_book" => out(library::get_book(s, a.get("id")?)),
+            "list_books" => out(library::list_books(s, user, a.get("query")?)),
+            "get_book" => out(library::get_book(s, user, a.get("id")?)),
             "get_categories" => out(library::get_categories(
                 s,
+                user,
                 a.get("search")?,
                 a.get("scope")?,
             )),
             "completions" => out(library::completions(s, a.get("field")?)),
             "saved_searches" => out(library::saved_searches(s)),
             "set_saved_searches" => out(library::set_saved_searches(s, a.get("searches")?)),
-            "update_book" => out(library::update_book(s, a.get("id")?, a.get("patch")?)),
+            "update_book" => out(library::update_book(s, user, a.get("id")?, a.get("patch")?)),
             "bulk_update" => out(library::bulk_update(s, a.get("ids")?, a.get("patch")?)),
             "set_cover_from_file" => out(library::set_cover_from_file(
                 s,
@@ -139,8 +176,13 @@ impl Service {
             "remove_cover" => out(library::remove_cover(s, a.get("id")?)),
             "embed_metadata" => out(library::embed_metadata(s, a.get("ids")?)),
             "add_books" => out(library::add_books(s, a.get("paths")?)),
-            "add_format" => out(library::add_format(s, a.get("id")?, a.get("path")?)),
-            "remove_format" => out(library::remove_format(s, a.get("id")?, a.get("format")?)),
+            "add_format" => out(library::add_format(s, user, a.get("id")?, a.get("path")?)),
+            "remove_format" => out(library::remove_format(
+                s,
+                user,
+                a.get("id")?,
+                a.get("format")?,
+            )),
             "delete_books" => out(library::delete_books(s, a.get("ids")?)),
             "detect_devices" => out(Ok(devices::detect_devices(s))),
             "add_folder_device" => out(devices::add_folder_device(s, a.get("path")?)),
@@ -160,12 +202,20 @@ impl Service {
                 a.get("deviceId")?,
                 a.get("path")?,
             )),
-            "reading_progress" => out(library::reading_progress(s)),
-            "reading_state" => out(library::reading_state(s, a.get("id")?)),
-            "set_reading_state" => out(library::set_reading_state(s, a.get("state")?)),
-            "annotations" => out(library::annotations(s, a.get("id")?)),
-            "save_annotation" => out(library::save_annotation(s, a.get("annotation")?)),
-            "delete_annotation" => out(library::delete_annotation(s, a.get("id")?)),
+            "reading_progress" => out(library::reading_progress(s, user)),
+            "reading_state" => out(library::reading_state(s, user, a.get("id")?)),
+            "set_reading_state" => out(library::set_reading_state(s, user, a.get("state")?)),
+            "annotations" => out(library::annotations(s, user, a.get("id")?)),
+            "save_annotation" => out(library::save_annotation(s, user, a.get("annotation")?)),
+            "delete_annotation" => out(library::delete_annotation(s, user, a.get("id")?)),
+            "book_status" => out(library::book_status(s, user, a.get("id")?)),
+            "set_book_status" => out(library::set_book_status(
+                s,
+                user,
+                a.get("id")?,
+                a.given("status")?,
+                a.given("rating")?,
+            )),
             "audio_status" => out(audio::audio_status(s)),
             "audio_add_root" => out(audio::audio_add_root(
                 s,
@@ -192,10 +242,10 @@ impl Service {
                 a.get("path")?,
             )),
             "job_cancel" => {
-                s.jobs.cancel(a.get("id")?);
+                s.jobs.cancel(a.get("id")?, caller);
                 out(Ok(()))
             }
-            "audiobook" => out(audio::audiobook(s, a.get("id")?)),
+            "audiobook" => out(audio::audiobook(s, user, a.get("id")?)),
             "audio_link" => out(audio::audio_link(
                 s,
                 a.get("audiobookId")?,
@@ -213,13 +263,15 @@ impl Service {
                 a.get("destRootId")?,
                 a.get("destFolder")?,
             )),
-            "audible_status" => out(audible::audible_status(s)),
-            "audible_connect" => out(audible::audible_connect(s, a.get("path")?)),
-            "audible_disconnect" => out(audible::audible_disconnect(s)),
+            "audible_status" => out(audible::audible_status(s, user)),
+            "audible_connect" => out(audible::audible_connect(s, user, a.get("path")?)),
+            "audible_disconnect" => out(audible::audible_disconnect(s, user)),
             "audible_download_target" => out(audible::audible_download_target(s)),
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
             }
+            "get_prefs" => out(prefs(s)?.get(user)),
+            "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
             "browse_dirs" => match &s.hosted {
                 Some(policy) => out(policy.browse(a.get("path")?)),
                 None => return Err(unknown(op)),
@@ -232,12 +284,13 @@ impl Service {
 
     pub fn start(
         &self,
+        caller: &Caller,
         op: &str,
         args: Value,
         sink: impl Fn(JobEvent) + Send + Sync + 'static,
     ) -> Result<u64, String> {
         let mut a = Args::new(op, args)?;
-        let _staged = self.admit(op, &mut a)?;
+        let _staged = self.admit(caller, op, &mut a)?;
         let s = &self.state;
         let work = match op {
             "audio_scan" => audio::audio_scan(s, a.get("rootIds")?)?,
@@ -249,12 +302,12 @@ impl Service {
                 a.get("mode")?,
                 a.get("verify")?,
             )?,
-            "audible_sync" => audible::audible_sync(s)?,
-            "audible_download" => audible::audible_download(s, a.get("ids")?)?,
+            "audible_sync" => audible::audible_sync(s, caller.user)?,
+            "audible_download" => audible::audible_download(s, caller.user, a.get("ids")?)?,
             _ => return Err(unknown(op)),
         };
         a.done();
-        let (job, cancel) = s.jobs.start(op);
+        let (job, cancel) = s.jobs.start(op, caller.user);
         let state = s.clone();
         std::thread::spawn(move || {
             let log = state.clone();
@@ -272,12 +325,26 @@ impl Service {
         Ok(job)
     }
 
-    pub fn jobs(&self) -> Vec<JobSnapshot> {
-        self.state.jobs.snapshots()
+    pub fn reassign(&self, from: i64, to: i64) -> R<()> {
+        let open = self.state.current()?;
+        open.reading.reassign(from, to).map_err(e)?;
+        audible::reassign(&self.state, &open.audio, from, to)
     }
 
-    pub fn job(&self, id: u64) -> Option<JobSnapshot> {
-        self.state.jobs.snapshot(id)
+    pub fn forget_user(&self, user: i64) -> R<()> {
+        self.state.forget_user(user)
+    }
+
+    pub fn cancel_jobs(&self, user: i64) {
+        self.state.jobs.cancel_owned(user);
+    }
+
+    pub fn jobs(&self, caller: &Caller) -> Vec<JobSnapshot> {
+        self.state.jobs.snapshots(caller)
+    }
+
+    pub fn job(&self, caller: &Caller, id: u64) -> Option<JobSnapshot> {
+        self.state.jobs.snapshot(id, caller)
     }
 
     pub fn upload(&self, name: &str) -> R<(String, PathBuf)> {
@@ -293,10 +360,11 @@ impl Service {
 
     pub fn audiobook_cover(
         &self,
+        caller: &Caller,
         id: AudiobookId,
         width: Option<u32>,
     ) -> Option<(Vec<u8>, &'static str)> {
-        media::audiobook_cover(&self.state, id, width)
+        media::audiobook_cover(&self.state, caller.user, id, width)
     }
 
     pub fn book_file(&self, id: BookId, format: &str) -> Result<(PathBuf, &'static str), String> {

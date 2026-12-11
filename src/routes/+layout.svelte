@@ -5,6 +5,7 @@
 	import AppIcon from "#lib/components/library/AppIcon.svelte";
 	import FolderBrowser from "#lib/components/library/FolderBrowser.svelte";
 	import Login from "#lib/components/library/Login.svelte";
+	import Setup from "#lib/components/library/Setup.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import { Toaster } from "#lib/components/ui/sonner";
 	import * as Tooltip from "#lib/components/ui/tooltip";
@@ -27,7 +28,9 @@
 		<UpdateDialog />
 		{#if platform.kind === "web"}<FolderBrowser />{/if}
 	{/if}
-	{#if session.ready && !session.authenticated}<Login />{/if}
+	{#if session.ready && !session.authenticated}
+		{#if session.setup}<Setup />{:else}<Login />{/if}
+	{/if}
 	{#if failed}
 		<div class="flex size-full items-center justify-center overflow-auto bg-background p-6">
 			<div class="flex w-full max-w-xs flex-col items-center gap-8 py-8 text-center">

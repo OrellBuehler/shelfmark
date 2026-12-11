@@ -1,4 +1,5 @@
 use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -7,6 +8,7 @@ use crate::sign::Signer;
 use crate::{Error, Result};
 
 const ANDROID_DEVICE_TYPE: &str = "A10KISP2GWF0E4";
+pub const MAX_ACCOUNTS_FILE: u64 = 1 << 20;
 
 #[derive(Clone, PartialEq)]
 pub struct Account {
@@ -175,8 +177,23 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
         .collect())
 }
 
+pub fn read_libation(path: &Path) -> Result<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_ACCOUNTS_FILE + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_ACCOUNTS_FILE {
+        return Err(Error::Account(format!(
+            "the Libation accounts file is larger than {} MiB",
+            MAX_ACCOUNTS_FILE >> 20
+        )));
+    }
+    String::from_utf8(bytes)
+        .map_err(|_| Error::Account("the Libation accounts file is not valid text".into()))
+}
+
 pub fn load_libation(path: &Path) -> Result<Vec<Account>> {
-    parse_libation(&std::fs::read_to_string(path)?)
+    parse_libation(&read_libation(path)?)
 }
 
 #[cfg(test)]
@@ -251,5 +268,28 @@ mod tests {
         assert_eq!(domain_for("germany"), Some("de"));
         assert_eq!(domain_for("pre-amazon - uk"), Some("co.uk"));
         assert_eq!(domain_for("nowhere"), None);
+    }
+
+    #[test]
+    fn a_file_over_a_mebibyte_is_refused_before_it_is_parsed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("AccountsSettings.json");
+        let head = br#"{"Accounts":[],"Pad":""#;
+        let tail = br#""}"#;
+        let fill = |size: u64| {
+            let mut bytes = head.to_vec();
+            bytes.resize(size as usize - tail.len(), b' ');
+            bytes.extend_from_slice(tail);
+            std::fs::write(&file, bytes).unwrap();
+        };
+        fill(MAX_ACCOUNTS_FILE);
+        assert!(load_libation(&file).unwrap().is_empty());
+        assert!(read_libation(&file).is_ok());
+        fill(MAX_ACCOUNTS_FILE + 1);
+        for result in [read_libation(&file).map(|_| ()), load_libation(&file).map(|_| ())] {
+            assert!(result.unwrap_err().to_string().contains("larger than 1 MiB"));
+        }
+        std::fs::write(&file, [0xff, 0xfe]).unwrap();
+        assert!(load_libation(&file).unwrap_err().to_string().contains("not valid text"));
     }
 }

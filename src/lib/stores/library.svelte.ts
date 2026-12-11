@@ -7,10 +7,12 @@ import {
 	type AddOutcome,
 	type Book,
 	type BookPatch,
+	type BookStatus,
 	type BookSummary,
 	type Category,
 	type CategoryItem,
 	type LibraryInfo,
+	type ReadStatus,
 	type SavedSearch,
 	type Scope,
 	type SortField,
@@ -19,7 +21,9 @@ import {
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { openLink, saveFile } from "#lib/links";
+import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
 import { fileName, platform, type FileRef } from "#lib/platform";
+import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
@@ -60,8 +64,20 @@ const FLAG_LABELS: Record<string, string> = {
 	"ebook:true": "Has ebook",
 	"ebook:false": "No ebook",
 	"downloaded:true": "Downloaded",
-	"downloaded:false": "Not downloaded"
+	"downloaded:false": "Not downloaded",
+	"status:want": "Want to read",
+	"status:reading": "Reading",
+	"status:read": "Read",
+	"status:none": "No status"
 };
+
+export const STATUS_OPTIONS: { value: ReadStatus; label: string }[] = [
+	{ value: "want", label: "Want to read" },
+	{ value: "reading", label: "Reading" },
+	{ value: "read", label: "Read" }
+];
+
+const isStatusFilter = (search: string) => search.startsWith("status:");
 
 function labelFor(search: string): string {
 	const parts = splitAnd(search);
@@ -125,7 +141,7 @@ class LibraryState {
 	info = $state<LibraryInfo | null>(null);
 	recents = $state.raw<LibraryInfo[]>([]);
 
-	books = $state.raw<BookSummary[]>([]);
+	rows = $state.raw<BookSummary[]>([]);
 	loaded = $state(false);
 	loading = $state(false);
 	categories = $state.raw<Category[]>([]);
@@ -149,7 +165,7 @@ class LibraryState {
 	detailsOpen = $state(true);
 	sidebarSize = $state(defaultPane(paneSizes.sidebar));
 	detailsSize = $state(defaultPane(paneSizes.details));
-	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false });
+	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false, status: false });
 	columnWidths = $state.raw<Record<string, number>>({});
 
 	selected = $state.raw<Set<number>>(new Set());
@@ -175,9 +191,28 @@ class LibraryState {
 	metaRunning = false;
 	dragging = $state(false);
 	searchEl: HTMLInputElement | null = null;
+	private pinned = $state<number | null>(null);
+	private statusQueues = new Map<number, { tail: Promise<void>; pending: number; saved: BookStatus }>();
+
+	statusFilter = $derived(this.filters.find((f) => isStatusFilter(f.search))?.search.slice("status:".length) ?? null);
+
+	books = $derived.by(() => {
+		const status = this.statusFilter;
+		return status === null ? this.rows : this.rows.filter((b) => (b.status ?? "none") === status);
+	});
+
+	statusCategory = $derived.by<Category | null>(() => {
+		const counts: Record<string, number> = { want: 0, reading: 0, read: 0, none: 0 };
+		for (const b of this.rows) counts[b.status ?? "none"]++;
+		if (counts.none === this.rows.length && !this.statusFilter) return null;
+		const items: CategoryItem[] = [...STATUS_OPTIONS, { value: "none", label: "No status" }]
+			.filter((o) => counts[o.value] > 0 || o.value === this.statusFilter)
+			.map((o) => ({ id: null, name: o.label, count: counts[o.value], search: `status:${o.value}` }));
+		return { key: "status", items };
+	});
 
 	query = $derived.by(() => {
-		const parts = this.filters.map((f) => f.search);
+		const parts = this.filters.filter((f) => !isStatusFilter(f.search)).map((f) => f.search);
 		const t = this.appliedText.trim();
 		if (t) parts.push(/\bor\b/i.test(t) && parts.length ? `(${t})` : t);
 		return parts.join(" and ");
@@ -185,13 +220,20 @@ class LibraryState {
 
 	indexById = $derived(new Map(this.books.map((b, i) => [b.id, i])));
 
+	hiddenSelected = $derived.by(() => {
+		const id = this.pinned;
+		return id !== null && this.selected.has(id) ? (this.rows.find((b) => b.id === id) ?? null) : null;
+	});
+
 	selectedBooks = $derived.by(() => {
 		if (!this.selected.size) return [] as BookSummary[];
 		const idx = this.indexById;
+		const hidden = this.hiddenSelected;
 		const out: BookSummary[] = [];
 		for (const id of this.selected) {
 			const i = idx.get(id);
 			if (i !== undefined) out.push(this.books[i]);
+			else if (hidden && hidden.id === id) out.push(hidden);
 		}
 		return out;
 	});
@@ -232,32 +274,56 @@ class LibraryState {
 	private catsToken = 0;
 	private debounce: ReturnType<typeof setTimeout> | undefined;
 	private loadedPrefs = false;
+	private cachedPrefs = false;
+	private baseline: Record<string, string> = {};
 
 	loadPrefs() {
 		if (this.loadedPrefs) return;
 		this.loadedPrefs = true;
 		try {
-			const raw = localStorage.getItem(PREFS_KEY);
+			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
+			this.cachedPrefs = raw !== null;
 			if (!raw && window.innerWidth < 1200) this.detailsOpen = false;
-			const p = JSON.parse(raw ?? "{}");
-			if (p.view === "grid" || p.view === "table") this.view = p.view;
-			if (typeof p.coverSize === "number") this.coverSize = p.coverSize;
-			if (typeof p.sidebarOpen === "boolean") this.sidebarOpen = p.sidebarOpen;
-			if (typeof p.detailsOpen === "boolean") this.detailsOpen = p.detailsOpen;
-			if (typeof p.sidebarSize === "number") this.sidebarSize = p.sidebarSize;
-			if (typeof p.detailsSize === "number") this.detailsSize = p.detailsSize;
-			if (typeof p.sortBy === "string") this.sortBy = p.sortBy;
-			if (typeof p.descending === "boolean") this.descending = p.descending;
-			if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
-			if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, ...p.collapsed };
-			if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
+			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
 		}
+		this.baseline = this.stamp();
+		void this.loadServerPrefs();
 	}
 
-	savePrefs() {
-		const p = {
+	private async loadServerPrefs() {
+		const remote = await loadPref<Record<string, unknown>>("library");
+		const seed = remote && typeof remote === "object" ? remote : this.cachedPrefs ? null : takeLegacyPref<Record<string, unknown>>(PREFS_KEY);
+		if (seed && typeof seed === "object") {
+			const now = this.stamp();
+			const untouched = Object.fromEntries(Object.entries(seed).filter(([k]) => !(k in now) || now[k] === this.baseline[k]));
+			const before = `${this.sortBy}|${this.descending}|${this.scopePref}`;
+			this.applyPrefs(untouched);
+			if (this.info && before !== `${this.sortBy}|${this.descending}|${this.scopePref}`) {
+				if (this.loaded) this.normalizeSort();
+				this.queryChanged();
+			}
+		}
+		this.savePrefs();
+	}
+
+	private applyPrefs(p: Record<string, any>) {
+		if (p.view === "grid" || p.view === "table") this.view = p.view;
+		if (typeof p.coverSize === "number") this.coverSize = p.coverSize;
+		if (typeof p.sidebarOpen === "boolean") this.sidebarOpen = p.sidebarOpen;
+		if (typeof p.detailsOpen === "boolean") this.detailsOpen = p.detailsOpen;
+		if (typeof p.sidebarSize === "number") this.sidebarSize = p.sidebarSize;
+		if (typeof p.detailsSize === "number") this.detailsSize = p.detailsSize;
+		if (typeof p.sortBy === "string") this.sortBy = p.sortBy as SortField;
+		if (typeof p.descending === "boolean") this.descending = p.descending;
+		if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
+		if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
+		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
+	}
+
+	private snapshot() {
+		return {
 			view: this.view,
 			coverSize: this.coverSize,
 			sidebarOpen: this.sidebarOpen,
@@ -270,11 +336,20 @@ class LibraryState {
 			collapsed: this.collapsed,
 			columnWidths: this.columnWidths
 		};
+	}
+
+	private stamp() {
+		return Object.fromEntries(Object.entries(this.snapshot()).map(([k, v]) => [k, JSON.stringify(v)]));
+	}
+
+	savePrefs() {
+		const p = this.snapshot();
 		try {
-			localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+			localStorage.setItem(cacheKey(PREFS_KEY), JSON.stringify(p));
 		} catch {
 			/* ignore */
 		}
+		savePref("library", p);
 	}
 
 	fail(what: string, e: unknown) {
@@ -320,7 +395,7 @@ class LibraryState {
 		audio.reset();
 		audible.reset();
 		downloads.reset();
-		this.books = [];
+		this.rows = [];
 		this.categories = [];
 		this.progress = {};
 		this.loaded = false;
@@ -378,7 +453,7 @@ class LibraryState {
 				scope: this.scope
 			});
 			if (token !== this.booksToken) return;
-			this.books = books;
+			this.rows = books;
 			this.loaded = true;
 			if (!this.query && this.info) this.totalBooks = books.length;
 			this.pruneSelection();
@@ -424,19 +499,29 @@ class LibraryState {
 	private pruneSelection() {
 		if (!this.selected.size) return;
 		const idx = this.indexById;
-		const kept = [...this.selected].filter((id) => idx.has(id));
+		const hidden = this.hiddenSelected?.id;
+		const kept = [...this.selected].filter((id) => idx.has(id) || id === hidden);
 		if (kept.length !== this.selected.size) this.selected = new Set(kept);
 		if (this.cursor !== null && this.cursor >= this.books.length) this.cursor = this.books.length ? this.books.length - 1 : null;
 	}
 
-	queryChanged() {
+	private resetPosition() {
 		this.selected = new Set();
 		this.cursor = null;
 		this.anchor = null;
 		this.scrollTops = { grid: 0, table: 0 };
 		this.scrollTo?.(0);
+	}
+
+	queryChanged() {
+		this.resetPosition();
 		void this.loadBooks();
 		void this.loadCategories();
+	}
+
+	private filtersChanged(before: string) {
+		if (this.query === before) this.resetPosition();
+		else this.queryChanged();
 	}
 
 	setText(v: string) {
@@ -467,16 +552,18 @@ class LibraryState {
 	}
 
 	setQuery(q: string) {
+		const before = this.query;
 		const p = parseQuery(q);
 		this.filters = p.filters;
 		this.applyTextNow(p.text);
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	clearAll() {
+		const before = this.query;
 		this.filters = [];
 		this.applyTextNow("");
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	isActive(item: CategoryItem) {
@@ -484,25 +571,30 @@ class LibraryState {
 	}
 
 	toggleFilter(item: CategoryItem, additive: boolean) {
+		const before = this.query;
 		const active = this.isActive(item);
 		if (active) this.filters = this.filters.filter((f) => f.search !== item.search);
-		else if (additive) this.filters = [...this.filters, { search: item.search, label: labelFor(item.search) }];
-		else {
+		else if (additive) {
+			const kept = isStatusFilter(item.search) ? this.filters.filter((f) => !isStatusFilter(f.search)) : this.filters;
+			this.filters = [...kept, { search: item.search, label: labelFor(item.search) }];
+		} else {
 			this.filters = [{ search: item.search, label: labelFor(item.search) }];
 			this.applyTextNow("");
 		}
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	addFilter(search: string) {
+		const before = this.query;
 		this.filters = [{ search, label: labelFor(search) }];
 		this.applyTextNow("");
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	removeFilter(search: string) {
+		const before = this.query;
 		this.filters = this.filters.filter((f) => f.search !== search);
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	async saveCurrentSearch(name: string) {
@@ -597,13 +689,68 @@ class LibraryState {
 	}
 
 	patchBook(book: Book) {
-		const i = this.indexById.get(book.id);
-		if (i === undefined) return;
+		const i = this.rows.findIndex((b) => b.id === book.id);
+		if (i < 0) return;
 		const { comments: _c, uuid: _u, path: _p, files: _f, ...summary } = book;
-		const next = this.books.slice();
+		const next = this.rows.slice();
 		const old = next[i];
 		next[i] = { ...summary, kind: old.kind, audiobookId: old.audiobookId, audio: old.audio, pairedBookId: old.pairedBookId };
-		this.books = next;
+		this.rows = next;
+	}
+
+	private updateRow(id: number, patch: Partial<BookSummary>) {
+		const i = this.rows.findIndex((b) => b.id === id);
+		if (i < 0) return;
+		const next = this.rows.slice();
+		next[i] = { ...next[i], ...patch };
+		this.rows = next;
+		this.pruneSelection();
+	}
+
+	private siblings(id: number) {
+		const row = this.rows.find((b) => b.id === id);
+		if (!row) return [];
+		if (row.pairedBookId !== null) return [row.pairedBookId];
+		if (row.audiobookId === null) return [];
+		return this.rows.filter((b) => b.pairedBookId === row.id).map((b) => b.id);
+	}
+
+	private showStatus(id: number, s: BookStatus) {
+		const patch = { status: s.status, myRating: s.rating };
+		this.updateRow(id, patch);
+		for (const other of this.siblings(id)) this.updateRow(other, patch);
+	}
+
+	setBookStatus(id: number, patch: { status?: ReadStatus | null; myRating?: number | null }) {
+		const row = this.rows.find((b) => b.id === id);
+		if (!row) return Promise.resolve();
+		if (this.statusFilter !== null && this.selected.has(id)) this.pinned = id;
+		const next: BookStatus = {
+			status: patch.status === undefined ? (row.status ?? null) : patch.status,
+			rating: (patch.myRating === undefined ? row.myRating : patch.myRating) || null
+		};
+		let queue = this.statusQueues.get(id);
+		if (!queue) {
+			queue = { tail: Promise.resolve(), pending: 0, saved: { status: row.status ?? null, rating: row.myRating ?? null } };
+			this.statusQueues.set(id, queue);
+		}
+		const q = queue;
+		q.pending++;
+		this.showStatus(id, next);
+		q.tail = q.tail.then(async () => {
+			try {
+				q.saved = await api.setBookStatus(id, next.status, next.rating);
+				if (q.pending === 1) this.showStatus(id, q.saved);
+			} catch (e) {
+				if (q.pending === 1) {
+					this.showStatus(id, q.saved);
+					this.fail("Could not update reading status", e);
+				}
+			} finally {
+				if (--q.pending === 0) this.statusQueues.delete(id);
+			}
+		});
+		return q.tail;
 	}
 
 	async setRating(id: number, rating: number) {
@@ -692,7 +839,7 @@ class LibraryState {
 	}
 
 	openTransfer(ids: number[] = this.selectedAudiobookIds) {
-		if (!ids.length) return;
+		if (!ids.length || !session.isAdmin) return;
 		this.transferIds = ids;
 		this.transferOpen = true;
 	}
@@ -737,6 +884,7 @@ class LibraryState {
 	}
 
 	editSelected() {
+		if (!session.isAdmin) return;
 		const ids = this.selectedIds;
 		if (ids.length === 1) {
 			this.editId = ids[0];
@@ -757,7 +905,7 @@ class LibraryState {
 	}
 
 	askDelete() {
-		if (this.selectedIds.length) this.deleteOpen = true;
+		if (this.selectedIds.length && session.isAdmin) this.deleteOpen = true;
 	}
 
 	async deleteSelected() {
@@ -786,7 +934,7 @@ class LibraryState {
 	}
 
 	askDownloadMetadata() {
-		if (this.selectedIds.length && !this.metaRunning) this.metaOpen = true;
+		if (this.selectedIds.length && !this.metaRunning && session.isAdmin) this.metaOpen = true;
 	}
 
 	async downloadMetadataSelected() {
@@ -844,6 +992,7 @@ class LibraryState {
 	}
 
 	async addFiles(files: FileRef[]) {
+		if (!session.isAdmin) return;
 		const wanted = files.filter((f) => {
 			const name = fileName(f);
 			const ext = name.split(".").pop()?.toLowerCase() ?? "";
@@ -884,6 +1033,7 @@ class LibraryState {
 	}
 
 	async pickAndAdd() {
+		if (!session.isAdmin) return;
 		try {
 			const picked = await platform.pickFiles({
 				multiple: true,

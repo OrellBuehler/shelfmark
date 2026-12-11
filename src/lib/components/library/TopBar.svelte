@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { mode, setMode } from "mode-watcher";
+	import CircleUser from "@lucide/svelte/icons/circle-user";
 	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
 	import LogOut from "@lucide/svelte/icons/log-out";
 	import Monitor from "@lucide/svelte/icons/monitor";
@@ -11,16 +12,21 @@
 	import Sun from "@lucide/svelte/icons/sun";
 	import Table2 from "@lucide/svelte/icons/table-2";
 	import Tablet from "@lucide/svelte/icons/tablet-smartphone";
+	import UserCog from "@lucide/svelte/icons/user-cog";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import { Slider } from "#lib/components/ui/slider";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { lib } from "#lib/stores/library.svelte";
+	import AccountDialog from "./AccountDialog.svelte";
 	import IconButton from "./IconButton.svelte";
 	import LibrarySwitcher from "./LibrarySwitcher.svelte";
 	import ScopeSwitch from "./ScopeSwitch.svelte";
 	import SearchBar from "./SearchBar.svelte";
 	import SortMenu from "./SortMenu.svelte";
+
+	let accountOpen = $state(false);
 </script>
 
 <header class="flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2">
@@ -63,11 +69,13 @@
 				<Slider type="single" bind:value={lib.coverSize} min={110} max={280} step={2} aria-label="Cover size" />
 			</div>
 		{/if}
-		<Button size="sm" class="gap-1.5 px-2.5" onclick={() => lib.pickAndAdd()}>
-			<Plus />
-			<span class="hidden xl:inline">Add books</span>
-			<span class="sr-only xl:hidden">Add books</span>
-		</Button>
+		{#if session.isAdmin}
+			<Button size="sm" class="gap-1.5 px-2.5" onclick={() => lib.pickAndAdd()}>
+				<Plus />
+				<span class="hidden xl:inline">Add books</span>
+				<span class="sr-only xl:hidden">Add books</span>
+			</Button>
+		{/if}
 		{#if platform.caps.devices}
 			<IconButton label="Devices" icon={Tablet} onclick={() => (lib.devicesOpen = true)} />
 		{/if}
@@ -91,8 +99,31 @@
 			onclick={() => (lib.detailsOpen = !lib.detailsOpen)}
 			aria-pressed={lib.detailsOpen}
 		/>
-		{#if platform.caps.signIn}
+		{#if platform.caps.accounts && session.user}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<IconButton {...props} label="Account" icon={CircleUser} />
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-52" onCloseAutoFocus={(e) => accountOpen && e.preventDefault()}>
+					<DropdownMenu.Label class="px-2 py-1.5 font-normal">
+						<span class="block truncate text-sm font-medium text-foreground">{session.user.name}</span>
+						<span class="block text-xs text-muted-foreground capitalize">{session.user.role}</span>
+					</DropdownMenu.Label>
+					<DropdownMenu.Separator />
+					<DropdownMenu.Item onSelect={() => (accountOpen = true)}><UserCog />Account</DropdownMenu.Item>
+					{#if platform.caps.signIn}
+						<DropdownMenu.Item onSelect={() => platform.logout?.()}><LogOut />Sign out</DropdownMenu.Item>
+					{/if}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		{:else if platform.caps.signIn}
 			<IconButton label="Sign out" icon={LogOut} onclick={() => platform.logout?.()} />
 		{/if}
 	</div>
 </header>
+
+{#if platform.caps.accounts}
+	<AccountDialog bind:open={accountOpen} />
+{/if}

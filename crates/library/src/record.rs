@@ -346,6 +346,8 @@ impl Record {
             audiobook_id: self.audio.as_ref().and_then(|a| a.ids.first().copied()),
             audio: self.audio.as_ref().map(AudioFacet::brief),
             paired_book_id: self.ebook_paired,
+            status: None,
+            my_rating: None,
         }
     }
 

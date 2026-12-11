@@ -25,6 +25,7 @@ import type {
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
+	ReadStatus,
 	ReadingState,
 	RootPatch,
 	SavedSearch,
@@ -200,6 +201,8 @@ function generate(count: number, seed: number): MockBook[] {
 interface MockAudio extends Omit<AudiobookInfo, "location" | "link" | "candidates"> {
 	auto: number | null;
 	willBeMissing: boolean;
+	status?: ReadStatus | null;
+	myRating?: number | null;
 }
 
 interface AudioMock {
@@ -513,6 +516,14 @@ function init(): State {
 	const r = mulberry32(99);
 	const progress: Record<string, number> = {};
 	for (const b of books) if (r() < 0.14) progress[b.id] = r() < 0.3 ? 1 : Math.round(r() * 100) / 100;
+	for (const b of books) {
+		const p = progress[b.id];
+		if (p === 1) {
+			b.status = "read";
+			if (r() < 0.6) b.myRating = Math.ceil(r() * 5) * 2;
+		} else if (p) b.status = "reading";
+		else if (r() < 0.03) b.status = "want";
+	}
 	const dev = (id: string) => books.slice(0, 6).map<DeviceBook>((b, i) => ({
 		path: `/media/${id}/Books/${b.title}.epub`,
 		relPath: `Books/${b.title}.epub`,
@@ -721,7 +732,7 @@ function ebookHit(b: MockBook, group?: MockAudio[]): Hit {
 	};
 }
 
-function audioHit(a: MockAudio, bookId: number | null): Hit {
+function audioHit(a: MockAudio, bookId: number | null, owner: { status?: ReadStatus | null; myRating?: number | null }): Hit {
 	const identifiers: Record<string, string> = {};
 	if (a.asin) identifiers.asin = a.asin;
 	if (a.isbn) identifiers.isbn = a.isbn;
@@ -748,6 +759,8 @@ function audioHit(a: MockAudio, bookId: number | null): Hit {
 		audiobookId: a.id,
 		audio: brief([a]),
 		pairedBookId: bookId,
+		status: owner.status ?? null,
+		myRating: owner.myRating ?? null,
 		comments: a.description,
 		hay: [a.title, a.subtitle ?? "", a.authors.join(" "), a.narrators.join(" "), a.series ?? "", a.genres.join(" "), a.publisher ?? "", a.description ?? "", Object.values(identifiers).join(" ")]
 			.join("\n")
@@ -759,13 +772,13 @@ function audioHit(a: MockAudio, bookId: number | null): Hit {
 }
 
 function entries(s: State, scope: Scope): Hit[] {
-	const { list, pairs, byBook } = catalog(s);
+	const { list, pairs, byBook, byId } = catalog(s);
 	const out: Hit[] = [];
 	if (scope !== "audiobooks") for (const b of s.books) out.push(ebookHit(b, byBook.get(b.id)));
 	if (scope !== "ebooks") {
 		for (const a of list) {
 			const p = pairs.get(a.id);
-			if (scope === "audiobooks" || !p) out.push(audioHit(a, p?.bookId ?? null));
+			if (scope === "audiobooks" || !p) out.push(audioHit(a, p?.bookId ?? null, (p && byId.get(p.bookId)) || a));
 		}
 	}
 	return out;
@@ -840,6 +853,15 @@ function apply(b: MockBook, patch: BookPatch) {
 	if (patch.comments !== undefined) b.comments = patch.comments;
 	b.lastModified = new Date().toISOString();
 	b.hay = makeHay(b);
+}
+
+function statusOwner(s: State, id: number) {
+	if (id >= 0) return find(s, id);
+	const a = s.audio.books.find((x) => x.id === -id);
+	if (!a) throw `audiobook ${-id} not found`;
+	const { pairs, byId } = catalog(s);
+	const pair = pairs.get(a.id);
+	return (pair && byId.get(pair.bookId)) || a;
 }
 
 function find(s: State, id: number) {
@@ -1481,6 +1503,17 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "delete_device_book":
 			s.deviceFiles.set(a.deviceId, (s.deviceFiles.get(a.deviceId) ?? []).filter((b) => b.path !== a.path));
 			return null;
+		case "book_status": {
+			const b = statusOwner(s, a.id);
+			return { status: b.status ?? null, rating: b.myRating ?? null };
+		}
+		case "set_book_status": {
+			if (!("status" in a) || !("rating" in a)) throw "set_book_status needs both status and rating";
+			const b = statusOwner(s, a.id);
+			b.status = a.status ?? null;
+			b.myRating = a.rating || null;
+			return { status: b.status, rating: b.myRating };
+		}
 		case "reading_progress":
 			return s.progress;
 		case "reading_state":

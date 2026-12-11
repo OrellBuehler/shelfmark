@@ -78,7 +78,7 @@ fn libation_default_layout() {
     let s = run(&f);
     assert_eq!((s.audiobooks, s.added, s.missing, s.issues), (2, 2, 0, 0));
     assert!(s.complete);
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     let dune = rows.iter().find(|r| r.title == "Dune").unwrap();
     assert_eq!(dune.asin.as_deref(), Some("B002V1A0WE"));
     assert_eq!(dune.authors, ["Frank Herbert"]);
@@ -119,7 +119,7 @@ fn chapter_split_folder_is_one_audiobook() {
     f.audio.old("Dune [B002V1A0WE]/Dune [B002V1A0WE].jpg", &jpeg(20, 20));
     let s = run(&f);
     assert_eq!(s.audiobooks, 1);
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!(rows[0].title, "Dune");
     assert_eq!(rows[0].file_count, 3);
     assert_eq!(rows[0].duration_ms, 30_000);
@@ -146,7 +146,7 @@ fn author_folders_with_several_books_and_mp3_albums() {
     f.audio.old("Converted/Book.mp3", &Mp3::new(5).build());
     let s = run(&f);
     assert_eq!(s.audiobooks, 4);
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     let mut titles: Vec<_> = rows.iter().map(|r| r.title.as_str()).collect();
     titles.sort();
     assert_eq!(titles, ["Book", "Dune", "Dune Messiah", "The Hobbit"]);
@@ -166,7 +166,7 @@ fn rescan_is_incremental_and_picks_up_changes() {
     let cancel = AtomicBool::new(false);
     scan(&f.store, f.root.id, &reader, &cancel, &|_| {}).unwrap();
     assert_eq!(reader.0.swap(0, Ordering::SeqCst), 2);
-    let ids: Vec<_> = f.store.list().unwrap().iter().map(|r| r.id).collect();
+    let ids: Vec<_> = f.store.list(0).unwrap().iter().map(|r| r.id).collect();
 
     let s = scan(&f.store, f.root.id, &reader, &cancel, &|_| {}).unwrap();
     assert_eq!(reader.0.swap(0, Ordering::SeqCst), 0);
@@ -177,7 +177,7 @@ fn rescan_is_incremental_and_picks_up_changes() {
     let s = scan(&f.store, f.root.id, &reader, &cancel, &|_| {}).unwrap();
     assert_eq!(reader.0.swap(0, Ordering::SeqCst), 1);
     assert_eq!((s.unchanged, s.added, s.updated), (1, 0, 1));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), ids);
     assert!(rows.iter().any(|r| r.title == "Renamed"));
 }
@@ -187,7 +187,7 @@ fn moved_book_keeps_its_id_and_links() {
     let f = fixture();
     f.audio.old("Dune [B002V1A0WE]/Dune [B002V1A0WE].m4b", &dune());
     run(&f);
-    let id = f.store.list().unwrap()[0].id;
+    let id = f.store.list(0).unwrap()[0].id;
     f.store.set_link(id, 7, None, LinkState::Manual).unwrap();
     std::fs::create_dir_all(f.audio.path().join("Frank Herbert")).unwrap();
     std::fs::rename(
@@ -197,7 +197,7 @@ fn moved_book_keeps_its_id_and_links() {
     .unwrap();
     let s = run(&f);
     assert_eq!((s.added, s.updated, s.missing), (0, 1, 0));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, id);
     assert_eq!(f.store.all_links().unwrap()[0].audiobook_id, id);
@@ -216,7 +216,7 @@ fn deleted_files_become_missing_but_an_empty_or_dead_root_changes_nothing() {
     std::fs::remove_file(&b).unwrap();
     let s = run(&f);
     assert_eq!(s.missing, 1);
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.iter().filter(|r| r.state == AudioState::Missing).count(), 1);
 
@@ -225,7 +225,7 @@ fn deleted_files_become_missing_but_an_empty_or_dead_root_changes_nothing() {
     assert!(!s.complete);
     assert_eq!(s.missing, 0);
     assert_eq!(
-        f.store.list().unwrap().iter().filter(|r| r.state == AudioState::Present).count(),
+        f.store.list(0).unwrap().iter().filter(|r| r.state == AudioState::Present).count(),
         1
     );
 
@@ -233,7 +233,7 @@ fn deleted_files_become_missing_but_an_empty_or_dead_root_changes_nothing() {
     let err = scan(&f.store, f.root.id, &LoftyReader, &AtomicBool::new(false), &|_| {});
     assert!(matches!(err, Err(Error::Invalid(_))));
     assert_eq!(f.store.root(f.root.id).unwrap().last_scan_ok, Some(false));
-    assert_eq!(f.store.list().unwrap().len(), 2);
+    assert_eq!(f.store.list(0).unwrap().len(), 2);
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn unreadable_audio_is_reported_and_still_indexed_by_name() {
     f.audio.old("Broken [B00AAAAAA1]/Broken [B00AAAAAA1].m4b", b"garbage");
     let s = run(&f);
     assert_eq!((s.audiobooks, s.issues), (1, 1));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!(rows[0].title, "Broken");
     assert_eq!(rows[0].asin.as_deref(), Some("B00AAAAAA1"));
     assert_eq!(f.store.issues().unwrap().len(), 1);
@@ -266,7 +266,7 @@ fn a_fresh_file_can_be_named_for_the_scan() {
     assert_eq!(s.audiobooks, 0);
     let s = scan_including(&f.store, f.root.id, &LoftyReader, &cancel, &|_| {}, std::slice::from_ref(&path)).unwrap();
     assert_eq!((s.audiobooks, s.added), (1, 1));
-    assert_eq!(f.store.list().unwrap()[0].title, "Dune");
+    assert_eq!(f.store.list(0).unwrap()[0].title, "Dune");
     age(&path, 3600);
     assert!(is_settled(&path));
     assert!(!is_settled(&f.audio.path().join("missing.m4b")));
@@ -285,10 +285,10 @@ fn cancel_leaves_a_consistent_index() {
         }
     });
     assert!(matches!(res, Err(Error::Cancelled)));
-    assert!(f.store.list().unwrap().len() <= 30);
-    assert!(f.store.list().unwrap().iter().all(|r| r.state == AudioState::Present));
+    assert!(f.store.list(0).unwrap().len() <= 30);
+    assert!(f.store.list(0).unwrap().iter().all(|r| r.state == AudioState::Present));
     assert_eq!(run(&f).audiobooks, 30);
-    assert_eq!(f.store.list().unwrap().len(), 30);
+    assert_eq!(f.store.list(0).unwrap().len(), 30);
     let _ = &f.lib;
 }
 
@@ -312,7 +312,7 @@ fn numbered_series_folder_is_split_into_books() {
     let cancel = AtomicBool::new(false);
     let s = scan(&f.store, f.root.id, &reader, &cancel, &|_| {}).unwrap();
     assert_eq!((s.audiobooks, s.added), (3, 3));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     let mut titles: Vec<_> = rows.iter().map(|r| r.title.as_str()).collect();
     titles.sort();
     assert_eq!(titles, ["Die Trying", "Killing Floor", "Tripwire"]);
@@ -334,7 +334,7 @@ fn duplicate_copies_count_once_and_are_reported() {
     f.audio.old("Dune [B002V1A0WE]/Dune? Book [B002V1A0WE].jpg", &jpeg(10, 10));
     let s = run(&f);
     assert_eq!((s.audiobooks, s.issues), (1, 1));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!((rows[0].file_count, rows[0].duration_ms), (1, 60_000));
     let d = f.store.detail(rows[0].id).unwrap();
     assert!(d.files[0].rel_path.contains("Dune? Book"));
@@ -361,7 +361,7 @@ fn a_chosen_duplicate_copy_is_used_and_hidden_issues_stay_hidden() {
     age(&f.audio.old(older, &dune()), 90_000);
     f.audio.old(newer, &dune());
     run(&f);
-    let id = f.store.list().unwrap()[0].id;
+    let id = f.store.list(0).unwrap()[0].id;
     let issue = f.store.issues().unwrap().remove(0);
     assert_eq!((issue.path.as_str(), issue.kind.as_str()), (older, "duplicate"));
 
@@ -375,7 +375,7 @@ fn a_chosen_duplicate_copy_is_used_and_hidden_issues_stay_hidden() {
     f.store.set_pick(f.root.id, older, &all).unwrap();
     let s = run(&f);
     assert_eq!((s.audiobooks, s.added, s.missing), (1, 0, 0));
-    let rows = f.store.list().unwrap();
+    let rows = f.store.list(0).unwrap();
     assert_eq!((rows.len(), rows[0].id), (1, id));
     assert_eq!(f.store.detail(id).unwrap().files[0].rel_path, older);
     assert_eq!(f.store.issues().unwrap()[0].path, newer);

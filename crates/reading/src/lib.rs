@@ -1,16 +1,17 @@
 mod error;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use shelfmark_model::{Annotation, AnnotationKind, BookId, ReadingState};
+use shelfmark_model::{Annotation, AnnotationKind, BookId, BookStatus, ReadStatus, ReadingState};
 
 pub use error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 
 pub struct ReadingStore {
     conn: Mutex<Connection>,
@@ -32,21 +33,24 @@ impl ReadingStore {
         Ok(self.conn.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    pub fn progress(&self) -> Result<HashMap<BookId, f64>> {
+    pub fn progress(&self, user: i64) -> Result<HashMap<BookId, f64>> {
         let conn = self.conn()?;
-        let mut stmt =
-            conn.prepare("SELECT book_id, MAX(progress) FROM reading_state GROUP BY book_id")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, BookId>(0)?, r.get::<_, f64>(1)?)))?;
+        let mut stmt = conn.prepare(
+            "SELECT book_id, MAX(progress) FROM reading_state WHERE user_id = ?1 GROUP BY book_id",
+        )?;
+        let rows = stmt.query_map([user], |r| {
+            Ok((r.get::<_, BookId>(0)?, r.get::<_, f64>(1)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn state(&self, book: BookId) -> Result<Option<ReadingState>> {
+    pub fn state(&self, user: i64, book: BookId) -> Result<Option<ReadingState>> {
         let conn = self.conn()?;
         Ok(conn
             .query_row(
                 "SELECT book_id, format, position, progress, updated FROM reading_state
-                 WHERE book_id = ?1 ORDER BY updated DESC, rowid DESC LIMIT 1",
-                [book],
+                 WHERE user_id = ?1 AND book_id = ?2 ORDER BY updated DESC, rowid DESC LIMIT 1",
+                params![user, book],
                 |r| {
                     Ok(ReadingState {
                         book_id: r.get(0)?,
@@ -60,7 +64,7 @@ impl ReadingStore {
             .optional()?)
     }
 
-    pub fn set_state(&self, state: &ReadingState) -> Result<()> {
+    pub fn set_state(&self, user: i64, state: &ReadingState) -> Result<()> {
         let conn = self.conn()?;
         let progress = if state.progress.is_finite() {
             state.progress.clamp(0.0, 1.0)
@@ -70,14 +74,15 @@ impl ReadingStore {
         let updated = (!state.updated.is_empty()).then_some(state.updated.as_str());
         conn.execute(
             &format!(
-                "INSERT INTO reading_state (book_id, format, position, progress, updated)
-                 VALUES (?1, ?2, ?3, ?4, COALESCE(?5, {NOW}))
-                 ON CONFLICT(book_id, format) DO UPDATE SET
+                "INSERT INTO reading_state (user_id, book_id, format, position, progress, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, {NOW}))
+                 ON CONFLICT(user_id, book_id, format) DO UPDATE SET
                    position = excluded.position,
                    progress = excluded.progress,
                    updated = excluded.updated"
             ),
             params![
+                user,
                 state.book_id,
                 state.format.to_uppercase(),
                 state.position,
@@ -88,29 +93,29 @@ impl ReadingStore {
         Ok(())
     }
 
-    pub fn annotations(&self, book: BookId) -> Result<Vec<Annotation>> {
+    pub fn annotations(&self, user: i64, book: BookId) -> Result<Vec<Annotation>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
             "SELECT id, book_id, kind, position, text, note, color, chapter, created, updated
-             FROM annotation WHERE book_id = ?1 ORDER BY created, rowid",
+             FROM annotation WHERE user_id = ?1 AND book_id = ?2 ORDER BY created, rowid",
         )?;
-        let rows = stmt.query_map([book], annotation_from_row)?;
+        let rows = stmt.query_map(params![user, book], annotation_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn save_annotation(&self, a: &Annotation) -> Result<()> {
+    pub fn save_annotation(&self, user: i64, a: &Annotation) -> Result<()> {
         if a.id.is_empty() {
             return Err(Error::Invalid("annotation id is empty".into()));
         }
         let conn = self.conn()?;
         let created = (!a.created.is_empty()).then_some(a.created.as_str());
         let updated = (!a.updated.is_empty()).then_some(a.updated.as_str());
-        conn.execute(
+        let changed = conn.execute(
             &format!(
                 "INSERT INTO annotation
-                   (id, book_id, kind, position, text, note, color, chapter, created, updated)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                         COALESCE(?9, {NOW}), COALESCE(?10, ?9, {NOW}))
+                   (id, user_id, book_id, kind, position, text, note, color, chapter, created, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                         COALESCE(?10, {NOW}), COALESCE(?11, ?10, {NOW}))
                  ON CONFLICT(id) DO UPDATE SET
                    book_id = excluded.book_id,
                    kind = excluded.kind,
@@ -120,10 +125,12 @@ impl ReadingStore {
                    color = excluded.color,
                    chapter = excluded.chapter,
                    created = excluded.created,
-                   updated = excluded.updated"
+                   updated = excluded.updated
+                 WHERE annotation.user_id = excluded.user_id"
             ),
             params![
                 a.id,
+                user,
                 a.book_id,
                 kind_to_str(a.kind),
                 a.position,
@@ -135,13 +142,75 @@ impl ReadingStore {
                 updated
             ],
         )?;
+        if changed == 0 {
+            return Err(Error::Invalid(
+                "annotation id belongs to another reader".into(),
+            ));
+        }
         Ok(())
     }
 
-    pub fn delete_annotation(&self, id: &str) -> Result<()> {
-        self.conn()?
-            .execute("DELETE FROM annotation WHERE id = ?1", [id])?;
+    pub fn delete_annotation(&self, user: i64, id: &str) -> Result<()> {
+        self.conn()?.execute(
+            "DELETE FROM annotation WHERE id = ?1 AND user_id = ?2",
+            params![id, user],
+        )?;
         Ok(())
+    }
+
+    pub fn book_status(&self, user: i64, book: BookId) -> Result<BookStatus> {
+        let conn = self.conn()?;
+        Ok(conn
+            .query_row(
+                "SELECT status, rating FROM book_status WHERE user_id = ?1 AND book_id = ?2",
+                params![user, book],
+                status_from_row,
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn set_book_status(
+        &self,
+        user: i64,
+        book: BookId,
+        status: Option<ReadStatus>,
+        rating: Option<u8>,
+    ) -> Result<()> {
+        if rating.is_some_and(|r| r > 10) {
+            return Err(Error::Invalid("rating must be between 0 and 10".into()));
+        }
+        let rating = rating.filter(|&r| r > 0);
+        let conn = self.conn()?;
+        if status.is_none() && rating.is_none() {
+            conn.execute(
+                "DELETE FROM book_status WHERE user_id = ?1 AND book_id = ?2",
+                params![user, book],
+            )?;
+            return Ok(());
+        }
+        conn.execute(
+            &format!(
+                "INSERT INTO book_status (user_id, book_id, status, rating, updated)
+                 VALUES (?1, ?2, ?3, ?4, {NOW})
+                 ON CONFLICT(user_id, book_id) DO UPDATE SET
+                   status = excluded.status,
+                   rating = excluded.rating,
+                   updated = excluded.updated"
+            ),
+            params![user, book, status.map(ReadStatus::as_str), rating],
+        )?;
+        Ok(())
+    }
+
+    pub fn statuses(&self, user: i64) -> Result<HashMap<BookId, BookStatus>> {
+        let conn = self.conn()?;
+        let mut stmt =
+            conn.prepare("SELECT status, rating, book_id FROM book_status WHERE user_id = ?1")?;
+        let rows = stmt.query_map([user], |r| {
+            Ok((r.get::<_, BookId>(2)?, status_from_row(r)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn delete_book(&self, book: BookId) -> Result<()> {
@@ -149,6 +218,61 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget_user(&self, user: i64) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for table in TABLES {
+            tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget_audiobooks_except(&self, alive: &HashSet<BookId>) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut gone = HashSet::new();
+        for table in TABLES {
+            let mut stmt =
+                tx.prepare(&format!("SELECT DISTINCT book_id FROM {table} WHERE book_id < 0"))?;
+            for id in stmt.query_map([], |r| r.get::<_, BookId>(0))? {
+                let id = id?;
+                if !alive.contains(&-id) {
+                    gone.insert(id);
+                }
+            }
+        }
+        for id in gone {
+            for table in TABLES {
+                tx.execute(&format!("DELETE FROM {table} WHERE book_id = ?1"), [id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reassign(&self, from: i64, to: i64) -> Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for table in ["reading_state", "book_status"] {
+            tx.execute(
+                &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
+                params![from, to],
+            )?;
+            tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [from])?;
+        }
+        tx.execute(
+            "UPDATE annotation SET user_id = ?2 WHERE user_id = ?1",
+            params![from, to],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -225,6 +349,38 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 2 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE reading_state_v2 (
+               user_id  INTEGER NOT NULL DEFAULT 0,
+               book_id  INTEGER NOT NULL,
+               format   TEXT    NOT NULL,
+               position TEXT,
+               progress REAL    NOT NULL DEFAULT 0,
+               updated  TEXT    NOT NULL,
+               PRIMARY KEY (user_id, book_id, format)
+             );
+             INSERT INTO reading_state_v2 (user_id, book_id, format, position, progress, updated)
+               SELECT 0, book_id, format, position, progress, updated FROM reading_state;
+             DROP TABLE reading_state;
+             ALTER TABLE reading_state_v2 RENAME TO reading_state;
+             CREATE INDEX reading_state_book ON reading_state (book_id);
+             ALTER TABLE annotation ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0;
+             CREATE INDEX annotation_user_book ON annotation (user_id, book_id, created);
+             CREATE TABLE book_status (
+               user_id INTEGER NOT NULL,
+               book_id INTEGER NOT NULL,
+               status  TEXT CHECK (status IN ('want', 'reading', 'read')),
+               rating  INTEGER CHECK (rating BETWEEN 0 AND 10),
+               updated TEXT NOT NULL,
+               PRIMARY KEY (user_id, book_id)
+             );
+             CREATE INDEX book_status_book ON book_status (book_id);
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
     Ok(())
 }
 
@@ -233,6 +389,14 @@ fn kind_to_str(kind: AnnotationKind) -> &'static str {
         AnnotationKind::Highlight => "highlight",
         AnnotationKind::Bookmark => "bookmark",
     }
+}
+
+fn status_from_row(r: &Row) -> rusqlite::Result<BookStatus> {
+    let status: Option<String> = r.get(0)?;
+    Ok(BookStatus {
+        status: status.as_deref().and_then(ReadStatus::parse),
+        rating: r.get(1)?,
+    })
 }
 
 fn annotation_from_row(r: &Row) -> rusqlite::Result<Annotation> {
@@ -324,10 +488,10 @@ mod tests {
     fn open_creates_db_and_reopens() {
         let (dir, store) = store();
         assert!(dir.path().join("shelfmark.db").exists());
-        store.set_state(&state(1, "EPUB", 0.5, "")).unwrap();
+        store.set_state(0, &state(1, "EPUB", 0.5, "")).unwrap();
         drop(store);
         let again = ReadingStore::open(dir.path()).unwrap();
-        assert_eq!(again.state(1).unwrap().unwrap().progress, 0.5);
+        assert_eq!(again.state(0, 1).unwrap().unwrap().progress, 0.5);
     }
 
     #[test]
@@ -346,15 +510,15 @@ mod tests {
     #[test]
     fn state_upsert_and_latest() {
         let (_d, s) = store();
-        assert!(s.state(1).unwrap().is_none());
-        s.set_state(&state(1, "EPUB", 0.2, "2026-01-01T00:00:00Z"))
+        assert!(s.state(0, 1).unwrap().is_none());
+        s.set_state(0, &state(1, "EPUB", 0.2, "2026-01-01T00:00:00Z"))
             .unwrap();
-        s.set_state(&state(1, "PDF", 0.6, "2026-01-02T00:00:00Z"))
+        s.set_state(0, &state(1, "PDF", 0.6, "2026-01-02T00:00:00Z"))
             .unwrap();
-        assert_eq!(s.state(1).unwrap().unwrap().format, "PDF");
-        s.set_state(&state(1, "EPUB", 0.3, "2026-01-03T00:00:00Z"))
+        assert_eq!(s.state(0, 1).unwrap().unwrap().format, "PDF");
+        s.set_state(0, &state(1, "EPUB", 0.3, "2026-01-03T00:00:00Z"))
             .unwrap();
-        let latest = s.state(1).unwrap().unwrap();
+        let latest = s.state(0, 1).unwrap().unwrap();
         assert_eq!(latest.format, "EPUB");
         assert_eq!(latest.progress, 0.3);
     }
@@ -362,18 +526,18 @@ mod tests {
     #[test]
     fn empty_updated_is_filled() {
         let (_d, s) = store();
-        s.set_state(&state(1, "EPUB", 0.1, "")).unwrap();
-        let st = s.state(1).unwrap().unwrap();
+        s.set_state(0, &state(1, "EPUB", 0.1, "")).unwrap();
+        let st = s.state(0, 1).unwrap().unwrap();
         assert!(st.updated.starts_with("20") && st.updated.ends_with('Z'));
     }
 
     #[test]
     fn progress_is_max_per_book() {
         let (_d, s) = store();
-        s.set_state(&state(1, "EPUB", 0.2, "")).unwrap();
-        s.set_state(&state(1, "PDF", 0.7, "")).unwrap();
-        s.set_state(&state(2, "EPUB", 1.0, "")).unwrap();
-        let p = s.progress().unwrap();
+        s.set_state(0, &state(1, "EPUB", 0.2, "")).unwrap();
+        s.set_state(0, &state(1, "PDF", 0.7, "")).unwrap();
+        s.set_state(0, &state(2, "EPUB", 1.0, "")).unwrap();
+        let p = s.progress(0).unwrap();
         assert_eq!(p.len(), 2);
         assert_eq!(p[&1], 0.7);
         assert_eq!(p[&2], 1.0);
@@ -382,9 +546,9 @@ mod tests {
     #[test]
     fn progress_is_clamped() {
         let (_d, s) = store();
-        s.set_state(&state(1, "EPUB", 3.0, "")).unwrap();
-        s.set_state(&state(2, "EPUB", f64::NAN, "")).unwrap();
-        let p = s.progress().unwrap();
+        s.set_state(0, &state(1, "EPUB", 3.0, "")).unwrap();
+        s.set_state(0, &state(2, "EPUB", f64::NAN, "")).unwrap();
+        let p = s.progress(0).unwrap();
         assert_eq!(p[&1], 1.0);
         assert_eq!(p[&2], 0.0);
     }
@@ -392,14 +556,14 @@ mod tests {
     #[test]
     fn annotations_crud_ordered_by_created() {
         let (_d, s) = store();
-        s.save_annotation(&annotation("b", 1, "2026-01-02T00:00:00Z"))
+        s.save_annotation(0, &annotation("b", 1, "2026-01-02T00:00:00Z"))
             .unwrap();
-        s.save_annotation(&annotation("a", 1, "2026-01-01T00:00:00Z"))
+        s.save_annotation(0, &annotation("a", 1, "2026-01-01T00:00:00Z"))
             .unwrap();
-        s.save_annotation(&annotation("c", 2, "2026-01-01T00:00:00Z"))
+        s.save_annotation(0, &annotation("c", 2, "2026-01-01T00:00:00Z"))
             .unwrap();
         let ids: Vec<_> = s
-            .annotations(1)
+            .annotations(0, 1)
             .unwrap()
             .into_iter()
             .map(|a| a.id)
@@ -409,21 +573,21 @@ mod tests {
         let mut a = annotation("a", 1, "2026-01-01T00:00:00Z");
         a.note = Some("note".into());
         a.kind = AnnotationKind::Bookmark;
-        s.save_annotation(&a).unwrap();
-        let got = s.annotations(1).unwrap();
+        s.save_annotation(0, &a).unwrap();
+        let got = s.annotations(0, 1).unwrap();
         assert_eq!(got.len(), 2);
         assert_eq!(got[0], a);
 
-        s.delete_annotation("a").unwrap();
-        s.delete_annotation("missing").unwrap();
-        assert_eq!(s.annotations(1).unwrap().len(), 1);
+        s.delete_annotation(0, "a").unwrap();
+        s.delete_annotation(0, "missing").unwrap();
+        assert_eq!(s.annotations(0, 1).unwrap().len(), 1);
     }
 
     #[test]
     fn empty_timestamps_are_filled() {
         let (_d, s) = store();
-        s.save_annotation(&annotation("a", 1, "")).unwrap();
-        let got = s.annotations(1).unwrap().remove(0);
+        s.save_annotation(0, &annotation("a", 1, "")).unwrap();
+        let got = s.annotations(0, 1).unwrap().remove(0);
         assert!(!got.created.is_empty());
         assert_eq!(got.created, got.updated);
     }
@@ -431,21 +595,299 @@ mod tests {
     #[test]
     fn empty_id_rejected() {
         let (_d, s) = store();
-        assert!(s.save_annotation(&annotation("", 1, "")).is_err());
+        assert!(s.save_annotation(0, &annotation("", 1, "")).is_err());
     }
 
     #[test]
     fn delete_book_removes_everything() {
         let (_d, s) = store();
-        s.set_state(&state(1, "EPUB", 0.2, "")).unwrap();
-        s.set_state(&state(2, "EPUB", 0.2, "")).unwrap();
-        s.save_annotation(&annotation("a", 1, "")).unwrap();
-        s.save_annotation(&annotation("b", 2, "")).unwrap();
+        s.set_state(0, &state(1, "EPUB", 0.2, "")).unwrap();
+        s.set_state(0, &state(2, "EPUB", 0.2, "")).unwrap();
+        s.save_annotation(0, &annotation("a", 1, "")).unwrap();
+        s.save_annotation(0, &annotation("b", 2, "")).unwrap();
+        s.set_book_status(0, 1, Some(ReadStatus::Read), Some(8))
+            .unwrap();
+        s.set_book_status(0, 2, Some(ReadStatus::Want), None)
+            .unwrap();
         s.delete_book(1).unwrap();
-        assert!(s.state(1).unwrap().is_none());
-        assert!(s.annotations(1).unwrap().is_empty());
-        assert!(s.state(2).unwrap().is_some());
-        assert_eq!(s.annotations(2).unwrap().len(), 1);
+        assert!(s.state(0, 1).unwrap().is_none());
+        assert!(s.annotations(0, 1).unwrap().is_empty());
+        assert_eq!(s.book_status(0, 1).unwrap(), BookStatus::default());
+        assert!(s.state(0, 2).unwrap().is_some());
+        assert_eq!(s.annotations(0, 2).unwrap().len(), 1);
+        assert_eq!(s.book_status(0, 2).unwrap().status, Some(ReadStatus::Want));
+    }
+
+    #[test]
+    fn delete_book_removes_every_users_rows() {
+        let (_d, s) = store();
+        for user in [0, 1, 2] {
+            s.set_state(user, &state(1, "EPUB", 0.2, "")).unwrap();
+            s.set_state(user, &state(2, "EPUB", 0.2, "")).unwrap();
+            s.save_annotation(user, &annotation(&format!("a{user}"), 1, ""))
+                .unwrap();
+            s.save_annotation(user, &annotation(&format!("b{user}"), 2, ""))
+                .unwrap();
+            s.set_book_status(user, 1, Some(ReadStatus::Reading), Some(4))
+                .unwrap();
+            s.set_book_status(user, 2, Some(ReadStatus::Reading), Some(4))
+                .unwrap();
+        }
+        s.delete_book(1).unwrap();
+        for user in [0, 1, 2] {
+            assert!(s.state(user, 1).unwrap().is_none());
+            assert!(s.annotations(user, 1).unwrap().is_empty());
+            assert_eq!(s.book_status(user, 1).unwrap(), BookStatus::default());
+            assert!(s.state(user, 2).unwrap().is_some());
+            assert_eq!(s.annotations(user, 2).unwrap().len(), 1);
+            assert_eq!(s.statuses(user).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn users_have_their_own_state_progress_and_annotations() {
+        let (_d, s) = store();
+        s.set_state(1, &state(1, "EPUB", 0.2, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        s.set_state(2, &state(1, "EPUB", 0.9, "2026-01-02T00:00:00Z"))
+            .unwrap();
+        s.set_state(2, &state(3, "PDF", 0.4, "")).unwrap();
+        assert_eq!(s.state(1, 1).unwrap().unwrap().progress, 0.2);
+        assert_eq!(s.state(2, 1).unwrap().unwrap().progress, 0.9);
+        assert!(s.state(0, 1).unwrap().is_none());
+        assert!(s.state(1, 3).unwrap().is_none());
+        assert_eq!(s.progress(1).unwrap().len(), 1);
+        assert_eq!(s.progress(2).unwrap().len(), 2);
+        assert!(s.progress(0).unwrap().is_empty());
+
+        s.save_annotation(1, &annotation("a", 1, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        s.save_annotation(2, &annotation("b", 1, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        assert_eq!(s.annotations(1, 1).unwrap()[0].id, "a");
+        assert_eq!(s.annotations(2, 1).unwrap()[0].id, "b");
+        assert!(s.annotations(0, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_user_cannot_delete_or_overwrite_anothers_annotation() {
+        let (_d, s) = store();
+        s.save_annotation(1, &annotation("a", 1, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        s.delete_annotation(2, "a").unwrap();
+        assert_eq!(s.annotations(1, 1).unwrap().len(), 1);
+
+        let mut theirs = annotation("a", 1, "2026-01-01T00:00:00Z");
+        theirs.note = Some("hijacked".into());
+        assert!(matches!(
+            s.save_annotation(2, &theirs),
+            Err(Error::Invalid(_))
+        ));
+        assert!(s.annotations(2, 1).unwrap().is_empty());
+        assert_eq!(s.annotations(1, 1).unwrap()[0].note, None);
+
+        let mut mine = annotation("a", 1, "2026-01-01T00:00:00Z");
+        mine.note = Some("mine".into());
+        s.save_annotation(1, &mine).unwrap();
+        assert_eq!(s.annotations(1, 1).unwrap()[0], mine);
+        s.delete_annotation(1, "a").unwrap();
+        assert!(s.annotations(1, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn book_status_is_per_user_and_either_field_may_be_empty() {
+        let (_d, s) = store();
+        assert_eq!(s.book_status(1, 5).unwrap(), BookStatus::default());
+        s.set_book_status(1, 5, Some(ReadStatus::Reading), None)
+            .unwrap();
+        s.set_book_status(2, 5, None, Some(7)).unwrap();
+        assert_eq!(
+            s.book_status(1, 5).unwrap(),
+            BookStatus {
+                status: Some(ReadStatus::Reading),
+                rating: None
+            }
+        );
+        assert_eq!(
+            s.book_status(2, 5).unwrap(),
+            BookStatus {
+                status: None,
+                rating: Some(7)
+            }
+        );
+        assert_eq!(s.book_status(0, 5).unwrap(), BookStatus::default());
+
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(10))
+            .unwrap();
+        s.set_book_status(1, 6, Some(ReadStatus::Want), None)
+            .unwrap();
+        let all = s.statuses(1).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[&5].status, Some(ReadStatus::Read));
+        assert_eq!(all[&5].rating, Some(10));
+        assert_eq!(all[&6].rating, None);
+        assert_eq!(s.statuses(2).unwrap().len(), 1);
+        assert!(s.statuses(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clearing_both_fields_removes_the_row() {
+        let (_d, s) = store();
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(6))
+            .unwrap();
+        s.set_book_status(1, 5, None, None).unwrap();
+        assert!(s.statuses(1).unwrap().is_empty());
+        s.set_book_status(1, 5, None, Some(0)).unwrap();
+        assert!(s.statuses(1).unwrap().is_empty());
+        s.set_book_status(1, 6, None, Some(3)).unwrap();
+        s.set_book_status(1, 6, None, None).unwrap();
+        assert!(s.statuses(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rating_above_ten_is_refused() {
+        let (_d, s) = store();
+        assert!(matches!(
+            s.set_book_status(1, 5, Some(ReadStatus::Read), Some(11)),
+            Err(Error::Invalid(_))
+        ));
+        assert!(s.statuses(1).unwrap().is_empty());
+        s.set_book_status(1, 5, None, Some(10)).unwrap();
+    }
+
+    #[test]
+    fn reassign_moves_everything_and_keeps_the_target_on_conflict() {
+        let (_d, s) = store();
+        s.set_state(0, &state(1, "EPUB", 0.2, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        s.set_state(0, &state(2, "EPUB", 0.5, "2026-01-01T00:00:00Z"))
+            .unwrap();
+        s.set_state(7, &state(1, "EPUB", 0.9, "2026-01-02T00:00:00Z"))
+            .unwrap();
+        s.save_annotation(0, &annotation("a", 1, "")).unwrap();
+        s.save_annotation(7, &annotation("b", 1, "")).unwrap();
+        s.set_book_status(0, 1, Some(ReadStatus::Read), Some(5))
+            .unwrap();
+        s.set_book_status(0, 2, Some(ReadStatus::Want), None)
+            .unwrap();
+        s.set_book_status(7, 1, Some(ReadStatus::Reading), None)
+            .unwrap();
+        s.set_book_status(3, 9, Some(ReadStatus::Want), None)
+            .unwrap();
+
+        s.reassign(0, 7).unwrap();
+
+        assert!(s.progress(0).unwrap().is_empty());
+        assert!(s.statuses(0).unwrap().is_empty());
+        assert!(s.annotations(0, 1).unwrap().is_empty());
+        assert_eq!(s.state(7, 1).unwrap().unwrap().progress, 0.9);
+        assert_eq!(s.state(7, 2).unwrap().unwrap().progress, 0.5);
+        let ids: Vec<_> = s
+            .annotations(7, 1)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(ids, ["a", "b"]);
+        let statuses = s.statuses(7).unwrap();
+        assert_eq!(statuses[&1].status, Some(ReadStatus::Reading));
+        assert_eq!(statuses[&1].rating, None);
+        assert_eq!(statuses[&2].status, Some(ReadStatus::Want));
+        assert_eq!(s.statuses(3).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn reassigning_a_user_to_itself_changes_nothing() {
+        let (_d, s) = store();
+        s.set_state(4, &state(1, "EPUB", 0.2, "")).unwrap();
+        s.save_annotation(4, &annotation("a", 1, "")).unwrap();
+        s.set_book_status(4, 1, Some(ReadStatus::Read), None)
+            .unwrap();
+        s.reassign(4, 4).unwrap();
+        assert!(s.state(4, 1).unwrap().is_some());
+        assert_eq!(s.annotations(4, 1).unwrap().len(), 1);
+        assert_eq!(s.statuses(4).unwrap().len(), 1);
+    }
+
+    const V1: &str = "BEGIN;
+        CREATE TABLE reading_state (
+          book_id  INTEGER NOT NULL,
+          format   TEXT    NOT NULL,
+          position TEXT,
+          progress REAL    NOT NULL DEFAULT 0,
+          updated  TEXT    NOT NULL,
+          PRIMARY KEY (book_id, format)
+        );
+        CREATE TABLE annotation (
+          id       TEXT PRIMARY KEY,
+          book_id  INTEGER NOT NULL,
+          kind     TEXT NOT NULL,
+          position TEXT NOT NULL,
+          text     TEXT,
+          note     TEXT,
+          color    TEXT,
+          chapter  TEXT,
+          created  TEXT NOT NULL,
+          updated  TEXT NOT NULL
+        );
+        CREATE INDEX annotation_book ON annotation (book_id, created);
+        INSERT INTO reading_state VALUES (1, 'EPUB', 'epubcfi(/6/2)', 0.25, '2026-01-01T00:00:00.000Z');
+        INSERT INTO reading_state VALUES (1, 'PDF', NULL, 0.75, '2026-01-02T00:00:00.000Z');
+        INSERT INTO reading_state VALUES (2, 'EPUB', 'epubcfi(/6/4)', 1.0, '2026-01-03T00:00:00.000Z');
+        INSERT INTO annotation VALUES ('a', 1, 'highlight', 'epubcfi(/6/4!/4,/1:0,/1:5)', 'hello', NULL,
+          'yellow', 'One', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO annotation VALUES ('b', 2, 'bookmark', 'epubcfi(/6/8)', NULL, 'later', NULL, NULL,
+          '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+        PRAGMA user_version = 1;
+        COMMIT;";
+
+    #[test]
+    fn a_v1_database_keeps_its_data_under_user_zero() {
+        let dir = tempdir::Dir::new();
+        {
+            let c = Connection::open(dir.path().join("shelfmark.db")).unwrap();
+            c.execute_batch(V1).unwrap();
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        let version: i64 = s
+            .conn()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+
+        let state = s.state(0, 1).unwrap().unwrap();
+        assert_eq!(state.format, "PDF");
+        assert_eq!(state.position, None);
+        assert_eq!(state.progress, 0.75);
+        assert_eq!(state.updated, "2026-01-02T00:00:00.000Z");
+        let p = s.progress(0).unwrap();
+        assert_eq!((p.len(), p[&1], p[&2]), (2, 0.75, 1.0));
+        let kept = s.annotations(0, 1).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "a");
+        assert_eq!(kept[0].text.as_deref(), Some("hello"));
+        assert_eq!(
+            s.annotations(0, 2).unwrap()[0].kind,
+            AnnotationKind::Bookmark
+        );
+        assert!(s.statuses(0).unwrap().is_empty());
+
+        assert!(s.state(1, 1).unwrap().is_none());
+        assert!(s.progress(1).unwrap().is_empty());
+        assert!(s.annotations(1, 1).unwrap().is_empty());
+
+        s.set_state(1, &state_for(1, "EPUB", 0.1)).unwrap();
+        s.set_state(0, &state_for(1, "EPUB", 0.3)).unwrap();
+        assert_eq!(s.state(1, 1).unwrap().unwrap().progress, 0.1);
+        assert_eq!(s.progress(0).unwrap()[&1], 0.75);
+        drop(s);
+        let again = ReadingStore::open(dir.path()).unwrap();
+        assert_eq!(again.state(0, 2).unwrap().unwrap().progress, 1.0);
+    }
+
+    fn state_for(book: BookId, format: &str, progress: f64) -> ReadingState {
+        state(book, format, progress, "")
     }
 
     #[test]

@@ -8,6 +8,7 @@
 	import Plus from "@lucide/svelte/icons/plus";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+	import Users from "@lucide/svelte/icons/users";
 	import X from "@lucide/svelte/icons/x";
 	import type { AudioRoot } from "#lib/api";
 	import { Badge } from "#lib/components/ui/badge";
@@ -17,26 +18,31 @@
 	import { Progress } from "#lib/components/ui/progress";
 	import { Switch } from "#lib/components/ui/switch";
 	import { baseName, formatDateTime, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib, pickFolder } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import AudibleSettings from "./AudibleSettings.svelte";
 	import IssuesPanel from "./IssuesPanel.svelte";
+	import UsersSettings from "./UsersSettings.svelte";
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let confirming = $state<number | null>(null);
 	let forgetting = $state<number | null>(null);
-	let section = $state<"audiobooks" | "audible" | "issues">("audiobooks");
+	let section = $state<"audiobooks" | "audible" | "issues" | "users">("audiobooks");
 	let adding = $state(false);
 
 	const roots = $derived(audio.status.roots);
 	const issueCount = $derived(new Set(audio.status.issues.map((i) => i.set ?? `${i.rootId}|${i.path}`)).size);
 	const sections = $derived([
-		{ id: "audiobooks" as const, label: "Audiobooks", icon: Headphones, count: 0 },
+		...(session.isAdmin ? [{ id: "audiobooks" as const, label: "Audiobooks", icon: Headphones, count: 0 }] : []),
 		{ id: "audible" as const, label: "Audible", icon: Cloud, count: 0 },
-		{ id: "issues" as const, label: "Issues", icon: TriangleAlert, count: issueCount }
+		...(session.isAdmin ? [{ id: "issues" as const, label: "Issues", icon: TriangleAlert, count: issueCount }] : []),
+		...(session.isAdmin && platform.caps.accounts ? [{ id: "users" as const, label: "Users", icon: Users, count: 0 }] : [])
 	]);
+	const shown = $derived(sections.some((s) => s.id === section) ? section : sections[0].id);
 	const progress = $derived(audio.job?.progress ?? null);
 	const hasLibraryRoot = $derived(roots.some((r) => r.inLibrary));
 	const ratio = $derived(progress && progress.total ? Math.min(100, (progress.done / progress.total) * 100) : 0);
@@ -98,9 +104,9 @@
 						type="button"
 						class={cn(
 							"flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-							section === item.id && "bg-accent text-foreground"
+							shown === item.id && "bg-accent text-foreground"
 						)}
-						aria-current={section === item.id ? "page" : undefined}
+						aria-current={shown === item.id ? "page" : undefined}
 						onclick={() => (section = item.id)}
 					>
 						<item.icon class="size-4 shrink-0" />
@@ -110,10 +116,12 @@
 				{/each}
 			</nav>
 
-			{#if section === "issues"}
+			{#if shown === "issues"}
 				<div class="min-h-0 min-w-0 flex-1"><IssuesPanel /></div>
-			{:else if section === "audible"}
+			{:else if shown === "audible"}
 				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><AudibleSettings onaudiobooks={() => (section = "audiobooks")} /></div>
+			{:else if shown === "users"}
+				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><UsersSettings /></div>
 			{:else}
 		<div class="thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
 			<div class="flex items-center gap-2">

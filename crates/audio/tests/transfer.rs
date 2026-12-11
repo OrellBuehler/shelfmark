@@ -70,7 +70,7 @@ fn rescan(f: &Fixture, root: i64) -> shelfmark_audio::ScanSummary {
 }
 
 fn id_of(f: &Fixture, title: &str) -> i64 {
-    f.store.list().unwrap().iter().find(|r| r.title == title).unwrap().id
+    f.store.list(0).unwrap().iter().find(|r| r.title == title).unwrap().id
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn move_into_library_keeps_identity_and_removes_sources() {
     assert!(dest.join("Dune [B002V1A0WE].jpg").is_file());
     assert!(!f.ext.path().join("Dune [B002V1A0WE]").exists());
     assert!(f.ext.path().join("Emma [B00AAAAAA1]").exists());
-    let row = f.store.list().unwrap().iter().find(|r| r.id == dune).cloned().unwrap();
+    let row = f.store.list(0).unwrap().iter().find(|r| r.id == dune).cloned().unwrap();
     assert_eq!(row.root_id, Some(f.lib_root));
     assert_eq!(f.store.all_links().unwrap()[0].audiobook_id, dune);
 
@@ -97,8 +97,8 @@ fn move_into_library_keeps_identity_and_removes_sources() {
     assert_eq!((s.unchanged, s.added, s.updated), (1, 0, 0));
     let s = rescan(&f, f.ext_root);
     assert_eq!((s.audiobooks, s.missing), (1, 0));
-    assert_eq!(f.store.list().unwrap().len(), 2);
-    assert!(f.store.list().unwrap().iter().all(|r| r.state == AudioState::Present));
+    assert_eq!(f.store.list(0).unwrap().len(), 2);
+    assert!(f.store.list(0).unwrap().iter().all(|r| r.state == AudioState::Present));
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn export_to_a_plain_folder_copies_only() {
     let s = run(&f.store, &p, Mode::Copy, Verify::Full, &AtomicBool::new(false), &|_| {}).unwrap();
     assert_eq!(s.done, 2);
     assert!(out.path().join("Audiobooks/Frank Herbert/Emma [B00AAAAAA1]/Emma [B00AAAAAA1].m4b").is_file());
-    assert_eq!(f.store.list().unwrap().len(), 2);
+    assert_eq!(f.store.list(0).unwrap().len(), 2);
 }
 
 #[test]

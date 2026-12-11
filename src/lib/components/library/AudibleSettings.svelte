@@ -10,6 +10,7 @@
 	import * as Select from "#lib/components/ui/select";
 	import { formatDateTime, plural } from "#lib/format";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { audible } from "#lib/stores/audible.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
@@ -139,7 +140,7 @@
 			</div>
 			{#if !downloads.targetKnown}
 				<div class="h-4 w-2/3 animate-pulse rounded bg-muted"></div>
-			{:else if target.choices.length > 1}
+			{:else if target.choices.length > 1 && session.isAdmin}
 				<Select.Root type="single" value={String(target.rootId)} onValueChange={(v) => downloads.setTarget(Number(v))}>
 					<Select.Trigger class="w-full" size="sm" aria-label="Download folder">
 						<span class="truncate">{selected?.label ?? "Choose a folder"}</span>
@@ -160,11 +161,13 @@
 				{/if}
 			{:else if selected}
 				<p class="truncate font-mono text-[11px] text-muted-foreground" title={selected.path}>{selected.path}</p>
-			{:else}
+			{:else if session.isAdmin}
 				<p class="text-[13px] text-muted-foreground">
 					Downloads need a folder to go to. In the Audiobooks section, {audio.hasLocation ? "turn on" : "add a location and turn on"} "Shelfmark may add files here" for the location you want to use.
 				</p>
 				<Button size="xs" variant="outline" onclick={onaudiobooks}>Go to Audiobooks</Button>
+			{:else}
+				<p class="text-[13px] text-muted-foreground">Downloads need a folder to go to. Ask an admin to set one up.</p>
 			{/if}
 			{#if downloads.targetKnown && selected}
 				<p class="text-xs text-muted-foreground">Titles you download are saved here as M4B files.</p>

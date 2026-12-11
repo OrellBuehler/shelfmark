@@ -56,6 +56,10 @@ pub struct BookSummary {
     pub audio: Option<AudioBrief>,
     #[serde(default)]
     pub paired_book_id: Option<BookId>,
+    #[serde(default)]
+    pub status: Option<ReadStatus>,
+    #[serde(default)]
+    pub my_rating: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -230,6 +234,40 @@ pub struct ReadingState {
     pub position: Option<String>,
     pub progress: f64,
     pub updated: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadStatus {
+    Want,
+    Reading,
+    Read,
+}
+
+impl ReadStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReadStatus::Want => "want",
+            ReadStatus::Reading => "reading",
+            ReadStatus::Read => "read",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "want" => Some(ReadStatus::Want),
+            "reading" => Some(ReadStatus::Reading),
+            "read" => Some(ReadStatus::Read),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BookStatus {
+    pub status: Option<ReadStatus>,
+    pub rating: Option<u8>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]

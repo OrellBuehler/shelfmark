@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -28,7 +29,7 @@ fn root_arg(policy: &Policy, path: &Path) -> R<Value> {
         .as_object()
         .unwrap()
         .clone();
-    policy.admit("audio_add_root", &mut args)?;
+    policy.admit(&Caller::local(), "audio_add_root", &mut args)?;
     Ok(args.remove("path").unwrap())
 }
 
@@ -40,11 +41,59 @@ fn stage(policy: &Policy, name: &str, files: &[&str]) -> String {
     token
 }
 
-fn admit(policy: &Policy, op: &str, args: Value) -> R<(Map<String, Value>, Staged)> {
+fn admit_as(
+    caller: &Caller,
+    policy: &Policy,
+    op: &str,
+    args: Value,
+) -> R<(Map<String, Value>, Staged)> {
     let mut args = args.as_object().unwrap().clone();
-    let staged = policy.admit(op, &mut args)?;
+    let staged = policy.admit(caller, op, &mut args)?;
     Ok((args, staged))
 }
+
+fn admit(policy: &Policy, op: &str, args: Value) -> R<(Map<String, Value>, Staged)> {
+    admit_as(&Caller::local(), policy, op, args)
+}
+
+fn member() -> Caller {
+    Caller {
+        user: 7,
+        role: Role::Member,
+    }
+}
+
+const ADMIN_ONLY: &[&str] = &[
+    "set_saved_searches",
+    "update_book",
+    "bulk_update",
+    "set_cover_from_file",
+    "set_cover_from_url",
+    "remove_cover",
+    "embed_metadata",
+    "identify",
+    "best_metadata",
+    "add_books",
+    "add_format",
+    "remove_format",
+    "delete_books",
+    "audio_add_root",
+    "audio_update_root",
+    "audio_remove_root",
+    "audio_forget_missing",
+    "audio_issue_copies",
+    "audio_issue_pick",
+    "audio_issue_ignore",
+    "audio_issue_delete",
+    "audio_link",
+    "audio_unlink",
+    "audio_reset_link",
+    "audio_transfer_plan",
+    "audio_scan",
+    "audio_transfer",
+    "audible_set_download_target",
+    "browse_dirs",
+];
 
 #[test]
 fn folders_must_resolve_inside_a_media_root_or_the_library() {
@@ -269,6 +318,154 @@ fn desktop_only_ops_are_refused() {
         );
     }
     assert!(admit(&policy, "list_books", json!({})).is_ok());
+}
+
+#[test]
+fn a_member_may_only_call_the_allowlisted_ops() {
+    let (_dir, policy) = fixture();
+    for op in ADMIN_ONLY {
+        assert_eq!(
+            admit_as(&member(), &policy, op, json!({})).err(),
+            Some("This needs an admin account".to_string()),
+            "{op}"
+        );
+        assert!(
+            admit(&policy, op, json!({})).is_ok(),
+            "{op} is refused to an admin"
+        );
+    }
+    for op in MEMBER_OPS {
+        assert!(
+            admit_as(&member(), &policy, op, json!({})).is_ok(),
+            "{op} is refused to a member"
+        );
+    }
+    assert_eq!(
+        admit_as(&member(), &policy, "no_such_op", json!({})).err(),
+        Some("This needs an admin account".to_string())
+    );
+}
+
+#[test]
+fn desktop_only_ops_are_refused_to_members_and_admins_alike() {
+    let (_dir, policy) = fixture();
+    for op in REFUSED {
+        for caller in [member(), Caller::local()] {
+            assert_eq!(
+                admit_as(&caller, &policy, op, json!({})).err(),
+                Some(format!(
+                    "Command {op} is not available on a Shelfmark server"
+                ))
+            );
+        }
+    }
+}
+
+#[test]
+fn a_member_can_still_hand_in_an_uploaded_audible_sign_in() {
+    let (_dir, policy) = fixture();
+    let token = stage(&policy, "AccountsSettings.json", &["AccountsSettings.json"]);
+    let (args, staged) = admit_as(
+        &member(),
+        &policy,
+        "audible_connect",
+        json!({"path": token}),
+    )
+    .unwrap();
+    assert_eq!(
+        Path::new(args["path"].as_str().unwrap())
+            .file_name()
+            .unwrap(),
+        "AccountsSettings.json"
+    );
+    assert_eq!(staged.0.len(), 1);
+    assert!(
+        admit_as(
+            &member(),
+            &policy,
+            "audible_connect",
+            json!({"path": "/etc/passwd"})
+        )
+        .is_err()
+    );
+}
+
+fn served_ops(source: &str) -> BTreeSet<&str> {
+    let mut served = BTreeSet::new();
+    let mut pending = Vec::new();
+    for line in source.lines() {
+        let mut rest = line.trim_start().trim_start_matches('|').trim_start();
+        if !rest.starts_with('"') {
+            pending.clear();
+            continue;
+        }
+        while let Some(body) = rest.strip_prefix('"') {
+            let Some((op, tail)) = body.split_once('"') else {
+                break;
+            };
+            pending.push(op);
+            rest = tail.trim_start();
+            match rest.strip_prefix('|') {
+                Some(next) => rest = next.trim_start(),
+                None => break,
+            }
+        }
+        if rest.starts_with("=>") {
+            served.extend(pending.drain(..));
+        } else if !rest.is_empty() {
+            pending.clear();
+        }
+    }
+    served
+}
+
+#[test]
+fn served_ops_reads_single_multiple_and_wrapped_arms() {
+    let source = "\
+            \"one\" => out(a),
+            \"two\" | \"three\" => out(b),
+            \"four\"
+                | \"five\" => out(c),
+            | \"six\" => out(d),
+            \"seven\",
+            \"eight\" => out(e),
+            let x = \"nine\";
+            \"ten\" => {
+        ";
+    let served: Vec<_> = served_ops(source).into_iter().collect();
+    assert_eq!(
+        served,
+        ["eight", "five", "four", "one", "six", "ten", "three", "two"]
+    );
+}
+
+#[test]
+fn every_op_the_service_serves_is_classified_for_members() {
+    let source = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join("service.rs"),
+    )
+    .unwrap();
+    let served = served_ops(&source);
+    assert!(served.len() > 60, "found only {served:?}");
+    let member: BTreeSet<&str> = MEMBER_OPS.iter().copied().collect();
+    let admin: BTreeSet<&str> = ADMIN_ONLY.iter().copied().collect();
+    let refused: BTreeSet<&str> = REFUSED.iter().copied().collect();
+    assert_eq!(member.len(), MEMBER_OPS.len(), "an op is listed twice");
+    assert!(
+        member.is_disjoint(&admin) && member.is_disjoint(&refused) && admin.is_disjoint(&refused)
+    );
+    let classified: BTreeSet<&str> = member
+        .iter()
+        .chain(&admin)
+        .chain(&refused)
+        .copied()
+        .collect();
+    let unclassified: Vec<_> = served.difference(&classified).collect();
+    assert!(unclassified.is_empty(), "not classified: {unclassified:?}");
+    let unknown: Vec<_> = classified.difference(&served).collect();
+    assert!(unknown.is_empty(), "classified but not served: {unknown:?}");
 }
 
 #[test]

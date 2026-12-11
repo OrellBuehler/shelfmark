@@ -15,6 +15,7 @@
 	import FileDown from "@lucide/svelte/icons/file-down";
 	import { isAudioEntry } from "#lib/api";
 	import { platform } from "#lib/platform";
+	import { session } from "#lib/platform/session.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import * as ContextMenu from "#lib/components/ui/context-menu";
 	import { Skeleton } from "#lib/components/ui/skeleton";
@@ -57,12 +58,16 @@
 	</div>
 {:else if !lib.books.length}
 	<div class="flex size-full flex-col items-center justify-center gap-3 p-8 text-center">
-		{#if lib.query}
+		{#if lib.query || lib.statusFilter}
 			<div class="flex size-12 items-center justify-center rounded-full bg-muted"><SearchX class="size-5 text-muted-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">No books found</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
-					Nothing matches <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground select-text">{lib.query}</code>
+					{#if lib.query}
+						Nothing matches <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground select-text">{lib.query}</code>
+					{:else}
+						No books have this reading status.
+					{/if}
 				</p>
 			</div>
 			<Button variant="outline" size="sm" onclick={() => lib.clearAll()}>Clear search</Button>
@@ -70,16 +75,22 @@
 			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><Headphones class="size-5 text-brand-foreground dark:text-brand" /></div>
 			<div>
 				<h2 class="text-base font-semibold">No audiobooks yet</h2>
-				<p class="mt-1 max-w-sm text-sm text-muted-foreground">Scan your audiobook locations or sync your Audible library to find audiobooks.</p>
+				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
+					{session.isAdmin ? "Scan your audiobook locations or sync your Audible library to find audiobooks." : "Sync your Audible library to find audiobooks."}
+				</p>
 			</div>
 			<Button size="sm" onclick={() => (lib.settingsOpen = true)}><Settings />Open settings</Button>
 		{:else}
 			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><BookPlus class="size-5 text-brand-foreground dark:text-brand" /></div>
 			<div>
 				<h2 class="text-base font-semibold">This library is empty</h2>
-				<p class="mt-1 max-w-sm text-sm text-muted-foreground">Add e-books from your computer, or drop files anywhere in this window.</p>
+				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
+					{session.isAdmin ? "Add e-books from your computer, or drop files anywhere in this window." : "An admin can add e-books to it."}
+				</p>
 			</div>
-			<Button size="sm" onclick={() => lib.pickAndAdd()}><BookPlus />Add books</Button>
+			{#if session.isAdmin}
+				<Button size="sm" onclick={() => lib.pickAndAdd()}><BookPlus />Add books</Button>
+			{/if}
 		{/if}
 	</div>
 {:else}
@@ -119,33 +130,35 @@
 						<ExternalLink />Open on Audible{#if audioEntry}<ContextMenu.Shortcut>Enter</ContextMenu.Shortcut>{/if}
 					</ContextMenu.Item>
 				{/if}
-				{#if ebooks}
+				{#if ebooks && session.isAdmin}
 					<ContextMenu.Separator />
 					<ContextMenu.Item onSelect={() => lib.editSelected()}>
 						<Pencil />{ebooks === 1 ? "Edit metadata" : `Edit ${ebooks} books`}<ContextMenu.Shortcut>E</ContextMenu.Shortcut>
 					</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.askDownloadMetadata()}><Sparkles />Download and apply metadata</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.embedSelected()}><FileDown />Embed metadata into files</ContextMenu.Item>
-					{#if platform.caps.devices}
-						<ContextMenu.Separator />
-						<ContextMenu.Item onSelect={() => lib.sendSelected()}><Send />Send to device</ContextMenu.Item>
-					{/if}
 				{/if}
-				{#if (!ebooks || !platform.caps.devices) && (folder || lib.selectedAudiobookIds.length)}<ContextMenu.Separator />{/if}
+				{#if ebooks && platform.caps.devices}
+					<ContextMenu.Separator />
+					<ContextMenu.Item onSelect={() => lib.sendSelected()}><Send />Send to device</ContextMenu.Item>
+				{/if}
+				{#if (!ebooks || !platform.caps.devices) && (folder || (session.isAdmin && lib.selectedAudiobookIds.length))}<ContextMenu.Separator />{/if}
 				{#if folder}
 					<ContextMenu.Item disabled={!single} onSelect={() => first && lib.showInFolder(first)}><FolderOpen />Show in folder</ContextMenu.Item>
 				{/if}
-				{#if lib.selectedAudiobookIds.length}
+				{#if session.isAdmin && lib.selectedAudiobookIds.length}
 					<ContextMenu.Item onSelect={() => lib.openTransfer()}><ArrowRightLeft />Copy or move…</ContextMenu.Item>
 				{/if}
-				{#if ebooks}
+				{#if ebooks && session.isAdmin}
 					<ContextMenu.Separator />
 					<ContextMenu.Item variant="destructive" onSelect={() => lib.askDelete()}>
 						<Trash />Delete<ContextMenu.Shortcut>Del</ContextMenu.Shortcut>
 					</ContextMenu.Item>
 				{/if}
 			{:else}
-				<ContextMenu.Item onSelect={() => lib.pickAndAdd()}><BookPlus />Add books</ContextMenu.Item>
+				{#if session.isAdmin}
+					<ContextMenu.Item onSelect={() => lib.pickAndAdd()}><BookPlus />Add books</ContextMenu.Item>
+				{/if}
 				<ContextMenu.Item onSelect={() => lib.selectAll()}>Select all<ContextMenu.Shortcut>Ctrl+A</ContextMenu.Shortcut></ContextMenu.Item>
 			{/if}
 		</ContextMenu.Content>

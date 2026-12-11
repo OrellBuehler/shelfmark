@@ -1,15 +1,16 @@
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Args, Service, unknown};
-use crate::Hosted;
 use crate::audible_download::NO_FOLDER;
+use crate::{Caller, Hosted, PrefsStore, Role};
 
 const DESKTOP: &[&str] = &[
     "show_in_folder",
@@ -30,6 +31,10 @@ fn service() -> (TempDir, Service) {
 }
 
 fn hosted() -> (TempDir, Service) {
+    hosted_with(None)
+}
+
+fn hosted_with(prefs: Option<Arc<dyn PrefsStore>>) -> (TempDir, Service) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("media").join("audiobooks")).unwrap();
     let service = Service::hosted(
@@ -40,19 +45,31 @@ fn hosted() -> (TempDir, Service) {
             media_roots: vec![dir.path().join("media")],
             uploads: dir.path().join("uploads"),
         },
+        prefs,
     )
     .unwrap();
     (dir, service)
 }
 
-fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+fn call_as(caller: &Caller, service: &Service, op: &str, args: Value) -> Result<Value, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     runtime
-        .block_on(service.call(op, args))
+        .block_on(service.call(caller, op, args))
         .map(|raw| serde_json::from_str(raw.get()).unwrap())
+}
+
+fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+    call_as(&Caller::local(), service, op, args)
+}
+
+fn member(user: i64) -> Caller {
+    Caller {
+        user,
+        role: Role::Member,
+    }
 }
 
 fn with_library() -> (TempDir, Service) {
@@ -126,7 +143,7 @@ fn called(service: &Service, op: &str) -> bool {
 }
 
 fn started(service: &Service, op: &str) -> bool {
-    service.start(op, json!({}), |_| {}).err() != Some(unknown(op))
+    service.start(&Caller::local(), op, json!({}), |_| {}).err() != Some(unknown(op))
 }
 
 #[test]
@@ -416,15 +433,25 @@ fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_
     );
     assert_eq!(service.unavailable_locations(), vec![refusal.clone()]);
     assert_eq!(
-        service.start("audio_scan", json!({}), never),
+        service.start(&Caller::local(), "audio_scan", json!({}), never),
         Err(refusal.clone())
     );
     assert_eq!(
-        service.start("audio_scan", json!({"rootIds": [stored.id]}), never),
+        service.start(
+            &Caller::local(),
+            "audio_scan",
+            json!({"rootIds": [stored.id]}),
+            never
+        ),
         Err(refusal.clone())
     );
     assert_eq!(
-        service.start("audible_download", json!({"ids": [1]}), never),
+        service.start(
+            &Caller::local(),
+            "audible_download",
+            json!({"ids": [1]}),
+            never
+        ),
         Err(refusal.clone())
     );
     for (op, args) in [
@@ -467,10 +494,19 @@ fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_
         json!({"path": dir.path().join("media").join("audiobooks"), "inLibrary": false}),
     )
     .unwrap();
-    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
     assert!(
         service
-            .start("audio_scan", json!({"rootIds": [media["id"]]}), |_| {})
+            .start(&Caller::local(), "audio_scan", json!({}), |_| {})
+            .is_ok()
+    );
+    assert!(
+        service
+            .start(
+                &Caller::local(),
+                "audio_scan",
+                json!({"rootIds": [media["id"]]}),
+                |_| {}
+            )
             .is_ok()
     );
 }
@@ -505,7 +541,7 @@ fn a_job_reports_its_progress_and_then_its_result() {
     scan_root(&service, &dir);
     let (tx, rx) = mpsc::channel();
     let id = service
-        .start("audio_scan", json!({}), move |event| {
+        .start(&Caller::local(), "audio_scan", json!({}), move |event| {
             tx.send(serde_json::to_value(&event).unwrap()).unwrap();
         })
         .unwrap();
@@ -522,9 +558,12 @@ fn a_job_reports_its_progress_and_then_its_result() {
         ]
     );
     let snapshot = json!({"id": id, "op": "audio_scan", "event": done});
-    assert_eq!(serde_json::to_value(service.job(id)).unwrap(), snapshot);
     assert_eq!(
-        serde_json::to_value(service.jobs()).unwrap(),
+        serde_json::to_value(service.job(&Caller::local(), id)).unwrap(),
+        snapshot
+    );
+    assert_eq!(
+        serde_json::to_value(service.jobs(&Caller::local())).unwrap(),
         json!([snapshot])
     );
 }
@@ -537,13 +576,18 @@ fn job_cancel_stops_a_running_job() {
     let (go, wait) = mpsc::channel::<()>();
     let wait = Mutex::new(wait);
     let id = service
-        .start("audio_scan", json!({"rootIds": [root]}), move |event| {
-            let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
-            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
-            if progress {
-                let _ = wait.lock().unwrap().recv();
-            }
-        })
+        .start(
+            &Caller::local(),
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
         .unwrap();
     let first = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(first["phase"], "walking");
@@ -556,12 +600,89 @@ fn job_cancel_stops_a_running_job() {
 }
 
 #[test]
+fn a_users_jobs_are_listed_and_cancelled_by_that_user_and_admins_only() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (ann, bob) = (member(1), member(2));
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start(
+            &ann,
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(30)).unwrap()["phase"],
+        "walking"
+    );
+    assert_eq!(service.jobs(&ann).len(), 1);
+    assert!(service.job(&ann, id).is_some());
+    assert!(service.jobs(&bob).is_empty());
+    assert!(service.job(&bob, id).is_none());
+    assert_eq!(service.jobs(&Caller::local()).len(), 1);
+    assert!(service.job(&Caller::local(), id).is_some());
+
+    call_as(&bob, &service, "job_cancel", json!({"id": id})).unwrap();
+    call_as(&ann, &service, "job_cancel", json!({"id": id})).unwrap();
+    drop(go);
+    assert_eq!(events(&rx), vec![json!({"event": "cancelled"})]);
+    assert!(service.jobs(&bob).is_empty());
+    assert_eq!(
+        service
+            .job(&ann, id)
+            .unwrap()
+            .event
+            .map(|e| matches!(e, crate::jobs::JobEvent::Cancelled)),
+        Some(true)
+    );
+}
+
+#[test]
+fn another_users_job_is_not_cancelled_by_a_member() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (ann, bob) = (member(1), member(2));
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start(
+            &ann,
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    call_as(&bob, &service, "job_cancel", json!({"id": id})).unwrap();
+    drop(go);
+    let last = events(&rx).pop().unwrap();
+    assert_eq!(last["event"], "done");
+}
+
+#[test]
 fn a_panicking_job_fails_and_leaves_the_service_usable() {
     let (dir, service) = with_library();
     scan_root(&service, &dir);
     let (tx, rx) = mpsc::channel();
     service
-        .start("audio_scan", json!({}), move |event| {
+        .start(&Caller::local(), "audio_scan", json!({}), move |event| {
             if matches!(event, crate::jobs::JobEvent::Progress { .. }) {
                 panic!("sink failed");
             }
@@ -573,7 +694,11 @@ fn a_panicking_job_fails_and_leaves_the_service_usable() {
         vec![json!({"event": "failed", "message": "The job stopped unexpectedly"})]
     );
     assert!(call(&service, "audio_status", json!({})).is_ok());
-    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+    assert!(
+        service
+            .start(&Caller::local(), "audio_scan", json!({}), |_| {})
+            .is_ok()
+    );
 }
 
 #[test]
@@ -581,29 +706,35 @@ fn jobs_that_cannot_start_are_refused_before_they_run() {
     let (_dir, service) = service();
     let never = |_| panic!("no events for a refused job");
     assert_eq!(
-        service.start("audio_scan", json!({}), never),
+        service.start(&Caller::local(), "audio_scan", json!({}), never),
         Err("No library is open".to_string())
     );
     assert_eq!(
-        service.start("nope", json!({}), never),
+        service.start(&Caller::local(), "nope", json!({}), never),
         Err("Command nope not found".to_string())
     );
     assert_eq!(
-        service.start("job_cancel", json!({"id": 1}), never),
+        service.start(&Caller::local(), "job_cancel", json!({"id": 1}), never),
         Err("Command job_cancel not found".to_string())
     );
 
     let (_dir, service) = with_library();
     assert_eq!(
-        service.start("audible_sync", json!({}), never),
+        service.start(&Caller::local(), "audible_sync", json!({}), never),
         Err("Audible is not connected".to_string())
     );
     assert_eq!(
-        service.start("audible_download", json!({"ids": [1]}), never),
+        service.start(
+            &Caller::local(),
+            "audible_download",
+            json!({"ids": [1]}),
+            never
+        ),
         Err(NO_FOLDER.to_string())
     );
     assert_eq!(
         service.start(
+            &Caller::local(),
             "audio_transfer",
             json!({"ids": [1], "mode": "copy", "verify": "quick"}),
             never
@@ -659,6 +790,7 @@ fn a_server_opens_its_configured_library_and_refuses_desktop_only_ops() {
     assert_eq!(
         service
             .start(
+                &Caller::local(),
                 "audio_transfer",
                 json!({"ids": [1], "destFolder": "/tmp", "mode": "copy", "verify": "quick"}),
                 |_| {}
@@ -746,4 +878,1055 @@ fn audible_connect_on_a_server_does_not_look_for_a_local_libation() {
         call(&service, "audible_connect", json!({"path": null})),
         Err("No Libation accounts file was found".to_string())
     );
+}
+
+fn add_book(service: &Service, name: &str) -> Value {
+    let (token, file) = service.upload(name).unwrap();
+    std::fs::write(&file, b"not a book").unwrap();
+    let outcomes = call(service, "add_books", json!({"paths": [token]})).unwrap();
+    outcomes[0]["bookId"].clone()
+}
+
+fn list_row(caller: &Caller, service: &Service, id: &Value) -> Value {
+    call_as(caller, service, "list_books", json!({"query": {}}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == *id)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn two_users_keep_their_own_reading_state_annotations_and_book_status() {
+    let (_dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let other = add_book(&service, "Emma.epub");
+    let (ann, bob) = (member(1), member(2));
+    let local = Caller::local();
+
+    let state = |position: &str, progress: f64| json!({"state": {"bookId": book, "format": "epub", "position": position, "progress": progress, "updated": ""}});
+    let note = |id: &str, note: &str| {
+        json!({"annotation": {"id": id, "bookId": book, "kind": "highlight", "position": "cfi",
+            "text": "t", "note": note, "color": null, "chapter": null,
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"}})
+    };
+    call_as(&ann, &service, "set_reading_state", state("ann-at", 0.4)).unwrap();
+    call_as(&bob, &service, "set_reading_state", state("bob-at", 0.9)).unwrap();
+    call_as(&ann, &service, "save_annotation", note("a", "ann's")).unwrap();
+    call_as(&bob, &service, "save_annotation", note("b", "bob's")).unwrap();
+
+    let at = |caller: &Caller| call_as(caller, &service, "reading_state", json!({"id": book}));
+    assert_eq!(at(&ann).unwrap()["position"], "ann-at");
+    assert_eq!(at(&bob).unwrap()["position"], "bob-at");
+    assert_eq!(at(&local), Ok(Value::Null));
+    assert_eq!(
+        call_as(&ann, &service, "reading_progress", json!({})),
+        Ok(json!({book.to_string(): 0.4}))
+    );
+    assert_eq!(
+        call_as(&local, &service, "reading_progress", json!({})),
+        Ok(json!({}))
+    );
+    let notes =
+        |caller: &Caller| call_as(caller, &service, "annotations", json!({"id": book})).unwrap();
+    assert_eq!(notes(&ann)[0]["note"], "ann's");
+    assert_eq!(notes(&bob)[0]["note"], "bob's");
+    assert_eq!(notes(&local), json!([]));
+
+    call_as(&bob, &service, "delete_annotation", json!({"id": "a"})).unwrap();
+    assert_eq!(notes(&ann).as_array().unwrap().len(), 1);
+    assert_eq!(
+        call_as(&bob, &service, "save_annotation", note("a", "hijack")).unwrap_err(),
+        "invalid data: annotation id belongs to another reader"
+    );
+    assert_eq!(notes(&ann)[0]["note"], "ann's");
+
+    let empty = json!({"status": null, "rating": null});
+    let status = |caller: &Caller| call_as(caller, &service, "book_status", json!({"id": book}));
+    assert_eq!(status(&ann), Ok(empty.clone()));
+    assert_eq!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": "reading", "rating": 7})
+        ),
+        Ok(json!({"status": "reading", "rating": 7}))
+    );
+    call_as(
+        &bob,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": "read", "rating": null}),
+    )
+    .unwrap();
+    assert_eq!(status(&ann), Ok(json!({"status": "reading", "rating": 7})));
+    assert_eq!(status(&bob), Ok(json!({"status": "read", "rating": null})));
+    assert_eq!(status(&local), Ok(empty.clone()));
+
+    let row = list_row(&ann, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&json!("reading"), &json!(7))
+    );
+    let row = list_row(&bob, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&json!("read"), &Value::Null)
+    );
+    let row = list_row(&local, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&Value::Null, &Value::Null)
+    );
+    let row = list_row(&ann, &service, &other);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&Value::Null, &Value::Null)
+    );
+    let detail = call_as(&ann, &service, "get_book", json!({"id": book})).unwrap();
+    assert_eq!(detail["status"], "reading");
+    assert_eq!(detail["myRating"], 7);
+
+    call_as(
+        &ann,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": null, "rating": null}),
+    )
+    .unwrap();
+    assert_eq!(status(&ann), Ok(empty));
+    assert_eq!(status(&bob), Ok(json!({"status": "read", "rating": null})));
+    assert!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": "finished", "rating": null})
+        )
+        .is_err()
+    );
+    assert!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": null, "rating": 11})
+        )
+        .is_err()
+    );
+
+    call(&service, "delete_books", json!({"ids": [book]})).unwrap();
+    assert_eq!(at(&bob), Ok(Value::Null));
+    assert_eq!(notes(&bob), json!([]));
+    assert_eq!(status(&bob), Ok(json!({"status": null, "rating": null})));
+}
+
+#[test]
+fn a_member_is_refused_admin_ops_and_allowed_reading_ones() {
+    let (_dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let ann = member(1);
+    let refusal = Err("This needs an admin account".to_string());
+    for (op, args) in [
+        (
+            "update_book",
+            json!({"id": book, "patch": {"title": "Hacked"}}),
+        ),
+        (
+            "bulk_update",
+            json!({"ids": [book], "patch": {"publisher": "x"}}),
+        ),
+        ("delete_books", json!({"ids": [book]})),
+        ("remove_cover", json!({"id": book})),
+        ("remove_format", json!({"id": book, "format": "EPUB"})),
+        ("embed_metadata", json!({"ids": [book]})),
+        ("set_saved_searches", json!({"searches": []})),
+        ("add_books", json!({"paths": []})),
+        ("audio_add_root", json!({"path": null, "inLibrary": true})),
+        ("audio_remove_root", json!({"id": 1})),
+        ("audio_link", json!({"audiobookId": 1, "bookId": book})),
+        ("audible_set_download_target", json!({"rootId": 1})),
+        ("browse_dirs", json!({})),
+        (
+            "set_cover_from_url",
+            json!({"id": book, "url": "http://example.com/cover.jpg"}),
+        ),
+        ("identify", json!({"query": {}})),
+        ("best_metadata", json!({"id": book})),
+    ] {
+        assert_eq!(call_as(&ann, &service, op, args), refusal, "{op}");
+    }
+    let never = |_| panic!("no events for a refused job");
+    for op in ["audio_scan", "audio_transfer"] {
+        assert_eq!(
+            service.start(&ann, op, json!({}), never),
+            Err("This needs an admin account".to_string()),
+            "{op}"
+        );
+    }
+    let unchanged = call(&service, "get_book", json!({"id": book})).unwrap();
+    assert_eq!(unchanged["title"], "Dune");
+    assert_eq!(
+        call_as(&ann, &service, "get_book", json!({"id": book})).unwrap()["title"],
+        "Dune"
+    );
+
+    for (op, args) in [
+        ("current_library", json!({})),
+        ("recent_libraries", json!({})),
+        ("list_books", json!({"query": {}})),
+        ("get_categories", json!({})),
+        ("completions", json!({"field": "authors"})),
+        ("saved_searches", json!({})),
+        ("reading_progress", json!({})),
+        ("reading_state", json!({"id": book})),
+        ("annotations", json!({"id": book})),
+        ("book_status", json!({"id": book})),
+        (
+            "set_book_status",
+            json!({"id": book, "status": "want", "rating": null}),
+        ),
+        ("audio_status", json!({})),
+        ("audible_status", json!({})),
+        ("audible_download_target", json!({})),
+        ("job_cancel", json!({"id": 1})),
+    ] {
+        let result = call_as(&ann, &service, op, args);
+        assert!(result.is_ok(), "{op}: {result:?}");
+    }
+    assert_eq!(
+        call_as(&ann, &service, "list_books", json!({"query": {}}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_ne!(
+        call_as(&ann, &service, "audiobook", json!({"id": 1})),
+        refusal
+    );
+    assert_ne!(
+        service.start(&ann, "audible_sync", json!({}), never),
+        Err("This needs an admin account".to_string())
+    );
+    assert_ne!(
+        service.start(&ann, "audible_download", json!({"ids": []}), never),
+        Err("This needs an admin account".to_string())
+    );
+
+    assert_eq!(
+        call(&service, "delete_books", json!({"ids": [book]})),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        call_as(&ann, &service, "list_books", json!({"query": {}})),
+        Ok(json!([]))
+    );
+}
+
+#[test]
+fn a_desktop_caller_is_never_checked_for_a_role() {
+    let (dir, service) = with_library();
+    let guest = member(5);
+    assert!(
+        call_as(
+            &guest,
+            &service,
+            "audio_add_root",
+            json!({"path": dir.path(), "inLibrary": false})
+        )
+        .is_ok()
+    );
+    assert!(
+        call_as(
+            &guest,
+            &service,
+            "set_saved_searches",
+            json!({"searches": []})
+        )
+        .is_ok()
+    );
+}
+
+fn libation(id: &str) -> String {
+    json!({"Accounts": [{
+        "AccountId": id,
+        "AccountName": format!("{id} - us"),
+        "IdentityTokens": {
+            "LocaleName": "us",
+            "AdpToken": {"Value": "{enc:x}"},
+            "PrivateKey": {"Value": "PEM"},
+            "DeviceType": "A10KISP2GWF0E4",
+            "DeviceSerialNumber": "0123456789ABCDEF0123",
+            "AmazonAccountId": "A1TESTCUSTOMER0001"
+        }
+    }]})
+    .to_string()
+}
+
+fn connect(caller: &Caller, service: &Service, id: &str) -> Value {
+    let (token, file) = service.upload("AccountsSettings.json").unwrap();
+    std::fs::write(&file, libation(id)).unwrap();
+    call_as(caller, service, "audible_connect", json!({"path": token})).unwrap()
+}
+
+fn audible_status(caller: &Caller, service: &Service) -> Value {
+    call_as(caller, service, "audible_status", json!({})).unwrap()
+}
+
+fn remote(asin: &str, title: &str) -> shelfmark_audio::RemoteBook {
+    shelfmark_audio::RemoteBook {
+        asin: asin.into(),
+        title: title.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn every_user_connects_their_own_audible_account() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let config = dir.path().join("config");
+
+    let status = connect(&ann, &service, "ann@example.com");
+    assert_eq!(status["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(status["imported"], true);
+    assert!(
+        config
+            .join("users")
+            .join("1")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    assert!(!config.join("audible-accounts.json").exists());
+
+    for other in [&bob, &Caller::local()] {
+        let status = audible_status(other, &service);
+        assert_eq!(status["accounts"], json!([]));
+        assert_eq!(status["source"], Value::Null);
+        assert_eq!(status["imported"], false);
+        assert_eq!(
+            call_as(other, &service, "audible_connect", json!({"path": null})),
+            Err("No Libation accounts file was found".to_string())
+        );
+    }
+    let never = |_| panic!("no events for a refused job");
+    assert_eq!(
+        service.start(&bob, "audible_sync", json!({}), never),
+        Err("Audible is not connected".to_string())
+    );
+
+    connect(&bob, &service, "bob@example.com");
+    assert!(
+        config
+            .join("users")
+            .join("2")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    let (a, b) = (
+        audible_status(&ann, &service),
+        audible_status(&bob, &service),
+    );
+    assert_ne!(a["accounts"][0]["key"], b["accounts"][0]["key"]);
+
+    let local = connect(&Caller::local(), &service, "admin@example.com");
+    assert_eq!(local["accounts"].as_array().unwrap().len(), 1);
+    assert!(config.join("audible-accounts.json").is_file());
+}
+
+#[test]
+fn forgetting_a_user_deletes_their_audible_file_only() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    connect(&ann, &service, "ann@example.com");
+    connect(&bob, &service, "bob@example.com");
+    connect(&Caller::local(), &service, "admin@example.com");
+    let config = dir.path().join("config");
+
+    service.forget_user(1).unwrap();
+    assert!(!config.join("users").join("1").exists());
+    assert!(config.join("users").join("2").is_dir());
+    assert!(config.join("audible-accounts.json").is_file());
+    service.forget_user(1).unwrap();
+    service.forget_user(99).unwrap();
+    assert!(service.forget_user(0).is_err());
+    assert!(config.join("audible-accounts.json").is_file());
+}
+
+fn titles(caller: &Caller, service: &Service) -> Vec<String> {
+    call_as(
+        caller,
+        service,
+        "list_books",
+        json!({"query": {"scope": "audiobooks"}}),
+    )
+    .unwrap()
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|row| row["title"].as_str().unwrap().to_string())
+    .collect()
+}
+
+fn remote_id(caller: &Caller, service: &Service, title: &str) -> i64 {
+    let rows = call_as(
+        caller,
+        service,
+        "list_books",
+        json!({"query": {"scope": "audiobooks"}}),
+    )
+    .unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["title"] == title)
+        .unwrap();
+    row["audiobookId"].as_i64().unwrap()
+}
+
+#[test]
+fn disconnecting_audible_removes_only_that_users_synced_titles() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let key = |status: Value| status["accounts"][0]["key"].as_str().unwrap().to_string();
+    let ann_key = key(connect(&ann, &service, "ann@example.com"));
+    let bob_key = key(connect(&bob, &service, "bob@example.com"));
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(1, &ann_key, &[remote("B000000001", "Dune")])
+        .unwrap();
+    store
+        .sync_remote(2, &bob_key, &[remote("B000000002", "Emma")])
+        .unwrap();
+    assert_eq!(titles(&ann, &service), ["Dune"]);
+    assert_eq!(titles(&bob, &service), ["Emma"]);
+
+    let after = call_as(&bob, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(after["accounts"], json!([]));
+    assert_eq!(after["source"], Value::Null);
+    assert_eq!(after["titles"], 0);
+    assert_eq!(store.remote_count(1).unwrap(), 1);
+    assert_eq!(store.remote_count(2).unwrap(), 0);
+    let kept = audible_status(&ann, &service);
+    assert_eq!(kept["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(kept["titles"], 1);
+
+    let local = Caller::local();
+    connect(&local, &service, "admin@example.com");
+    store
+        .sync_remote(0, "desktop", &[remote("B000000003", "Zed")])
+        .unwrap();
+    assert_eq!(audible_status(&local, &service)["titles"], 1);
+    call_as(&local, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(store.remote_count(0).unwrap(), 0);
+    assert_eq!(store.remote_count(1).unwrap(), 1);
+}
+
+#[test]
+fn synced_audible_titles_are_seen_and_counted_by_their_user_only() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let key = |status: Value| status["accounts"][0]["key"].as_str().unwrap().to_string();
+    let shared = key(connect(&ann, &service, "family@example.com"));
+    assert_eq!(key(connect(&bob, &service, "family@example.com")), shared);
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(
+            1,
+            &shared,
+            &[remote("B000000001", "Dune"), remote("B000000002", "Emma")],
+        )
+        .unwrap();
+    store
+        .sync_remote(
+            2,
+            &shared,
+            &[remote("B000000002", "Emma"), remote("B000000003", "Zed")],
+        )
+        .unwrap();
+
+    assert_eq!(titles(&ann, &service), ["Dune", "Emma"]);
+    assert_eq!(titles(&bob, &service), ["Emma", "Zed"]);
+    assert!(titles(&Caller::local(), &service).is_empty());
+    for (caller, count) in [(&ann, 2), (&bob, 2), (&Caller::local(), 0)] {
+        let status = audible_status(caller, &service);
+        assert_eq!(
+            (&status["titles"], &status["notDownloaded"]),
+            (&json!(count), &json!(count))
+        );
+    }
+
+    let dune = remote_id(&ann, &service, "Dune");
+    let zed = remote_id(&bob, &service, "Zed");
+    assert_eq!(
+        call_as(&ann, &service, "audiobook", json!({"id": dune})).unwrap()["title"],
+        "Dune"
+    );
+    for (caller, id) in [(&bob, dune), (&ann, zed), (&Caller::local(), dune)] {
+        let seen = call_as(caller, &service, "audiobook", json!({"id": id}));
+        assert_eq!(seen, Err(format!("not found: audiobook {id}")));
+    }
+    assert!(service.audiobook_cover(&ann, dune, None).is_none());
+    store.set_cover(dune, &[0], "audible", 0).unwrap();
+    assert!(store.visible(1, dune).unwrap() && !store.visible(2, dune).unwrap());
+    assert!(service.audiobook_cover(&bob, dune, None).is_none());
+
+    let forged = call_as(&bob, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(forged["titles"], 0);
+    assert_eq!(titles(&ann, &service), ["Dune", "Emma"]);
+    store.sync_remote(2, &shared, &[]).unwrap();
+    assert_eq!(titles(&ann, &service), ["Dune", "Emma"]);
+    assert_eq!(audible_status(&ann, &service)["titles"], 2);
+
+    let admin = Caller::local();
+    call_as(&admin, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(titles(&ann, &service), ["Dune", "Emma"]);
+}
+
+fn audio_row(caller: &Caller, service: &Service, aid: i64) -> Value {
+    call_as(
+        caller,
+        service,
+        "list_books",
+        json!({"query": {"scope": "audiobooks"}}),
+    )
+    .unwrap()
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|row| row["id"] == -aid)
+    .unwrap()
+    .clone()
+}
+
+#[test]
+fn a_paired_audiobook_reads_and_writes_the_status_of_its_ebook() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let book = add_book(&service, "Dune.epub");
+    let key = connect(&ann, &service, "ann@example.com")["accounts"][0]["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(
+            1,
+            &key,
+            &[remote("B000000001", "Dune"), remote("B000000002", "Emma")],
+        )
+        .unwrap();
+    let (dune, emma) = (
+        remote_id(&ann, &service, "Dune"),
+        remote_id(&ann, &service, "Emma"),
+    );
+    let set = |caller: &Caller, id: i64, status: &str, rating: i64| {
+        call_as(
+            caller,
+            &service,
+            "set_book_status",
+            json!({"id": id, "status": status, "rating": rating}),
+        )
+    };
+    let status =
+        |caller: &Caller, id: i64| call_as(caller, &service, "book_status", json!({"id": id}));
+
+    assert_eq!(
+        set(&ann, -emma, "reading", 6),
+        Ok(json!({"status": "reading", "rating": 6}))
+    );
+    assert_eq!(audio_row(&ann, &service, emma)["status"], "reading");
+    assert_eq!(
+        status(&ann, -emma),
+        Ok(json!({"status": "reading", "rating": 6}))
+    );
+
+    call_as(
+        &Caller::local(),
+        &service,
+        "audio_link",
+        json!({"audiobookId": dune, "bookId": book}),
+    )
+    .unwrap();
+    assert_eq!(
+        audio_row(&ann, &service, dune)["pairedBookId"],
+        book,
+        "the audiobook is paired"
+    );
+    assert_eq!(
+        set(&ann, -dune, "read", 9),
+        Ok(json!({"status": "read", "rating": 9}))
+    );
+    assert_eq!(
+        status(&ann, book.as_i64().unwrap()),
+        Ok(json!({"status": "read", "rating": 9}))
+    );
+    assert_eq!(
+        status(&ann, -dune),
+        Ok(json!({"status": "read", "rating": 9}))
+    );
+    let row = audio_row(&ann, &service, dune);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&json!("read"), &json!(9))
+    );
+    assert_eq!(list_row(&ann, &service, &book)["status"], "read");
+
+    set(&ann, book.as_i64().unwrap(), "reading", 4).unwrap();
+    assert_eq!(audio_row(&ann, &service, dune)["status"], "reading");
+    assert_eq!(
+        status(&bob, book.as_i64().unwrap()),
+        Ok(json!({"status": null, "rating": null}))
+    );
+    assert_eq!(
+        status(&Caller::local(), book.as_i64().unwrap()),
+        Ok(json!({"status": null, "rating": null}))
+    );
+}
+
+#[test]
+fn reading_data_is_refused_for_books_that_do_not_exist() {
+    let (dir, service) = hosted();
+    let (ann, bob) = (member(1), member(2));
+    let book = add_book(&service, "Dune.epub");
+    let key = connect(&ann, &service, "ann@example.com")["accounts"][0]["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(1, &key, &[remote("B000000001", "Emma")])
+        .unwrap();
+    let emma = remote_id(&ann, &service, "Emma");
+    let state = |id: i64, format: &str| json!({"state": {"bookId": id, "format": format, "position": "p", "progress": 0.5, "updated": ""}});
+    let note = |id: i64| {
+        json!({"annotation": {"id": "n", "bookId": id, "kind": "highlight", "position": "cfi",
+            "text": "t", "note": "", "color": null, "chapter": null,
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"}})
+    };
+    let status = |id: i64| json!({"id": id, "status": "read", "rating": null});
+
+    call_as(
+        &ann,
+        &service,
+        "set_reading_state",
+        state(book.as_i64().unwrap(), "epub"),
+    )
+    .unwrap();
+    call_as(&ann, &service, "set_reading_state", state(-emma, "audio")).unwrap();
+    call_as(&ann, &service, "save_annotation", note(-emma)).unwrap();
+    call_as(&ann, &service, "set_book_status", status(-emma)).unwrap();
+
+    let none = |id: i64| {
+        format!(
+            "No such {}: {}",
+            if id < 0 { "audiobook" } else { "book" },
+            id.abs()
+        )
+    };
+    for id in [9999, -9999] {
+        assert_eq!(
+            call_as(&ann, &service, "set_reading_state", state(id, "epub")),
+            Err(none(id))
+        );
+        assert_eq!(
+            call_as(&ann, &service, "save_annotation", note(id)),
+            Err(none(id))
+        );
+        assert_eq!(
+            call_as(&ann, &service, "set_book_status", status(id)),
+            Err(none(id))
+        );
+    }
+    assert_eq!(
+        call_as(&bob, &service, "set_reading_state", state(-emma, "audio")),
+        Err(none(-emma))
+    );
+    assert_eq!(
+        call_as(&bob, &service, "save_annotation", note(-emma)),
+        Err(none(-emma))
+    );
+    assert_eq!(
+        call_as(&bob, &service, "set_book_status", status(-emma)),
+        Err(none(-emma))
+    );
+    assert!(call_as(&Caller::local(), &service, "set_book_status", status(-emma)).is_err());
+
+    let long = "x".repeat(33);
+    assert!(
+        call_as(
+            &ann,
+            &service,
+            "set_reading_state",
+            state(book.as_i64().unwrap(), &long)
+        )
+        .unwrap_err()
+        .contains("at most 32")
+    );
+    for args in [
+        json!({"id": book, "status": "read"}),
+        json!({"id": book, "rating": 5}),
+        json!({"id": book}),
+    ] {
+        assert!(
+            call_as(&ann, &service, "set_book_status", args)
+                .unwrap_err()
+                .contains("missing required key")
+        );
+    }
+}
+
+#[test]
+fn removing_audiobooks_drops_the_reading_data_kept_under_their_ids() {
+    let (dir, service) = hosted();
+    let ann = member(1);
+    let key = connect(&ann, &service, "ann@example.com")["accounts"][0]["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(
+            1,
+            &key,
+            &[remote("B000000001", "Dune"), remote("B000000002", "Emma")],
+        )
+        .unwrap();
+    let (dune, emma) = (
+        remote_id(&ann, &service, "Dune"),
+        remote_id(&ann, &service, "Emma"),
+    );
+    for id in [dune, emma] {
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": -id, "status": "read", "rating": 5}),
+        )
+        .unwrap();
+        call_as(
+            &ann,
+            &service,
+            "set_reading_state",
+            json!({"state": {"bookId": -id, "format": "audio", "position": "1", "progress": 0.1, "updated": ""}}),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        call_as(&ann, &service, "reading_progress", json!({}))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    store
+        .sync_remote(1, &key, &[remote("B000000002", "Emma")])
+        .unwrap();
+    call_as(&ann, &service, "audible_disconnect", json!({})).unwrap();
+    assert_eq!(
+        call_as(&ann, &service, "reading_progress", json!({})),
+        Ok(json!({}))
+    );
+    assert_eq!(
+        call_as(&ann, &service, "book_status", json!({"id": -emma})),
+        Ok(json!({"status": null, "rating": null}))
+    );
+}
+
+#[test]
+fn forgetting_a_user_purges_their_synced_titles_reading_data_and_jobs() {
+    let (dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let (ann, bob) = (member(1), member(2));
+    let key = |status: Value| status["accounts"][0]["key"].as_str().unwrap().to_string();
+    let ann_key = key(connect(&ann, &service, "ann@example.com"));
+    let bob_key = key(connect(&bob, &service, "bob@example.com"));
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .sync_remote(1, &ann_key, &[remote("B000000001", "Dune")])
+        .unwrap();
+    store
+        .sync_remote(2, &bob_key, &[remote("B000000002", "Emma")])
+        .unwrap();
+    store
+        .set_setting("audible_last_sync:1", Some("2026-01-01T00:00:00Z"))
+        .unwrap();
+    store
+        .set_setting("audible_last_sync:2", Some("2026-01-02T00:00:00Z"))
+        .unwrap();
+    let dune = remote_id(&ann, &service, "Dune");
+    let emma = remote_id(&bob, &service, "Emma");
+    for (caller, id) in [
+        (&ann, book.as_i64().unwrap()),
+        (&ann, -dune),
+        (&bob, book.as_i64().unwrap()),
+        (&bob, -emma),
+    ] {
+        call_as(
+            caller,
+            &service,
+            "set_book_status",
+            json!({"id": id, "status": "read", "rating": 3}),
+        )
+        .unwrap();
+        call_as(
+            caller,
+            &service,
+            "set_reading_state",
+            json!({"state": {"bookId": id, "format": "epub", "position": "p", "progress": 0.5, "updated": ""}}),
+        )
+        .unwrap();
+        call_as(
+            caller,
+            &service,
+            "save_annotation",
+            json!({"annotation": {"id": format!("{}-{id}", caller.user), "bookId": id, "kind": "highlight",
+                "position": "cfi", "text": "t", "note": "", "color": null, "chapter": null,
+                "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"}}),
+        )
+        .unwrap();
+    }
+
+    service.forget_user(1).unwrap();
+
+    assert_eq!(store.remote_count(1).unwrap(), 0);
+    assert_eq!(store.remote_count(2).unwrap(), 1);
+    assert_eq!(store.setting("audible_source:1").unwrap(), None);
+    assert_eq!(store.setting("audible_last_sync:1").unwrap(), None);
+    assert!(store.setting("audible_last_sync:2").unwrap().is_some());
+    let ids = |caller: &Caller| {
+        call_as(caller, &service, "reading_progress", json!({}))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(ids(&ann), 0);
+    assert_eq!(ids(&bob), 2);
+    assert_eq!(
+        call_as(&ann, &service, "annotations", json!({"id": book})),
+        Ok(json!([]))
+    );
+    assert_eq!(
+        call_as(&ann, &service, "book_status", json!({"id": book})),
+        Ok(json!({"status": null, "rating": null}))
+    );
+    assert_eq!(
+        call_as(&bob, &service, "annotations", json!({"id": -emma}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        call_as(&bob, &service, "book_status", json!({"id": book})),
+        Ok(json!({"status": "read", "rating": 3}))
+    );
+}
+
+#[test]
+fn cancelling_a_users_jobs_leaves_other_users_jobs_running() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (ann, bob) = (member(1), member(2));
+    let start = |caller: &Caller| {
+        let (tx, rx) = mpsc::channel();
+        let (go, wait) = mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let id = service
+            .start(
+                caller,
+                "audio_scan",
+                json!({"rootIds": [root]}),
+                move |event| {
+                    let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                    tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                    if progress {
+                        let _ = wait.lock().unwrap().recv();
+                    }
+                },
+            )
+            .unwrap();
+        rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        (id, rx, go)
+    };
+    let (_, ann_rx, ann_go) = start(&ann);
+    let (_, bob_rx, bob_go) = start(&bob);
+    service.cancel_jobs(1);
+    drop(ann_go);
+    drop(bob_go);
+    assert_eq!(events(&ann_rx), vec![json!({"event": "cancelled"})]);
+    assert_eq!(events(&bob_rx).pop().unwrap()["event"], "done");
+}
+
+#[test]
+fn reassigning_a_user_moves_their_reading_and_audible_state() {
+    let (dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    let local = Caller::local();
+    let (admin, other) = (member(5), member(6));
+    call_as(
+        &local,
+        &service,
+        "set_reading_state",
+        json!({"state": {"bookId": book, "format": "EPUB", "position": "p", "progress": 0.5, "updated": ""}}),
+    )
+    .unwrap();
+    call_as(
+        &local,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": "read", "rating": 9}),
+    )
+    .unwrap();
+    connect(&local, &service, "admin@example.com");
+    let store = shelfmark_audio::AudioStore::open(&dir.path().join("library")).unwrap();
+    store
+        .set_setting("audible_last_sync", Some("2026-01-01T00:00:00Z"))
+        .unwrap();
+
+    service.reassign(0, admin.user).unwrap();
+
+    let status = audible_status(&admin, &service);
+    assert_eq!(status["accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(status["imported"], true);
+    assert_eq!(status["lastSync"], "2026-01-01T00:00:00Z");
+    let config = dir.path().join("config");
+    assert!(
+        config
+            .join("users")
+            .join("5")
+            .join("audible-accounts.json")
+            .is_file()
+    );
+    assert!(!config.join("audible-accounts.json").exists());
+    assert_eq!(audible_status(&local, &service)["accounts"], json!([]));
+    assert_eq!(audible_status(&local, &service)["lastSync"], Value::Null);
+
+    let state = call_as(&admin, &service, "reading_state", json!({"id": book})).unwrap();
+    assert_eq!(state["progress"], 0.5);
+    assert_eq!(
+        call_as(&admin, &service, "book_status", json!({"id": book})),
+        Ok(json!({"status": "read", "rating": 9}))
+    );
+    assert_eq!(
+        call_as(&local, &service, "reading_state", json!({"id": book})),
+        Ok(Value::Null)
+    );
+
+    let kept = audible_status(&admin, &service)["accounts"][0]["key"].clone();
+    let theirs = connect(&other, &service, "other@example.com")["accounts"][0]["key"].clone();
+    assert_ne!(kept, theirs);
+    service.reassign(admin.user, other.user).unwrap();
+    assert_eq!(
+        audible_status(&other, &service)["accounts"][0]["key"],
+        theirs
+    );
+    assert_eq!(audible_status(&admin, &service)["accounts"][0]["key"], kept);
+    assert_eq!(
+        call_as(&other, &service, "reading_state", json!({"id": book})).unwrap()["progress"],
+        0.5
+    );
+    assert_eq!(
+        call_as(&admin, &service, "reading_state", json!({"id": book})),
+        Ok(Value::Null)
+    );
+}
+
+#[derive(Default)]
+struct Memory(Mutex<HashMap<i64, serde_json::Map<String, Value>>>);
+
+impl PrefsStore for Memory {
+    fn get(&self, user: i64) -> Result<Value, String> {
+        let all = self.0.lock().unwrap();
+        Ok(Value::Object(all.get(&user).cloned().unwrap_or_default()))
+    }
+
+    fn set(&self, user: i64, key: &str, value: Value) -> Result<(), String> {
+        if key.is_empty() {
+            return Err("A preference needs a name".into());
+        }
+        self.0
+            .lock()
+            .unwrap()
+            .entry(user)
+            .or_default()
+            .insert(key.to_string(), value);
+        Ok(())
+    }
+}
+
+#[test]
+fn preferences_need_a_store_and_belong_to_the_calling_user() {
+    let unavailable = Err("Preferences are only available on a Shelfmark server".to_string());
+    let (_dir, desktop) = service();
+    assert_eq!(call(&desktop, "get_prefs", json!({})), unavailable);
+    assert_eq!(
+        call(
+            &desktop,
+            "set_prefs",
+            json!({"key": "theme", "value": "dark"})
+        ),
+        unavailable
+    );
+    let (_dir, bare) = hosted();
+    assert_eq!(
+        call_as(&member(1), &bare, "get_prefs", json!({})),
+        unavailable
+    );
+    assert_eq!(
+        call_as(
+            &member(1),
+            &bare,
+            "set_prefs",
+            json!({"key": "a", "value": 1})
+        ),
+        unavailable
+    );
+
+    let (_dir, service) = hosted_with(Some(Arc::new(Memory::default())));
+    let (ann, bob) = (member(1), member(2));
+    assert_eq!(
+        call_as(&ann, &service, "get_prefs", json!({})),
+        Ok(json!({}))
+    );
+    assert_eq!(
+        call_as(
+            &ann,
+            &service,
+            "set_prefs",
+            json!({"key": "theme", "value": {"mode": "dark"}})
+        ),
+        Ok(Value::Null)
+    );
+    call_as(
+        &bob,
+        &service,
+        "set_prefs",
+        json!({"key": "theme", "value": "light"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call_as(&ann, &service, "get_prefs", json!({})),
+        Ok(json!({"theme": {"mode": "dark"}}))
+    );
+    assert_eq!(
+        call_as(&bob, &service, "get_prefs", json!({})),
+        Ok(json!({"theme": "light"}))
+    );
+    assert_eq!(call(&service, "get_prefs", json!({})), Ok(json!({})));
+    assert_eq!(
+        call_as(&ann, &service, "set_prefs", json!({"key": "", "value": 1})),
+        Err("A preference needs a name".to_string())
+    );
+    assert!(call_as(&ann, &service, "set_prefs", json!({"value": 1})).is_err());
 }

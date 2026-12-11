@@ -13,7 +13,8 @@ use super::source::Source;
 use super::{R, e};
 use crate::jobs::JobEvent;
 
-pub(super) const SKIPPED: &str = "Not downloaded: Audible is limiting downloads for this account right now.";
+pub(super) const SKIPPED: &str =
+    "Not downloaded: Audible is limiting downloads for this account right now.";
 
 pub struct Busy(Arc<AtomicBool>);
 
@@ -71,8 +72,8 @@ pub(super) fn account_key(key: &str) -> Option<&str> {
     key.strip_prefix("audible:")?.split(':').next()
 }
 
-fn downloaded(store: &AudioStore) -> HashSet<String> {
-    store.list().map_or_else(
+fn downloaded(store: &AudioStore, owner: i64) -> HashSet<String> {
+    store.list(owner).map_or_else(
         |_| HashSet::new(),
         |rows| {
             rows.iter()
@@ -91,18 +92,19 @@ fn title_of(store: &AudioStore, id: AudiobookId) -> String {
 
 fn resolve<'a>(
     store: &AudioStore,
+    owner: i64,
     accounts: &'a [Account],
     present: &HashSet<String>,
     id: AudiobookId,
 ) -> R<(Book, &'a Account)> {
     let (key, row) = store
-        .remote_row(id)
+        .remote_row(owner, id)
         .map_err(e)?
         .ok_or("This is not an Audible title from your library.")?;
-    let owner = account_key(&key).ok_or("This is not an Audible title from your library.")?;
+    let account_key = account_key(&key).ok_or("This is not an Audible title from your library.")?;
     let account = accounts
         .iter()
-        .find(|a| a.key == owner)
+        .find(|a| a.key == account_key)
         .ok_or("The Audible account for this title is no longer in the imported Libation sign-in. Import it again in Settings, then try again.")?;
     if row.asin.as_ref().is_some_and(|a| present.contains(a)) {
         return Err("This title is already in your audiobook library.".into());
@@ -144,8 +146,10 @@ fn reindex(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_batch<S: Source>(
     store: &AudioStore,
+    owner: i64,
     root: &AudioRoot,
     ids: &[AudiobookId],
     accounts: &[Account],
@@ -158,7 +162,7 @@ pub fn run_batch<S: Source>(
         dir: store.root_dir(root),
         layout: root.layout,
     };
-    let present = downloaded(store);
+    let present = downloaded(store, owner);
     let mut blocked: HashMap<String, String> = HashMap::new();
     let mut seen = HashSet::new();
     let ids: Vec<AudiobookId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
@@ -173,7 +177,7 @@ pub fn run_batch<S: Source>(
             summary.cancelled = true;
             break;
         }
-        let (book, account) = match resolve(store, accounts, &present, id) {
+        let (book, account) = match resolve(store, owner, accounts, &present, id) {
             Ok(found) => found,
             Err(message) => {
                 summary.fail(id, title_of(store, id), message);
