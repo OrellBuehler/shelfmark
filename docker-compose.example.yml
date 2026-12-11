@@ -4,16 +4,20 @@ services:
     image: shelfmark-server
     ports:
       - "127.0.0.1:8080:8080"
-    environment:
-      SHELFMARK_PASSWORD_FILE: /run/secrets/shelfmark_password
-    secrets:
-      - shelfmark_password
+    # Optional: create the first admin from a password file. The admin is
+    # called SHELFMARK_ADMIN_USER (default: admin), and the file is ignored once
+    # accounts exist. Without it, the first start prints a one-time setup code
+    # in `docker logs shelfmark`; enter it in the browser to create the admin.
+    # environment:
+    #   SHELFMARK_PASSWORD_FILE: /run/secrets/shelfmark_password
+    # secrets:
+    #   - shelfmark_password
     volumes:
       - ./library:/library
       - ./data:/data
       - ./audiobooks:/audiobooks
     restart: unless-stopped
 
-secrets:
-  shelfmark_password:
-    file: ./shelfmark-password.txt
+# secrets:
+#   shelfmark_password:
+#     file: ./shelfmark-password.txt
