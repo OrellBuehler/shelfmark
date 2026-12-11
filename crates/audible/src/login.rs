@@ -65,10 +65,18 @@ impl fmt::Debug for Pending {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Registration {
     pub entry: Value,
     pub name: String,
+}
+
+impl fmt::Debug for Registration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Registration")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 fn random<const N: usize>() -> Result<[u8; N]> {
@@ -391,9 +399,11 @@ pub fn merge_accounts(existing: &str, entry: &Value) -> Result<String> {
         .or_insert_with(|| Value::Array(Vec::new()))
         .as_array_mut()
         .ok_or_else(|| Error::Account("the file has no accounts".into()))?;
+    let amazon = entry["IdentityTokens"]["AmazonAccountId"].as_str().filter(|s| !s.is_empty());
     let same = |a: &Value| {
-        a["AccountId"] == entry["AccountId"]
-            && a["IdentityTokens"]["LocaleName"] == entry["IdentityTokens"]["LocaleName"]
+        a["IdentityTokens"]["LocaleName"] == entry["IdentityTokens"]["LocaleName"]
+            && (a["AccountId"] == entry["AccountId"]
+                || amazon.is_some_and(|id| a["IdentityTokens"]["AmazonAccountId"].as_str() == Some(id)))
     };
     match list.iter().position(same) {
         Some(at) => list[at] = entry.clone(),
@@ -615,6 +625,23 @@ mod tests {
 
         let added = merge_accounts(&merged, &entry("c", "us", "third")).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&added).unwrap()["Accounts"].as_array().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn merging_matches_an_imported_account_by_its_amazon_id() {
+        let imported = |id: &str, locale: &str, marker: &str| {
+            json!({"AccountId": id, "AccountName": marker, "IdentityTokens": {"LocaleName": locale, "AmazonAccountId": "amzn1.account.X"}})
+        };
+        let existing = json!({"Accounts": [imported("me@example.com", "us", "old"), imported("me@example.com", "uk", "other market")]}).to_string();
+        let merged = merge_accounts(&existing, &imported("amzn1.account.X", "us", "new")).unwrap();
+        let root: Value = serde_json::from_str(&merged).unwrap();
+        let names: Vec<&str> = root["Accounts"].as_array().unwrap().iter().map(|a| a["AccountName"].as_str().unwrap()).collect();
+        assert_eq!(names, ["new", "other market"]);
+
+        let blank = json!({"AccountId": "x", "IdentityTokens": {"LocaleName": "us", "AmazonAccountId": ""}});
+        let existing = json!({"Accounts": [{"AccountId": "y", "IdentityTokens": {"LocaleName": "us", "AmazonAccountId": ""}}]}).to_string();
+        let merged = merge_accounts(&existing, &blank).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&merged).unwrap()["Accounts"].as_array().unwrap().len(), 2);
     }
 
     #[test]
