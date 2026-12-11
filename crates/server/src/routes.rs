@@ -21,7 +21,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use shelfmark_app::Service;
+use shelfmark_app::{Caller, Service};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -289,7 +289,7 @@ async fn rpc(State(server): State<Server>, Params(op): Params<String>, body: Byt
         Ok(args) => args,
         Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
-    match server.service.call(&op, args).await {
+    match server.service.call(&Caller::local(), &op, args).await {
         Ok(raw) => ([(CONTENT_TYPE, "application/json")], raw.get().to_string()).into_response(),
         Err(err) => error(StatusCode::BAD_REQUEST, &err),
     }
@@ -305,7 +305,9 @@ async fn start_job(
         Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
     let service = server.service.clone();
-    match tokio::task::spawn_blocking(move || service.start(&op, args, |_| {})).await {
+    match tokio::task::spawn_blocking(move || service.start(&Caller::local(), &op, args, |_| {}))
+        .await
+    {
         Ok(Ok(id)) => Json(json!({ "id": id })).into_response(),
         Ok(Err(err)) => error(StatusCode::BAD_REQUEST, &err),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
@@ -313,11 +315,15 @@ async fn start_job(
 }
 
 async fn jobs(State(server): State<Server>) -> Response {
-    Json(server.service.jobs()).into_response()
+    Json(server.service.jobs(&Caller::local())).into_response()
 }
 
 async fn job(State(server): State<Server>, Params(key): Params<String>) -> Response {
-    match key.parse().ok().and_then(|id| server.service.job(id)) {
+    match key
+        .parse()
+        .ok()
+        .and_then(|id| server.service.job(&Caller::local(), id))
+    {
         Some(job) => Json(job).into_response(),
         None => not_found(),
     }

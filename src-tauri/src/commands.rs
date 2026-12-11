@@ -1,7 +1,7 @@
 use serde_json::Value;
 use serde_json::value::RawValue;
-use shelfmark_app::Service;
 use shelfmark_app::jobs::JobEvent;
+use shelfmark_app::{Caller, Service};
 use shelfmark_model::{AudiobookId, BookId};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
@@ -15,7 +15,7 @@ fn e(err: impl std::fmt::Display) -> String {
 
 #[tauri::command]
 pub async fn rpc(service: State<'_, Service>, op: String, args: Value) -> R<Box<RawValue>> {
-    service.call(&op, args).await
+    service.call(&Caller::local(), &op, args).await
 }
 
 #[tauri::command(async)]
@@ -25,7 +25,7 @@ pub fn rpc_job(
     args: Value,
     on_event: Channel<JobEvent>,
 ) -> R<u64> {
-    service.start(&op, args, move |event| {
+    service.start(&Caller::local(), &op, args, move |event| {
         let _ = on_event.send(event);
     })
 }

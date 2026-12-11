@@ -187,7 +187,7 @@ pub trait AudioIndex: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use crate::{BookSummary, ListQuery};
+    use crate::{BookStatus, BookSummary, ListQuery, ReadStatus};
 
     use super::*;
 
@@ -215,6 +215,35 @@ mod tests {
         assert_eq!(v["audiobookId"], 3);
         assert_eq!(v["audio"]["durationMs"], 5);
         assert_eq!(v["pairedBookId"], serde_json::Value::Null);
+        assert_eq!(v["status"], serde_json::Value::Null);
+        assert_eq!(v["myRating"], serde_json::Value::Null);
+        let s = BookSummary {
+            status: Some(ReadStatus::Reading),
+            my_rating: Some(7),
+            ..Default::default()
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["status"], "reading");
+        assert_eq!(v["myRating"], 7);
+        let back: BookSummary = serde_json::from_value(v).unwrap();
+        assert_eq!(back, s);
+        let mut v = serde_json::to_value(BookSummary::default()).unwrap();
+        v.as_object_mut()
+            .unwrap()
+            .retain(|k, _| k != "status" && k != "myRating");
+        let old: BookSummary = serde_json::from_value(v).unwrap();
+        assert_eq!(old.status, None);
+    }
+
+    #[test]
+    fn book_status_names_are_stable() {
+        for s in [ReadStatus::Want, ReadStatus::Reading, ReadStatus::Read] {
+            assert_eq!(ReadStatus::parse(s.as_str()), Some(s));
+            assert_eq!(serde_json::to_value(s).unwrap(), s.as_str());
+        }
+        assert_eq!(ReadStatus::parse("finished"), None);
+        let b: BookStatus = serde_json::from_str("{}").unwrap();
+        assert_eq!(b, BookStatus::default());
     }
 
     #[test]

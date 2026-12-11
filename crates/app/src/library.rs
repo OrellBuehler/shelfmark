@@ -37,19 +37,37 @@ pub fn create_library(state: &AppState, path: String) -> R<LibraryInfo> {
     state.open(Path::new(&path), true)
 }
 
-pub fn list_books(state: &AppState, query: ListQuery) -> R<Vec<BookSummary>> {
-    let open = state.current()?;
-    if open.audio.list().map_err(e)?.is_empty() {
-        return match query.scope {
-            Scope::Audiobooks => Ok(Vec::new()),
-            _ => open.library.list_books(&query).map_err(e),
-        };
-    }
-    open.library.list_entries(&query, &open.audio).map_err(e)
+fn mark(summary: &mut BookSummary, status: Option<&BookStatus>) {
+    summary.status = status.and_then(|s| s.status);
+    summary.my_rating = status.and_then(|s| s.rating);
 }
 
-pub fn get_book(state: &AppState, id: BookId) -> R<Book> {
-    state.current()?.library.get_book(id).map_err(e)
+fn with_status(open: &OpenLibrary, user: i64, mut book: Book) -> R<Book> {
+    let status = open.reading.book_status(user, book.summary.id).map_err(e)?;
+    mark(&mut book.summary, Some(&status));
+    Ok(book)
+}
+
+pub fn list_books(state: &AppState, user: i64, query: ListQuery) -> R<Vec<BookSummary>> {
+    let open = state.current()?;
+    let mut rows = if open.audio.list().map_err(e)?.is_empty() {
+        match query.scope {
+            Scope::Audiobooks => Vec::new(),
+            _ => open.library.list_books(&query).map_err(e)?,
+        }
+    } else {
+        open.library.list_entries(&query, &open.audio).map_err(e)?
+    };
+    let statuses = open.reading.statuses(user).map_err(e)?;
+    for row in &mut rows {
+        mark(row, statuses.get(&row.id));
+    }
+    Ok(rows)
+}
+
+pub fn get_book(state: &AppState, user: i64, id: BookId) -> R<Book> {
+    let open = state.current()?;
+    with_status(&open, user, open.library.get_book(id).map_err(e)?)
 }
 
 pub fn get_categories(
@@ -83,8 +101,13 @@ pub fn set_saved_searches(state: &AppState, searches: Vec<SavedSearch>) -> R<()>
         .map_err(e)
 }
 
-pub fn update_book(state: &AppState, id: BookId, patch: BookPatch) -> R<Book> {
-    state.current()?.library.update_book(id, &patch).map_err(e)
+pub fn update_book(state: &AppState, user: i64, id: BookId, patch: BookPatch) -> R<Book> {
+    let open = state.current()?;
+    with_status(
+        &open,
+        user,
+        open.library.update_book(id, &patch).map_err(e)?,
+    )
 }
 
 pub fn bulk_update(state: &AppState, ids: Vec<BookId>, patch: BulkPatch) -> R<()> {
@@ -196,16 +219,16 @@ pub fn add_books(state: &AppState, paths: Vec<String>) -> R<Vec<AddOutcome>> {
     Ok(files.iter().map(|file| import_file(&open, file)).collect())
 }
 
-pub fn add_format(state: &AppState, id: BookId, path: String) -> R<Book> {
+pub fn add_format(state: &AppState, user: i64, id: BookId, path: String) -> R<Book> {
     let open = state.current()?;
     open.library.add_format(id, Path::new(&path)).map_err(e)?;
-    open.library.get_book(id).map_err(e)
+    with_status(&open, user, open.library.get_book(id).map_err(e)?)
 }
 
-pub fn remove_format(state: &AppState, id: BookId, format: String) -> R<Book> {
+pub fn remove_format(state: &AppState, user: i64, id: BookId, format: String) -> R<Book> {
     let open = state.current()?;
     open.library.remove_format(id, &format).map_err(e)?;
-    open.library.get_book(id).map_err(e)
+    with_status(&open, user, open.library.get_book(id).map_err(e)?)
 }
 
 pub fn delete_books(state: &AppState, ids: Vec<BookId>) -> R<()> {
@@ -246,30 +269,56 @@ pub async fn best_metadata(state: &AppState, id: BookId) -> R<Option<SourceResul
     Ok(formats::sources::best_match(&query).await)
 }
 
-pub fn reading_progress(state: &AppState) -> R<HashMap<BookId, f64>> {
-    state.current()?.reading.progress().map_err(e)
+pub fn reading_progress(state: &AppState, user: i64) -> R<HashMap<BookId, f64>> {
+    state.current()?.reading.progress(user).map_err(e)
 }
 
-pub fn reading_state(state: &AppState, id: BookId) -> R<Option<ReadingState>> {
-    state.current()?.reading.state(id).map_err(e)
+pub fn reading_state(state: &AppState, user: i64, id: BookId) -> R<Option<ReadingState>> {
+    state.current()?.reading.state(user, id).map_err(e)
 }
 
-pub fn set_reading_state(app_state: &AppState, state: ReadingState) -> R<()> {
-    app_state.current()?.reading.set_state(&state).map_err(e)
-}
-
-pub fn annotations(state: &AppState, id: BookId) -> R<Vec<Annotation>> {
-    state.current()?.reading.annotations(id).map_err(e)
-}
-
-pub fn save_annotation(state: &AppState, annotation: Annotation) -> R<()> {
-    state
+pub fn set_reading_state(app_state: &AppState, user: i64, state: ReadingState) -> R<()> {
+    app_state
         .current()?
         .reading
-        .save_annotation(&annotation)
+        .set_state(user, &state)
         .map_err(e)
 }
 
-pub fn delete_annotation(state: &AppState, id: String) -> R<()> {
-    state.current()?.reading.delete_annotation(&id).map_err(e)
+pub fn annotations(state: &AppState, user: i64, id: BookId) -> R<Vec<Annotation>> {
+    state.current()?.reading.annotations(user, id).map_err(e)
+}
+
+pub fn save_annotation(state: &AppState, user: i64, annotation: Annotation) -> R<()> {
+    state
+        .current()?
+        .reading
+        .save_annotation(user, &annotation)
+        .map_err(e)
+}
+
+pub fn delete_annotation(state: &AppState, user: i64, id: String) -> R<()> {
+    state
+        .current()?
+        .reading
+        .delete_annotation(user, &id)
+        .map_err(e)
+}
+
+pub fn book_status(state: &AppState, user: i64, id: BookId) -> R<BookStatus> {
+    state.current()?.reading.book_status(user, id).map_err(e)
+}
+
+pub fn set_book_status(
+    state: &AppState,
+    user: i64,
+    id: BookId,
+    status: Option<ReadStatus>,
+    rating: Option<u8>,
+) -> R<BookStatus> {
+    let open = state.current()?;
+    open.reading
+        .set_book_status(user, id, status, rating)
+        .map_err(e)?;
+    open.reading.book_status(user, id).map_err(e)
 }

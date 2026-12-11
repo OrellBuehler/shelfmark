@@ -57,18 +57,21 @@ fn opens_reopens_and_coexists_with_reading_store() {
         .upsert_books(r, 1, &[book("a/a", "A", Some("B000000001"))])
         .unwrap();
     reading
-        .set_state(&ReadingState {
-            book_id: 1,
-            format: "EPUB".into(),
-            progress: 0.5,
-            ..Default::default()
-        })
+        .set_state(
+            0,
+            &ReadingState {
+                book_id: 1,
+                format: "EPUB".into(),
+                progress: 0.5,
+                ..Default::default()
+            },
+        )
         .unwrap();
     drop(audio);
     drop(reading);
     let reading = ReadingStore::open(dir.path()).unwrap();
     let audio = AudioStore::open(dir.path()).unwrap();
-    assert_eq!(reading.state(1).unwrap().unwrap().progress, 0.5);
+    assert_eq!(reading.state(0, 1).unwrap().unwrap().progress, 0.5);
     assert_eq!(audio.list().unwrap().len(), 1);
 }
 
@@ -92,12 +95,15 @@ fn concurrent_writers_do_not_fail() {
         std::thread::spawn(move || {
             for i in 0..40 {
                 reading
-                    .set_state(&ReadingState {
-                        book_id: i,
-                        format: "EPUB".into(),
-                        progress: 0.1,
-                        ..Default::default()
-                    })
+                    .set_state(
+                        0,
+                        &ReadingState {
+                            book_id: i,
+                            format: "EPUB".into(),
+                            progress: 0.1,
+                            ..Default::default()
+                        },
+                    )
                     .unwrap();
             }
         })
@@ -105,7 +111,7 @@ fn concurrent_writers_do_not_fail() {
     a.join().unwrap();
     b.join().unwrap();
     assert_eq!(audio.list().unwrap().len(), 40);
-    assert_eq!(reading.progress().unwrap().len(), 40);
+    assert_eq!(reading.progress(0).unwrap().len(), 40);
 }
 
 #[test]

@@ -44,6 +44,8 @@ export interface Metadata {
 	uuid: string | null;
 }
 
+export type ReadStatus = "want" | "reading" | "read";
+
 export interface BookSummary {
 	id: BookId;
 	title: string;
@@ -67,6 +69,8 @@ export interface BookSummary {
 	audiobookId: AudiobookId | null;
 	audio: AudioBrief | null;
 	pairedBookId: BookId | null;
+	status?: ReadStatus | null;
+	myRating?: number | null;
 }
 
 export interface FormatFile {

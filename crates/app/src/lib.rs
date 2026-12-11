@@ -1,6 +1,7 @@
 mod audible;
 mod audible_download;
 mod audio;
+mod caller;
 mod devices;
 pub mod jobs;
 mod library;
@@ -12,6 +13,7 @@ mod state;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+pub use caller::{Caller, Role};
 pub use policy::Hosted;
 pub use service::Service;
 

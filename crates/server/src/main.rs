@@ -20,7 +20,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use shelfmark_app::jobs::JobEvent;
-use shelfmark_app::{Hosted, Service};
+use shelfmark_app::{Caller, Hosted, Service};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -321,7 +321,7 @@ async fn shutdown() {
 
 fn running(service: &Service) -> Vec<u64> {
     service
-        .jobs()
+        .jobs(&Caller::local())
         .into_iter()
         .filter(|job| matches!(job.event, None | Some(JobEvent::Progress { .. })))
         .map(|job| job.id)
@@ -386,7 +386,11 @@ async fn run() -> Result<(), String> {
     .await;
     for id in running(&service) {
         let _ = service
-            .call("job_cancel", serde_json::json!({ "id": id }))
+            .call(
+                &Caller::local(),
+                "job_cancel",
+                serde_json::json!({ "id": id }),
+            )
             .await;
     }
     let deadline = Instant::now() + SHUTDOWN_GRACE;

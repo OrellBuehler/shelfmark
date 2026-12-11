@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Args, Service, unknown};
-use crate::Hosted;
 use crate::audible_download::NO_FOLDER;
+use crate::{Caller, Hosted, Role};
 
 const DESKTOP: &[&str] = &[
     "show_in_folder",
@@ -45,14 +45,25 @@ fn hosted() -> (TempDir, Service) {
     (dir, service)
 }
 
-fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+fn call_as(caller: &Caller, service: &Service, op: &str, args: Value) -> Result<Value, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     runtime
-        .block_on(service.call(op, args))
+        .block_on(service.call(caller, op, args))
         .map(|raw| serde_json::from_str(raw.get()).unwrap())
+}
+
+fn call(service: &Service, op: &str, args: Value) -> Result<Value, String> {
+    call_as(&Caller::local(), service, op, args)
+}
+
+fn member(user: i64) -> Caller {
+    Caller {
+        user,
+        role: Role::Member,
+    }
 }
 
 fn with_library() -> (TempDir, Service) {
@@ -126,7 +137,7 @@ fn called(service: &Service, op: &str) -> bool {
 }
 
 fn started(service: &Service, op: &str) -> bool {
-    service.start(op, json!({}), |_| {}).err() != Some(unknown(op))
+    service.start(&Caller::local(), op, json!({}), |_| {}).err() != Some(unknown(op))
 }
 
 #[test]
@@ -416,15 +427,25 @@ fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_
     );
     assert_eq!(service.unavailable_locations(), vec![refusal.clone()]);
     assert_eq!(
-        service.start("audio_scan", json!({}), never),
+        service.start(&Caller::local(), "audio_scan", json!({}), never),
         Err(refusal.clone())
     );
     assert_eq!(
-        service.start("audio_scan", json!({"rootIds": [stored.id]}), never),
+        service.start(
+            &Caller::local(),
+            "audio_scan",
+            json!({"rootIds": [stored.id]}),
+            never
+        ),
         Err(refusal.clone())
     );
     assert_eq!(
-        service.start("audible_download", json!({"ids": [1]}), never),
+        service.start(
+            &Caller::local(),
+            "audible_download",
+            json!({"ids": [1]}),
+            never
+        ),
         Err(refusal.clone())
     );
     for (op, args) in [
@@ -467,10 +488,19 @@ fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_
         json!({"path": dir.path().join("media").join("audiobooks"), "inLibrary": false}),
     )
     .unwrap();
-    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
     assert!(
         service
-            .start("audio_scan", json!({"rootIds": [media["id"]]}), |_| {})
+            .start(&Caller::local(), "audio_scan", json!({}), |_| {})
+            .is_ok()
+    );
+    assert!(
+        service
+            .start(
+                &Caller::local(),
+                "audio_scan",
+                json!({"rootIds": [media["id"]]}),
+                |_| {}
+            )
             .is_ok()
     );
 }
@@ -505,7 +535,7 @@ fn a_job_reports_its_progress_and_then_its_result() {
     scan_root(&service, &dir);
     let (tx, rx) = mpsc::channel();
     let id = service
-        .start("audio_scan", json!({}), move |event| {
+        .start(&Caller::local(), "audio_scan", json!({}), move |event| {
             tx.send(serde_json::to_value(&event).unwrap()).unwrap();
         })
         .unwrap();
@@ -522,9 +552,12 @@ fn a_job_reports_its_progress_and_then_its_result() {
         ]
     );
     let snapshot = json!({"id": id, "op": "audio_scan", "event": done});
-    assert_eq!(serde_json::to_value(service.job(id)).unwrap(), snapshot);
     assert_eq!(
-        serde_json::to_value(service.jobs()).unwrap(),
+        serde_json::to_value(service.job(&Caller::local(), id)).unwrap(),
+        snapshot
+    );
+    assert_eq!(
+        serde_json::to_value(service.jobs(&Caller::local())).unwrap(),
         json!([snapshot])
     );
 }
@@ -537,13 +570,18 @@ fn job_cancel_stops_a_running_job() {
     let (go, wait) = mpsc::channel::<()>();
     let wait = Mutex::new(wait);
     let id = service
-        .start("audio_scan", json!({"rootIds": [root]}), move |event| {
-            let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
-            tx.send(serde_json::to_value(&event).unwrap()).unwrap();
-            if progress {
-                let _ = wait.lock().unwrap().recv();
-            }
-        })
+        .start(
+            &Caller::local(),
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
         .unwrap();
     let first = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(first["phase"], "walking");
@@ -556,12 +594,89 @@ fn job_cancel_stops_a_running_job() {
 }
 
 #[test]
+fn a_users_jobs_are_listed_and_cancelled_by_that_user_and_admins_only() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (ann, bob) = (member(1), member(2));
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start(
+            &ann,
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(30)).unwrap()["phase"],
+        "walking"
+    );
+    assert_eq!(service.jobs(&ann).len(), 1);
+    assert!(service.job(&ann, id).is_some());
+    assert!(service.jobs(&bob).is_empty());
+    assert!(service.job(&bob, id).is_none());
+    assert_eq!(service.jobs(&Caller::local()).len(), 1);
+    assert!(service.job(&Caller::local(), id).is_some());
+
+    call_as(&bob, &service, "job_cancel", json!({"id": id})).unwrap();
+    call_as(&ann, &service, "job_cancel", json!({"id": id})).unwrap();
+    drop(go);
+    assert_eq!(events(&rx), vec![json!({"event": "cancelled"})]);
+    assert!(service.jobs(&bob).is_empty());
+    assert_eq!(
+        service
+            .job(&ann, id)
+            .unwrap()
+            .event
+            .map(|e| matches!(e, crate::jobs::JobEvent::Cancelled)),
+        Some(true)
+    );
+}
+
+#[test]
+fn another_users_job_is_not_cancelled_by_a_member() {
+    let (dir, service) = with_library();
+    let root = scan_root(&service, &dir);
+    let (ann, bob) = (member(1), member(2));
+    let (tx, rx) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let id = service
+        .start(
+            &ann,
+            "audio_scan",
+            json!({"rootIds": [root]}),
+            move |event| {
+                let progress = matches!(event, crate::jobs::JobEvent::Progress { .. });
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+                if progress {
+                    let _ = wait.lock().unwrap().recv();
+                }
+            },
+        )
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    call_as(&bob, &service, "job_cancel", json!({"id": id})).unwrap();
+    drop(go);
+    let last = events(&rx).pop().unwrap();
+    assert_eq!(last["event"], "done");
+}
+
+#[test]
 fn a_panicking_job_fails_and_leaves_the_service_usable() {
     let (dir, service) = with_library();
     scan_root(&service, &dir);
     let (tx, rx) = mpsc::channel();
     service
-        .start("audio_scan", json!({}), move |event| {
+        .start(&Caller::local(), "audio_scan", json!({}), move |event| {
             if matches!(event, crate::jobs::JobEvent::Progress { .. }) {
                 panic!("sink failed");
             }
@@ -573,7 +688,11 @@ fn a_panicking_job_fails_and_leaves_the_service_usable() {
         vec![json!({"event": "failed", "message": "The job stopped unexpectedly"})]
     );
     assert!(call(&service, "audio_status", json!({})).is_ok());
-    assert!(service.start("audio_scan", json!({}), |_| {}).is_ok());
+    assert!(
+        service
+            .start(&Caller::local(), "audio_scan", json!({}), |_| {})
+            .is_ok()
+    );
 }
 
 #[test]
@@ -581,29 +700,35 @@ fn jobs_that_cannot_start_are_refused_before_they_run() {
     let (_dir, service) = service();
     let never = |_| panic!("no events for a refused job");
     assert_eq!(
-        service.start("audio_scan", json!({}), never),
+        service.start(&Caller::local(), "audio_scan", json!({}), never),
         Err("No library is open".to_string())
     );
     assert_eq!(
-        service.start("nope", json!({}), never),
+        service.start(&Caller::local(), "nope", json!({}), never),
         Err("Command nope not found".to_string())
     );
     assert_eq!(
-        service.start("job_cancel", json!({"id": 1}), never),
+        service.start(&Caller::local(), "job_cancel", json!({"id": 1}), never),
         Err("Command job_cancel not found".to_string())
     );
 
     let (_dir, service) = with_library();
     assert_eq!(
-        service.start("audible_sync", json!({}), never),
+        service.start(&Caller::local(), "audible_sync", json!({}), never),
         Err("Audible is not connected".to_string())
     );
     assert_eq!(
-        service.start("audible_download", json!({"ids": [1]}), never),
+        service.start(
+            &Caller::local(),
+            "audible_download",
+            json!({"ids": [1]}),
+            never
+        ),
         Err(NO_FOLDER.to_string())
     );
     assert_eq!(
         service.start(
+            &Caller::local(),
             "audio_transfer",
             json!({"ids": [1], "mode": "copy", "verify": "quick"}),
             never
@@ -659,6 +784,7 @@ fn a_server_opens_its_configured_library_and_refuses_desktop_only_ops() {
     assert_eq!(
         service
             .start(
+                &Caller::local(),
                 "audio_transfer",
                 json!({"ids": [1], "destFolder": "/tmp", "mode": "copy", "verify": "quick"}),
                 |_| {}
@@ -746,4 +872,148 @@ fn audible_connect_on_a_server_does_not_look_for_a_local_libation() {
         call(&service, "audible_connect", json!({"path": null})),
         Err("No Libation accounts file was found".to_string())
     );
+}
+
+fn add_book(dir: &TempDir, service: &Service, name: &str) -> Value {
+    let file = dir.path().join(name);
+    std::fs::write(&file, b"not a book").unwrap();
+    let outcomes = call(service, "add_books", json!({"paths": [file]})).unwrap();
+    outcomes[0]["bookId"].clone()
+}
+
+fn list_row(caller: &Caller, service: &Service, id: &Value) -> Value {
+    call_as(caller, service, "list_books", json!({"query": {}}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == *id)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn two_users_keep_their_own_reading_state_annotations_and_book_status() {
+    let (dir, service) = with_library();
+    let book = add_book(&dir, &service, "Dune.epub");
+    let other = add_book(&dir, &service, "Emma.epub");
+    let (ann, bob) = (member(1), member(2));
+    let local = Caller::local();
+
+    let state = |position: &str, progress: f64| json!({"state": {"bookId": book, "format": "epub", "position": position, "progress": progress, "updated": ""}});
+    let note = |id: &str, note: &str| {
+        json!({"annotation": {"id": id, "bookId": book, "kind": "highlight", "position": "cfi",
+            "text": "t", "note": note, "color": null, "chapter": null,
+            "created": "2026-01-01T00:00:00Z", "updated": "2026-01-01T00:00:00Z"}})
+    };
+    call_as(&ann, &service, "set_reading_state", state("ann-at", 0.4)).unwrap();
+    call_as(&bob, &service, "set_reading_state", state("bob-at", 0.9)).unwrap();
+    call_as(&ann, &service, "save_annotation", note("a", "ann's")).unwrap();
+    call_as(&bob, &service, "save_annotation", note("b", "bob's")).unwrap();
+
+    let at = |caller: &Caller| call_as(caller, &service, "reading_state", json!({"id": book}));
+    assert_eq!(at(&ann).unwrap()["position"], "ann-at");
+    assert_eq!(at(&bob).unwrap()["position"], "bob-at");
+    assert_eq!(at(&local), Ok(Value::Null));
+    assert_eq!(
+        call_as(&ann, &service, "reading_progress", json!({})),
+        Ok(json!({book.to_string(): 0.4}))
+    );
+    assert_eq!(
+        call_as(&local, &service, "reading_progress", json!({})),
+        Ok(json!({}))
+    );
+    let notes =
+        |caller: &Caller| call_as(caller, &service, "annotations", json!({"id": book})).unwrap();
+    assert_eq!(notes(&ann)[0]["note"], "ann's");
+    assert_eq!(notes(&bob)[0]["note"], "bob's");
+    assert_eq!(notes(&local), json!([]));
+
+    call_as(&bob, &service, "delete_annotation", json!({"id": "a"})).unwrap();
+    assert_eq!(notes(&ann).as_array().unwrap().len(), 1);
+    assert_eq!(
+        call_as(&bob, &service, "save_annotation", note("a", "hijack")).unwrap_err(),
+        "invalid data: annotation id belongs to another reader"
+    );
+    assert_eq!(notes(&ann)[0]["note"], "ann's");
+
+    let empty = json!({"status": null, "rating": null});
+    let status = |caller: &Caller| call_as(caller, &service, "book_status", json!({"id": book}));
+    assert_eq!(status(&ann), Ok(empty.clone()));
+    assert_eq!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": "reading", "rating": 7})
+        ),
+        Ok(json!({"status": "reading", "rating": 7}))
+    );
+    call_as(
+        &bob,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": "read", "rating": null}),
+    )
+    .unwrap();
+    assert_eq!(status(&ann), Ok(json!({"status": "reading", "rating": 7})));
+    assert_eq!(status(&bob), Ok(json!({"status": "read", "rating": null})));
+    assert_eq!(status(&local), Ok(empty.clone()));
+
+    let row = list_row(&ann, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&json!("reading"), &json!(7))
+    );
+    let row = list_row(&bob, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&json!("read"), &Value::Null)
+    );
+    let row = list_row(&local, &service, &book);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&Value::Null, &Value::Null)
+    );
+    let row = list_row(&ann, &service, &other);
+    assert_eq!(
+        (&row["status"], &row["myRating"]),
+        (&Value::Null, &Value::Null)
+    );
+    let detail = call_as(&ann, &service, "get_book", json!({"id": book})).unwrap();
+    assert_eq!(detail["status"], "reading");
+    assert_eq!(detail["myRating"], 7);
+
+    call_as(
+        &ann,
+        &service,
+        "set_book_status",
+        json!({"id": book, "status": null, "rating": null}),
+    )
+    .unwrap();
+    assert_eq!(status(&ann), Ok(empty));
+    assert_eq!(status(&bob), Ok(json!({"status": "read", "rating": null})));
+    assert!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": "finished", "rating": null})
+        )
+        .is_err()
+    );
+    assert!(
+        call_as(
+            &ann,
+            &service,
+            "set_book_status",
+            json!({"id": book, "status": null, "rating": 11})
+        )
+        .is_err()
+    );
+
+    call(&service, "delete_books", json!({"ids": [book]})).unwrap();
+    assert_eq!(at(&bob), Ok(Value::Null));
+    assert_eq!(notes(&bob), json!([]));
+    assert_eq!(status(&bob), Ok(json!({"status": null, "rating": null})));
 }

@@ -11,7 +11,7 @@ use shelfmark_model::{AudiobookId, BookId};
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{R, audible, audio, devices, e, library, media};
+use crate::{Caller, R, audible, audio, devices, e, library, media};
 
 #[derive(Clone)]
 pub struct Service {
@@ -90,7 +90,12 @@ impl Service {
         }
     }
 
-    pub async fn call(&self, op: &str, args: Value) -> Result<Box<RawValue>, String> {
+    pub async fn call(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: Value,
+    ) -> Result<Box<RawValue>, String> {
         let mut a = Args::new(op, args)?;
         let s = &*self.state;
         let result = match op {
@@ -101,8 +106,9 @@ impl Service {
             "best_metadata" => out(library::best_metadata(s, a.get("id")?).await),
             _ => {
                 let service = self.clone();
+                let caller = *caller;
                 let op = op.to_string();
-                return tokio::task::spawn_blocking(move || service.dispatch(&op, a))
+                return tokio::task::spawn_blocking(move || service.dispatch(&caller, &op, a))
                     .await
                     .map_err(e)?;
             }
@@ -111,16 +117,17 @@ impl Service {
         result
     }
 
-    fn dispatch(&self, op: &str, mut a: Args) -> R<Box<RawValue>> {
+    fn dispatch(&self, caller: &Caller, op: &str, mut a: Args) -> R<Box<RawValue>> {
         let _staged = self.admit(op, &mut a)?;
         let s = &*self.state;
+        let user = caller.user;
         let result = match op {
             "current_library" => out(Ok(library::current_library(s))),
             "recent_libraries" => out(Ok(library::recent_libraries(s))),
             "open_library" => out(library::open_library(s, a.get("path")?)),
             "create_library" => out(library::create_library(s, a.get("path")?)),
-            "list_books" => out(library::list_books(s, a.get("query")?)),
-            "get_book" => out(library::get_book(s, a.get("id")?)),
+            "list_books" => out(library::list_books(s, user, a.get("query")?)),
+            "get_book" => out(library::get_book(s, user, a.get("id")?)),
             "get_categories" => out(library::get_categories(
                 s,
                 a.get("search")?,
@@ -129,7 +136,7 @@ impl Service {
             "completions" => out(library::completions(s, a.get("field")?)),
             "saved_searches" => out(library::saved_searches(s)),
             "set_saved_searches" => out(library::set_saved_searches(s, a.get("searches")?)),
-            "update_book" => out(library::update_book(s, a.get("id")?, a.get("patch")?)),
+            "update_book" => out(library::update_book(s, user, a.get("id")?, a.get("patch")?)),
             "bulk_update" => out(library::bulk_update(s, a.get("ids")?, a.get("patch")?)),
             "set_cover_from_file" => out(library::set_cover_from_file(
                 s,
@@ -139,8 +146,13 @@ impl Service {
             "remove_cover" => out(library::remove_cover(s, a.get("id")?)),
             "embed_metadata" => out(library::embed_metadata(s, a.get("ids")?)),
             "add_books" => out(library::add_books(s, a.get("paths")?)),
-            "add_format" => out(library::add_format(s, a.get("id")?, a.get("path")?)),
-            "remove_format" => out(library::remove_format(s, a.get("id")?, a.get("format")?)),
+            "add_format" => out(library::add_format(s, user, a.get("id")?, a.get("path")?)),
+            "remove_format" => out(library::remove_format(
+                s,
+                user,
+                a.get("id")?,
+                a.get("format")?,
+            )),
             "delete_books" => out(library::delete_books(s, a.get("ids")?)),
             "detect_devices" => out(Ok(devices::detect_devices(s))),
             "add_folder_device" => out(devices::add_folder_device(s, a.get("path")?)),
@@ -160,12 +172,20 @@ impl Service {
                 a.get("deviceId")?,
                 a.get("path")?,
             )),
-            "reading_progress" => out(library::reading_progress(s)),
-            "reading_state" => out(library::reading_state(s, a.get("id")?)),
-            "set_reading_state" => out(library::set_reading_state(s, a.get("state")?)),
-            "annotations" => out(library::annotations(s, a.get("id")?)),
-            "save_annotation" => out(library::save_annotation(s, a.get("annotation")?)),
-            "delete_annotation" => out(library::delete_annotation(s, a.get("id")?)),
+            "reading_progress" => out(library::reading_progress(s, user)),
+            "reading_state" => out(library::reading_state(s, user, a.get("id")?)),
+            "set_reading_state" => out(library::set_reading_state(s, user, a.get("state")?)),
+            "annotations" => out(library::annotations(s, user, a.get("id")?)),
+            "save_annotation" => out(library::save_annotation(s, user, a.get("annotation")?)),
+            "delete_annotation" => out(library::delete_annotation(s, user, a.get("id")?)),
+            "book_status" => out(library::book_status(s, user, a.get("id")?)),
+            "set_book_status" => out(library::set_book_status(
+                s,
+                user,
+                a.get("id")?,
+                a.get("status")?,
+                a.get("rating")?,
+            )),
             "audio_status" => out(audio::audio_status(s)),
             "audio_add_root" => out(audio::audio_add_root(
                 s,
@@ -192,7 +212,7 @@ impl Service {
                 a.get("path")?,
             )),
             "job_cancel" => {
-                s.jobs.cancel(a.get("id")?);
+                s.jobs.cancel(a.get("id")?, caller);
                 out(Ok(()))
             }
             "audiobook" => out(audio::audiobook(s, a.get("id")?)),
@@ -232,6 +252,7 @@ impl Service {
 
     pub fn start(
         &self,
+        caller: &Caller,
         op: &str,
         args: Value,
         sink: impl Fn(JobEvent) + Send + Sync + 'static,
@@ -254,7 +275,7 @@ impl Service {
             _ => return Err(unknown(op)),
         };
         a.done();
-        let (job, cancel) = s.jobs.start(op);
+        let (job, cancel) = s.jobs.start(op, caller.user);
         let state = s.clone();
         std::thread::spawn(move || {
             let log = state.clone();
@@ -272,12 +293,12 @@ impl Service {
         Ok(job)
     }
 
-    pub fn jobs(&self) -> Vec<JobSnapshot> {
-        self.state.jobs.snapshots()
+    pub fn jobs(&self, caller: &Caller) -> Vec<JobSnapshot> {
+        self.state.jobs.snapshots(caller)
     }
 
-    pub fn job(&self, id: u64) -> Option<JobSnapshot> {
-        self.state.jobs.snapshot(id)
+    pub fn job(&self, caller: &Caller, id: u64) -> Option<JobSnapshot> {
+        self.state.jobs.snapshot(id, caller)
     }
 
     pub fn upload(&self, name: &str) -> R<(String, PathBuf)> {
