@@ -11,7 +11,7 @@ use shelfmark_model::{
 
 use crate::error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 4;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 const BOOK_COLUMNS: &str = "id, root_id, state, title, subtitle, authors, narrators, series, \
@@ -1360,13 +1360,13 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
-    if version < 5 {
-        conn.execute_batch(
-            "BEGIN;
-             ALTER TABLE audiobook ADD COLUMN account_label TEXT;
-             INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '5');
-             COMMIT;",
-        )?;
+    let labelled: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('audiobook') WHERE name = 'account_label'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !labelled {
+        conn.execute_batch("ALTER TABLE audiobook ADD COLUMN account_label TEXT;")?;
     }
     Ok(())
 }
