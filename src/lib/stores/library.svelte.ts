@@ -121,7 +121,8 @@ export function parseQuery(q: string): { filters: Filter[]; text: string } {
 			/^(authors|series|tags|publisher|languages|formats|rating|narrators):"=[^"]*"$/.test(p) ||
 			/^identifiers:\S+:true$/.test(p) ||
 			/^(audio|ebook|downloaded):(true|false)$/.test(p) ||
-			/^duration:[<>=]\S+$/.test(p)
+			/^duration:[<>=]\S+$/.test(p) ||
+			/^status:(want|reading|read|none)$/.test(p)
 		)
 			filters.push({ search: p, label: labelFor(p) });
 		else rest.push(p);
@@ -211,12 +212,16 @@ class LibraryState {
 		return { key: "status", items };
 	});
 
-	query = $derived.by(() => {
-		const parts = this.filters.filter((f) => !isStatusFilter(f.search)).map((f) => f.search);
+	query = $derived(this.compose(this.filters.filter((f) => !isStatusFilter(f.search))));
+
+	savedQuery = $derived(this.compose(this.filters));
+
+	private compose(filters: Filter[]) {
+		const parts = filters.map((f) => f.search);
 		const t = this.appliedText.trim();
 		if (t) parts.push(/\bor\b/i.test(t) && parts.length ? `(${t})` : t);
 		return parts.join(" and ");
-	});
+	}
 
 	indexById = $derived(new Map(this.books.map((b, i) => [b.id, i])));
 
@@ -598,7 +603,7 @@ class LibraryState {
 	}
 
 	async saveCurrentSearch(name: string) {
-		const q = this.query;
+		const q = this.savedQuery;
 		if (!q || !name.trim()) return;
 		const next = [...this.savedSearches.filter((s) => s.name !== name.trim()), { name: name.trim(), query: q }];
 		await this.persistSaved(next);

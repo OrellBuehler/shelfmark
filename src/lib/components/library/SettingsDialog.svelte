@@ -98,12 +98,12 @@
 		</header>
 
 		<div class="flex min-h-0 flex-1 flex-col sm:flex-row">
-			<nav class="flex shrink-0 gap-1 border-b p-2 sm:w-48 sm:flex-col sm:border-r sm:border-b-0 sm:p-3" aria-label="Settings sections">
+			<nav class="thin-scroll flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-48 sm:overflow-x-visible sm:flex-col sm:border-r sm:border-b-0 sm:p-3" aria-label="Settings sections">
 				{#each sections as item (item.id)}
 					<button
 						type="button"
 						class={cn(
-							"flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+							"flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] whitespace-nowrap font-medium text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
 							shown === item.id && "bg-accent text-foreground"
 						)}
 						aria-current={shown === item.id ? "page" : undefined}

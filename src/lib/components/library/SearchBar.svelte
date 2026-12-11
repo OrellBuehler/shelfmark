@@ -108,12 +108,12 @@
 					>
 						<input
 							bind:value={saveName}
-							placeholder={lib.query ? "Name this search" : "Search for something first"}
-							disabled={!lib.query}
+							placeholder={lib.savedQuery ? "Name this search" : "Search for something first"}
+							disabled={!lib.savedQuery}
 							aria-label="Saved search name"
 							class="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm outline-none select-text focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
 						/>
-						<Button type="submit" size="sm" disabled={!lib.query || !saveName.trim()}>Save</Button>
+						<Button type="submit" size="sm" disabled={!lib.savedQuery || !saveName.trim()}>Save</Button>
 					</form>
 				{/if}
 			</Popover.Content>
