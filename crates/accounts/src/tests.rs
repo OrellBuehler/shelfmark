@@ -387,7 +387,9 @@ fn sessions_are_listed_by_opaque_id_and_revoked_only_by_their_owner() {
     assert!(!accounts.revoke(bob.id, &other).unwrap());
     assert!(!accounts.revoke(ann.id, "nope").unwrap());
     assert!(!accounts.revoke(ann.id, &"0".repeat(16)).unwrap());
-    assert!(!accounts.revoke(ann.id, &other.to_uppercase()).unwrap());
+    if other != other.to_uppercase() {
+        assert!(!accounts.revoke(ann.id, &other.to_uppercase()).unwrap());
+    }
     assert!(accounts.resolve(&first, T0).unwrap().is_some());
     assert!(accounts.revoke(ann.id, &other).unwrap());
     assert!(!accounts.revoke(ann.id, &other).unwrap());
