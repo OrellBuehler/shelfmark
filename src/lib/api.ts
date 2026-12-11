@@ -554,7 +554,7 @@ export const api = {
 
 	bookStatus: (id: BookId) => invoke<BookStatus>("book_status", { id }),
 	setBookStatus: (id: BookId, status: ReadStatus | null, rating: number | null) =>
-		invoke<BookStatus>("set_book_status", { id, status, rating }),
+		invoke<BookStatus>("set_book_status", { id, status: status ?? null, rating: rating ?? null }),
 
 	readingProgress: () => invoke<Record<string, number>>("reading_progress"),
 	readingState: (id: BookId) => invoke<ReadingState | null>("reading_state", { id }),

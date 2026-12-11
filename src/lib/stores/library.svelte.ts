@@ -7,6 +7,7 @@ import {
 	type AddOutcome,
 	type Book,
 	type BookPatch,
+	type BookStatus,
 	type BookSummary,
 	type Category,
 	type CategoryItem,
@@ -190,6 +191,8 @@ class LibraryState {
 	metaRunning = false;
 	dragging = $state(false);
 	searchEl: HTMLInputElement | null = null;
+	private pinned = $state<number | null>(null);
+	private statusQueues = new Map<number, { tail: Promise<void>; pending: number; saved: BookStatus }>();
 
 	statusFilter = $derived(this.filters.find((f) => isStatusFilter(f.search))?.search.slice("status:".length) ?? null);
 
@@ -217,13 +220,20 @@ class LibraryState {
 
 	indexById = $derived(new Map(this.books.map((b, i) => [b.id, i])));
 
+	hiddenSelected = $derived.by(() => {
+		const id = this.pinned;
+		return id !== null && this.selected.has(id) ? (this.rows.find((b) => b.id === id) ?? null) : null;
+	});
+
 	selectedBooks = $derived.by(() => {
 		if (!this.selected.size) return [] as BookSummary[];
 		const idx = this.indexById;
+		const hidden = this.hiddenSelected;
 		const out: BookSummary[] = [];
 		for (const id of this.selected) {
 			const i = idx.get(id);
 			if (i !== undefined) out.push(this.books[i]);
+			else if (hidden && hidden.id === id) out.push(hidden);
 		}
 		return out;
 	});
@@ -489,19 +499,29 @@ class LibraryState {
 	private pruneSelection() {
 		if (!this.selected.size) return;
 		const idx = this.indexById;
-		const kept = [...this.selected].filter((id) => idx.has(id));
+		const hidden = this.hiddenSelected?.id;
+		const kept = [...this.selected].filter((id) => idx.has(id) || id === hidden);
 		if (kept.length !== this.selected.size) this.selected = new Set(kept);
 		if (this.cursor !== null && this.cursor >= this.books.length) this.cursor = this.books.length ? this.books.length - 1 : null;
 	}
 
-	queryChanged() {
+	private resetPosition() {
 		this.selected = new Set();
 		this.cursor = null;
 		this.anchor = null;
 		this.scrollTops = { grid: 0, table: 0 };
 		this.scrollTo?.(0);
+	}
+
+	queryChanged() {
+		this.resetPosition();
 		void this.loadBooks();
 		void this.loadCategories();
+	}
+
+	private filtersChanged(before: string) {
+		if (this.query === before) this.resetPosition();
+		else this.queryChanged();
 	}
 
 	setText(v: string) {
@@ -532,16 +552,18 @@ class LibraryState {
 	}
 
 	setQuery(q: string) {
+		const before = this.query;
 		const p = parseQuery(q);
 		this.filters = p.filters;
 		this.applyTextNow(p.text);
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	clearAll() {
+		const before = this.query;
 		this.filters = [];
 		this.applyTextNow("");
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	isActive(item: CategoryItem) {
@@ -549,6 +571,7 @@ class LibraryState {
 	}
 
 	toggleFilter(item: CategoryItem, additive: boolean) {
+		const before = this.query;
 		const active = this.isActive(item);
 		if (active) this.filters = this.filters.filter((f) => f.search !== item.search);
 		else if (additive) {
@@ -558,18 +581,20 @@ class LibraryState {
 			this.filters = [{ search: item.search, label: labelFor(item.search) }];
 			this.applyTextNow("");
 		}
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	addFilter(search: string) {
+		const before = this.query;
 		this.filters = [{ search, label: labelFor(search) }];
 		this.applyTextNow("");
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	removeFilter(search: string) {
+		const before = this.query;
 		this.filters = this.filters.filter((f) => f.search !== search);
-		this.queryChanged();
+		this.filtersChanged(before);
 	}
 
 	async saveCurrentSearch(name: string) {
@@ -682,19 +707,50 @@ class LibraryState {
 		this.pruneSelection();
 	}
 
-	async setBookStatus(id: number, patch: { status?: ReadStatus | null; myRating?: number | null }) {
+	private siblings(id: number) {
 		const row = this.rows.find((b) => b.id === id);
-		if (!row) return;
-		const prev = { status: row.status ?? null, myRating: row.myRating ?? null };
-		const next = { ...prev, ...patch };
-		this.updateRow(id, next);
-		try {
-			const saved = await api.setBookStatus(id, next.status, next.myRating || null);
-			this.updateRow(id, { status: saved.status, myRating: saved.rating });
-		} catch (e) {
-			this.updateRow(id, prev);
-			this.fail("Could not update reading status", e);
+		if (!row) return [];
+		if (row.pairedBookId !== null) return [row.pairedBookId];
+		if (row.audiobookId === null) return [];
+		return this.rows.filter((b) => b.pairedBookId === row.id).map((b) => b.id);
+	}
+
+	private showStatus(id: number, s: BookStatus) {
+		const patch = { status: s.status, myRating: s.rating };
+		this.updateRow(id, patch);
+		for (const other of this.siblings(id)) this.updateRow(other, patch);
+	}
+
+	setBookStatus(id: number, patch: { status?: ReadStatus | null; myRating?: number | null }) {
+		const row = this.rows.find((b) => b.id === id);
+		if (!row) return Promise.resolve();
+		if (this.statusFilter !== null && this.selected.has(id)) this.pinned = id;
+		const next: BookStatus = {
+			status: patch.status === undefined ? (row.status ?? null) : patch.status,
+			rating: (patch.myRating === undefined ? row.myRating : patch.myRating) || null
+		};
+		let queue = this.statusQueues.get(id);
+		if (!queue) {
+			queue = { tail: Promise.resolve(), pending: 0, saved: { status: row.status ?? null, rating: row.myRating ?? null } };
+			this.statusQueues.set(id, queue);
 		}
+		const q = queue;
+		q.pending++;
+		this.showStatus(id, next);
+		q.tail = q.tail.then(async () => {
+			try {
+				q.saved = await api.setBookStatus(id, next.status, next.rating);
+				if (q.pending === 1) this.showStatus(id, q.saved);
+			} catch (e) {
+				if (q.pending === 1) {
+					this.showStatus(id, q.saved);
+					this.fail("Could not update reading status", e);
+				}
+			} finally {
+				if (--q.pending === 0) this.statusQueues.delete(id);
+			}
+		});
+		return q.tail;
 	}
 
 	async setRating(id: number, rating: number) {
