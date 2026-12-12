@@ -3,8 +3,11 @@ use serde_json::value::RawValue;
 use shelfmark_app::jobs::JobEvent;
 use shelfmark_app::{Caller, Service};
 use shelfmark_model::{AudiobookId, BookId};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 type R<T> = Result<T, String>;
@@ -92,4 +95,114 @@ pub fn is_portable() -> bool {
 #[tauri::command]
 pub fn restart(app: AppHandle) {
     app.restart()
+}
+
+const SIGN_IN_LABEL: &str = "audible-login";
+const MARKET_TLDS: [&str; 11] = [
+    "com", "co.uk", "de", "fr", "ca", "com.au", "it", "es", "in", "co.jp", "com.br",
+];
+const SIGN_IN_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+
+fn site_url(raw: &str, site: &str) -> R<(Url, String)> {
+    let url = Url::parse(raw).map_err(|_| "That is not a valid sign-in address".to_string())?;
+    let host = url.host_str().unwrap_or_default();
+    let tld = host.strip_prefix(&format!("www.{site}.")).unwrap_or_default().to_string();
+    if url.scheme() != "https" || !MARKET_TLDS.contains(&tld.as_str()) || url.port().is_some() {
+        return Err("The sign-in address is not an Amazon address".into());
+    }
+    Ok((url, tld))
+}
+
+#[tauri::command]
+pub async fn audible_sign_in_window(
+    app: AppHandle,
+    url: String,
+    landing: String,
+) -> R<Option<String>> {
+    let (start, market) = site_url(&url, "amazon")?;
+    let (landing, landing_market) = site_url(&landing, "audible")?;
+    if market != landing_market {
+        return Err("The sign-in address does not match the return address".into());
+    }
+    if let Some(open) = app.get_webview_window(SIGN_IN_LABEL) {
+        if open.is_visible().unwrap_or(false) {
+            let _ = open.set_focus();
+            return Err("A sign-in window is already open".into());
+        }
+        let _ = open.destroy();
+    }
+
+    let (tx, rx) = channel::<Option<String>>();
+    let tx: Arc<Mutex<Option<Sender<Option<String>>>>> = Arc::new(Mutex::new(Some(tx)));
+    let finish = {
+        let tx = tx.clone();
+        move |result: Option<String>| {
+            if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
+                let _ = tx.send(result);
+            }
+        }
+    };
+
+    let hit = {
+        let finish = finish.clone();
+        move |next: &Url| {
+            let reached = next.scheme() == landing.scheme()
+                && next.host_str() == landing.host_str()
+                && next.path() == landing.path();
+            if reached {
+                finish(Some(next.to_string()));
+            }
+            !reached
+        }
+    };
+
+    let mut builder = WebviewWindowBuilder::new(&app, SIGN_IN_LABEL, WebviewUrl::External(start))
+        .title("Sign in to Audible")
+        .inner_size(480.0, 760.0)
+        .min_inner_size(380.0, 560.0)
+        .center()
+        .incognito(true)
+        .user_agent(SIGN_IN_USER_AGENT)
+        .on_navigation(hit)
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some(main) = app.get_webview_window("main") {
+        builder = builder.parent(&main).map_err(e)?;
+    }
+    let window = builder
+        .build()
+        .map_err(|_| "The sign-in window could not be opened. Close any open sign-in window and try again.".to_string())?;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            finish(None);
+        }
+    });
+
+    let result = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(e)?;
+    let _ = window.destroy();
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::site_url;
+
+    #[test]
+    fn only_known_marketplaces_are_accepted() {
+        for tld in ["com", "co.uk", "de", "co.jp", "com.br"] {
+            let url = format!("https://www.amazon.{tld}/ap/signin");
+            assert_eq!(site_url(&url, "amazon").unwrap().1, tld);
+        }
+        for bad in [
+            "https://www.amazon.evil.com/ap/signin",
+            "https://www.amazon.com.evil.com/ap/signin",
+            "https://www.amazon./ap/signin",
+            "http://www.amazon.com/ap/signin",
+            "https://www.amazon.com:8443/ap/signin",
+        ] {
+            assert!(site_url(bad, "amazon").is_err(), "{bad}");
+        }
+        assert!(site_url("https://www.audible.de/ap/maplanding", "audible").is_ok());
+    }
 }

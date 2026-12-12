@@ -319,3 +319,33 @@ fn remote_audiobooks_are_listed_and_filterable() {
     let item = audio.iter().find(|i| i.name == "Not downloaded").unwrap();
     assert_eq!((item.count, item.search.as_str()), (2, "audio:true and downloaded:false"));
 }
+
+#[test]
+fn accounts_are_a_category_and_a_filter_only_when_there_are_several() {
+    let (_t, lib, fake, _) = setup();
+    let has = |fake: &Fake, search: Option<&str>| {
+        lib.categories_entries(Scope::All, search, fake)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.key == "accounts")
+    };
+    assert!(has(&fake, None).is_none());
+
+    let mut rows = fake.audiobooks().unwrap().as_ref().clone();
+    rows[0].accounts = vec!["Ann · audible.de".into()];
+    fake.set(rows.clone(), vec![]);
+    assert!(has(&fake, None).is_none(), "one account is not worth a category");
+
+    rows[1].accounts = vec!["Ann · audible.de".into(), "Bob · audible.com".into()];
+    fake.set(rows, vec![]);
+    let items = has(&fake, None).unwrap().items;
+    let counts: Vec<_> = items.iter().map(|i| (i.name.as_str(), i.count)).collect();
+    assert_eq!(counts, [("Ann · audible.de", 2), ("Bob · audible.com", 1)]);
+    assert_eq!(items[1].search, "accounts:\"=Bob · audible.com\"");
+
+    let titles = |s: &str| list(&lib, &fake, Scope::All, s).len();
+    assert_eq!(titles("accounts:\"=Bob · audible.com\""), 1);
+    assert_eq!(titles("accounts:\"=Ann · audible.de\""), 2);
+    let kept = has(&fake, Some("accounts:\"=Bob · audible.com\"")).unwrap();
+    assert_eq!(kept.items.len(), 2, "the category stays while a single account is picked");
+}

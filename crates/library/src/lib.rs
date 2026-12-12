@@ -452,6 +452,11 @@ impl Library {
         self.entries(&conn, scope, nonblank(&search), audio, &mut |hits| {
             out = categories::from_records(&hits);
         })?;
+        let rows = audio.audiobooks().map_err(Error::Audio)?;
+        let owned: HashSet<&String> = rows.iter().flat_map(|r| r.accounts.iter()).collect();
+        if owned.len() < 2 {
+            out.retain(|c| c.key != "accounts");
+        }
         Ok(out)
     }
 

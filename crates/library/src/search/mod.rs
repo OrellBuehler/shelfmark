@@ -37,6 +37,7 @@ enum Field {
     Pubdate,
     LastModified,
     Narrators,
+    Accounts,
     Audio,
     Ebook,
     Duration,
@@ -84,6 +85,7 @@ fn field_for(location: &str) -> Option<Field> {
         "pubdate" => Field::Pubdate,
         "last_modified" => Field::LastModified,
         "narrators" | "narrator" => Field::Narrators,
+        "accounts" | "account" => Field::Accounts,
         "audio" | "audiobook" => Field::Audio,
         "ebook" => Field::Ebook,
         "duration" => Field::Duration,
@@ -576,6 +578,10 @@ fn any_value(c: &Ctx, f: Field, mut pred: impl FnMut(&str) -> bool) -> bool {
             .audio
             .as_ref()
             .is_some_and(|a| a.narrators.iter().any(|n| pred(n))),
+        Field::Accounts => r
+            .audio
+            .as_ref()
+            .is_some_and(|a| a.accounts.iter().any(|n| pred(n))),
         _ => false,
     }
 }
@@ -593,6 +599,7 @@ fn has_value(c: &Ctx, f: Field) -> bool {
         Field::Comments => c.comments.is_some_and(|c| !c.trim().is_empty()),
         Field::Formats => !r.formats.is_empty() || r.audio.is_some(),
         Field::Narrators => r.audio.as_ref().is_some_and(|a| !a.narrators.is_empty()),
+        Field::Accounts => r.audio.as_ref().is_some_and(|a| !a.accounts.is_empty()),
         Field::Audio => r.audio.is_some(),
         Field::Downloaded => r
             .audio

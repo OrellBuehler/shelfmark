@@ -39,6 +39,11 @@ fn facet(rows: &[&AudiobookRow]) -> AudioFacet {
                 f.narrators.push(n.clone());
             }
         }
+        for a in &r.accounts {
+            if !f.accounts.contains(a) {
+                f.accounts.push(a.clone());
+            }
+        }
         if !f.formats.contains(&r.format) {
             f.formats.push(r.format.clone());
         }

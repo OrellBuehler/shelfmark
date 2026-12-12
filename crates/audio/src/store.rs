@@ -164,7 +164,40 @@ fn book_from_row(r: &Row) -> rusqlite::Result<AudiobookRow> {
         has_cover: r.get::<_, i64>(20)? != 0,
         added: r.get(21)?,
         modified: r.get(22)?,
+        accounts: Vec::new(),
     })
+}
+
+type Labels = HashMap<String, Vec<(i64, String)>>;
+
+fn account_labels(conn: &Connection, owner: i64) -> Result<Labels> {
+    let mut stmt = conn.prepare(
+        "SELECT asin, id, account_label FROM audiobook
+         WHERE root_id IS NULL AND owner = ?1 AND asin IS NOT NULL AND account_label IS NOT NULL",
+    )?;
+    let mut labels = Labels::new();
+    for found in stmt.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+        let (asin, id, label): (String, i64, String) = found?;
+        labels.entry(asin).or_default().push((id, label));
+    }
+    Ok(labels)
+}
+
+fn labels_for(labels: &Labels, row: &AudiobookRow) -> Vec<String> {
+    let Some(asin) = &row.asin else {
+        return Vec::new();
+    };
+    let Some(found) = labels.get(asin) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = found
+        .iter()
+        .filter(|(id, _)| row.root_id.is_some() || *id == row.id)
+        .map(|(_, label)| label.clone())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn root_from_row(r: &Row) -> rusqlite::Result<AudioRoot> {
@@ -732,7 +765,12 @@ impl AudioStore {
                  ORDER BY a.id"
             ))?;
             let rows = stmt.query_map([owner], book_from_row)?;
-            Arc::new(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let labels = account_labels(&conn, owner)?;
+            for row in &mut rows {
+                row.accounts = labels_for(&labels, row);
+            }
+            Arc::new(rows)
         };
         cache.retain(|_, (g, _)| *g == generation);
         cache.insert(owner, (generation, rows.clone()));
@@ -762,7 +800,10 @@ impl AudioStore {
         if !self.visible(owner, id)? {
             return Err(Error::NotFound(format!("audiobook {id}")));
         }
-        self.detail(id)
+        let mut detail = self.detail(id)?;
+        let labels = account_labels(&*self.conn()?, owner)?;
+        detail.row.accounts = labels_for(&labels, &detail.row);
+        Ok(detail)
     }
 
     pub fn detail(&self, id: AudiobookId) -> Result<AudiobookDetail> {
@@ -975,6 +1016,65 @@ impl AudioStore {
         }
         self.bump();
         Ok(out)
+    }
+
+    pub fn label_remote(&self, owner: i64, account: &str, label: &str) -> Result<()> {
+        let changed = self.conn()?.execute(
+            "UPDATE audiobook SET account_label = ?3
+             WHERE root_id IS NULL AND owner = ?1 AND key LIKE ?2 || '%'
+               AND account_label IS NOT ?3",
+            params![owner, format!("audible:{account}:"), label],
+        )?;
+        if changed > 0 {
+            self.bump();
+        }
+        Ok(())
+    }
+
+    pub fn prune_remote(&self, owner: i64, accounts: &[String]) -> Result<u32> {
+        let kept: HashSet<String> = accounts.iter().map(|a| format!("audible:{a}:")).collect();
+        let removed = {
+            let mut conn = self.conn()?;
+            let tx = conn.transaction()?;
+            let stale: Vec<AudiobookId> = {
+                let mut stmt = tx.prepare(
+                    "SELECT id, key FROM audiobook WHERE root_id IS NULL AND owner = ?1",
+                )?;
+                stmt.query_map([owner], |r| {
+                    Ok((r.get::<_, AudiobookId>(0)?, r.get::<_, String>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter()
+                .filter(|(_, key)| !kept.iter().any(|prefix| key.starts_with(prefix)))
+                .map(|(id, _)| id)
+                .collect()
+            };
+            for id in &stale {
+                tx.execute("DELETE FROM audiobook WHERE id = ?1", [id])?;
+            }
+            tx.commit()?;
+            stale.len() as u32
+        };
+        if removed > 0 {
+            self.bump();
+        }
+        Ok(removed)
+    }
+
+    pub fn remote_accounts(&self, owner: i64, asin: &str) -> Result<Vec<String>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT key FROM audiobook
+             WHERE root_id IS NULL AND owner = ?1 AND asin = ?2 ORDER BY id",
+        )?;
+        let keys = stmt
+            .query_map(params![owner, asin], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(keys
+            .iter()
+            .filter_map(|key| key.strip_prefix("audible:")?.split(':').next())
+            .map(str::to_string)
+            .collect())
     }
 
     pub fn clear_remote(&self, owner: i64) -> Result<u32> {
@@ -1259,6 +1359,14 @@ fn migrate(conn: &Connection) -> Result<()> {
              INSERT OR REPLACE INTO audio_meta (key, value) VALUES ('schema', '4');
              COMMIT;",
         )?;
+    }
+    let labelled: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('audiobook') WHERE name = 'account_label'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !labelled {
+        conn.execute_batch("ALTER TABLE audiobook ADD COLUMN account_label TEXT;")?;
     }
     Ok(())
 }

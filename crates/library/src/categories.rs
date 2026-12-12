@@ -268,6 +268,7 @@ pub fn from_records(recs: &[&Record]) -> Vec<Category> {
     let mut formats = HashMap::new();
     let mut identifiers = HashMap::new();
     let mut narrators = HashMap::new();
+    let mut accounts = HashMap::new();
     let mut stars: HashMap<u8, u32> = HashMap::new();
     let (mut with_audio, mut with_ebook, mut audio_only, mut ebook_only) = (0u32, 0u32, 0u32, 0u32);
     let mut remote = 0u32;
@@ -324,6 +325,9 @@ pub fn from_records(recs: &[&Record]) -> Vec<Category> {
             });
         }
         if let Some(a) = &r.audio {
+            for n in &a.accounts {
+                tally(&mut accounts, n.clone(), || plain("accounts", n, n.clone()));
+            }
             if a.state == shelfmark_model::AudioState::Remote {
                 remote += 1;
             }
@@ -387,6 +391,7 @@ pub fn from_records(recs: &[&Record]) -> Vec<Category> {
         cat("audio", audio),
         cat("authors", finish(authors)),
         cat("narrators", finish(narrators)),
+        cat("accounts", finish(accounts)),
         cat("series", finish(series)),
         cat("tags", finish(tags)),
         cat("publisher", finish(publisher)),

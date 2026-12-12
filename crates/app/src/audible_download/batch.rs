@@ -90,6 +90,36 @@ fn title_of(store: &AudioStore, id: AudiobookId) -> String {
         .map_or_else(|_| format!("Audiobook {id}"), |d| d.row.title)
 }
 
+fn current(account: &Account) -> bool {
+    account.problem.is_none() && !account.obsolete_registration()
+}
+
+fn preferred<'a>(
+    store: &AudioStore,
+    owner: i64,
+    accounts: &'a [Account],
+    own_key: &str,
+    asin: Option<&str>,
+) -> Option<&'a Account> {
+    let own = accounts.iter().find(|a| a.key == own_key);
+    if own.is_some_and(current) {
+        return own;
+    }
+    let others: Vec<&Account> = asin
+        .and_then(|asin| store.remote_accounts(owner, asin).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter(|key| key.as_str() != own_key)
+        .filter_map(|key| accounts.iter().find(|a| a.key == *key))
+        .collect();
+    others
+        .iter()
+        .copied()
+        .find(|a| current(a))
+        .or(own)
+        .or_else(|| others.first().copied())
+}
+
 fn resolve<'a>(
     store: &AudioStore,
     owner: i64,
@@ -102,9 +132,7 @@ fn resolve<'a>(
         .map_err(e)?
         .ok_or("This is not an Audible title from your library.")?;
     let account_key = account_key(&key).ok_or("This is not an Audible title from your library.")?;
-    let account = accounts
-        .iter()
-        .find(|a| a.key == account_key)
+    let account = preferred(store, owner, accounts, account_key, row.asin.as_deref())
         .ok_or("The Audible account for this title is no longer in the imported Libation sign-in. Import it again in Settings, then try again.")?;
     if row.asin.as_ref().is_some_and(|a| present.contains(a)) {
         return Err("This title is already in your audiobook library.".into());

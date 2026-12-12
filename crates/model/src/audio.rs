@@ -119,6 +119,8 @@ pub struct AudiobookRow {
     pub has_cover: bool,
     pub added: String,
     pub modified: String,
+    #[serde(default)]
+    pub accounts: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -133,6 +135,8 @@ pub struct AudioBrief {
     pub state: AudioState,
     pub count: u32,
     pub has_cover: bool,
+    #[serde(default)]
+    pub accounts: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
