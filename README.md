@@ -53,6 +53,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 |---|---|
 | <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
 | <kbd>Enter</kbd> | Read the selected book |
+| <kbd>Space</kbd> | Play or pause the audiobook player |
 | <kbd>E</kbd> | Edit metadata |
 | <kbd>I</kbd> | Toggle the details panel |
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Toggle the sidebar |
@@ -67,6 +68,8 @@ Add an audiobook location in the settings. Shelfmark supports two ways of storin
 - **Inside the library**: audiobooks live in an `Audiobooks` folder next to your ebooks. calibre ignores it, but its Check Library tool lists `Audiobooks` and `shelfmark.db` as unknown items; add both to "Names to ignore" there.
 
 Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands `audio:true`, `ebook:false`, `narrators:"Name"`, `duration:>10` (hours) and `downloaded:false`.
+
+Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose **Play** in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed and a sleep timer. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Chapters come from the M4B file itself, from a Libation `.json` or from a `.cue` file; a book made of several files gets one chapter per file. To use another player instead, choose **Open in another player** on the desktop, or **Download audiobook** in the browser. Titles that are only on Audible must be downloaded before they play.
 
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 

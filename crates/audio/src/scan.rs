@@ -277,6 +277,9 @@ fn assemble(root: &Path, g: &Group, all_tags: Vec<Option<FileTags>>) -> Built {
     {
         chapters = sidecar::parse_cue(&String::from_utf8_lossy(&bytes));
     }
+    if chapters.is_empty() && !g.multi {
+        chapters = crate::tags::embedded_chapters(&root.join(&g.audio[0].rel));
+    }
     if tags.asin.is_none() {
         tags.asin = g.asin.clone();
     }

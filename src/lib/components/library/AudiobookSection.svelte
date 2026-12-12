@@ -88,7 +88,17 @@
 					</Button>
 				{:else}
 					<Button size="sm" class="flex-1" disabled={!playable} onclick={() => lib.playAudio(summary)}>
-						{#if platform.caps.playAudio}<Play />Play{:else}<Download />Download{/if}
+						<Play />Play
+					</Button>
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
+						title={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
+						disabled={!playable}
+						onclick={() => lib.openAudioExternally(summary)}
+					>
+						{#if platform.caps.externalPlayer}<ExternalLink />{:else}<Download />{/if}
 					</Button>
 					{#if platform.caps.revealInFolder}
 						<Button

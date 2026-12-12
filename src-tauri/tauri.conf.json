@@ -26,7 +26,7 @@
         "style-src": "'self' 'unsafe-inline' blob:",
         "img-src": "'self' blob: data: https: cover: http://cover.localhost",
         "font-src": "'self' blob: data:",
-        "media-src": "'self' blob:",
+        "media-src": "'self' blob: audiofile: http://audiofile.localhost",
         "connect-src": "'self' blob: data: ipc: http://ipc.localhost bookfile: http://bookfile.localhost",
         "frame-src": "'self' blob:",
         "worker-src": "'self' blob:",

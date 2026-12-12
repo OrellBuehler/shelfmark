@@ -420,6 +420,24 @@ pub fn read(path: &Path, want_cover: bool) -> Result<FileTags> {
     Ok(out)
 }
 
+pub fn embedded_chapters(path: &Path) -> Vec<shelfmark_model::AudioChapter> {
+    let mp4 = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["m4b", "m4a", "mp4"].contains(&e.to_ascii_lowercase().as_str()));
+    if !mp4 {
+        return Vec::new();
+    }
+    shelfmark_aax::read_chapters(path)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| shelfmark_model::AudioChapter {
+            title: c.title,
+            start_ms: c.start_ms,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

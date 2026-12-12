@@ -20,7 +20,7 @@ export interface Caps {
 	devices: boolean;
 	revealInFolder: boolean;
 	openExternally: boolean;
-	playAudio: boolean;
+	externalPlayer: boolean;
 	updater: boolean;
 	switchLibrary: boolean;
 	nativePickers: boolean;
@@ -57,7 +57,7 @@ const caps: Caps = {
 	devices: local,
 	revealInFolder: local,
 	openExternally: local,
-	playAudio: local,
+	externalPlayer: local,
 	updater: local,
 	switchLibrary: local,
 	nativePickers: local,

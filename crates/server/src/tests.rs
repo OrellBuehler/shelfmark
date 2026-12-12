@@ -2274,6 +2274,8 @@ fn the_desktop_policy_allows_only_what_the_server_does_plus_its_own_protocols() 
         "http://cover.localhost",
         "bookfile:",
         "http://bookfile.localhost",
+        "audiofile:",
+        "http://audiofile.localhost",
         "ipc:",
         "http://ipc.localhost",
     ];

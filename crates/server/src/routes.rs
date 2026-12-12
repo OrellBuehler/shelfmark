@@ -923,22 +923,9 @@ async fn book_file(
     serve(request, path, mime).await
 }
 
-fn audio_mime(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase());
-    match ext.as_deref() {
-        Some("m4b" | "m4a" | "mp4" | "aac") => "audio/mp4",
-        Some("mp3") => "audio/mpeg",
-        Some("ogg" | "oga" | "opus") => "audio/ogg",
-        Some("flac") => "audio/flac",
-        Some("wav") => "audio/wav",
-        _ => "application/octet-stream",
-    }
-}
-
 async fn audio_file(
     State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
     Params((id, n)): Params<(String, String)>,
     request: Request,
 ) -> Response {
@@ -946,14 +933,13 @@ async fn audio_file(
         return not_found();
     };
     let service = server.service.clone();
-    let Ok(Ok(files)) = tokio::task::spawn_blocking(move || service.audiobook_files(id)).await
+    let caller = authed.caller();
+    let Ok(Ok(path)) =
+        tokio::task::spawn_blocking(move || service.audiobook_file(&caller, id, n)).await
     else {
         return not_found();
     };
-    let Some(path) = files.into_iter().nth(n) else {
-        return not_found();
-    };
-    let mime = audio_mime(&path);
+    let mime = shelfmark_app::audio_mime(&path);
     serve(request, path, mime).await
 }
 

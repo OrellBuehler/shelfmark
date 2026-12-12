@@ -395,6 +395,15 @@ impl Service {
         audio::audiobook_files(&self.state, id)
     }
 
+    pub fn audiobook_file(
+        &self,
+        caller: &Caller,
+        id: AudiobookId,
+        n: usize,
+    ) -> Result<PathBuf, String> {
+        audio::audiobook_file(&self.state, caller.user, id, n)
+    }
+
     pub fn unavailable_locations(&self) -> Vec<String> {
         audio::unavailable(&self.state)
     }
