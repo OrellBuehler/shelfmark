@@ -739,10 +739,26 @@ pub fn remove_from_device(state: &AppState, user: i64, target: String, book: Boo
     }
 }
 
+fn whole<'de, D: serde::Deserializer<'de>>(from: D) -> Result<i64, D::Error> {
+    Ok(f64::deserialize(from)? as i64)
+}
+
+fn whole_or_none<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<f64>::deserialize(from)?.map(|n| n as i64))
+}
+
+fn wholes<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<i64>, D::Error> {
+    Ok(Vec::<f64>::deserialize(from)?
+        .into_iter()
+        .map(|n| n as i64)
+        .collect())
+}
+
 const MAX_INVENTORY: usize = 20_000;
 
 #[derive(Deserialize)]
 pub struct Inventory {
+    #[serde(deserialize_with = "wholes")]
     books: Vec<BookId>,
 }
 
@@ -779,8 +795,9 @@ pub struct DeviceAnnotations {
 #[derive(Deserialize)]
 struct DeviceAnnotation {
     datetime: String,
+    #[serde(deserialize_with = "whole")]
     created: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_or_none")]
     updated: Option<i64>,
     position: String,
     #[serde(default)]
@@ -880,11 +897,15 @@ pub struct DeviceStats {
 
 #[derive(Deserialize)]
 struct DeviceSession {
+    #[serde(deserialize_with = "whole")]
     book: BookId,
+    #[serde(deserialize_with = "whole")]
     start: i64,
+    #[serde(deserialize_with = "whole")]
     duration: i64,
+    #[serde(deserialize_with = "whole")]
     page: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole")]
     pages: i64,
 }
 

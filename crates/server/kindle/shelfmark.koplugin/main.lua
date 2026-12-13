@@ -248,18 +248,20 @@ function Shelfmark:sendProgress()
         if at and type(at.fraction) == "number" then
             local key = string.format("%.4f|%s", at.fraction, tostring(at.position))
             if sent[tostring(id)] ~= key then
-                local ok, body = self:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
+                local ok, body, code = self:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
                     fraction = at.fraction,
                     position = at.position and tostring(at.position) or nil,
                     cfi = type(at.cfi) == "string" and at.cfi ~= "" and at.cfi or nil,
                 }))
-                if not ok then
+                if not ok and (not code or code == 401) then
                     return false, body
                 end
-                sent[tostring(id)] = key
-                local answer = self:decode(body)
-                if answer and type(answer.updated) == "string" then
-                    seen[tostring(id)] = answer.updated
+                if ok then
+                    sent[tostring(id)] = key
+                    local answer = self:decode(body)
+                    if answer and type(answer.updated) == "string" then
+                        seen[tostring(id)] = answer.updated
+                    end
                 end
             end
         end
@@ -397,9 +399,9 @@ function Shelfmark:sendAnnotations()
                 for i = from, math.min(from + 199, #batch) do
                     table.insert(chunk, batch[i])
                 end
-                local ok, err = self:request("POST", "/api/device/books/" .. id .. "/annotations",
+                local ok, err, code = self:request("POST", "/api/device/books/" .. id .. "/annotations",
                     JSON.encode({ annotations = chunk }))
-                if not ok then
+                if not ok and (not code or code == 401) then
                     return false, err
                 end
             end
@@ -468,8 +470,8 @@ function Shelfmark:sendStats()
             end
         end
         if #sessions > 0 then
-            local ok, err = self:request("POST", "/api/device/stats", JSON.encode({ sessions = sessions }))
-            if not ok then
+            local ok, err, code = self:request("POST", "/api/device/stats", JSON.encode({ sessions = sessions }))
+            if not ok and (not code or code == 401) then
                 return false, err
             end
         end

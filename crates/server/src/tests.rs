@@ -4098,7 +4098,7 @@ async fn a_device_reports_its_books_and_is_told_which_to_remove() {
         }
     }
     assert_eq!(
-        has(&anns, json!([one, two, 999])).await,
+        has(&anns, json!([one as f64, two, 999])).await,
         json!({"remove": [], "removeFinished": false})
     );
     assert_eq!(has(&mias, json!([one])).await["remove"], json!([]));
@@ -4330,7 +4330,7 @@ async fn reading_time_from_devices_counts_for_its_own_user_only() {
     let mut sent = pages(1, 1, 60);
     sent.extend(pages(4, 2, 30));
     sent.extend(pages(7, 5, 10));
-    sent.push(json!({"book": 999, "start": noon, "duration": 60, "page": 1}));
+    sent.push(json!({"book": 999.0, "start": noon as f64, "duration": 60.0, "page": 1.0}));
     sent.push(json!({"book": book, "start": noon, "duration": 0, "page": 1}));
     assert_eq!(add(&anns, sent.clone()).await, 9);
     assert_eq!(add(&anns, sent).await, 0);
