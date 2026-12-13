@@ -104,13 +104,7 @@ fn convert_for_device(
 ) -> R<String> {
     let lib = &open.library;
     let id = book.summary.id;
-    let has = |f: &str| {
-        book.summary
-            .formats
-            .iter()
-            .any(|b| b.eq_ignore_ascii_case(f))
-    };
-    let source = ["EPUB", "KEPUB"].into_iter().find(|f| has(f));
+    let source = crate::kindle::convertible(&book.summary.formats);
     let target = device
         .supported_formats
         .iter()
@@ -147,17 +141,12 @@ fn kindle_thumbnail(device: &Device, cover: Option<PathBuf>, meta: &Metadata) {
     if !dir.is_dir() || !uuid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return;
     }
-    let Some(img) = std::fs::read(&cover)
-        .ok()
-        .and_then(|bytes| shelfmark_library::decode_image(&bytes).ok())
-    else {
-        return;
-    };
-    let thumb = img.thumbnail(330, 470).to_rgb8();
-    let _ = thumb.save_with_format(
-        dir.join(format!("thumbnail_{uuid}_EBOK_portrait.jpg")),
-        image::ImageFormat::Jpeg,
-    );
+    if let Some(thumb) = crate::kindle::thumbnail_bytes(&cover) {
+        let _ = std::fs::write(
+            dir.join(format!("thumbnail_{uuid}_EBOK_portrait.jpg")),
+            thumb,
+        );
+    }
 }
 
 pub fn send_to_device(

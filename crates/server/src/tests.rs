@@ -163,7 +163,9 @@ fn epub() -> Vec<u8> {
     zip.start_file("META-INF/container.xml", stored).unwrap();
     zip.write_all(br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#).unwrap();
     zip.start_file("content.opf", stored).unwrap();
-    zip.write_all(br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">x</dc:identifier><dc:title>Dune: Messiah</dc:title><dc:creator>Frank Herbert</dc:creator></metadata><manifest/><spine/></package>"#).unwrap();
+    zip.write_all(br#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">x</dc:identifier><dc:title>Dune: Messiah</dc:title><dc:creator>Frank Herbert</dc:creator></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#).unwrap();
+    zip.start_file("c1.xhtml", stored).unwrap();
+    zip.write_all(br#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><h1>One</h1><p>Arrakis.</p></body></html>"#).unwrap();
     zip.finish().unwrap().into_inner()
 }
 
@@ -3090,4 +3092,286 @@ async fn a_reset_user_can_sign_in_after_switching_from_proxy_to_password_mode() 
     let users = send(&password_mode, get("/api/users", Some(&cookie))).await;
     assert_eq!(users.status, StatusCode::OK);
     assert_eq!(users.json().as_array().unwrap().len(), 2);
+}
+
+fn bearer(method: &str, uri: &str, token: &str) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-shelfmark", "1")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn link_device(f: &Fixture, cookie: &str, name: &str, kind: &str) -> (i64, String) {
+    let reply = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/devices",
+            cookie,
+            json!({"name": name, "kind": kind}),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let made = reply.json();
+    assert_eq!(made["name"], name);
+    assert_eq!(made["kind"], kind);
+    (
+        made["id"].as_i64().unwrap(),
+        made["token"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn pending(f: &Fixture, token: &str) -> Vec<Vec<String>> {
+    let reply = send(&f.app, bearer("GET", "/api/device/pending", token)).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+    String::from_utf8(reply.body)
+        .unwrap()
+        .lines()
+        .map(|line| line.split('\t').map(str::to_string).collect())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_device_token_opens_the_device_api_and_nothing_else() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let id = add_book(&f, "book.epub").await;
+    let (_, token) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+
+    assert!(pending(&f, &token).await.is_empty());
+    let typed = token.replace('-', "").to_lowercase();
+    assert!(pending(&f, &typed).await.is_empty());
+
+    for (method, uri) in [
+        ("POST", "/api/rpc/list_books".to_string()),
+        ("GET", format!("/api/books/{id}/EPUB")),
+        ("GET", "/api/account/sessions".to_string()),
+        ("GET", "/api/users".to_string()),
+        ("GET", "/api/jobs".to_string()),
+    ] {
+        let reply = send(&f.app, bearer(method, &uri, &token)).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+
+    let with_cookie = send(&f.app, get("/api/device/pending", Some(&cookie))).await;
+    assert_eq!(with_cookie.status, StatusCode::UNAUTHORIZED);
+    let nothing = send(&f.app, get("/api/device/pending", None)).await;
+    assert_eq!(nothing.status, StatusCode::UNAUTHORIZED);
+    let wrong = send(
+        &f.app,
+        bearer(
+            "GET",
+            "/api/device/pending",
+            "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA",
+        ),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    let basic = Request::get("/api/device/pending")
+        .header(
+            header::AUTHORIZATION,
+            format!("Basic {}", BASE64.encode(format!("admin:{token}"))),
+        )
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&f.app, basic).await.status, StatusCode::UNAUTHORIZED);
+    let unsigned = Request::post(format!("/api/device/books/{id}/done"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&f.app, unsigned).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_sent_book_is_converted_for_the_kindle_and_pending_until_confirmed() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let id = add_book(&f, "book.epub").await;
+    let (device, token) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+    let target = format!("device:{device}");
+
+    let sent = rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id, 999], "target": target}),
+    )
+    .await;
+    assert_eq!(sent.status, StatusCode::OK, "{:?}", sent.json());
+    assert_eq!(sent.json(), json!(1));
+
+    let lines = pending(&f, &token).await;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0][0], id.to_string());
+    assert_eq!(lines[0][1].len(), 36, "a converted book carries its uuid");
+    assert!(lines[0][2].ends_with(&format!("({id}).azw3")), "{lines:?}");
+
+    let file = send(
+        &f.app,
+        bearer("GET", &format!("/api/device/books/{id}/file"), &token),
+    )
+    .await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(
+        file.header(header::CONTENT_TYPE),
+        "application/x-mobipocket-ebook"
+    );
+    assert!(file.header(header::CONTENT_DISPOSITION).contains(".azw3"));
+    assert_eq!(&file.body[60..68], b"BOOKMOBI");
+    let formats = rpc(&f.app, &cookie, "get_book", json!({"id": id})).await;
+    assert_eq!(formats.json()["formats"], json!(["EPUB"]));
+    let again = send(
+        &f.app,
+        bearer("GET", &format!("/api/device/books/{id}/file"), &token),
+    )
+    .await;
+    assert_eq!(again.body, file.body);
+    let missing = send(&f.app, bearer("GET", "/api/device/books/999/file", &token)).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+
+    let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+        .await
+        .json();
+    assert_eq!(status["devices"][0]["name"], "Paperwhite");
+    assert_eq!(status["devices"][0]["target"], target);
+    assert_eq!(status["queue"][0]["bookId"], id);
+    assert_eq!(status["queue"][0]["delivered"], Value::Null);
+
+    let done = format!("/api/device/books/{id}/done");
+    assert_eq!(
+        send(&f.app, bearer("POST", &done, &token)).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(&f.app, bearer("POST", "/api/device/books/999/done", &token))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(pending(&f, &token).await.is_empty());
+    let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+        .await
+        .json();
+    assert!(status["queue"][0]["delivered"].is_string());
+    assert!(status["devices"][0]["lastSeen"].is_i64());
+
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id], "target": target}),
+    )
+    .await;
+    assert_eq!(pending(&f, &token).await.len(), 1);
+    let removed = rpc(
+        &f.app,
+        &cookie,
+        "kindle_remove",
+        json!({"target": target, "bookId": id}),
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::OK);
+    assert!(pending(&f, &token).await.is_empty());
+}
+
+#[tokio::test]
+async fn automatic_sending_queues_only_books_added_afterwards() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let old = add_book(&f, "old.epub").await;
+    let (device, token) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+    let target = format!("device:{device}");
+    let auto = |on: bool| json!({"target": target, "auto": on});
+
+    let set = rpc(&f.app, &cookie, "kindle_set_auto", auto(true)).await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    assert!(pending(&f, &token).await.is_empty());
+    let new = add_book(&f, "new.epub").await;
+    assert_ne!(old, new);
+    let lines = pending(&f, &token).await;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0][0], new.to_string());
+    let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+        .await
+        .json();
+    assert_eq!(status["devices"][0]["auto"], true);
+
+    send(
+        &f.app,
+        bearer("POST", &format!("/api/device/books/{new}/done"), &token),
+    )
+    .await;
+    rpc(&f.app, &cookie, "kindle_set_auto", auto(true)).await;
+    assert!(pending(&f, &token).await.is_empty());
+    rpc(&f.app, &cookie, "kindle_set_auto", auto(false)).await;
+    add_book(&f, "later.epub").await;
+    assert!(pending(&f, &token).await.is_empty());
+}
+
+#[tokio::test]
+async fn devices_and_their_queues_belong_to_one_user() {
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let ann = member(&f, "ann").await;
+    let id = add_book(&f, "book.epub").await;
+    let (device, token) = link_device(&f, &ann, "Ann's Kindle", "kindle").await;
+    let target = format!("device:{device}");
+    let send_to = |target: &str| json!({"ids": [id], "target": target});
+
+    let foreign = rpc(&f.app, &admin, "kindle_send", send_to(&target)).await;
+    assert_eq!(foreign.status, StatusCode::BAD_REQUEST);
+    for bad in ["device:999", "device:x", "printer", ""] {
+        let reply = rpc(&f.app, &ann, "kindle_send", send_to(bad)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let no_address = rpc(&f.app, &ann, "kindle_send", send_to("email")).await;
+    assert_eq!(no_address.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        no_address.json()["error"],
+        "Set your Kindle email address first"
+    );
+    let status = rpc(&f.app, &admin, "kindle_status", json!({})).await.json();
+    assert_eq!(status["devices"], json!([]));
+
+    rpc(&f.app, &ann, "kindle_send", send_to(&target)).await;
+    assert_eq!(pending(&f, &token).await.len(), 1);
+    let uri = format!("/api/account/devices/{device}");
+    let other = send(&f.app, api("DELETE", &uri, &admin, json!({}))).await;
+    assert_eq!(other.status, StatusCode::NO_CONTENT);
+    assert_eq!(pending(&f, &token).await.len(), 1);
+    let own = send(&f.app, api("DELETE", &uri, &ann, json!({}))).await;
+    assert_eq!(own.status, StatusCode::NO_CONTENT);
+    let gone = send(&f.app, bearer("GET", "/api/device/pending", &token)).await;
+    assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(status["devices"], json!([]));
+    assert_eq!(status["queue"], json!([]));
+
+    let unnamed = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/devices",
+            &ann,
+            json!({"name": " ", "kind": "kindle"}),
+        ),
+    )
+    .await;
+    assert_eq!(unnamed.status, StatusCode::BAD_REQUEST);
+    let unknown = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/devices",
+            &ann,
+            json!({"name": "Kobo", "kind": "kobo"}),
+        ),
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
 }

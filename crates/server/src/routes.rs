@@ -10,7 +10,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, RawQuery, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
-    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+    X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -24,7 +25,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use shelfmark_accounts::{Error as AccountsError, Patch, User, now};
+use shelfmark_accounts::{DeviceKind, Error as AccountsError, Patch, User, now};
 use shelfmark_app::{NEEDS_ADMIN, Role, Service};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
@@ -33,7 +34,7 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
-use crate::auth::{self, Authed, Gate, LIFETIME, blocking};
+use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
@@ -79,6 +80,7 @@ impl Server {
     pub fn new(service: Service, gate: Gate, static_dir: &Path, max_upload: u64) -> Self {
         let index = std::fs::read_to_string(static_dir.join("index.html")).unwrap_or_default();
         let done = gate.users().adopted().unwrap_or(false);
+        service.link_devices(gate.users().clone());
         Server {
             service,
             gate: Arc::new(gate),
@@ -154,6 +156,19 @@ struct NewUser {
     name: String,
     password: Option<String>,
     role: Kind,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Reader {
+    Kindle,
+    Koreader,
+}
+
+#[derive(Deserialize)]
+struct NewDevice {
+    name: String,
+    kind: Reader,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +250,14 @@ pub fn router(server: Server) -> Router {
                 .delete(delete_user)
                 .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
+        .route(
+            "/api/account/devices",
+            post(add_device).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/account/devices/{id}", delete(remove_device))
+        .route("/api/device/pending", get(device_pending))
+        .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
+        .route("/api/device/books/{id}/done", post(device_done))
         .route("/api/covers/{id}", get(book_cover))
         .route("/api/covers/a/{id}", get(audiobook_cover))
         .route("/api/books/{id}/{format}", get(book_file))
@@ -245,6 +268,7 @@ pub fn router(server: Server) -> Router {
             QUICK,
         ))
         .route("/api/uploads", post(upload))
+        .route("/api/device/books/{id}/file", get(device_file))
         .merge(compressed)
         .layer(middleware::from_fn_with_state(server.clone(), guard))
         .layer(CatchPanicLayer::custom(|_: Box<dyn Any + Send>| {
@@ -265,9 +289,11 @@ fn not_found() -> Response {
 
 async fn guard(State(server): State<Server>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if !path.starts_with("/api/") {
+    let opds = path == "/opds" || path.starts_with("/opds/");
+    if !path.starts_with("/api/") && !opds {
         return next.run(request).await;
     }
+    let device = opds || path.starts_with("/api/device/");
     let open = matches!(
         path,
         "/api/session" | "/api/setup" | "/api/login" | "/api/logout"
@@ -282,6 +308,20 @@ async fn guard(State(server): State<Server>, mut request: Request, next: Next) -
         return error(StatusCode::FORBIDDEN, "missing X-Shelfmark header");
     }
     if open {
+        return next.run(request).await;
+    }
+    if device {
+        let Some(linked) = server.gate.device(request.headers(), opds).await else {
+            let mut response = error(StatusCode::UNAUTHORIZED, "unauthorized");
+            if opds {
+                response.headers_mut().insert(
+                    WWW_AUTHENTICATE,
+                    HeaderValue::from_static("Basic realm=\"Shelfmark\", charset=\"UTF-8\""),
+                );
+            }
+            return response;
+        };
+        request.extensions_mut().insert(linked);
         return next.run(request).await;
     }
     let Some(authed) = server.caller(request.headers()).await else {
@@ -335,7 +375,14 @@ fn origin(peer: Option<SocketAddr>, headers: &HeaderMap) -> String {
 
 async fn headers(State(server): State<Server>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
-    let file = path.starts_with("/api/books/") || path.starts_with("/api/audiobooks/");
+    let file = [
+        "/api/books/",
+        "/api/audiobooks/",
+        "/api/device/",
+        "/opds/books/",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix));
     let api = path.starts_with("/api/");
     let mut logged = Logged {
         line: format!(
@@ -621,6 +668,135 @@ async fn revoke_session(
             Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
         }
         _ => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+async fn add_device(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    body: Bytes,
+) -> Reply {
+    let new: NewDevice = parse(&body)?;
+    let kind = match new.kind {
+        Reader::Kindle => DeviceKind::Kindle,
+        Reader::Koreader => DeviceKind::KoReader,
+    };
+    let accounts = server.gate.users().clone();
+    let user = authed.user.id;
+    let (device, token) = blocking(move || accounts.add_device(user, &new.name, kind))
+        .await
+        .map_err(failure)?;
+    Ok(Json(json!({
+        "id": device.id,
+        "name": device.name,
+        "kind": device.kind.name(),
+        "token": token,
+    }))
+    .into_response())
+}
+
+async fn remove_device(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<i64>,
+) -> Reply {
+    let (accounts, service) = (server.gate.users().clone(), server.service.clone());
+    let user = authed.user.id;
+    blocking(move || {
+        if accounts.remove_device(user, id)?
+            && let Err(err) = service.forget_device(user, id)
+        {
+            eprintln!("shelfmark-server: could not clear the queue of device {id}: {err}");
+        }
+        Ok::<_, AccountsError>(())
+    })
+    .await
+    .map_err(failure)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn device_pending(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+) -> Response {
+    let service = server.service.clone();
+    let (user, device) = (linked.user.id, linked.device);
+    match blocking(move || service.device_pending(user, device)).await {
+        Ok(pending) => {
+            let mut lines = String::new();
+            for book in pending {
+                let uuid = book.uuid.as_deref().unwrap_or("-");
+                lines.push_str(&format!("{}\t{uuid}\t{}\n", book.id, book.name));
+            }
+            (
+                [
+                    (CONTENT_TYPE, "text/plain; charset=utf-8"),
+                    (CACHE_CONTROL, "no-store"),
+                ],
+                lines,
+            )
+                .into_response()
+        }
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err),
+    }
+}
+
+async fn device_file(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<String>,
+    request: Request,
+) -> Response {
+    let Ok(id) = id.parse() else {
+        return not_found();
+    };
+    let service = server.service.clone();
+    let (user, device) = (linked.user.id, linked.device);
+    let found = blocking(move || {
+        let found = service.device_file(id);
+        if let Err(err) = &found {
+            let _ = service.device_failed(user, device, id, err);
+        }
+        found
+    })
+    .await;
+    let (path, mime, name) = match found {
+        Ok(Some(file)) => file,
+        Ok(None) => return not_found(),
+        Err(err) => return error(StatusCode::UNPROCESSABLE_ENTITY, &err),
+    };
+    let mut response = serve(request, path, mime).await;
+    response
+        .headers_mut()
+        .insert(CONTENT_DISPOSITION, disposition(Path::new(&name)));
+    response
+}
+
+async fn device_thumbnail(State(server): State<Server>, Params(id): Params<String>) -> Response {
+    let Ok(id) = id.parse() else {
+        return not_found();
+    };
+    let service = server.service.clone();
+    match blocking(move || service.device_thumbnail(id)).await {
+        Some(bytes) => ([(CONTENT_TYPE, "image/jpeg")], bytes).into_response(),
+        None => not_found(),
+    }
+}
+
+async fn device_done(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<String>,
+) -> Response {
+    let Ok(id) = id.parse() else {
+        return not_found();
+    };
+    let service = server.service.clone();
+    let (user, device) = (linked.user.id, linked.device);
+    match blocking(move || service.device_done(user, device, id)).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => not_found(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err),
     }
 }
 

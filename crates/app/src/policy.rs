@@ -55,6 +55,10 @@ const MEMBER_OPS: &[&str] = &[
     "wishlist_set",
     "get_prefs",
     "set_prefs",
+    "kindle_status",
+    "kindle_set_auto",
+    "kindle_send",
+    "kindle_remove",
 ];
 pub const NEEDS_ADMIN: &str = "This needs an admin account";
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);

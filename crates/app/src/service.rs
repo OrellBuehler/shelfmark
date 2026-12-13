@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use shelfmark_model::{AudiobookId, BookId};
 
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
+use crate::kindle::{self, DeviceFile, DeviceStore, Pending};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
 use crate::{Caller, PrefsStore, R, audible, audio, devices, discover, e, library, media};
@@ -318,6 +319,10 @@ impl Service {
             )),
             "get_prefs" => out(prefs(s)?.get(user)),
             "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
+            "kindle_status" => out(kindle::status(s, user)),
+            "kindle_set_auto" => out(kindle::set_auto(s, user, a.get("target")?, a.get("auto")?)),
+            "kindle_send" => out(kindle::send(s, user, a.get("ids")?, a.get("target")?)),
+            "kindle_remove" => out(kindle::remove(s, user, a.get("target")?, a.get("bookId")?)),
             "browse_dirs" => match &s.hosted {
                 Some(policy) => out(policy.browse(a.get("path")?)),
                 None => return Err(unknown(op)),
@@ -436,6 +441,38 @@ impl Service {
         n: usize,
     ) -> Result<PathBuf, String> {
         audio::audiobook_file(&self.state, caller.user, id, n)
+    }
+
+    pub fn link_devices(&self, store: Arc<dyn DeviceStore>) {
+        let _ = self.state.kindle.devices.set(store);
+    }
+
+    pub fn device_pending(&self, user: i64, device: i64) -> R<Vec<Pending>> {
+        kindle::device_pending(&self.state, user, device)
+    }
+
+    pub fn device_queue(&self, user: i64, device: i64) -> R<Vec<BookId>> {
+        kindle::device_queue(&self.state, user, device)
+    }
+
+    pub fn device_file(&self, id: BookId) -> R<Option<DeviceFile>> {
+        kindle::device_file(&self.state, id)
+    }
+
+    pub fn device_failed(&self, user: i64, device: i64, book: BookId, error: &str) -> R<()> {
+        kindle::device_failed(&self.state, user, device, book, error)
+    }
+
+    pub fn device_thumbnail(&self, id: BookId) -> Option<Vec<u8>> {
+        kindle::device_thumbnail(&self.state, id)
+    }
+
+    pub fn device_done(&self, user: i64, device: i64, book: BookId) -> R<bool> {
+        kindle::device_done(&self.state, user, device, book)
+    }
+
+    pub fn forget_device(&self, user: i64, device: i64) -> R<()> {
+        kindle::forget_device(&self.state, user, device)
     }
 
     pub fn unavailable_locations(&self) -> Vec<String> {

@@ -5,6 +5,7 @@ mod caller;
 mod devices;
 mod discover;
 pub mod jobs;
+mod kindle;
 mod library;
 mod media;
 mod net;
@@ -16,6 +17,7 @@ mod state;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use caller::{Caller, Role};
+pub use kindle::{DeviceStore, LinkedDevice, Pending};
 pub use media::audio_mime;
 pub use policy::{Hosted, NEEDS_ADMIN};
 pub use prefs::PrefsStore;

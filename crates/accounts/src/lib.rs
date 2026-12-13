@@ -9,7 +9,7 @@ use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::{Map, Value};
-use shelfmark_app::{PrefsStore, Role};
+use shelfmark_app::{DeviceStore, LinkedDevice, PrefsStore, Role};
 use thiserror::Error;
 
 pub const MIN_PASSWORD: usize = 12;
@@ -875,6 +875,21 @@ impl PrefsStore for Accounts {
 
     fn set(&self, user: i64, key: &str, value: Value) -> std::result::Result<(), String> {
         self.put(user, key, &value).map_err(|err| err.to_string())
+    }
+}
+
+impl DeviceStore for Accounts {
+    fn devices(&self, user: i64) -> std::result::Result<Vec<LinkedDevice>, String> {
+        let devices = Accounts::devices(self, user).map_err(|err| err.to_string())?;
+        Ok(devices
+            .into_iter()
+            .map(|d| LinkedDevice {
+                id: d.id,
+                name: d.name,
+                kindle: d.kind == DeviceKind::Kindle,
+                last_seen: d.last_seen,
+            })
+            .collect())
     }
 }
 

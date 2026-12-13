@@ -2,8 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use axum::http::header::COOKIE;
+use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use shelfmark_accounts::{Accounts, User, now};
@@ -49,6 +51,12 @@ pub struct Authed {
     pub user: User,
     pub session: String,
     pub renew: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct DeviceAuthed {
+    pub user: User,
+    pub device: i64,
 }
 
 impl Authed {
@@ -122,6 +130,20 @@ pub fn tokens(headers: &HeaderMap) -> Vec<String> {
         }
     }
     found
+}
+
+fn device_token(headers: &HeaderMap, basic: bool) -> Option<String> {
+    let value = single(headers, &AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, rest) = value.split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") {
+        return Some(rest.trim().to_string());
+    }
+    if !basic || !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let decoded = String::from_utf8(BASE64.decode(rest.trim()).ok()?).ok()?;
+    let (_, password) = decoded.split_once(':')?;
+    Some(password.to_string())
 }
 
 fn single<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a HeaderValue> {
@@ -282,6 +304,26 @@ impl Gate {
         match self {
             Gate::Proxy(proxy) => proxy.authenticate(headers).await,
             Gate::Accounts(cookies) => cookies.authenticate(headers).await,
+        }
+    }
+
+    pub async fn device(&self, headers: &HeaderMap, basic: bool) -> Option<DeviceAuthed> {
+        if let Gate::Proxy(proxy) = self
+            && proxy.secret.as_ref().is_some_and(|s| !s.matches(headers))
+        {
+            return None;
+        }
+        let token = device_token(headers, basic)?;
+        let accounts = self.users().clone();
+        match blocking(move || accounts.resolve_device(&token, now())).await {
+            Ok(found) => found.map(|linked| DeviceAuthed {
+                user: linked.user,
+                device: linked.device.id,
+            }),
+            Err(err) => {
+                eprintln!("shelfmark-server: could not look up the device: {err}");
+                None
+            }
         }
     }
 
