@@ -3794,3 +3794,82 @@ fn catalog_text_is_escaped_dated_and_paged() {
     assert_eq!(page_of(&items, 3), (&items[..0], false));
     assert_eq!(page_of(&items, 0), (&items[..PAGE], true));
 }
+
+#[tokio::test]
+async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let (_, token) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+    let pack = |server: &str, token: &str| {
+        api(
+            "POST",
+            "/api/account/devices/client",
+            &cookie,
+            json!({"server": server, "token": token}),
+        )
+    };
+
+    let reply = send(&f.app, pack("https://books.example.org/", &token)).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header(header::CONTENT_TYPE), "application/zip");
+    assert!(
+        reply
+            .header(header::CONTENT_DISPOSITION)
+            .contains("shelfmark-sync.zip")
+    );
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(reply.body)).unwrap();
+    let mut names: Vec<String> = zip
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "shelfmark-sync/README.txt",
+            "shelfmark-sync/bin/daemon.sh",
+            "shelfmark-sync/bin/sync.sh",
+            "shelfmark-sync/config",
+            "shelfmark-sync/config.xml",
+            "shelfmark-sync/menu.json",
+        ]
+    );
+    let mut config = String::new();
+    zip.by_name("shelfmark-sync/config")
+        .unwrap()
+        .read_to_string(&mut config)
+        .unwrap();
+    assert_eq!(
+        config,
+        format!("SERVER='https://books.example.org'\nTOKEN='{token}'\nINSECURE=0\n")
+    );
+    let mut menu = String::new();
+    zip.by_name("shelfmark-sync/menu.json")
+        .unwrap()
+        .read_to_string(&mut menu)
+        .unwrap();
+    assert!(serde_json::from_str::<Value>(&menu).unwrap()["items"].is_array());
+
+    for (server, token) in [
+        ("books.example.org", token.as_str()),
+        ("ftp://books.example.org", token.as_str()),
+        ("https://", token.as_str()),
+        ("https://x'; rm -rf /mnt/us; '", token.as_str()),
+        ("https://books.example.org/$(id)", token.as_str()),
+        ("https://books.example.org", "a'b"),
+        ("https://books.example.org", ""),
+    ] {
+        let reply = send(&f.app, pack(server, token)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{server} {token}");
+    }
+    let anonymous = send(
+        &f.app,
+        post(
+            "/api/account/devices/client",
+            None,
+            json!({"server": "https://x.org", "token": token}).to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}

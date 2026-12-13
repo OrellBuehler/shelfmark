@@ -1,0 +1,13 @@
+{
+	"items": [
+		{
+			"name": "Shelfmark",
+			"priority": 0,
+			"items": [
+				{ "name": "Sync now", "priority": 1, "action": "./bin/sync.sh", "params": "menu" },
+				{ "name": "Start automatic sync", "priority": 2, "action": "./bin/daemon.sh", "params": "start" },
+				{ "name": "Stop automatic sync", "priority": 3, "action": "./bin/daemon.sh", "params": "stop" }
+			]
+		}
+	]
+}

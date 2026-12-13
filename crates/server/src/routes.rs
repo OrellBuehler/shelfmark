@@ -167,6 +167,41 @@ enum Reader {
 }
 
 #[derive(Deserialize)]
+struct Client {
+    server: String,
+    token: String,
+}
+
+const CLIENT: &str = "shelfmark-sync";
+const CLIENT_FILES: [(&str, &str, u32); 5] = [
+    (
+        "config.xml",
+        include_str!("../kindle/shelfmark-sync/config.xml"),
+        0o644,
+    ),
+    (
+        "menu.json",
+        include_str!("../kindle/shelfmark-sync/menu.json"),
+        0o644,
+    ),
+    (
+        "README.txt",
+        include_str!("../kindle/shelfmark-sync/README.txt"),
+        0o644,
+    ),
+    (
+        "bin/sync.sh",
+        include_str!("../kindle/shelfmark-sync/bin/sync.sh"),
+        0o755,
+    ),
+    (
+        "bin/daemon.sh",
+        include_str!("../kindle/shelfmark-sync/bin/daemon.sh"),
+        0o755,
+    ),
+];
+
+#[derive(Deserialize)]
 struct NewDevice {
     name: String,
     kind: Reader,
@@ -254,6 +289,10 @@ pub fn router(server: Server) -> Router {
         .route(
             "/api/account/devices",
             post(add_device).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/devices/client",
+            post(device_client).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
         .route("/api/account/devices/{id}", delete(remove_device))
         .route("/api/device/pending", get(device_pending))
@@ -704,6 +743,63 @@ async fn add_device(
         "token": token,
     }))
     .into_response())
+}
+
+fn client_zip(server: &str, token: &str) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, text, mode) in CLIENT_FILES {
+        zip.start_file(format!("{CLIENT}/{name}"), options.unix_permissions(mode))?;
+        zip.write_all(text.as_bytes())?;
+    }
+    zip.start_file(format!("{CLIENT}/config"), options.unix_permissions(0o600))?;
+    zip.write_all(format!("SERVER='{server}'\nTOKEN='{token}'\nINSECURE=0\n").as_bytes())?;
+    Ok(zip.finish()?.into_inner())
+}
+
+async fn device_client(body: Bytes) -> Reply {
+    let client: Client = parse(&body)?;
+    let server = client.server.trim_end_matches('/');
+    let address = server
+        .strip_prefix("https://")
+        .or_else(|| server.strip_prefix("http://"))
+        .is_some_and(|host| {
+            !host.is_empty()
+                && host.len() <= 255
+                && host
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-:[]/_".contains(c))
+        });
+    let token = !client.token.is_empty()
+        && client.token.len() <= 40
+        && client
+            .token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !address || !token {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "the client needs this server's address and a device token",
+        )
+        .into());
+    }
+    let bytes = client_zip(server, &client.token).map_err(|err| {
+        eprintln!("shelfmark-server: could not pack the Kindle client: {err}");
+        error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+    })?;
+    Ok((
+        [
+            (CONTENT_TYPE, "application/zip"),
+            (
+                CONTENT_DISPOSITION,
+                "attachment; filename=\"shelfmark-sync.zip\"",
+            ),
+            (CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn remove_device(
