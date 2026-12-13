@@ -16,6 +16,7 @@
 	import * as Select from "#lib/components/ui/select";
 	import { Switch } from "#lib/components/ui/switch";
 	import { errorMessage, formatDateTime } from "#lib/format";
+	import ReadingStats from "./ReadingStats.svelte";
 	import { EMAIL, kindle, save, type KindleDevice, type KindleQueued, type KindleStatus, type NewDevice, type ReaderKind } from "#lib/kindle";
 
 	const KINDS: { value: ReaderKind; label: string }[] = [
@@ -257,6 +258,8 @@
 				</ul>
 			{/if}
 		</div>
+
+		<ReadingStats />
 
 		{#if status.queue.length}
 			<div class="space-y-2 rounded-lg border bg-card p-3.5">

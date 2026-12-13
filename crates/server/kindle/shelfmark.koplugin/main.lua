@@ -409,6 +409,81 @@ function Shelfmark:sendAnnotations()
     return true
 end
 
+function Shelfmark:sendStats()
+    local db = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
+    if lfs.attributes(db, "mode") ~= "file" then
+        return true
+    end
+    local ids = {}
+    local any = false
+    for path, id in pairs(self:books()) do
+        local md5
+        if DocSettings:hasSidecarFile(path) then
+            md5 = DocSettings:open(path):readSetting("partial_md5_checksum")
+        end
+        md5 = md5 or util.partialMD5(path)
+        if md5 then
+            ids[md5] = id
+            any = true
+        end
+    end
+    if not any then
+        return true
+    end
+    local SQ3 = require("lua-ljsqlite3/init")
+    for _round = 1, 20 do
+        local since = settings:readSetting("stats_since") or 0
+        local conn = SQ3.open(db, "ro")
+        local stmt = conn:prepare([[
+            SELECT book.md5, page, start_time, duration, total_pages
+            FROM   page_stat_data
+            JOIN   book ON book.id = page_stat_data.id_book
+            WHERE  start_time > ?
+            ORDER BY start_time
+            LIMIT 1000;
+        ]])
+        local rows, count = stmt:reset():bind(since):resultset("i")
+        stmt:close()
+        conn:close()
+        count = tonumber(count) or 0
+        if count == 0 or not rows then
+            return true
+        end
+        local sessions = {}
+        local newest = since
+        for i = 1, count do
+            local id = ids[tostring(rows[1][i])]
+            local start = tonumber(rows[3][i])
+            if id then
+                table.insert(sessions, {
+                    book = id,
+                    page = tonumber(rows[2][i]),
+                    start = start,
+                    duration = tonumber(rows[4][i]),
+                    pages = tonumber(rows[5][i]),
+                })
+            end
+            if start > newest then
+                newest = start
+            end
+        end
+        if #sessions > 0 then
+            local ok, err = self:request("POST", "/api/device/stats", JSON.encode({ sessions = sessions }))
+            if not ok then
+                return false, err
+            end
+        end
+        if newest == since then
+            return true
+        end
+        settings:saveSetting("stats_since", newest)
+        if count < 1000 then
+            return true
+        end
+    end
+    return true
+end
+
 function Shelfmark:finished(path)
     local at = self:position(path)
     return at ~= nil and (at.status == "complete" or at.fraction == 1)
@@ -471,6 +546,13 @@ function Shelfmark:run(result)
     end
     ok, err = self:sendAnnotations()
     if not ok then
+        return false, err
+    end
+    local ran, sent
+    ran, sent, err = pcall(self.sendStats, self)
+    if not ran then
+        logger.warn("Shelfmark: could not read the reading statistics:", sent)
+    elseif not sent then
         return false, err
     end
     ok, err = self:inventory(result, true)

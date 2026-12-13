@@ -4274,3 +4274,67 @@ async fn highlights_from_devices_of_two_users_stay_with_their_owner() {
     );
     assert_eq!(send(&f.app, missing).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn reading_time_from_devices_counts_for_its_own_user_only() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let noon = now / 86400 * 86400 + 12 * 3600;
+    let pages = |from: i64, days_ago: i64, seconds: i64| {
+        (0..3)
+            .map(|n| {
+                json!({"book": book, "start": noon - days_ago * 86400 + n * 100, "duration": seconds, "page": from + n, "pages": 200})
+            })
+            .collect::<Vec<_>>()
+    };
+    let add = async |token: &str, sessions: Vec<Value>| {
+        let reply = send(
+            &f.app,
+            device(
+                "POST",
+                "/api/device/stats",
+                token,
+                json!({"sessions": sessions}),
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()["saved"].as_i64().unwrap()
+    };
+    let stats = async |cookie: &String| {
+        let reply = rpc(&f.app, cookie, "reading_stats", json!({"offset": 0})).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+
+    let mut sent = pages(1, 1, 60);
+    sent.extend(pages(4, 2, 30));
+    sent.extend(pages(7, 5, 10));
+    sent.push(json!({"book": 999, "start": noon, "duration": 60, "page": 1}));
+    sent.push(json!({"book": book, "start": noon, "duration": 0, "page": 1}));
+    assert_eq!(add(&anns, sent.clone()).await, 9);
+    assert_eq!(add(&anns, sent).await, 0);
+    assert_eq!(add(&mias, pages(1, 9, 1000)).await, 3);
+
+    let mine = stats(&ann).await;
+    assert_eq!(mine["seconds"], 300);
+    assert_eq!(mine["pages"], 9);
+    assert_eq!(mine["streak"], 2);
+    assert_eq!(mine["longestStreak"], 2);
+    assert_eq!(mine["days"].as_array().unwrap().len(), 3);
+    assert_eq!(mine["days"][2]["seconds"], 180);
+    assert_eq!(mine["books"][0]["title"], "Dune: Messiah");
+    assert_eq!(mine["books"][0]["seconds"], 300);
+    let hers = stats(&mia).await;
+    assert_eq!(hers["seconds"], 3000);
+    assert_eq!(hers["streak"], 0);
+    assert_eq!(hers["longestStreak"], 1);
+}

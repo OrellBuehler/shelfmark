@@ -35,6 +35,23 @@ export interface KindleStatus {
 	queue: KindleQueued[];
 }
 
+export interface DayRead {
+	day: number;
+	date: string;
+	seconds: number;
+	pages: number;
+}
+
+export interface ReadingStats {
+	seconds: number;
+	pages: number;
+	streak: number;
+	longestStreak: number;
+	today: number;
+	days: DayRead[];
+	books: { bookId: BookId; title: string; seconds: number; pages: number }[];
+}
+
 export interface NewDevice {
 	id: number;
 	name: string;
@@ -58,6 +75,7 @@ export function targets(status: KindleStatus): KindleTarget[] {
 
 export const kindle = {
 	status: () => platform.invoke<KindleStatus>("kindle_status"),
+	stats: () => platform.invoke<ReadingStats>("reading_stats", { offset: -new Date().getTimezoneOffset() }),
 	setEmail: (address: string | null, auto: boolean) => platform.invoke<null>("kindle_set_email", { address, auto }),
 	testEmail: () => platform.invoke<null>("kindle_test_email"),
 	setAuto: (target: string, auto: boolean) => platform.invoke<null>("kindle_set_auto", { target, auto }),

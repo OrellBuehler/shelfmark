@@ -31,6 +31,23 @@ pub struct SendTarget {
     pub auto_after: Option<BookId>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub book_id: BookId,
+    pub page: i64,
+    pub start: i64,
+    pub duration: i64,
+    pub total_pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DayRead {
+    pub day: i64,
+    pub date: String,
+    pub seconds: i64,
+    pub pages: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queued {
     pub user: i64,
@@ -416,6 +433,7 @@ impl ReadingStore {
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM device_book WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM reading_session WHERE book_id = ?1", [book])?;
         tx.commit()?;
         Ok(())
     }
@@ -425,7 +443,13 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         for table in TABLES
             .into_iter()
-            .chain(["discover_mark", "send_target", "send_queue", "device_book"])
+            .chain([
+                "discover_mark",
+                "send_target",
+                "send_queue",
+                "device_book",
+                "reading_session",
+            ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
@@ -515,6 +539,58 @@ impl ReadingStore {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn add_sessions(&self, user: i64, target: &str, sessions: &[Session]) -> Result<usize> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut added = 0;
+        for s in sessions {
+            added += tx.execute(
+                "INSERT INTO reading_session
+                   (user_id, target, book_id, page, start, duration, total_pages)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (user_id, target, book_id, page, start) DO UPDATE SET
+                   duration = excluded.duration
+                 WHERE excluded.duration > reading_session.duration",
+                params![user, target, s.book_id, s.page, s.start, s.duration, s.total_pages],
+            )?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn days_read(&self, user: i64, offset: i64) -> Result<Vec<DayRead>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT (start + ?2) / 86400 AS day,
+                    date((start + ?2) / 86400 * 86400, 'unixepoch'),
+                    SUM(duration),
+                    COUNT(DISTINCT book_id || ':' || page)
+             FROM reading_session WHERE user_id = ?1 GROUP BY day ORDER BY day",
+        )?;
+        let rows = stmt.query_map(params![user, offset], |r| {
+            Ok(DayRead {
+                day: r.get(0)?,
+                date: r.get(1)?,
+                seconds: r.get(2)?,
+                pages: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn books_read(&self, user: i64, limit: usize) -> Result<Vec<(BookId, i64, i64)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT book_id, SUM(duration) AS seconds, COUNT(DISTINCT page)
+             FROM reading_session WHERE user_id = ?1
+             GROUP BY book_id ORDER BY seconds DESC, book_id LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![user, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn remove_finished(&self, user: i64, target: &str) -> Result<bool> {
@@ -726,6 +802,7 @@ impl ReadingStore {
             "send_target",
             "send_queue",
             "device_book",
+            "reading_session",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -879,7 +956,19 @@ fn migrate(conn: &Connection) -> Result<()> {
            remove  INTEGER NOT NULL DEFAULT 0,
            PRIMARY KEY (user_id, target, book_id)
          );
-         CREATE INDEX IF NOT EXISTS device_book_book ON device_book (book_id);",
+         CREATE INDEX IF NOT EXISTS device_book_book ON device_book (book_id);
+         CREATE TABLE IF NOT EXISTS reading_session (
+           user_id     INTEGER NOT NULL,
+           target      TEXT    NOT NULL,
+           book_id     INTEGER NOT NULL,
+           page        INTEGER NOT NULL,
+           start       INTEGER NOT NULL,
+           duration    INTEGER NOT NULL,
+           total_pages INTEGER NOT NULL,
+           PRIMARY KEY (user_id, target, book_id, page, start)
+         );
+         CREATE INDEX IF NOT EXISTS reading_session_start ON reading_session (user_id, start);
+         CREATE INDEX IF NOT EXISTS reading_session_book ON reading_session (book_id);",
     )?;
     let has_column = conn
         .prepare("SELECT 1 FROM pragma_table_info('send_target') WHERE name = 'remove_finished'")?
@@ -1066,6 +1155,45 @@ mod tests {
         );
         assert_eq!(store.random_highlight(1).unwrap().unwrap().0, 4);
         assert_eq!(store.random_highlight(2).unwrap(), None);
+    }
+
+    #[test]
+    fn reading_sessions_add_up_per_user_and_repeat_without_doubling() {
+        let (_dir, store) = store();
+        let at = |book_id, page, start, duration| Session {
+            book_id,
+            page,
+            start,
+            duration,
+            total_pages: 300,
+        };
+        let day = 1_800_000_000 / 86400 * 86400;
+        let first = [at(4, 1, day + 60, 30), at(4, 2, day + 90, 40), at(5, 1, day + 86400, 20)];
+        assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 3);
+        assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 0);
+        assert_eq!(store.add_sessions(1, "device:1", &[at(4, 2, day + 90, 45)]).unwrap(), 1);
+        assert_eq!(store.add_sessions(2, "device:2", &[at(4, 1, day + 60, 500)]).unwrap(), 1);
+
+        let days = store.days_read(1, 0).unwrap();
+        assert_eq!(days.len(), 2);
+        assert_eq!((days[0].seconds, days[0].pages), (75, 2));
+        assert_eq!(days[0].date, "2027-01-15");
+        assert_eq!(days[1].day, days[0].day + 1);
+        assert_eq!(days[1].seconds, 20);
+        assert_eq!(store.days_read(1, -3600).unwrap()[0].date, "2027-01-14");
+        assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
+        assert_eq!(store.books_read(1, 10).unwrap(), [(4, 75, 2), (5, 20, 1)]);
+
+        store.delete_book(5).unwrap();
+        assert_eq!(store.days_read(1, 0).unwrap().len(), 1);
+        store.remove_send_target(1, "device:1").unwrap();
+        assert_eq!(store.days_read(1, 0).unwrap().len(), 1);
+        store.reassign(1, 3).unwrap();
+        assert!(store.days_read(1, 0).unwrap().is_empty());
+        assert_eq!(store.days_read(3, 0).unwrap()[0].seconds, 75);
+        store.forget_user(3).unwrap();
+        assert!(store.days_read(3, 0).unwrap().is_empty());
+        assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
     }
 
     mod tempdir {

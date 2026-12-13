@@ -854,7 +854,104 @@ fn device_annotations(
     Ok(Some(json!({ "saved": saved })))
 }
 
+const MAX_SESSIONS: usize = 5000;
+const MAX_OFFSET: i64 = 14 * 60;
+const TOP_BOOKS: usize = 10;
+
+#[derive(Deserialize)]
+pub struct DeviceStats {
+    sessions: Vec<DeviceSession>,
+}
+
+#[derive(Deserialize)]
+struct DeviceSession {
+    book: BookId,
+    start: i64,
+    duration: i64,
+    page: i64,
+    #[serde(default)]
+    pages: i64,
+}
+
+fn device_stats(state: &AppState, user: i64, device: i64, sent: DeviceStats) -> R<Option<Value>> {
+    if sent.sessions.len() > MAX_SESSIONS {
+        return Err(format!("At most {MAX_SESSIONS} sessions at a time"));
+    }
+    let open = state.current()?;
+    let mut known: HashMap<BookId, bool> = HashMap::new();
+    let mut sessions = Vec::new();
+    for s in sent.sessions {
+        if s.book <= 0 || s.start <= 0 || !(1..=86_400).contains(&s.duration) || s.page < 0 {
+            continue;
+        }
+        let exists = match known.get(&s.book) {
+            Some(exists) => *exists,
+            None => {
+                let exists = open.library.has_book(s.book).map_err(e)?;
+                known.insert(s.book, exists);
+                exists
+            }
+        };
+        if exists {
+            sessions.push(shelfmark_reading::Session {
+                book_id: s.book,
+                page: s.page,
+                start: s.start,
+                duration: s.duration,
+                total_pages: s.pages.max(0),
+            });
+        }
+    }
+    let saved = open
+        .reading
+        .add_sessions(user, &device_target(device), &sessions)
+        .map_err(e)?;
+    Ok(Some(json!({ "saved": saved })))
+}
+
+pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
+    let open = state.current()?;
+    let offset = offset.clamp(-MAX_OFFSET, MAX_OFFSET) * 60;
+    let days = open.reading.days_read(user, offset).map_err(e)?;
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let today = (now + offset).div_euclid(86_400);
+    let (mut longest, mut run, mut last) = (0, 0, i64::MIN);
+    for d in &days {
+        run = if d.day == last + 1 { run + 1 } else { 1 };
+        longest = longest.max(run);
+        last = d.day;
+    }
+    let streak = if last >= today - 1 { run } else { 0 };
+    let mut titles: HashMap<BookId, String> = HashMap::new();
+    let top = open.reading.books_read(user, TOP_BOOKS).map_err(e)?;
+    if !top.is_empty() {
+        for book in open.library.list_books(&ListQuery::default()).map_err(e)? {
+            titles.insert(book.id, book.title);
+        }
+    }
+    Ok(json!({
+        "seconds": days.iter().map(|d| d.seconds).sum::<i64>(),
+        "pages": days.iter().map(|d| d.pages).sum::<i64>(),
+        "streak": streak,
+        "longestStreak": longest,
+        "today": today,
+        "days": days
+            .iter()
+            .map(|d| json!({ "day": d.day, "date": d.date, "seconds": d.seconds, "pages": d.pages }))
+            .collect::<Vec<_>>(),
+        "books": top
+            .iter()
+            .filter_map(|(id, seconds, pages)| {
+                Some(json!({ "bookId": id, "title": titles.get(id)?, "seconds": seconds, "pages": pages }))
+            })
+            .collect::<Vec<_>>(),
+    }))
+}
+
 pub enum DeviceCall {
+    Stats(DeviceStats),
     Annotations(BookId, DeviceAnnotations),
     SetProgress(BookId, DeviceProgress),
     Progress(BookId),
@@ -864,6 +961,7 @@ pub enum DeviceCall {
 pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
     match call {
         DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
+        DeviceCall::Stats(sent) => device_stats(state, user, device, sent),
         DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),
         DeviceCall::Progress(id) => device_progress(state, user, id),
