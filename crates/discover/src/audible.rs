@@ -69,6 +69,13 @@ fn series(v: &Value) -> (Option<String>, Option<f64>) {
     }
 }
 
+fn plain_title(title: String) -> String {
+    match title.rfind(" (") {
+        Some(at) if at > 0 && title.ends_with(" Edition)") => title[..at].trim().to_string(),
+        _ => title,
+    }
+}
+
 pub fn parse_products(json: &Value) -> Vec<DiscoverItem> {
     let products = [&json["products"], &json["similar_products"]]
         .into_iter()
@@ -88,7 +95,7 @@ pub fn parse_products(json: &Value) -> Vec<DiscoverItem> {
         out.push(DiscoverItem {
             key: format!("audible:{asin}"),
             kind: EntryKind::Audiobook,
-            title,
+            title: plain_title(title),
             authors: names(&p["authors"]),
             narrators: names(&p["narrators"]),
             series,
@@ -183,6 +190,17 @@ mod tests {
 
         let sims = json!({"similar_products": [{"asin": "B000000009", "title": "Similar"}]});
         assert_eq!(parse_products(&sims)[0].title, "Similar");
+        let titled = |t: &str| {
+            parse_products(&json!({"products": [{"asin": "B000000001", "title": t}]}))[0]
+                .title
+                .clone()
+        };
+        assert_eq!(
+            titled("Der Pfad 7: Ein Abenteuer (German Edition)"),
+            "Der Pfad 7: Ein Abenteuer"
+        );
+        assert_eq!(titled("Dune (Movie Tie-In)"), "Dune (Movie Tie-In)");
+        assert_eq!(titled("(German Edition)"), "(German Edition)");
         assert!(parse_products(&json!({})).is_empty());
     }
 

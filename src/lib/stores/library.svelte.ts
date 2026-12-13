@@ -39,6 +39,15 @@ export interface Filter {
 }
 
 export type ViewMode = "grid" | "table";
+export type Page = "library" | "discover";
+
+function localCountry() {
+	try {
+		return new Intl.Locale(navigator.language).region?.toLowerCase() ?? "us";
+	} catch {
+		return "us";
+	}
+}
 
 const PREFS_KEY = "shelfmark:prefs";
 
@@ -161,6 +170,9 @@ class LibraryState {
 	audioSource = $derived(audio.hasLocation || audible.hasTitles);
 	audiobooksExist = $derived(audio.hasAudio || audible.hasTitles);
 	scope = $derived<Scope>(this.audioSource ? this.scopePref : "ebooks");
+
+	page = $state<Page>("library");
+	discoverCountry = $state(localCountry());
 
 	view = $state<ViewMode>("grid");
 	coverSize = $state(160);
@@ -327,6 +339,7 @@ class LibraryState {
 		if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
 		if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
 		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
+		if (typeof p.discoverCountry === "string" && /^[a-z]{2}$/.test(p.discoverCountry)) this.discoverCountry = p.discoverCountry;
 	}
 
 	private snapshot() {
@@ -341,7 +354,8 @@ class LibraryState {
 			descending: this.descending,
 			scope: this.scopePref,
 			collapsed: this.collapsed,
-			columnWidths: this.columnWidths
+			columnWidths: this.columnWidths,
+			discoverCountry: this.discoverCountry
 		};
 	}
 

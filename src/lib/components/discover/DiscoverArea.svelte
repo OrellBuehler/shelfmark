@@ -1,0 +1,120 @@
+<script lang="ts">
+	import { untrack } from "svelte";
+	import Bookmark from "@lucide/svelte/icons/bookmark";
+	import { Button } from "#lib/components/ui/button";
+	import * as Select from "#lib/components/ui/select";
+	import { TAB_LABELS, discover } from "#lib/stores/discover.svelte";
+	import { lib } from "#lib/stores/library.svelte";
+	import { cn } from "#lib/utils";
+	import DiscoverCard from "./DiscoverCard.svelte";
+	import DiscoverDetails from "./DiscoverDetails.svelte";
+	import Shelf from "./Shelf.svelte";
+
+	$effect(() => {
+		void lib.scope;
+		void lib.discoverCountry;
+		void lib.info?.path;
+		untrack(() => {
+			discover.select(null);
+			void discover.load();
+		});
+	});
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === "Escape" && discover.selected && !document.querySelector('[role="dialog"],[role="menu"]')) discover.select(null);
+	}
+
+	const grid = "grid grid-cols-[repeat(auto-fill,minmax(8.75rem,1fr))] gap-1 px-4.5";
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="relative flex h-full min-w-0 bg-background">
+	<main class="thin-scroll min-w-0 flex-1 overflow-y-auto">
+		<div class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background/95 px-6 py-2.5 backdrop-blur-sm">
+			<div class="flex items-center rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Discover">
+				{#each discover.tabs as tab (tab)}
+					{@const on = discover.tab === tab}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={on}
+						class={cn(
+							"flex h-7 items-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+							on ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"
+						)}
+						onclick={() => (discover.tabPref = tab)}
+					>
+						{TAB_LABELS[tab]}
+						{#if tab === "wishlist" && discover.wanted.length}
+							<span class="rounded-full bg-brand/25 px-1.5 text-[11px] leading-4 tabular-nums">{discover.wanted.length}</span>
+						{/if}
+					</button>
+				{/each}
+			</div>
+			{#if discover.country && discover.tab !== "wishlist"}
+				<div class="ml-auto flex min-w-0 items-center gap-2">
+					<span class="hidden text-xs text-muted-foreground sm:inline">Charts and stores for</span>
+					<Select.Root type="single" value={discover.country.code} onValueChange={(code) => (lib.discoverCountry = code)}>
+						<Select.Trigger size="sm" class="h-7 text-[13px]" aria-label="Country for charts and stores">
+							<span class="truncate">{discover.country.name}</span>
+						</Select.Trigger>
+						<Select.Content align="end" class="max-h-80">
+							{#each discover.countries as c (c.code)}
+								<Select.Item value={c.code} label={c.name}>{c.name}</Select.Item>
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</div>
+			{/if}
+		</div>
+
+		{#if discover.failed}
+			<div class="m-6 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+				<span class="min-w-0 flex-1">Discover could not be loaded. {discover.failed}</span>
+				<Button variant="outline" size="sm" onclick={() => discover.load()}>Try again</Button>
+			</div>
+		{:else if discover.tab === "wishlist"}
+			<div class="flex flex-col gap-8 py-6">
+				{#if discover.wanted.length}
+					<div class={grid}>
+						{#each discover.wanted as item (item.key)}
+							<DiscoverCard {item} />
+						{/each}
+					</div>
+				{:else}
+					<div class="mx-auto flex max-w-sm flex-col items-center gap-2 px-6 py-16 text-center">
+						<Bookmark class="size-8 text-muted-foreground/60" />
+						<p class="text-base font-semibold">Your wishlist is empty</p>
+						<p class="text-sm text-muted-foreground">Pick a book on the other tabs and choose "Want to read" to keep it here.</p>
+					</div>
+				{/if}
+				{#if discover.hidden.length}
+					<section aria-label="Not interested">
+						<div class="px-6">
+							<h2 class="text-base leading-tight font-semibold">Not interested</h2>
+							<p class="mt-0.5 text-xs text-muted-foreground">These are left out of every list. Select one to bring it back.</p>
+						</div>
+						<div class={cn(grid, "mt-2 opacity-70")}>
+							{#each discover.hidden as item (item.key)}
+								<DiscoverCard {item} />
+							{/each}
+						</div>
+					</section>
+				{/if}
+			</div>
+		{:else}
+			<div class="flex flex-col gap-8 py-6">
+				{#each discover.shown as shelf (shelf.id)}
+					<Shelf {shelf} />
+				{/each}
+			</div>
+		{/if}
+	</main>
+
+	{#if discover.selected}
+		<div class="w-[22rem] shrink-0 border-l max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-xl">
+			<DiscoverDetails item={discover.selected} />
+		</div>
+	{/if}
+</div>

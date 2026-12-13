@@ -182,6 +182,49 @@ export interface SourceResult {
 	url: string | null;
 }
 
+export type DiscoverMark = "want" | "hidden";
+
+export interface DiscoverLink {
+	label: string;
+	url: string;
+}
+
+export interface DiscoverItem {
+	key: string;
+	kind: EntryKind;
+	title: string;
+	authors: string[];
+	narrators: string[];
+	series: string | null;
+	seriesIndex: number | null;
+	year: number | null;
+	description: string | null;
+	coverUrl: string | null;
+	rating: number | null;
+	ratingCount: number | null;
+	subjects: string[];
+	language: string | null;
+	isbn: string | null;
+	asin: string | null;
+	url: string | null;
+	links: DiscoverLink[];
+	free: boolean;
+	owned: BookId | null;
+	mark: DiscoverMark | null;
+}
+
+export interface ShelfInfo {
+	id: string;
+	group: string;
+	title: string;
+	reason: string | null;
+}
+
+export interface DiscoverCountry {
+	code: string;
+	name: string;
+}
+
 export type DeviceKind = "kobo" | "kindle" | "pocketBook" | "tolino" | "generic" | "folder";
 
 export interface Device {
@@ -550,6 +593,13 @@ export const api = {
 
 	identify: (query: IdentifyQuery) => invoke<SourceResult[]>("identify", { query }),
 	bestMetadata: (id: BookId) => invoke<SourceResult | null>("best_metadata", { id }),
+
+	discoverCountries: () => invoke<DiscoverCountry[]>("discover_countries"),
+	discoverShelves: (scope: Scope, country: string) => invoke<ShelfInfo[]>("discover_shelves", { scope, country }),
+	discoverShelf: (id: string, country: string) => invoke<DiscoverItem[]>("discover_shelf", { id, country }),
+	discoverDescription: (key: string) => invoke<string | null>("discover_description", { key }),
+	wishlist: (country: string) => invoke<DiscoverItem[]>("wishlist", { country }),
+	wishlistSet: (item: DiscoverItem, mark: DiscoverMark | null) => invoke<void>("wishlist_set", { item, mark }),
 
 	detectDevices: () => invoke<Device[]>("detect_devices"),
 	addFolderDevice: (path: string) => invoke<Device>("add_folder_device", { path }),
