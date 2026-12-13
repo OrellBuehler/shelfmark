@@ -1,12 +1,13 @@
 use serde_json::Value;
 use shelfmark_model::{DiscoverItem, EntryKind};
 
-use crate::{Result, get_json, text};
+use crate::{Result, get_json, text, tokens};
 
 pub const BASE: &str = "https://openlibrary.org";
 
 const FIELDS: &str =
     "key,title,author_name,first_publish_year,cover_i,ratings_average,ratings_count,subject";
+const EDITION: &str = "editions,editions.title,editions.language,editions.cover_i";
 const MAX_SUBJECTS: usize = 8;
 
 pub async fn trending(
@@ -19,6 +20,56 @@ pub async fn trending(
         client,
         &format!("{base}/trending/weekly.json"),
         &[("limit", &limit), ("fields", FIELDS)],
+    )
+    .await?;
+    Ok(parse_works(&json))
+}
+
+fn phrase(text: &str) -> String {
+    let plain: String = text
+        .chars()
+        .map(|c| if c == '"' || c == '\\' || c.is_control() { ' ' } else { c })
+        .collect();
+    format!("\"{}\"", plain.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn in_languages(query: String, languages: &[&str]) -> String {
+    let codes: Vec<&str> = languages
+        .iter()
+        .copied()
+        .filter(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_lowercase()))
+        .collect();
+    match codes.len() {
+        0 => query,
+        _ => format!("{query} language:({})", codes.join(" OR ")),
+    }
+}
+
+pub fn by_author(name: &str, languages: &[&str]) -> String {
+    in_languages(format!("author:{}", phrase(name)), languages)
+}
+
+pub fn by_subject(subject: &str, languages: &[&str]) -> String {
+    in_languages(format!("subject:{}", phrase(subject)), languages)
+}
+
+pub async fn search(
+    client: &reqwest::Client,
+    base: &str,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<DiscoverItem>> {
+    let limit = limit.min(100).to_string();
+    let fields = format!("{FIELDS},{EDITION}");
+    let json = get_json(
+        client,
+        &format!("{base}/search.json"),
+        &[
+            ("q", query),
+            ("sort", "readinglog"),
+            ("limit", &limit),
+            ("fields", &fields),
+        ],
     )
     .await?;
     Ok(parse_works(&json))
@@ -60,6 +111,18 @@ fn strings(v: &Value, max: usize) -> Vec<String> {
     out
 }
 
+fn title(work: Option<String>, edition: Option<String>) -> Option<String> {
+    let (Some(work), Some(edition)) = (&work, &edition) else {
+        return work.or(edition);
+    };
+    let (ours, theirs) = (tokens(work), tokens(edition));
+    let shared = ours.iter().filter(|t| theirs.contains(t)).count();
+    match shared * 2 >= ours.len().min(theirs.len()) {
+        true => Some(work.clone()),
+        false => Some(edition.clone()),
+    }
+}
+
 pub fn parse_works(json: &Value) -> Vec<DiscoverItem> {
     let docs = [&json["works"], &json["docs"]]
         .into_iter()
@@ -70,10 +133,17 @@ pub fn parse_works(json: &Value) -> Vec<DiscoverItem> {
             .as_str()
             .and_then(|k| k.strip_prefix("/works/"))
             .filter(|id| work_id(id));
-        let (Some(id), Some(title)) = (id, text(doc, "title")) else {
+        let edition = &doc["editions"]["docs"][0];
+        let title = title(text(doc, "title"), text(edition, "title"))
+            .filter(|t| t.contains(char::is_alphabetic));
+        let (Some(id), Some(title)) = (id, title) else {
             continue;
         };
         let count = doc["ratings_count"].as_u64().filter(|&n| n > 0);
+        let cover = [&edition["cover_i"], &doc["cover_i"]]
+            .into_iter()
+            .filter_map(Value::as_i64)
+            .find(|&c| c > 0);
         out.push(DiscoverItem {
             key: format!("ol:{id}"),
             kind: EntryKind::Ebook,
@@ -82,10 +152,8 @@ pub fn parse_works(json: &Value) -> Vec<DiscoverItem> {
             year: doc["first_publish_year"]
                 .as_i64()
                 .and_then(|y| i32::try_from(y).ok()),
-            cover_url: doc["cover_i"]
-                .as_i64()
-                .filter(|&c| c > 0)
-                .map(|c| format!("https://covers.openlibrary.org/b/id/{c}-M.jpg")),
+            cover_url: cover.map(|c| format!("https://covers.openlibrary.org/b/id/{c}-M.jpg")),
+            language: strings(&edition["language"], 1).pop(),
             rating: count.and_then(|_| doc["ratings_average"].as_f64()),
             rating_count: count,
             subjects: strings(&doc["subject"], MAX_SUBJECTS),
@@ -117,11 +185,35 @@ mod tests {
             },
             {"key": "/works/OL1W", "title": "Bare", "cover_i": -1, "ratings_average": 5.0, "ratings_count": 0},
             {"key": "/works/OL2W"},
+            {"key": "/works/OL4W", "title": "9137126385"},
+            {
+                "key": "/works/OL5W",
+                "title": "Isprinsessan",
+                "cover_i": 6716209,
+                "editions": {"docs": [{"title": "Die Eisprinzessin schläft", "language": ["ger"], "cover_i": 15263548}]}
+            },
+            {"key": "/works/OL6W", "title": "Predikanten", "cover_i": 7, "editions": {"docs": [{"language": ["eng"]}]}},
+            {"key": "/works/OL7W", "title": "Ready Player One", "editions": {"docs": [{"title": "Player one"}]}},
+            {"key": "/works/OL8W", "title": "Start with why", "editions": {"docs": [{"title": "Start with Why: How Great Leaders Inspire"}]}},
             {"key": "/authors/OL3A", "title": "Not a work"},
             {"key": "/works/../../x", "title": "Odd"}
         ]});
         let got = parse_works(&json);
-        assert_eq!(got.len(), 2);
+        assert_eq!(got.len(), 6);
+        assert_eq!(got[4].title, "Ready Player One");
+        assert_eq!(got[5].title, "Start with why");
+        let translated = &got[2];
+        assert_eq!(translated.title, "Die Eisprinzessin schläft");
+        assert_eq!(translated.language.as_deref(), Some("ger"));
+        assert_eq!(
+            translated.cover_url.as_deref(),
+            Some("https://covers.openlibrary.org/b/id/15263548-M.jpg")
+        );
+        assert_eq!(got[3].title, "Predikanten");
+        assert_eq!(
+            got[3].cover_url.as_deref(),
+            Some("https://covers.openlibrary.org/b/id/7-M.jpg")
+        );
         let a = &got[0];
         assert_eq!(a.key, "ol:OL17930368W");
         assert_eq!(a.title, "Atomic Habits");
@@ -196,5 +288,32 @@ mod tests {
             None
         );
         assert_eq!(server.targets(), ["/works/OL5W.json"]);
+    }
+
+    #[test]
+    fn searches_ask_for_an_author_or_subject_in_the_given_languages() {
+        assert_eq!(
+            by_author(" Ursula  K. \"Le Guin\" ", &["eng", "ger"]),
+            r#"author:"Ursula K. Le Guin" language:(eng OR ger)"#
+        );
+        assert_eq!(
+            by_subject("sci\\fi", &["eng", "x) OR (", "EN"]),
+            r#"subject:"sci fi" language:(eng)"#
+        );
+        assert_eq!(by_subject("Fantasy", &[]), r#"subject:"Fantasy""#);
+
+        let server = serve(200, r#"{"docs":[{"key":"/works/OL9W","title":"Found"}]}"#);
+        let client = crate::client().unwrap();
+        let query = by_subject("Fantasy", &[]);
+        let got = block(search(&client, &server.base, &query, 500)).unwrap();
+        assert_eq!(got[0].key, "ol:OL9W");
+        let targets = server.targets();
+        assert!(
+            targets[0].starts_with(
+                "/search.json?q=subject%3A%22Fantasy%22&sort=readinglog&limit=100&fields="
+            ),
+            "{targets:?}"
+        );
+        assert!(targets[0].ends_with("editions.cover_i"), "{targets:?}");
     }
 }

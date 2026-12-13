@@ -4233,6 +4233,7 @@ dependencies = [
 name = "shelfmark-discover"
 version = "1.6.1"
 dependencies = [
+ "deunicode",
  "reqwest",
  "serde_json",
  "shelfmark-formats",

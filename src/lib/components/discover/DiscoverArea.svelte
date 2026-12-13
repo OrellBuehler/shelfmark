@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import Bookmark from "@lucide/svelte/icons/bookmark";
+	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import { Button } from "#lib/components/ui/button";
 	import * as Select from "#lib/components/ui/select";
 	import { TAB_LABELS, discover } from "#lib/stores/discover.svelte";
@@ -108,6 +109,15 @@
 				{#each discover.shown as shelf (shelf.id)}
 					<Shelf {shelf} />
 				{/each}
+				{#if discover.quiet}
+					<div class="mx-auto flex max-w-sm flex-col items-center gap-2 px-6 py-10 text-center">
+						<Sparkles class="size-8 text-muted-foreground/60" />
+						<p class="text-base font-semibold">Nothing to suggest right now</p>
+						<p class="text-sm text-muted-foreground">
+							Suggestions come from your series, the books you rated or finished, and the authors and tags in your library.
+						</p>
+					</div>
+				{/if}
 			</div>
 		{/if}
 	</main>

@@ -34,6 +34,13 @@ class DiscoverState {
 	]);
 	tab = $derived<DiscoverTab>(this.tabs.includes(this.tabPref) ? this.tabPref : this.tabs[0]);
 	shown = $derived(this.shelves.filter((s) => s.group === this.tab));
+	quiet = $derived(
+		this.shown.length > 0 &&
+			this.shown.every((s) => {
+				const state = this.shelfState[s.id];
+				return s.group === "forYou" && state?.status === "ready" && !state.items.length;
+			})
+	);
 	country = $derived(this.countries.find((c) => c.code === lib.discoverCountry) ?? this.countries.find((c) => c.code === "us") ?? null);
 
 	private generation = 0;
@@ -66,7 +73,7 @@ class DiscoverState {
 		this.shelfState = { ...this.shelfState, [id]: { status: "loading" } };
 		let next: ShelfState;
 		try {
-			next = { status: "ready", items: await api.discoverShelf(id, lib.discoverCountry) };
+			next = { status: "ready", items: await api.discoverShelf(id, lib.scope, lib.discoverCountry) };
 		} catch (e) {
 			next = { status: "error", message: errorMessage(e) };
 		}

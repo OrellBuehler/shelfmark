@@ -912,6 +912,11 @@ const FOUND_TITLES = [
 ];
 const FOUND_AUTHORS = ["Ines Albrecht", "Tomas Reyes", "Priya Natarajan", "Callum Whitby", "Sofia Lindqvist", "Daniel Okafor"];
 const MOCK_SHELVES: (ShelfInfo & { kind: "ebook" | "audiobook" })[] = [
+	{ id: "series", group: "forYou", kind: "audiobook", title: "Next in your series", reason: "The volume after the last one you have" },
+	{ id: "liked:3", group: "forYou", kind: "audiobook", title: "Because you liked The Salt Road", reason: "Similar titles on Audible" },
+	{ id: "authors", group: "forYou", kind: "ebook", title: "More from authors you read", reason: "Ines Albrecht, Tomas Reyes, Priya Natarajan" },
+	{ id: "new-releases", group: "forYou", kind: "ebook", title: "New from your authors", reason: "Released this year or last" },
+	{ id: "tag:Fantasy", group: "forYou", kind: "ebook", title: "Popular in Fantasy", reason: "Most read on Open Library" },
 	{ id: "trending", group: "popular", kind: "ebook", title: "Trending this week", reason: "Most read on Open Library" },
 	{ id: "apple-ebooks", group: "popular", kind: "ebook", title: "Top ebooks", reason: "Apple Books chart for Switzerland" },
 	{ id: "audible-best", group: "popular", kind: "audiobook", title: "Selling now on Audible", reason: "Bestsellers on audible.de" },
@@ -1471,12 +1476,16 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 				{ code: "us", name: "United States" }
 			];
 		case "discover_shelves":
-			return MOCK_SHELVES.filter((shelf) => a.scope === "all" || a.scope === `${shelf.kind}s`).map(({ kind: _, ...shelf }) => shelf);
+			return MOCK_SHELVES.filter((shelf) => a.scope === "all" || a.scope === `${shelf.kind}s` || ["series", "liked:3"].includes(shelf.id)).map(
+				({ kind: _, ...shelf }) => shelf
+			);
 		case "discover_shelf": {
 			await sleep(600);
 			const shelf = MOCK_SHELVES.find((x) => x.id === a.id);
 			if (!shelf) throw `Unknown list: ${a.id}`;
 			if (a.id === "apple-audiobooks") throw "itunes.apple.com answered with an unexpected response";
+			if (a.id === "new-releases") return [];
+			if (a.id === "series") return foundItems(shelf).filter((item) => item.series).slice(0, 4);
 			return foundItems(shelf).filter((item) => item.mark !== "hidden");
 		}
 		case "discover_description":

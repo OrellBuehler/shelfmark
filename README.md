@@ -32,7 +32,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 |---|---|
 | **Library** | Cover grid and table view, calibre search syntax (`tags:fantasy and rating:>=4`), browser for authors, series, tags, publishers, languages and formats, saved searches |
 | **Metadata** | Edit one book or many at once, read embedded metadata from EPUB and PDF, download metadata and covers from Open Library and Google Books |
-| **Discover** | Books trending on Open Library, the Apple Books charts for your country and what sells on Audible, without the titles you already own; keep a wishlist and hide what does not interest you |
+| **Discover** | Suggestions from your own library (the next volume of your series, titles similar to books you liked, more and new books from your authors, popular books in your tags), plus what is trending on Open Library, the Apple Books charts for your country and what sells on Audible, without the titles you already own; keep a wishlist and hide what does not interest you |
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, copy books from a device back into the library |
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B |

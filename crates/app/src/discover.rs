@@ -13,13 +13,21 @@ use crate::{R, e, library};
 
 const CHART_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 const DETAIL_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const KEPT: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 const GAP: Duration = Duration::from_millis(350);
 const SHELF_SIZE: usize = 40;
 const MAX_TEXT: usize = 500;
 const MAX_DESCRIPTION: usize = 20_000;
 const MAX_LIST: usize = 12;
 
-pub(crate) type Pace = tokio::sync::Mutex<Option<Instant>>;
+const LANES: [&str; 2] = ["audible-", "apple-"];
+
+pub(crate) type Pace = [tokio::sync::Mutex<Option<Instant>>; LANES.len() + 1];
+
+fn lane(key: &str) -> usize {
+    let found = LANES.iter().position(|prefix| key.starts_with(prefix));
+    found.unwrap_or(LANES.len())
+}
 
 struct Shelf {
     id: &'static str,
@@ -71,13 +79,20 @@ pub fn discover_countries() -> Vec<DiscoverCountry> {
     sources::countries()
 }
 
-pub fn discover_shelves(scope: Option<Scope>, country: Option<String>) -> Vec<ShelfInfo> {
-    let wanted = match scope.unwrap_or(Scope::All) {
+pub fn discover_shelves(
+    state: &AppState,
+    user: i64,
+    scope: Option<Scope>,
+    country: Option<String>,
+) -> Vec<ShelfInfo> {
+    prune(&state.cache_dir.join("discover"));
+    let scope = scope.unwrap_or(Scope::All);
+    let wanted = match scope {
         Scope::All => None,
         Scope::Ebooks => Some(EntryKind::Ebook),
         Scope::Audiobooks => Some(EntryKind::Audiobook),
     };
-    shelves(place(country))
+    let popular = shelves(place(country))
         .into_iter()
         .filter(|s| wanted.is_none_or(|kind| s.kind == kind))
         .map(|s| ShelfInfo {
@@ -85,8 +100,10 @@ pub fn discover_shelves(scope: Option<Scope>, country: Option<String>) -> Vec<Sh
             group: "popular".into(),
             title: s.title,
             reason: Some(s.reason),
-        })
-        .collect()
+        });
+    let mut all = personal::listed(state, user, scope);
+    all.extend(popular);
+    all
 }
 
 fn cache_file(dir: &Path, key: &str) -> PathBuf {
@@ -106,6 +123,18 @@ fn load<T: serde::de::DeserializeOwned>(file: &Path, ttl: Option<Duration>) -> O
         }
     }
     serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+fn prune(dir: &Path) {
+    let old = |file: &std::fs::DirEntry| {
+        let written = file.metadata().and_then(|m| m.modified()).ok();
+        written.is_some_and(|at| at.elapsed().is_ok_and(|age| age >= KEPT))
+    };
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if old(&file) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
 }
 
 fn store<T: serde::Serialize>(file: &Path, value: &T) {
@@ -130,7 +159,7 @@ where
     if let Some(hit) = load(&file, Some(ttl)) {
         return Ok(hit);
     }
-    let mut last = state.discover_pace.lock().await;
+    let mut last = state.discover_pace[lane(key)].lock().await;
     if let Some(hit) = load(&file, Some(ttl)) {
         return Ok(hit);
     }
@@ -214,13 +243,18 @@ fn present(
     user: i64,
     items: Vec<DiscoverItem>,
     country: Country,
+    any_kind: bool,
 ) -> R<Vec<DiscoverItem>> {
     let (owned, marks) = (owned(state, user)?, marks(state, user)?);
     let mut seen = std::collections::HashSet::new();
+    let have = |item: &DiscoverItem| match any_kind {
+        true => owned.find_any(item),
+        false => owned.find(item),
+    };
     Ok(items
         .into_iter()
         .filter(|item| seen.insert(item.key.clone()))
-        .filter(|item| owned.find(item).is_none())
+        .filter(|item| have(item).is_none())
         .filter_map(|mut item| {
             item.mark = marks.get(&item.key).copied();
             item.links = sources::links(&item, country);
@@ -237,13 +271,21 @@ pub async fn discover_shelf(
     state: &Arc<AppState>,
     user: i64,
     id: String,
+    scope: Option<Scope>,
     country: Option<String>,
 ) -> R<Vec<DiscoverItem>> {
     state.current()?;
     let country = place(country);
-    let items = fetch_shelf(state, &id, country).await?;
+    let kind = personal::parse(&id);
+    let mine = kind.is_some();
+    let items = match kind {
+        Some(kind) => {
+            personal::fetch(state, user, kind, scope.unwrap_or(Scope::All), country).await?
+        }
+        None => fetch_shelf(state, &id, country).await?,
+    };
     let state = state.clone();
-    blocking(move || present(&state, user, items, country)).await
+    blocking(move || present(&state, user, items, country, mine)).await
 }
 
 pub async fn discover_description(state: &AppState, key: String) -> R<Option<String>> {
@@ -337,12 +379,13 @@ pub fn wishlist_set(
 }
 
 #[cfg(test)]
-pub(crate) fn seed(state: &AppState, key: &str, items: &[DiscoverItem], age: Duration) {
+pub(crate) fn seed<T: serde::Serialize>(state: &AppState, key: &str, value: &T, age: Duration) {
     let file = cache_file(&state.cache_dir.join("discover"), key);
-    store(&file, &items);
+    store(&file, value);
     let handle = std::fs::File::options().write(true).open(&file).unwrap();
     handle.set_modified(SystemTime::now() - age).unwrap();
 }
 
+mod personal;
 #[cfg(test)]
 mod tests;

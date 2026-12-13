@@ -596,7 +596,7 @@ export const api = {
 
 	discoverCountries: () => invoke<DiscoverCountry[]>("discover_countries"),
 	discoverShelves: (scope: Scope, country: string) => invoke<ShelfInfo[]>("discover_shelves", { scope, country }),
-	discoverShelf: (id: string, country: string) => invoke<DiscoverItem[]>("discover_shelf", { id, country }),
+	discoverShelf: (id: string, scope: Scope, country: string) => invoke<DiscoverItem[]>("discover_shelf", { id, scope, country }),
 	discoverDescription: (key: string) => invoke<string | null>("discover_description", { key }),
 	wishlist: (country: string) => invoke<DiscoverItem[]>("wishlist", { country }),
 	wishlistSet: (item: DiscoverItem, mark: DiscoverMark | null) => invoke<void>("wishlist_set", { item, mark }),
