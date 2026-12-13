@@ -315,6 +315,19 @@ impl Gate {
             return None;
         }
         let token = device_token(headers, basic)?;
+        self.device_by_token(headers, token).await
+    }
+
+    pub async fn device_by_token(
+        &self,
+        headers: &HeaderMap,
+        token: String,
+    ) -> Option<DeviceAuthed> {
+        if let Gate::Proxy(proxy) = self
+            && proxy.secret.as_ref().is_some_and(|s| !s.matches(headers))
+        {
+            return None;
+        }
         let accounts = self.users().clone();
         match blocking(move || accounts.resolve_device(&token, now())).await {
             Ok(found) => found.map(|linked| DeviceAuthed {

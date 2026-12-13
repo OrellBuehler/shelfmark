@@ -35,6 +35,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
+use crate::eink;
 use crate::opds;
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
@@ -45,6 +46,8 @@ const ADOPT_RETRY: Duration = Duration::from_secs(30);
 const MEMBER_UPLOAD: u64 = 1 << 20;
 const BODY_IDLE: Duration = Duration::from_secs(60);
 const SANDBOX: &str = "sandbox; default-src 'none'";
+const EINK: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const PRIVATE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
 const PRIVATE_REVALIDATE: &str = "private, no-cache";
@@ -339,6 +342,17 @@ pub fn router(server: Server) -> Router {
                 .put(device_set_progress)
                 .layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
+        .route("/kindle", get(eink::home))
+        .route("/kindle/", get(eink::home))
+        .route(
+            "/kindle/login",
+            post(eink::login).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/kindle/logout", post(eink::logout))
+        .route(
+            "/kindle/send",
+            post(eink::send).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
         .route("/opds", get(opds::root))
         .route("/opds/", get(opds::root))
         .route("/opds/queue", get(opds::queue))
@@ -360,6 +374,7 @@ pub fn router(server: Server) -> Router {
         ))
         .route("/api/uploads", post(upload))
         .route("/api/device/books/{id}/file", get(device_file))
+        .route("/kindle/books/{id}/{name}", get(eink::file))
         .merge(compressed)
         .layer(middleware::from_fn_with_state(server.clone(), guard))
         .layer(CatchPanicLayer::custom(|_: Box<dyn Any + Send>| {
@@ -368,6 +383,20 @@ pub fn router(server: Server) -> Router {
         .layer(RequestBodyTimeoutLayer::new(BODY_IDLE))
         .layer(middleware::from_fn_with_state(server.clone(), headers))
         .with_state(server)
+}
+
+impl Server {
+    pub(crate) async fn device_by_token(
+        &self,
+        headers: &HeaderMap,
+        token: String,
+    ) -> Option<DeviceAuthed> {
+        self.gate.device_by_token(headers, token).await
+    }
+
+    pub(crate) fn secure_cookies(&self) -> bool {
+        matches!(&*self.gate, Gate::Accounts(cookies) if cookies.secure)
+    }
 }
 
 pub(crate) fn error(status: StatusCode, message: &str) -> Response {
@@ -471,6 +500,7 @@ async fn headers(State(server): State<Server>, request: Request, next: Next) -> 
         "/api/audiobooks/",
         "/api/device/",
         "/opds/books/",
+        "/kindle/books/",
     ]
     .iter()
     .any(|prefix| path.starts_with(prefix));
@@ -494,6 +524,8 @@ async fn headers(State(server): State<Server>, request: Request, next: Next) -> 
         CONTENT_SECURITY_POLICY,
         if file {
             HeaderValue::from_static(SANDBOX)
+        } else if path == "/kindle" || path.starts_with("/kindle/") {
+            HeaderValue::from_static(EINK)
         } else {
             server.csp.clone()
         },
@@ -1245,7 +1277,7 @@ async fn audiobook_cover(
     .await
 }
 
-fn disposition(path: &Path) -> HeaderValue {
+pub(crate) fn disposition(path: &Path) -> HeaderValue {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

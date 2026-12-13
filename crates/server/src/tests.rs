@@ -4338,3 +4338,150 @@ async fn reading_time_from_devices_counts_for_its_own_user_only() {
     assert_eq!(hers["streak"], 0);
     assert_eq!(hers["longestStreak"], 1);
 }
+
+fn eink(method: &str, uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.body(Body::from(form.to_string())).unwrap()
+}
+
+#[tokio::test]
+async fn the_kindle_page_lists_searches_and_sends_without_scripts() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (ann_id, anns) = link_device(&f, &ann, "Ann's", "kindle").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "kindle").await;
+    let html = |reply: &Reply| String::from_utf8(reply.body.clone()).unwrap();
+
+    let anonymous = send(&f.app, eink("GET", "/kindle", None, "")).await;
+    assert_eq!(anonymous.status, StatusCode::OK);
+    assert_eq!(
+        anonymous.header(header::CONTENT_TYPE),
+        "text/html; charset=utf-8"
+    );
+    assert!(
+        anonymous
+            .header(header::CONTENT_SECURITY_POLICY)
+            .starts_with("default-src 'none'")
+    );
+    let page = html(&anonymous);
+    assert!(
+        page.contains("name=\"token\"") && !page.contains("Dune"),
+        "{page}"
+    );
+    assert!(!page.contains("<script"));
+
+    let wrong = send(
+        &f.app,
+        eink("POST", "/kindle/login", None, "token=AAAAA-BBBBB"),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong.header(header::SET_COOKIE), "");
+    let session = send(&f.app, eink("GET", "/kindle", Some(&ann), "")).await;
+    assert!(html(&session).contains("name=\"token\""));
+
+    let sign = async |token: &str| {
+        let reply = send(
+            &f.app,
+            eink(
+                "POST",
+                "/kindle/login",
+                None,
+                &format!("token={}", token.to_lowercase()),
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::SEE_OTHER);
+        assert_eq!(reply.header(header::LOCATION), "/kindle");
+        let cookie = reply.header(header::SET_COOKIE).to_string();
+        assert!(
+            cookie.contains("Path=/kindle; HttpOnly; SameSite=Strict"),
+            "{cookie}"
+        );
+        cookie.split(';').next().unwrap().to_string()
+    };
+    let (hers, mine) = (sign(&mias).await, sign(&anns).await);
+    assert!(!mine.contains('-'));
+
+    let home = send(&f.app, eink("GET", "/kindle", Some(&mine), "")).await;
+    let page = html(&home);
+    assert!(page.contains("<b>Dune: Messiah</b>"), "{page}");
+    assert!(page.contains("Send to this device") && !page.contains("Download"));
+    assert!(!page.contains("<script") && !page.contains("onclick"));
+    assert!(page.contains("Page 1 of 1"));
+    let none = send(&f.app, eink("GET", "/kindle?q=zzzz", Some(&mine), "")).await;
+    assert!(html(&none).contains("No books found"));
+    let found = send(&f.app, eink("GET", "/kindle?q=dune", Some(&mine), "")).await;
+    assert!(html(&found).contains("Dune: Messiah"));
+
+    let sent = send(
+        &f.app,
+        eink(
+            "POST",
+            "/kindle/send",
+            Some(&mine),
+            &format!("id={book}&q=dune&page=1"),
+        ),
+    )
+    .await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        sent.header(header::LOCATION),
+        format!("/kindle?q=dune&sent={book}")
+    );
+    let after = send(
+        &f.app,
+        eink("GET", sent.header(header::LOCATION), Some(&mine), ""),
+    )
+    .await;
+    let page = html(&after);
+    assert!(
+        page.contains("will be on this device after its next sync"),
+        "{page}"
+    );
+    assert!(page.contains("Sent to this device") && page.contains("Send again"));
+    assert_eq!(pending(&f, &anns).await.len(), 1);
+    assert!(pending(&f, &mias).await.is_empty());
+    let other = send(&f.app, eink("GET", "/kindle", Some(&hers), "")).await;
+    assert!(!html(&other).contains("Sent to this device"));
+
+    let stranger = send(
+        &f.app,
+        eink("POST", "/kindle/send", None, &format!("id={book}")),
+    )
+    .await;
+    assert_eq!(stranger.status, StatusCode::SEE_OTHER);
+    let queue = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(queue["queue"].as_array().unwrap().len(), 1);
+    assert_eq!(queue["queue"][0]["target"], format!("device:{ann_id}"));
+
+    let epub = format!("/kindle/books/{book}/book.epub");
+    assert_eq!(
+        send(&f.app, eink("GET", &epub, Some(&mine), ""))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let azw3 = format!("/kindle/books/{book}/book.azw3");
+    assert_eq!(
+        send(&f.app, eink("GET", &azw3, Some(&mine), ""))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&f.app, eink("GET", &azw3, None, "")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let out = send(&f.app, eink("POST", "/kindle/logout", Some(&mine), "")).await;
+    assert!(out.header(header::SET_COOKIE).contains("Max-Age=0"));
+}

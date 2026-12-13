@@ -505,6 +505,14 @@ impl Service {
         kindle::device_done(&self.state, user, device, book)
     }
 
+    pub fn device_books(&self, user: i64, device: i64) -> R<Vec<BookId>> {
+        kindle::device_books(&self.state, user, device)
+    }
+
+    pub fn device_name(&self, id: BookId, format: &str) -> R<String> {
+        kindle::device_name(&self.state, id, format)
+    }
+
     pub fn device_call(&self, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
         kindle::device_call(&self.state, user, device, call)
     }

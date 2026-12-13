@@ -1,4 +1,5 @@
 mod auth;
+mod eink;
 mod opds;
 mod reset;
 mod routes;

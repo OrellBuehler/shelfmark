@@ -632,6 +632,21 @@ pub fn device_queue(state: &AppState, user: i64, device: i64) -> R<Vec<BookId>> 
     open.reading.send_listed(user, &target).map_err(e)
 }
 
+pub fn device_books(state: &AppState, user: i64, device: i64) -> R<Vec<BookId>> {
+    let target = device_target(device);
+    let there = state.current()?.reading.on_devices(user).map_err(e)?;
+    Ok(there
+        .into_iter()
+        .filter(|(on, _, _)| *on == target)
+        .map(|(_, book, _)| book)
+        .collect())
+}
+
+pub fn device_name(state: &AppState, id: BookId, format: &str) -> R<String> {
+    let book = state.current()?.library.get_book(id).map_err(e)?;
+    Ok(file_name(&book, format))
+}
+
 pub type DeviceFile = (PathBuf, &'static str, String);
 
 pub fn device_file(state: &AppState, id: BookId, kindle: bool) -> R<Option<DeviceFile>> {
