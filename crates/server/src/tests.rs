@@ -4266,6 +4266,18 @@ async fn highlights_from_devices_of_two_users_stay_with_their_owner() {
     assert_eq!(import(&anns, pdf).await, 1);
     assert_eq!(list(&ann).await[1]["position"], "koreader:12");
 
+    let random =
+        async |token: &str| send(&f.app, bearer("GET", "/api/device/highlight", token)).await;
+    let zoe = member(&f, "zoe").await;
+    let (_, zoes) = link_device(&f, &zoe, "Zoe's", "koreader").await;
+    assert_eq!(random(&zoes).await.status, StatusCode::NO_CONTENT);
+    let hers = random(&mias).await.json();
+    assert_eq!(hers["text"], "hers");
+    assert_eq!(hers["title"], "Dune: Messiah");
+    for _ in 0..8 {
+        assert_ne!(random(&anns).await.json()["text"], "hers");
+    }
+
     let missing = device(
         "POST",
         "/api/device/books/999/annotations",

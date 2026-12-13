@@ -965,7 +965,23 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
     }))
 }
 
+fn device_highlight(state: &AppState, user: i64) -> R<Option<Value>> {
+    let open = state.current()?;
+    let Some((id, text)) = open.reading.random_highlight(user).map_err(e)? else {
+        return Ok(Some(Value::Null));
+    };
+    let Ok(book) = open.library.get_book(id) else {
+        return Ok(Some(Value::Null));
+    };
+    Ok(Some(json!({
+        "text": text.trim(),
+        "title": book.summary.title,
+        "author": book.summary.authors.join(", "),
+    })))
+}
+
 pub enum DeviceCall {
+    Highlight,
     Stats(DeviceStats),
     Annotations(BookId, DeviceAnnotations),
     SetProgress(BookId, DeviceProgress),
@@ -976,6 +992,7 @@ pub enum DeviceCall {
 pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
     match call {
         DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
+        DeviceCall::Highlight => device_highlight(state, user),
         DeviceCall::Stats(sent) => device_stats(state, user, device, sent),
         DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),

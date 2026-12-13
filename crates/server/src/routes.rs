@@ -328,6 +328,7 @@ pub fn router(server: Server) -> Router {
             "/api/device/books/{id}/annotations",
             post(device_annotations).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
+        .route("/api/device/highlight", get(device_highlight))
         .route(
             "/api/device/stats",
             post(device_stats).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
@@ -1045,6 +1046,13 @@ async fn device_stats(
 ) -> Reply {
     let call = DeviceCall::Stats(parse(&body)?);
     Ok(device_call(server, linked, call).await)
+}
+
+async fn device_highlight(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+) -> Response {
+    device_call(server, linked, DeviceCall::Highlight).await
 }
 
 async fn device_progress(

@@ -484,6 +484,58 @@ function Shelfmark:sendStats()
     return true
 end
 
+function Shelfmark:showHighlight()
+    if not settings:isTrue("sleep_highlight") then
+        return
+    end
+    local ok, body, code = self:request("GET", "/api/device/highlight")
+    local found = ok and code == 200 and self:decode(body)
+    if not found or type(found.text) ~= "string" or found.text == "" then
+        return
+    end
+    local text = found.text
+    if #text > 400 then
+        text = util.fixUtf8(text:sub(1, 400), "") .. "…"
+    end
+    local from = {}
+    if type(found.title) == "string" and found.title ~= "" then
+        table.insert(from, found.title)
+    end
+    if type(found.author) == "string" and found.author ~= "" then
+        table.insert(from, found.author)
+    end
+    local message = "“" .. text .. "”"
+    if #from > 0 then
+        message = message .. "\n— " .. table.concat(from, ", ")
+    end
+    message = message:gsub("%%(%a)", "%% %1")
+    G_reader_settings:saveSetting("screensaver_message", message)
+    G_reader_settings:makeTrue("screensaver_show_message")
+end
+
+function Shelfmark:toggleHighlight()
+    if settings:isTrue("sleep_highlight") then
+        settings:makeFalse("sleep_highlight")
+        local before = settings:readSetting("sleep_before")
+        if type(before) == "table" then
+            if before.message then
+                G_reader_settings:saveSetting("screensaver_message", before.message)
+            else
+                G_reader_settings:delSetting("screensaver_message")
+            end
+            G_reader_settings:saveSetting("screensaver_show_message", before.show == true)
+        end
+        settings:delSetting("sleep_before")
+    else
+        settings:saveSetting("sleep_before", {
+            message = G_reader_settings:readSetting("screensaver_message"),
+            show = G_reader_settings:isTrue("screensaver_show_message"),
+        })
+        settings:makeTrue("sleep_highlight")
+    end
+    settings:flush()
+end
+
 function Shelfmark:finished(path)
     local at = self:position(path)
     return at ~= nil and (at.status == "complete" or at.fraction == 1)
@@ -564,8 +616,12 @@ function Shelfmark:run(result)
         return false, err
     end
     if result.removed > 0 or result.received > 0 then
-        return self:inventory(result, false)
+        ok, err = self:inventory(result, false)
+        if not ok then
+            return false, err
+        end
     end
+    self:showHighlight()
     return true
 end
 
@@ -717,6 +773,15 @@ function Shelfmark:addToMainMenu(menu_items)
                 callback = function()
                     settings:flipNilOrTrue("auto")
                     settings:flush()
+                end,
+            },
+            {
+                text = _("Show a highlight on the sleep screen"),
+                checked_func = function()
+                    return settings:isTrue("sleep_highlight")
+                end,
+                callback = function()
+                    self:toggleHighlight()
                 end,
             },
             {
