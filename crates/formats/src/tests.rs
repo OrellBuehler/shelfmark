@@ -209,6 +209,64 @@ fn kepub_extension() {
 }
 
 #[test]
+fn non_ascii_identifiers_and_file_names() {
+    let d = tempfile::tempdir().unwrap();
+    let cases = [
+        ("<dc:identifier>日本語の本</dc:identifier>", None),
+        ("<dc:identifier>abcé-123</dc:identifier>", None),
+        ("<dc:identifier>12345678é</dc:identifier>", None),
+        (
+            "<dc:identifier opf:scheme=\"\u{212a}\">\u{212a}:abc</dc:identifier>",
+            Some(("k", "\u{212a}:abc")),
+        ),
+        (
+            "<dc:identifier opf:scheme=\"\u{212a}\">urn:\u{212a}:abc</dc:identifier>",
+            Some(("k", "urn:\u{212a}:abc")),
+        ),
+        (
+            "<dc:identifier opf:scheme=\"DOI\">doi:10.1000/é</dc:identifier>",
+            Some(("doi", "10.1000/é")),
+        ),
+        (
+            "<dc:identifier opf:scheme=\"ÉCOLE\">Urn:École:é1</dc:identifier>",
+            Some(("école", "é1")),
+        ),
+        (
+            "<dc:identifier>URN:ISBN:9783161484100</dc:identifier>",
+            Some(("isbn", "9783161484100")),
+        ),
+    ];
+    for (i, (identifier, want)) in cases.into_iter().enumerate() {
+        let opf = OPF3.replace(
+            "<dc:identifier id=\"pub-id\">urn:isbn:9783161484100</dc:identifier>",
+            identifier,
+        );
+        assert!(opf.contains(identifier));
+        let p = d.path().join(format!("{i}.epub"));
+        zip_file(
+            &p,
+            &[
+                ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+                ("OEBPS/content.opf", opf.into_bytes()),
+            ],
+            true,
+        );
+        let got = read_metadata(&p).unwrap().identifiers;
+        let got: Vec<(&str, &str)> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(got, want.into_iter().collect::<Vec<_>>(), "{identifier}");
+    }
+
+    let named = |n: &str| util::from_file_name(Path::new(n)).title;
+    assert_eq!(
+        named("x.\u{212a}EPUB.EPUB").as_deref(),
+        Some("x.\u{212a}EPUB")
+    );
+    assert_eq!(named("é.KEPUB.epub").as_deref(), Some("é"));
+    assert_eq!(named("本.epub").as_deref(), Some("本"));
+    assert_eq!(named(".kepub.epub"), None);
+}
+
+#[test]
 fn epub_messy() {
     let d = tempfile::tempdir().unwrap();
     let mut opf = vec![0xEF, 0xBB, 0xBF];
@@ -714,6 +772,41 @@ fn xml_robustness() {
         )
         .collect();
     assert_eq!(xml::parse(&u16).unwrap().root.text(), "h\u{e9}");
+}
+
+#[test]
+fn xml_nesting_is_limited() {
+    let nested = |n: usize| format!("{}x{}", "<a>".repeat(n), "</a>".repeat(n));
+    let d = xml::parse(nested(256).as_bytes()).unwrap();
+    assert_eq!(d.root.text(), "x");
+    assert!(d.root.find("b").is_none());
+    assert_eq!(
+        xml::parse(d.serialize().as_bytes()).unwrap().root.text(),
+        "x"
+    );
+    assert!(xml::parse(nested(257).as_bytes()).is_none());
+    assert!(xml::parse(nested(1_000_000).as_bytes()).is_none());
+    assert!(xml::parse("<a>".repeat(1_000_000).as_bytes()).is_none());
+
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("deep.epub");
+    zip_file(
+        &p,
+        &[
+            ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+            (
+                "OEBPS/content.opf",
+                OPF2.replace(
+                    "<manifest>",
+                    &format!("<manifest>{}", "<x>".repeat(1_000_000)),
+                )
+                .into_bytes(),
+            ),
+        ],
+        true,
+    );
+    assert_eq!(read_metadata(&p).unwrap().title.as_deref(), Some("deep"));
+    assert_eq!(read_cover(&p).unwrap(), None);
 }
 
 #[test]

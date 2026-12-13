@@ -71,6 +71,12 @@ impl Tok {
 
 const MARK: char = '\u{E000}';
 
+pub const MAX_DEPTH: usize = 100;
+
+pub fn too_deep() -> Error {
+    Error::Search("too many nested terms".into())
+}
+
 fn hex(s: &str) -> String {
     s.bytes().map(|b| format!("{b:02x}")).collect()
 }
@@ -191,43 +197,46 @@ impl Parser {
         self.peek().map(|t| t.text().to_lowercase())
     }
 
-    fn or_expression(&mut self) -> Result<Node> {
-        let lhs = self.and_expression()?;
+    fn or_expression(&mut self, depth: usize) -> Result<Node> {
+        let lhs = self.and_expression(depth)?;
         if self.lcase().as_deref() == Some("or") {
             self.pos += 1;
-            let rhs = self.or_expression()?;
+            let rhs = self.or_expression(depth + 1)?;
             return Ok(Node::Or(Box::new(lhs), Box::new(rhs)));
         }
         Ok(lhs)
     }
 
-    fn and_expression(&mut self) -> Result<Node> {
-        let lhs = self.not_expression()?;
+    fn and_expression(&mut self, depth: usize) -> Result<Node> {
+        let lhs = self.not_expression(depth)?;
         if self.lcase().as_deref() == Some("and") {
             self.pos += 1;
-            let rhs = self.and_expression()?;
+            let rhs = self.and_expression(depth + 1)?;
             return Ok(Node::And(Box::new(lhs), Box::new(rhs)));
         }
         let starts_term = matches!(self.peek(), Some(Tok::Word(_) | Tok::Quoted(_) | Tok::Open));
         if starts_term && self.lcase().as_deref() != Some("or") {
-            let rhs = self.and_expression()?;
+            let rhs = self.and_expression(depth + 1)?;
             return Ok(Node::And(Box::new(lhs), Box::new(rhs)));
         }
         Ok(lhs)
     }
 
-    fn not_expression(&mut self) -> Result<Node> {
+    fn not_expression(&mut self, depth: usize) -> Result<Node> {
+        if depth > MAX_DEPTH {
+            return Err(too_deep());
+        }
         if self.lcase().as_deref() == Some("not") {
             self.pos += 1;
-            return Ok(Node::Not(Box::new(self.not_expression()?)));
+            return Ok(Node::Not(Box::new(self.not_expression(depth + 1)?)));
         }
-        self.location_expression()
+        self.location_expression(depth)
     }
 
-    fn location_expression(&mut self) -> Result<Node> {
+    fn location_expression(&mut self, depth: usize) -> Result<Node> {
         if self.peek() == Some(&Tok::Open) {
             self.pos += 1;
-            let res = self.or_expression()?;
+            let res = self.or_expression(depth + 1)?;
             if self.peek() != Some(&Tok::Close) {
                 return Err(Error::Search("missing )".into()));
             }
@@ -281,7 +290,7 @@ pub fn parse(expr: &str) -> Result<Node> {
         toks: tokenize(expr),
         pos: 0,
     };
-    let node = p.or_expression()?;
+    let node = p.or_expression(0)?;
     if p.pos < p.toks.len() {
         return Err(Error::Search("extra characters at end of search".into()));
     }
@@ -376,5 +385,22 @@ mod tests {
         assert!(parse("").is_err());
         assert!(parse("a )").is_err());
         assert!(parse("not").is_err());
+    }
+
+    #[test]
+    fn nesting_is_limited() {
+        let n = 50_000;
+        assert!(parse(&format!("{}a{}", "(".repeat(n), ")".repeat(n))).is_err());
+        assert!(parse(&format!("{}a", "not ".repeat(n))).is_err());
+        assert!(parse(&format!("{}a", "a or ".repeat(n))).is_err());
+        assert!(parse(&format!("{}a", "a and ".repeat(n))).is_err());
+        assert!(parse(&"a ".repeat(n)).is_err());
+
+        let n = MAX_DEPTH;
+        assert!(parse(&format!("{}a{}", "(".repeat(n), ")".repeat(n))).is_ok());
+        assert!(parse(&format!("{}a", "not ".repeat(n))).is_ok());
+        assert!(parse(&format!("{}a", "a or ".repeat(n))).is_ok());
+        assert!(parse(&format!("{}a", "a ".repeat(n))).is_ok());
+        assert!(parse(&format!("{}a", "a ".repeat(n + 1))).is_err());
     }
 }

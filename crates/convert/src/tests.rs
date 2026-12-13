@@ -629,6 +629,20 @@ fn broken_markup_is_repaired() {
 }
 
 #[test]
+fn deeply_nested_markup_is_flattened() {
+    let nested = |n: usize| format!("{}<p>inner</p>{}", "<div>".repeat(n), "</div>".repeat(n));
+    let spec = Spec::new("2.0").page("c", "c.xhtml").page("d", "d.xhtml");
+    let files = spec.files(vec![
+        f("OEBPS/c.xhtml", xhtml("t", &nested(250))),
+        f("OEBPS/d.xhtml", xhtml("t", &nested(20_000))),
+    ]);
+    let book = convert_book(&files);
+    assert_eq!(book.docs.len(), 2);
+    assert_eq!(book.docs[0].matches("<div").count(), 250);
+    assert_eq!(book.all_text().matches("inner").count(), 2);
+}
+
+#[test]
 fn css_fonts_and_inline_styles() {
     let mut spec = Spec::new("3.0")
         .page("c", "c.xhtml")

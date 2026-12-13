@@ -615,10 +615,8 @@ impl Library {
         let path_changed = w.apply_patch(id, patch)?;
         w.finish([id])?;
         drop(w);
-        if path_changed {
-            fsops::update_path(&ctx, &tx, id)?;
-        }
-        tx.commit()?;
+        let path_ids = if path_changed { vec![id] } else { Vec::new() };
+        commit_paths(&ctx, tx, &path_ids)?;
         Ok(Self::load_one(&conn, id)?.book())
     }
 
@@ -683,11 +681,7 @@ impl Library {
             }
             w.finish(touched.iter().copied())?;
         }
-        for id in path_ids {
-            fsops::update_path(&ctx, &tx, id)?;
-        }
-        tx.commit()?;
-        Ok(())
+        commit_paths(&ctx, tx, &path_ids)
     }
 
     pub fn set_cover(&self, id: BookId, image_bytes: &[u8]) -> Result<()> {
@@ -849,7 +843,7 @@ impl Library {
             w.finish([id])?;
             drop(w);
 
-            fsops::update_path(&ctx, &tx, id)?;
+            fsops::update_path(&ctx, &tx, id, &mut Vec::new())?;
             let row = fsops::book_row(&tx, id)?;
             let book_dir = ctx.join(&row.path);
             if !book_dir.exists() {
@@ -940,6 +934,21 @@ impl Library {
         tx.commit()?;
         Ok(())
     }
+}
+
+fn commit_paths(ctx: &Ctx, tx: rusqlite::Transaction, ids: &[BookId]) -> Result<()> {
+    let mut moved = Vec::new();
+    let result = (|| -> Result<()> {
+        for &id in ids {
+            fsops::update_path(ctx, &tx, id, &mut moved)?;
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        fsops::undo_moves(moved);
+    }
+    result
 }
 
 fn delete_custom_column_rows(conn: &Connection, id: BookId) -> Result<()> {

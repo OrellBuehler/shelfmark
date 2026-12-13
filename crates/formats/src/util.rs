@@ -172,9 +172,12 @@ pub fn from_file_name(path: &Path) -> Metadata {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let lower = name.to_lowercase();
-    let stem = if lower.ends_with(".kepub.epub") {
-        &name[..name.len() - 11]
+    let cut = name.len().saturating_sub(11);
+    let kepub = name
+        .get(cut..)
+        .is_some_and(|e| e.eq_ignore_ascii_case(".kepub.epub"));
+    let stem = if kepub {
+        &name[..cut]
     } else {
         name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s)
     };

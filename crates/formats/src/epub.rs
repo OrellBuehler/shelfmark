@@ -183,7 +183,7 @@ fn is_isbn(s: &str) -> bool {
         .filter(|c| *c != '-' && !c.is_whitespace())
         .collect();
     match c.len() {
-        10 => {
+        10 if c.is_ascii() => {
             c[..9].chars().all(|d| d.is_ascii_digit())
                 && c[9..]
                     .chars()
@@ -217,15 +217,16 @@ fn classify_identifier(el: &Element) -> Option<(String, String)> {
     let mut v = value.clone();
     if let Some(s) = &scheme {
         let pfx = format!("{s}:");
-        let low = v.to_lowercase();
         let urn = format!("urn:{s}:");
-        if low.starts_with(&urn) {
+        let starts_with = |p: &str| v.get(..p.len()).is_some_and(|h| h.to_lowercase() == p);
+        if starts_with(&urn) {
             v = v[urn.len()..].to_string();
-        } else if low.starts_with(&pfx) {
+        } else if starts_with(&pfx) {
             v = v[pfx.len()..].to_string();
         }
     } else {
-        let stripped = if v.len() > 4 && v[..4].eq_ignore_ascii_case("urn:") {
+        let is_urn = v.get(..4).is_some_and(|h| h.eq_ignore_ascii_case("urn:"));
+        let stripped = if v.len() > 4 && is_urn {
             &v[4..]
         } else {
             v.as_str()

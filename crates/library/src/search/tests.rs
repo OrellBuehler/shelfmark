@@ -215,6 +215,36 @@ fn saved_searches_expand_and_detect_cycles() {
 }
 
 #[test]
+fn deep_nesting_is_an_error() {
+    let n = 50_000;
+    assert!(err(&format!("{}a{}", "(".repeat(n), ")".repeat(n))));
+    assert!(err(&format!("{}a", "not ".repeat(n))));
+    assert!(err(&"a ".repeat(n)));
+    let lopsided = format!("{}a{}", "(".repeat(60), " a or b)".repeat(60));
+    assert!(parse(&lopsided).is_ok());
+    assert!(err(&lopsided));
+
+    assert!(m(&"a ".repeat(MAX_DEPTH + 1)));
+    assert!(err(&"a ".repeat(MAX_DEPTH + 2)));
+    assert!(m(&format!("{}a", "not ".repeat(MAX_DEPTH))));
+    assert!(err(&format!("{}a", "not ".repeat(MAX_DEPTH + 1))));
+    let n = MAX_DEPTH;
+    assert!(m(&format!("{}a{}", "(".repeat(n), ")".repeat(n))));
+
+    let chain = |name: &str| {
+        let next = name.parse::<u32>().ok()? + 1;
+        Some(format!("{}search:{next}", "not ".repeat(30)))
+    };
+    assert!(compile("search:0", &chain).is_err());
+    let deep = |_: &str| Some(format!("{}a{}", "(".repeat(n), ")".repeat(n)));
+    assert!(
+        compile(&format!("{}search:deep", "a ".repeat(n - 1)), &deep)
+            .unwrap()
+            .matches(&rec(), None)
+    );
+}
+
+#[test]
 fn comments_need_flag() {
     assert!(
         compile("comments:convict", &|_| None)
