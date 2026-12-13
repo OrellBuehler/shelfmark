@@ -815,7 +815,7 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
-        conn.execute_batch("DROP TABLE meta; PRAGMA user_version = 1;")
+        conn.execute_batch("DROP TABLE meta; DROP TABLE devices; PRAGMA user_version = 1;")
             .unwrap();
     }
     let accounts = Accounts::open(dir.path()).unwrap();
@@ -824,6 +824,27 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
     assert!(!accounts.adopted().unwrap());
     accounts.mark_adopted().unwrap();
     assert!(accounts.adopted().unwrap());
+}
+
+#[test]
+fn a_version_two_database_gains_devices_without_losing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let ann = {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let ann = add(&accounts, "ann", Role::Admin);
+        accounts.mark_adopted().unwrap();
+        let conn = accounts.conn();
+        conn.execute_batch("DROP TABLE devices; PRAGMA user_version = 2;")
+            .unwrap();
+        ann
+    };
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
+    assert!(accounts.adopted().unwrap());
+    assert!(accounts.devices(ann.id).unwrap().is_empty());
+    accounts
+        .add_device(ann.id, "Kindle", DeviceKind::Kindle)
+        .unwrap();
 }
 
 #[test]
@@ -1021,4 +1042,119 @@ fn resetting_needs_a_usable_password_and_only_creates_a_user_when_asked() {
     let again = accounts.reset("viewer", PASSWORD, true).unwrap();
     assert_eq!((again.id, again.role), (proxied.id, Role::Admin));
     assert_eq!(accounts.count().unwrap(), 2);
+}
+
+#[test]
+fn a_device_token_is_shown_once_and_only_its_hash_is_kept() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let (device, token) = accounts
+        .add_device(ann.id, " Paperwhite ", DeviceKind::Kindle)
+        .unwrap();
+    assert_eq!(device.name, "Paperwhite");
+    assert_eq!(token.len(), 29);
+    assert_eq!(token.split('-').count(), 5);
+    let stored: Vec<u8> = accounts
+        .conn()
+        .query_row("SELECT token_hash FROM devices", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored.len(), 32);
+    assert!(
+        !stored
+            .windows(5)
+            .any(|w| token.as_bytes().windows(5).any(|t| t == w))
+    );
+    let (_, other) = accounts
+        .add_device(ann.id, "Oasis", DeviceKind::KoReader)
+        .unwrap();
+    assert_ne!(token, other);
+    let listed = accounts.devices(ann.id).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[1].kind, DeviceKind::KoReader);
+    assert_eq!(listed[0].last_seen, None);
+}
+
+#[test]
+fn a_device_token_resolves_however_it_is_typed_and_records_when_it_was_seen() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let (device, token) = accounts
+        .add_device(ann.id, "Paperwhite", DeviceKind::Kindle)
+        .unwrap();
+    let linked = accounts.resolve_device(&token, T0).unwrap().unwrap();
+    assert_eq!((linked.device.id, linked.user.id), (device.id, ann.id));
+    assert_eq!(linked.device.last_seen, Some(T0));
+    let typed = token.replace('-', " ").to_lowercase();
+    assert!(accounts.resolve_device(&typed, T0 + 1).unwrap().is_some());
+    assert_eq!(accounts.devices(ann.id).unwrap()[0].last_seen, Some(T0));
+    accounts.resolve_device(&token, T0 + MINUTE).unwrap();
+    assert_eq!(
+        accounts.devices(ann.id).unwrap()[0].last_seen,
+        Some(T0 + MINUTE)
+    );
+    for wrong in [
+        "",
+        "AAAAA",
+        &token[1..],
+        &format!("{token}A"),
+        &"1".repeat(25),
+    ] {
+        assert!(
+            accounts.resolve_device(wrong, T0).unwrap().is_none(),
+            "{wrong}"
+        );
+    }
+    let session = sign_in(&accounts, &ann);
+    assert!(accounts.resolve_device(&session, T0).unwrap().is_none());
+    assert!(accounts.resolve(&token, T0).unwrap().is_none());
+}
+
+#[test]
+fn a_device_stops_working_when_removed_or_when_its_owner_is_disabled_or_deleted() {
+    let (_dir, accounts) = open();
+    add(&accounts, "admin", Role::Admin);
+    let ann = add(&accounts, "ann", Role::Member);
+    let bob = add(&accounts, "bob", Role::Member);
+    let (first, one) = accounts
+        .add_device(ann.id, "One", DeviceKind::Kindle)
+        .unwrap();
+    let (_, two) = accounts
+        .add_device(ann.id, "Two", DeviceKind::Kindle)
+        .unwrap();
+    assert!(!accounts.remove_device(bob.id, first.id).unwrap());
+    assert!(accounts.resolve_device(&one, T0).unwrap().is_some());
+    assert!(accounts.remove_device(ann.id, first.id).unwrap());
+    assert!(accounts.resolve_device(&one, T0).unwrap().is_none());
+    let off = Patch {
+        disabled: Some(true),
+        ..Patch::default()
+    };
+    accounts.update(ann.id, off).unwrap();
+    assert!(accounts.resolve_device(&two, T0).unwrap().is_none());
+    let on = Patch {
+        disabled: Some(false),
+        ..Patch::default()
+    };
+    accounts.update(ann.id, on).unwrap();
+    assert!(accounts.resolve_device(&two, T0).unwrap().is_some());
+    accounts.delete(ann.id).unwrap();
+    assert!(accounts.resolve_device(&two, T0).unwrap().is_none());
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM devices"), 0);
+}
+
+#[test]
+fn devices_need_a_name_an_owner_and_room() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let unnamed = accounts.add_device(ann.id, "  ", DeviceKind::Kindle);
+    assert!(matches!(unnamed, Err(Error::Invalid(_))));
+    let orphan = accounts.add_device(99, "Kindle", DeviceKind::Kindle);
+    assert!(matches!(orphan, Err(Error::Missing)));
+    for n in 0..MAX_DEVICES {
+        accounts
+            .add_device(ann.id, &format!("Kindle {n}"), DeviceKind::Kindle)
+            .unwrap();
+    }
+    let full = accounts.add_device(ann.id, "One more", DeviceKind::Kindle);
+    assert!(matches!(full, Err(Error::Conflict(_))));
 }

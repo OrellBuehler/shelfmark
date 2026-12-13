@@ -22,6 +22,33 @@ pub struct ReadingStore {
     conn: Mutex<Connection>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendTarget {
+    pub user: i64,
+    pub target: String,
+    pub address: Option<String>,
+    pub auto_after: Option<BookId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queued {
+    pub user: i64,
+    pub target: String,
+    pub book_id: BookId,
+    pub queued: String,
+    pub delivered: Option<String>,
+    pub error: Option<String>,
+}
+
+fn send_target(r: &Row) -> rusqlite::Result<SendTarget> {
+    Ok(SendTarget {
+        user: r.get(0)?,
+        target: r.get(1)?,
+        address: r.get(2)?,
+        auto_after: r.get(3)?,
+    })
+}
+
 impl ReadingStore {
     pub fn open(library_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(library_dir)?;
@@ -290,6 +317,7 @@ impl ReadingStore {
         tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
         tx.commit()?;
         Ok(())
     }
@@ -297,7 +325,10 @@ impl ReadingStore {
     pub fn forget_user(&self, user: i64) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in TABLES.into_iter().chain(["discover_mark"]) {
+        for table in TABLES
+            .into_iter()
+            .chain(["discover_mark", "send_target", "send_queue"])
+        {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
         tx.commit()?;
@@ -327,13 +358,187 @@ impl ReadingStore {
         Ok(())
     }
 
+    pub fn send_targets(&self, user: i64) -> Result<Vec<SendTarget>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, address, auto_after FROM send_target
+             WHERE user_id = ?1 ORDER BY target",
+        )?;
+        let rows = stmt.query_map([user], send_target)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_targets_named(&self, target: &str) -> Result<Vec<SendTarget>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, address, auto_after FROM send_target
+             WHERE target = ?1 ORDER BY user_id",
+        )?;
+        let rows = stmt.query_map([target], send_target)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_target(&self, user: i64, target: &str) -> Result<Option<SendTarget>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT user_id, target, address, auto_after FROM send_target
+                 WHERE user_id = ?1 AND target = ?2",
+                params![user, target],
+                send_target,
+            )
+            .optional()?)
+    }
+
+    pub fn put_send_target(&self, target: &SendTarget) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO send_target (user_id, target, address, auto_after)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (user_id, target) DO UPDATE SET
+               address = excluded.address, auto_after = excluded.auto_after",
+            params![
+                target.user,
+                target.target,
+                target.address,
+                target.auto_after
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_send_target(&self, user: i64, target: &str) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for table in ["send_target", "send_queue"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE user_id = ?1 AND target = ?2"),
+                params![user, target],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn enqueue(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for book in books {
+            tx.execute(
+                &format!(
+                    "INSERT INTO send_queue (user_id, target, book_id, queued)
+                     VALUES (?1, ?2, ?3, {NOW})
+                     ON CONFLICT (user_id, target, book_id) DO UPDATE SET
+                       queued = excluded.queued, delivered = NULL, error = NULL"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn enqueue_new(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
+        let Some(newest) = books.iter().copied().max() else {
+            return Ok(());
+        };
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for book in books {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO send_queue (user_id, target, book_id, queued)
+                     VALUES (?1, ?2, ?3, {NOW})"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.execute(
+            "UPDATE send_target SET auto_after = MAX(auto_after, ?3)
+             WHERE user_id = ?1 AND target = ?2 AND auto_after IS NOT NULL",
+            params![user, target, newest],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn send_queue(&self, user: i64) -> Result<Vec<Queued>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, book_id, queued, delivered, error FROM send_queue
+             WHERE user_id = ?1 ORDER BY queued DESC, book_id DESC",
+        )?;
+        let rows = stmt.query_map([user], |r| {
+            Ok(Queued {
+                user: r.get(0)?,
+                target: r.get(1)?,
+                book_id: r.get(2)?,
+                queued: r.get(3)?,
+                delivered: r.get(4)?,
+                error: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_listed(&self, user: i64, target: &str) -> Result<Vec<BookId>> {
+        self.queued_books(user, target, "")
+    }
+
+    pub fn send_pending(&self, user: i64, target: &str) -> Result<Vec<BookId>> {
+        self.queued_books(user, target, "AND delivered IS NULL AND error IS NULL")
+    }
+
+    fn queued_books(&self, user: i64, target: &str, filter: &str) -> Result<Vec<BookId>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT book_id FROM send_queue WHERE user_id = ?1 AND target = ?2 {filter}
+             ORDER BY queued, book_id"
+        ))?;
+        let rows = stmt.query_map(params![user, target], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mark_sent(&self, user: i64, target: &str, book: BookId) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            &format!(
+                "UPDATE send_queue SET delivered = {NOW}, error = NULL
+                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3"
+            ),
+            params![user, target, book],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn mark_failed(&self, user: i64, target: &str, book: BookId, error: &str) -> Result<()> {
+        self.conn()?.execute(
+            "UPDATE send_queue SET error = ?4
+             WHERE user_id = ?1 AND target = ?2 AND book_id = ?3 AND delivered IS NULL",
+            params![user, target, book, error],
+        )?;
+        Ok(())
+    }
+
+    pub fn unqueue(&self, user: i64, target: &str, book: BookId) -> Result<()> {
+        self.conn()?.execute(
+            "DELETE FROM send_queue WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+            params![user, target, book],
+        )?;
+        Ok(())
+    }
+
     pub fn reassign(&self, from: i64, to: i64) -> Result<()> {
         if from == to {
             return Ok(());
         }
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in ["reading_state", "book_status", "discover_mark"] {
+        for table in [
+            "reading_state",
+            "book_status",
+            "discover_mark",
+            "send_target",
+            "send_queue",
+        ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
                 params![from, to],
@@ -460,7 +665,24 @@ fn migrate(conn: &Connection) -> Result<()> {
            item    TEXT    NOT NULL,
            added   TEXT    NOT NULL,
            PRIMARY KEY (user_id, key)
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS send_target (
+           user_id    INTEGER NOT NULL,
+           target     TEXT    NOT NULL,
+           address    TEXT,
+           auto_after INTEGER,
+           PRIMARY KEY (user_id, target)
+         );
+         CREATE TABLE IF NOT EXISTS send_queue (
+           user_id   INTEGER NOT NULL,
+           target    TEXT    NOT NULL,
+           book_id   INTEGER NOT NULL,
+           queued    TEXT    NOT NULL,
+           delivered TEXT,
+           error     TEXT,
+           PRIMARY KEY (user_id, target, book_id)
+         );
+         CREATE INDEX IF NOT EXISTS send_queue_book ON send_queue (book_id);",
     )?;
     Ok(())
 }
@@ -563,6 +785,123 @@ mod tests {
             created: created.into(),
             updated: created.into(),
         }
+    }
+
+    fn target(user: i64, name: &str, address: Option<&str>, auto: Option<BookId>) -> SendTarget {
+        SendTarget {
+            user,
+            target: name.into(),
+            address: address.map(str::to_string),
+            auto_after: auto,
+        }
+    }
+
+    #[test]
+    fn a_send_target_is_kept_per_user_and_replaced_when_set_again() {
+        let (_d, s) = store();
+        assert!(s.send_target(1, "email").unwrap().is_none());
+        s.put_send_target(&target(1, "email", Some("ann@kindle.com"), None))
+            .unwrap();
+        s.put_send_target(&target(2, "email", Some("bob@kindle.com"), Some(7)))
+            .unwrap();
+        s.put_send_target(&target(1, "device:3", None, Some(4)))
+            .unwrap();
+        s.put_send_target(&target(1, "email", Some("ann2@kindle.com"), Some(9)))
+            .unwrap();
+        let mine = s.send_targets(1).unwrap();
+        assert_eq!(mine.len(), 2);
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap(),
+            target(1, "email", Some("ann2@kindle.com"), Some(9))
+        );
+        let emails = s.send_targets_named("email").unwrap();
+        assert_eq!(emails.iter().map(|t| t.user).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn a_queued_book_is_pending_until_sent_or_failed_and_queueing_again_resends_it() {
+        let (_d, s) = store();
+        s.enqueue(1, "email", &[5, 6, 7]).unwrap();
+        s.enqueue(1, "device:3", &[5]).unwrap();
+        s.enqueue(2, "email", &[9]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [5, 6, 7]);
+        assert!(s.mark_sent(1, "email", 5).unwrap());
+        assert!(!s.mark_sent(1, "email", 99).unwrap());
+        s.mark_failed(1, "email", 6, "too large").unwrap();
+        s.mark_failed(1, "email", 5, "late").unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [7]);
+        assert_eq!(s.send_listed(1, "email").unwrap(), [5, 6, 7]);
+        assert_eq!(s.send_pending(1, "device:3").unwrap(), [5]);
+        let queue = s.send_queue(1).unwrap();
+        assert_eq!(queue.len(), 4);
+        let row = |book| {
+            queue
+                .iter()
+                .find(|q| q.target == "email" && q.book_id == book)
+                .unwrap()
+        };
+        assert!(row(5).delivered.is_some() && row(5).error.is_none());
+        assert_eq!(row(6).error.as_deref(), Some("too large"));
+        s.enqueue(1, "email", &[5, 6]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap().len(), 3);
+        s.unqueue(1, "email", 7).unwrap();
+        assert_eq!(s.send_listed(1, "email").unwrap().len(), 2);
+        assert_eq!(s.send_pending(2, "email").unwrap(), [9]);
+    }
+
+    #[test]
+    fn new_books_are_queued_once_and_move_the_mark_forward() {
+        let (_d, s) = store();
+        s.put_send_target(&target(1, "email", Some("ann@kindle.com"), Some(10)))
+            .unwrap();
+        s.put_send_target(&target(1, "device:3", None, None))
+            .unwrap();
+        s.enqueue(1, "email", &[11]).unwrap();
+        s.mark_sent(1, "email", 11).unwrap();
+        s.enqueue_new(1, "email", &[11, 12, 14]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [12, 14]);
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap().auto_after,
+            Some(14)
+        );
+        s.enqueue_new(1, "email", &[13]).unwrap();
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap().auto_after,
+            Some(14)
+        );
+        s.enqueue_new(1, "email", &[]).unwrap();
+        s.enqueue_new(1, "device:3", &[20]).unwrap();
+        assert_eq!(
+            s.send_target(1, "device:3").unwrap().unwrap().auto_after,
+            None
+        );
+    }
+
+    #[test]
+    fn send_rows_go_with_their_target_user_and_book() {
+        let (_d, s) = store();
+        for user in [1, 2] {
+            s.put_send_target(&target(user, "email", Some("x@kindle.com"), None))
+                .unwrap();
+            s.put_send_target(&target(user, "device:3", None, Some(1)))
+                .unwrap();
+            s.enqueue(user, "email", &[5, 6]).unwrap();
+            s.enqueue(user, "device:3", &[5]).unwrap();
+        }
+        s.remove_send_target(1, "device:3").unwrap();
+        assert_eq!(s.send_targets(1).unwrap().len(), 1);
+        assert!(s.send_listed(1, "device:3").unwrap().is_empty());
+        assert_eq!(s.send_listed(2, "device:3").unwrap(), [5]);
+        s.delete_book(5).unwrap();
+        assert_eq!(s.send_listed(1, "email").unwrap(), [6]);
+        assert!(s.send_listed(2, "device:3").unwrap().is_empty());
+        s.forget_user(2).unwrap();
+        assert!(s.send_targets(2).unwrap().is_empty());
+        assert!(s.send_queue(2).unwrap().is_empty());
+        s.reassign(1, 4).unwrap();
+        assert!(s.send_queue(1).unwrap().is_empty());
+        assert_eq!(s.send_listed(4, "email").unwrap(), [6]);
+        assert_eq!(s.send_targets(4).unwrap().len(), 1);
     }
 
     #[test]
