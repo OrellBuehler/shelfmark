@@ -210,7 +210,7 @@ async fn books(
     search: Option<&str>,
     sort: &str,
     descending: bool,
-) -> Result<Vec<Value>, Response> {
+) -> Result<Vec<Value>, String> {
     let caller = Caller {
         user: linked.user.id,
         role: linked.user.role,
@@ -221,11 +221,7 @@ async fn books(
         "descending": descending,
         "scope": "ebooks",
     }});
-    let raw = server
-        .service
-        .call(&caller, "list_books", query)
-        .await
-        .map_err(|err| error(StatusCode::BAD_REQUEST, &err))?;
+    let raw = server.service.call(&caller, "list_books", query).await?;
     let all: Vec<Value> = serde_json::from_str(raw.get()).unwrap_or_default();
     Ok(all
         .into_iter()
@@ -270,7 +266,7 @@ pub async fn queue(
     };
     let mut all = match books(&server, &linked, None, "added", true).await {
         Ok(all) => all,
-        Err(response) => return response,
+        Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
     let order: HashMap<i64, usize> = ids
         .iter()
@@ -302,7 +298,7 @@ pub async fn newest(
             all.truncate(PAGE);
             listing("new", "Recently added", "/opds/new", 1, &all)
         }
-        Err(response) => response,
+        Err(err) => error(StatusCode::BAD_REQUEST, &err),
     }
 }
 
@@ -313,7 +309,7 @@ pub async fn all(
 ) -> Response {
     match books(&server, &linked, None, "title", false).await {
         Ok(all) => listing("all", "All books", "/opds/all", page(&query), &all),
-        Err(response) => response,
+        Err(err) => error(StatusCode::BAD_REQUEST, &err),
     }
 }
 
@@ -335,7 +331,7 @@ pub async fn search(
             page(&query),
             &found,
         ),
-        Err(response) => response,
+        Err(err) => error(StatusCode::BAD_REQUEST, &err),
     }
 }
 
