@@ -5,13 +5,18 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use shelfmark_model::{Annotation, AnnotationKind, BookId, BookStatus, ReadStatus, ReadingState};
+use shelfmark_model::{
+    Annotation, AnnotationKind, BookId, BookStatus, DiscoverItem, DiscoverMark, ReadStatus,
+    ReadingState,
+};
 
 pub use error::{Error, Result};
 
 const SCHEMA_VERSION: i64 = 2;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
+const MAX_MARKS: i64 = 5000;
+const MAX_MARK_KEY: usize = 200;
 
 pub struct ReadingStore {
     conn: Mutex<Connection>,
@@ -213,6 +218,72 @@ impl ReadingStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn discover_marks(&self, user: i64) -> Result<Vec<DiscoverItem>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT state, item FROM discover_mark WHERE user_id = ?1 ORDER BY added DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (state, json) = row?;
+            if let Ok(mut item) = serde_json::from_str::<DiscoverItem>(&json) {
+                item.mark = DiscoverMark::parse(&state);
+                out.push(item);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn set_discover_mark(
+        &self,
+        user: i64,
+        item: &DiscoverItem,
+        mark: Option<DiscoverMark>,
+    ) -> Result<()> {
+        let key = item.key.as_str();
+        if key.is_empty() || key.len() > MAX_MARK_KEY {
+            return Err(Error::Invalid("not a book that can be saved".into()));
+        }
+        let conn = self.conn()?;
+        let Some(mark) = mark else {
+            conn.execute(
+                "DELETE FROM discover_mark WHERE user_id = ?1 AND key = ?2",
+                params![user, key],
+            )?;
+            return Ok(());
+        };
+        let known: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM discover_mark WHERE user_id = ?1 AND key <> ?2",
+            params![user, key],
+            |r| r.get(0),
+        )?;
+        if known >= MAX_MARKS {
+            return Err(Error::Invalid(
+                "the list is full; remove some books from it first".into(),
+            ));
+        }
+        let stored = DiscoverItem {
+            links: Vec::new(),
+            owned: None,
+            mark: None,
+            ..item.clone()
+        };
+        let json = serde_json::to_string(&stored).map_err(|e| Error::Invalid(e.to_string()))?;
+        conn.execute(
+            &format!(
+                "INSERT INTO discover_mark (user_id, key, state, item, added)
+                 VALUES (?1, ?2, ?3, ?4, {NOW})
+                 ON CONFLICT(user_id, key) DO UPDATE SET
+                   state = excluded.state,
+                   item = excluded.item,
+                   added = excluded.added"
+            ),
+            params![user, key, mark.as_str(), json],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_book(&self, book: BookId) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
@@ -226,7 +297,7 @@ impl ReadingStore {
     pub fn forget_user(&self, user: i64) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in TABLES {
+        for table in TABLES.into_iter().chain(["discover_mark"]) {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
         tx.commit()?;
@@ -262,7 +333,7 @@ impl ReadingStore {
         }
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in ["reading_state", "book_status"] {
+        for table in ["reading_state", "book_status", "discover_mark"] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
                 params![from, to],
@@ -381,6 +452,16 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS discover_mark (
+           user_id INTEGER NOT NULL,
+           key     TEXT    NOT NULL,
+           state   TEXT    NOT NULL CHECK (state IN ('want', 'hidden')),
+           item    TEXT    NOT NULL,
+           added   TEXT    NOT NULL,
+           PRIMARY KEY (user_id, key)
+         );",
+    )?;
     Ok(())
 }
 
@@ -794,6 +875,110 @@ mod tests {
         assert_eq!(statuses[&1].rating, None);
         assert_eq!(statuses[&2].status, Some(ReadStatus::Want));
         assert_eq!(s.statuses(3).unwrap().len(), 1);
+    }
+
+    fn found(key: &str, title: &str) -> DiscoverItem {
+        DiscoverItem {
+            key: key.into(),
+            title: title.into(),
+            authors: vec!["Someone".into()],
+            links: vec![shelfmark_model::DiscoverLink {
+                label: "Shop".into(),
+                url: "https://example.org".into(),
+            }],
+            owned: Some(4),
+            ..Default::default()
+        }
+    }
+
+    fn marks(s: &ReadingStore, user: i64) -> Vec<(String, Option<DiscoverMark>)> {
+        s.discover_marks(user)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.key, i.mark))
+            .collect()
+    }
+
+    #[test]
+    fn discover_marks_are_kept_per_user_newest_first() {
+        let (_d, s) = store();
+        let (want, hidden) = (Some(DiscoverMark::Want), Some(DiscoverMark::Hidden));
+        s.set_discover_mark(1, &found("ol:OL1W", "One"), want).unwrap();
+        s.set_discover_mark(1, &found("ol:OL2W", "Two"), hidden).unwrap();
+        s.set_discover_mark(2, &found("ol:OL1W", "One"), hidden).unwrap();
+        assert_eq!(
+            marks(&s, 1),
+            [("ol:OL2W".to_string(), hidden), ("ol:OL1W".to_string(), want)]
+        );
+        assert_eq!(marks(&s, 2), [("ol:OL1W".to_string(), hidden)]);
+
+        let stored = &s.discover_marks(1).unwrap()[1];
+        assert_eq!(stored.title, "One");
+        assert_eq!(stored.authors, ["Someone"]);
+        assert!(stored.links.is_empty());
+        assert_eq!(stored.owned, None);
+
+        s.set_discover_mark(1, &found("ol:OL1W", "One, renamed"), hidden).unwrap();
+        let again = s.discover_marks(1).unwrap();
+        assert_eq!(again.len(), 2);
+        let one = again.iter().find(|i| i.key == "ol:OL1W").unwrap();
+        assert_eq!((one.title.as_str(), one.mark), ("One, renamed", hidden));
+
+        s.set_discover_mark(1, &found("ol:OL1W", "One"), None).unwrap();
+        s.set_discover_mark(1, &found("ol:OL9W", "Never marked"), None).unwrap();
+        assert_eq!(marks(&s, 1), [("ol:OL2W".to_string(), hidden)]);
+        assert_eq!(marks(&s, 2).len(), 1);
+    }
+
+    #[test]
+    fn discover_marks_need_a_usable_key_and_have_a_limit() {
+        let (_d, s) = store();
+        let want = Some(DiscoverMark::Want);
+        assert!(matches!(
+            s.set_discover_mark(1, &found("", "No key"), want),
+            Err(Error::Invalid(_))
+        ));
+        let long = "k".repeat(MAX_MARK_KEY + 1);
+        assert!(s.set_discover_mark(1, &found(&long, "Long"), want).is_err());
+        assert!(marks(&s, 1).is_empty());
+
+        {
+            let conn = s.conn().unwrap();
+            conn.execute(
+                &format!(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {MAX_MARKS})
+                     INSERT INTO discover_mark (user_id, key, state, item, added)
+                     SELECT 1, 'k' || i, 'want', '{{}}', '2026-01-01T00:00:00Z' FROM n"
+                ),
+                [],
+            )
+            .unwrap();
+        }
+        let full = s.set_discover_mark(1, &found("ol:OL1W", "One more"), want);
+        assert!(full.unwrap_err().to_string().contains("full"));
+        s.set_discover_mark(1, &found("k1", "Already there"), Some(DiscoverMark::Hidden))
+            .unwrap();
+        s.set_discover_mark(2, &found("ol:OL1W", "Someone else"), want).unwrap();
+    }
+
+    #[test]
+    fn discover_marks_follow_the_user() {
+        let (_d, s) = store();
+        let (want, hidden) = (Some(DiscoverMark::Want), Some(DiscoverMark::Hidden));
+        s.set_discover_mark(0, &found("a", "A"), want).unwrap();
+        s.set_discover_mark(0, &found("b", "B"), want).unwrap();
+        s.set_discover_mark(7, &found("a", "A"), hidden).unwrap();
+        s.set_discover_mark(3, &found("c", "C"), want).unwrap();
+
+        s.reassign(0, 7).unwrap();
+        assert!(marks(&s, 0).is_empty());
+        let mut moved = marks(&s, 7);
+        moved.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(moved, [("a".to_string(), hidden), ("b".to_string(), want)]);
+
+        s.forget_user(7).unwrap();
+        assert!(marks(&s, 7).is_empty());
+        assert_eq!(marks(&s, 3).len(), 1);
     }
 
     #[test]

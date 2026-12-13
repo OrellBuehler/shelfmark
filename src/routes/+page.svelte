@@ -6,6 +6,7 @@
 	import BulkEditDialog from "#lib/components/edit/BulkEditDialog.svelte";
 	import EditMetadataDialog from "#lib/components/edit/EditMetadataDialog.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
+	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
@@ -51,6 +52,15 @@
 		const editable = isEditable(e.target);
 		const overlay = document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]');
 		if (overlay) return;
+
+		if (lib.page !== "library") {
+			const el = e.target instanceof HTMLElement ? e.target : null;
+			if (e.key === " " && !mod && !editable && player.entry && !el?.closest("button, a, [role='option'], [role='slider']")) {
+				e.preventDefault();
+				player.toggle();
+			}
+			return;
+		}
 
 		if (mod && key === "f") {
 			e.preventDefault();
@@ -129,38 +139,42 @@
 {:else}
 	<div class="flex h-screen flex-col">
 		<TopBar />
-		<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
-			{#if lib.sidebarOpen}
-				<Resizable.Pane
-					order={1}
-					defaultSize={lib.sidebarSize}
-					minSize={sidebarMin}
-					maxSize={sidebarMax}
-					onResize={(s) => (lib.sidebarSize = Math.round(s * 10) / 10)}
-				>
-					<Sidebar />
+		{#if lib.page === "discover"}
+			<div class="min-h-0 flex-1"><DiscoverArea /></div>
+		{:else}
+			<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
+				{#if lib.sidebarOpen}
+					<Resizable.Pane
+						order={1}
+						defaultSize={lib.sidebarSize}
+						minSize={sidebarMin}
+						maxSize={sidebarMax}
+						onResize={(s) => (lib.sidebarSize = Math.round(s * 10) / 10)}
+					>
+						<Sidebar />
+					</Resizable.Pane>
+					<Resizable.Handle />
+				{/if}
+				<Resizable.Pane order={2} minSize={30}>
+					<main class="flex h-full min-w-0 flex-col bg-background">
+						<FilterChips />
+						<div class="min-h-0 flex-1"><BookArea /></div>
+					</main>
 				</Resizable.Pane>
-				<Resizable.Handle />
-			{/if}
-			<Resizable.Pane order={2} minSize={30}>
-				<main class="flex h-full min-w-0 flex-col bg-background">
-					<FilterChips />
-					<div class="min-h-0 flex-1"><BookArea /></div>
-				</main>
-			</Resizable.Pane>
-			{#if lib.detailsOpen}
-				<Resizable.Handle />
-				<Resizable.Pane
-					order={3}
-					defaultSize={lib.detailsSize}
-					minSize={detailsMin}
-					maxSize={detailsMax}
-					onResize={(s) => (lib.detailsSize = Math.round(s * 10) / 10)}
-				>
-					<DetailsPanel />
-				</Resizable.Pane>
-			{/if}
-		</Resizable.PaneGroup>
+				{#if lib.detailsOpen}
+					<Resizable.Handle />
+					<Resizable.Pane
+						order={3}
+						defaultSize={lib.detailsSize}
+						minSize={detailsMin}
+						maxSize={detailsMax}
+						onResize={(s) => (lib.detailsSize = Math.round(s * 10) / 10)}
+					>
+						<DetailsPanel />
+					</Resizable.Pane>
+				{/if}
+			</Resizable.PaneGroup>
+		{/if}
 		<PlayerBar />
 		<StatusBar />
 	</div>

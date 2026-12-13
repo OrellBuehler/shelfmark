@@ -143,7 +143,7 @@ pub(crate) async fn get_json(
     resp.json().await.ok()
 }
 
-fn tokens(s: &str) -> Vec<String> {
+pub fn tokens(s: &str) -> Vec<String> {
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())

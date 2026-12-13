@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { mode, setMode } from "mode-watcher";
 	import CircleUser from "@lucide/svelte/icons/circle-user";
+	import Compass from "@lucide/svelte/icons/compass";
 	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
+	import LibraryBig from "@lucide/svelte/icons/library-big";
 	import LogOut from "@lucide/svelte/icons/log-out";
 	import Monitor from "@lucide/svelte/icons/monitor";
 	import Moon from "@lucide/svelte/icons/moon";
@@ -18,7 +20,7 @@
 	import { Slider } from "#lib/components/ui/slider";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
-	import { lib } from "#lib/stores/library.svelte";
+	import { lib, type Page } from "#lib/stores/library.svelte";
 	import AccountDialog from "./AccountDialog.svelte";
 	import IconButton from "./IconButton.svelte";
 	import LibrarySwitcher from "./LibrarySwitcher.svelte";
@@ -27,47 +29,73 @@
 	import SortMenu from "./SortMenu.svelte";
 
 	let accountOpen = $state(false);
+
+	const pages = [
+		{ value: "library", label: "Library", icon: LibraryBig },
+		{ value: "discover", label: "Discover", icon: Compass }
+	] satisfies { value: Page; label: string; icon: typeof Compass }[];
+	const inLibrary = $derived(lib.page === "library");
 </script>
 
 <header class="flex h-12 shrink-0 items-center gap-1.5 border-b bg-background px-2">
-	<IconButton
-		label={lib.sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-		shortcut="Ctrl+B"
-		icon={PanelLeft}
-		onclick={() => (lib.sidebarOpen = !lib.sidebarOpen)}
-		aria-pressed={lib.sidebarOpen}
-	/>
+	{#if inLibrary}
+		<IconButton
+			label={lib.sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+			shortcut="Ctrl+B"
+			icon={PanelLeft}
+			onclick={() => (lib.sidebarOpen = !lib.sidebarOpen)}
+			aria-pressed={lib.sidebarOpen}
+		/>
+	{/if}
 	<LibrarySwitcher />
+	<div class="flex shrink-0 items-center rounded-md bg-muted/70 p-0.5" role="group" aria-label="Page">
+		{#each pages as p (p.value)}
+			{@const on = lib.page === p.value}
+			<IconButton
+				label={p.label}
+				icon={p.icon}
+				size="xs"
+				variant={on ? "secondary" : "ghost"}
+				class={on ? "bg-background shadow-xs hover:bg-background" : ""}
+				aria-pressed={on}
+				onclick={() => (lib.page = p.value)}
+			>
+				<span class="hidden md:inline">{p.label}</span>
+			</IconButton>
+		{/each}
+	</div>
 	<div class="mx-1 flex min-w-0 max-w-xl flex-1 items-center">
-		<SearchBar />
+		{#if inLibrary}<SearchBar />{/if}
 	</div>
 	<div class="ml-auto flex shrink-0 items-center gap-1">
 		<ScopeSwitch />
-		<SortMenu />
-		<div class="flex items-center rounded-md bg-muted/70 p-0.5" role="group" aria-label="View">
-			<IconButton
-				label="Cover grid"
-				icon={LayoutGrid}
-				size="icon-xs"
-				variant={lib.view === "grid" ? "secondary" : "ghost"}
-				class={lib.view === "grid" ? "bg-background shadow-xs hover:bg-background" : ""}
-				aria-pressed={lib.view === "grid"}
-				onclick={() => (lib.view = "grid")}
-			/>
-			<IconButton
-				label="Table"
-				icon={Table2}
-				size="icon-xs"
-				variant={lib.view === "table" ? "secondary" : "ghost"}
-				class={lib.view === "table" ? "bg-background shadow-xs hover:bg-background" : ""}
-				aria-pressed={lib.view === "table"}
-				onclick={() => (lib.view = "table")}
-			/>
-		</div>
-		{#if lib.view === "grid"}
-			<div class="hidden w-24 items-center px-2 xl:flex" title="Cover size">
-				<Slider type="single" bind:value={lib.coverSize} min={110} max={280} step={2} aria-label="Cover size" />
+		{#if inLibrary}
+			<SortMenu />
+			<div class="flex items-center rounded-md bg-muted/70 p-0.5" role="group" aria-label="View">
+				<IconButton
+					label="Cover grid"
+					icon={LayoutGrid}
+					size="icon-xs"
+					variant={lib.view === "grid" ? "secondary" : "ghost"}
+					class={lib.view === "grid" ? "bg-background shadow-xs hover:bg-background" : ""}
+					aria-pressed={lib.view === "grid"}
+					onclick={() => (lib.view = "grid")}
+				/>
+				<IconButton
+					label="Table"
+					icon={Table2}
+					size="icon-xs"
+					variant={lib.view === "table" ? "secondary" : "ghost"}
+					class={lib.view === "table" ? "bg-background shadow-xs hover:bg-background" : ""}
+					aria-pressed={lib.view === "table"}
+					onclick={() => (lib.view = "table")}
+				/>
 			</div>
+			{#if lib.view === "grid"}
+				<div class="hidden w-24 items-center px-2 xl:flex" title="Cover size">
+					<Slider type="single" bind:value={lib.coverSize} min={110} max={280} step={2} aria-label="Cover size" />
+				</div>
+			{/if}
 		{/if}
 		{#if session.isAdmin}
 			<Button size="sm" class="gap-1.5 px-2.5" onclick={() => lib.pickAndAdd()}>
@@ -92,13 +120,15 @@
 				<DropdownMenu.Item onSelect={() => setMode("system")}><Monitor />System</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
-		<IconButton
-			label={lib.detailsOpen ? "Hide details" : "Show details"}
-			shortcut="I"
-			icon={PanelRight}
-			onclick={() => (lib.detailsOpen = !lib.detailsOpen)}
-			aria-pressed={lib.detailsOpen}
-		/>
+		{#if inLibrary}
+			<IconButton
+				label={lib.detailsOpen ? "Hide details" : "Show details"}
+				shortcut="I"
+				icon={PanelRight}
+				onclick={() => (lib.detailsOpen = !lib.detailsOpen)}
+				aria-pressed={lib.detailsOpen}
+			/>
+		{/if}
 		{#if platform.caps.accounts && session.user}
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>

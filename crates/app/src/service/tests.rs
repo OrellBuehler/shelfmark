@@ -1976,3 +1976,104 @@ fn preferences_need_a_store_and_belong_to_the_calling_user() {
     );
     assert!(call_as(&ann, &service, "set_prefs", json!({"value": 1})).is_err());
 }
+
+fn found(key: &str, title: &str, author: &str) -> shelfmark_model::DiscoverItem {
+    shelfmark_model::DiscoverItem {
+        key: key.into(),
+        title: title.into(),
+        authors: vec![author.into()],
+        ..Default::default()
+    }
+}
+
+fn found_titles(items: &Value) -> Vec<&str> {
+    items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_discover_shelf_leaves_out_owned_and_hidden_books_and_shows_saved_ones() {
+    let (_dir, service) = hosted();
+    let book = add_book(&service, "Dune.epub");
+    call(
+        &service,
+        "update_book",
+        json!({"id": book, "patch": {"title": "Dune", "authors": ["Frank Herbert"]}}),
+    )
+    .unwrap();
+    let shelf = [
+        found("ol:OL1W", "Dune", "Frank Herbert"),
+        found("ol:OL2W", "Dune Messiah", "Frank Herbert"),
+        found("ol:OL3W", "Emma", "Jane Austen"),
+        found("ol:OL4W", "Persuasion", "Jane Austen"),
+        found("ol:OL2W", "Dune Messiah", "Frank Herbert"),
+    ];
+    crate::discover::seed(&service.state, "ol-trending", &shelf, Duration::from_secs(60));
+    let ann = member(1);
+    let ben = member(2);
+    let load = |caller: &Caller| {
+        call_as(caller, &service, "discover_shelf", json!({"id": "trending", "country": "ch"})).unwrap()
+    };
+
+    let fresh = load(&ann);
+    assert_eq!(found_titles(&fresh), ["Dune Messiah", "Emma", "Persuasion"]);
+    assert_eq!(fresh[0]["mark"], Value::Null);
+    assert_eq!(fresh[0]["links"][0]["url"], "https://openlibrary.org/works/OL2W");
+    assert_eq!(fresh[0]["links"][1]["label"], "Audible");
+    assert!(fresh[0]["links"][1]["url"].as_str().unwrap().starts_with("https://www.audible.de/"));
+
+    let mark = |caller: &Caller, item: &Value, mark: Value| {
+        call_as(caller, &service, "wishlist_set", json!({"item": item, "mark": mark}))
+    };
+    mark(&ann, &fresh[0], json!("want")).unwrap();
+    mark(&ann, &fresh[1], json!("hidden")).unwrap();
+    let marked = load(&ann);
+    assert_eq!(found_titles(&marked), ["Dune Messiah", "Persuasion"]);
+    assert_eq!(marked[0]["mark"], "want");
+    assert_eq!(found_titles(&load(&ben)), ["Dune Messiah", "Emma", "Persuasion"]);
+
+    let list = call_as(&ann, &service, "wishlist", json!({"country": "us"})).unwrap();
+    assert_eq!(found_titles(&list), ["Emma", "Dune Messiah"]);
+    assert_eq!((&list[0]["mark"], &list[1]["mark"]), (&json!("hidden"), &json!("want")));
+    assert_eq!(list[1]["links"][0]["url"], "https://openlibrary.org/works/OL2W");
+    assert_eq!(list[1]["owned"], Value::Null);
+    assert_eq!(call_as(&ben, &service, "wishlist", json!({})).unwrap(), json!([]));
+
+    mark(&ann, &fresh[1], Value::Null).unwrap();
+    assert_eq!(found_titles(&load(&ann)), ["Dune Messiah", "Emma", "Persuasion"]);
+    assert!(mark(&ann, &fresh[1], json!("someday")).is_err());
+    assert!(
+        call_as(&ann, &service, "wishlist_set", json!({"item": fresh[1]}))
+            .unwrap_err()
+            .contains("missing required key mark")
+    );
+
+    mark(&ann, &json!(found("ol:OL1W", "Dune", "Frank Herbert")), json!("want")).unwrap();
+    let list = call_as(&ann, &service, "wishlist", json!({})).unwrap();
+    assert_eq!(list[0]["owned"], book);
+
+    let unknown = call_as(&ann, &service, "discover_shelf", json!({"id": "nope", "country": null}));
+    assert_eq!(unknown, Err("Unknown list: nope".to_string()));
+}
+
+#[test]
+fn discover_lists_and_countries_need_no_library_but_shelves_do() {
+    let (_dir, service) = service();
+    let shelves = call(&service, "discover_shelves", json!({"scope": "audiobooks", "country": "gb"})).unwrap();
+    assert_eq!(shelves[0]["id"], "audible-best");
+    assert_eq!(shelves[0]["reason"], "Bestsellers on audible.co.uk");
+    assert_eq!(shelves[0]["group"], "popular");
+    assert_eq!(call(&service, "discover_shelves", json!({})).unwrap().as_array().unwrap().len(), 4);
+    let countries = call(&service, "discover_countries", json!({})).unwrap();
+    assert!(countries.as_array().unwrap().contains(&json!({"code": "ch", "name": "Switzerland"})));
+
+    let no_library = Err("No library is open".to_string());
+    assert_eq!(call(&service, "discover_shelf", json!({"id": "trending"})), no_library);
+    assert_eq!(call(&service, "wishlist", json!({})), no_library);
+    assert_eq!(call(&service, "discover_description", json!({"key": "apple:1"})), Ok(Value::Null));
+    assert_eq!(call(&service, "discover_description", json!({"key": "ol:../x"})), Ok(Value::Null));
+}

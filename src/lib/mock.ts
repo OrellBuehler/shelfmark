@@ -19,6 +19,7 @@ import type {
 	CategoryItem,
 	Device,
 	DeviceBook,
+	DiscoverItem,
 	DownloadPhase,
 	DownloadTarget,
 	IdentifyQuery,
@@ -31,6 +32,7 @@ import type {
 	SavedSearch,
 	ScanSummary,
 	Scope,
+	ShelfInfo,
 	SendOutcome,
 	SortField,
 	SourceResult,
@@ -903,6 +905,53 @@ function fakeResults(q: IdentifyQuery): SourceResult[] {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const FOUND_TITLES = [
+	"The Salt Road", "A Lantern in Winter", "Northgate", "The Cartographer's Daughter", "Low Tide at Ember Bay", "Paper Moons",
+	"The Quiet Orchard", "Signal Fires", "An Atlas of Small Rooms", "The Last Ferry North", "Glass Harbour", "Seventeen Bridges",
+	"The Winter Garden Letters", "Hollow Pines", "A Short History of Rain", "The Clockmaker of Varn"
+];
+const FOUND_AUTHORS = ["Ines Albrecht", "Tomas Reyes", "Priya Natarajan", "Callum Whitby", "Sofia Lindqvist", "Daniel Okafor"];
+const MOCK_SHELVES: (ShelfInfo & { kind: "ebook" | "audiobook" })[] = [
+	{ id: "trending", group: "popular", kind: "ebook", title: "Trending this week", reason: "Most read on Open Library" },
+	{ id: "apple-ebooks", group: "popular", kind: "ebook", title: "Top ebooks", reason: "Apple Books chart for Switzerland" },
+	{ id: "audible-best", group: "popular", kind: "audiobook", title: "Selling now on Audible", reason: "Bestsellers on audible.de" },
+	{ id: "apple-audiobooks", group: "popular", kind: "audiobook", title: "Top audiobooks", reason: "Apple Books chart for Switzerland" }
+];
+const foundMarks = new Map<string, DiscoverItem>();
+
+function foundItems(shelf: (typeof MOCK_SHELVES)[number]): DiscoverItem[] {
+	const offset = hashString(shelf.id) % FOUND_TITLES.length;
+	return FOUND_TITLES.map((_, i) => {
+		const title = FOUND_TITLES[(i + offset) % FOUND_TITLES.length];
+		const author = FOUND_AUTHORS[(i + offset) % FOUND_AUTHORS.length];
+		const key = `${shelf.kind === "audiobook" ? "audible" : "ol"}:${hashString(title + shelf.kind)}`;
+		const query = encodeURIComponent(`${title} ${author}`);
+		return {
+			key,
+			kind: shelf.kind,
+			title,
+			authors: [author],
+			narrators: shelf.kind === "audiobook" ? ["Mira Castell"] : [],
+			series: i % 5 === 0 ? "The Harbour Cycle" : null,
+			seriesIndex: i % 5 === 0 ? 1 + (i % 3) : null,
+			year: 2012 + (i % 14),
+			description: i % 4 === 3 ? null : `<p>${title} follows a family across three winters on a coast that is slowly changing.</p><p>A sample description from the mock catalog.</p>`,
+			coverUrl: i % 7 === 6 ? null : generatedCover(title, author, hashString(title)),
+			rating: i % 3 === 2 ? null : 3.4 + (i % 5) * 0.35,
+			ratingCount: i % 3 === 2 ? null : 120 + i * 431,
+			subjects: ["Fiction", i % 2 ? "Family life" : "Coastal towns"],
+			language: null,
+			isbn: null,
+			asin: null,
+			url: null,
+			links: ["Open Library", "Audible", "Google Books", "Amazon"].map((label) => ({ label, url: `https://example.com/${label.toLowerCase().replace(" ", "-")}?q=${query}` })),
+			free: false,
+			owned: null,
+			mark: foundMarks.get(key)?.mark ?? null
+		};
+	});
+}
+
 function rootInfo(au: AudioMock, r: AudioRoot): AudioRoot {
 	const own = au.books.filter((a) => a.rootId === r.id);
 	return { ...r, audiobooks: own.length, missing: own.filter((a) => a.state === "missing").length };
@@ -1414,6 +1463,31 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "identify":
 			await sleep(700);
 			return fakeResults(a.query);
+		case "discover_countries":
+			return [
+				{ code: "de", name: "Germany" },
+				{ code: "ch", name: "Switzerland" },
+				{ code: "gb", name: "United Kingdom" },
+				{ code: "us", name: "United States" }
+			];
+		case "discover_shelves":
+			return MOCK_SHELVES.filter((shelf) => a.scope === "all" || a.scope === `${shelf.kind}s`).map(({ kind: _, ...shelf }) => shelf);
+		case "discover_shelf": {
+			await sleep(600);
+			const shelf = MOCK_SHELVES.find((x) => x.id === a.id);
+			if (!shelf) throw `Unknown list: ${a.id}`;
+			if (a.id === "apple-audiobooks") throw "itunes.apple.com answered with an unexpected response";
+			return foundItems(shelf).filter((item) => item.mark !== "hidden");
+		}
+		case "discover_description":
+			await sleep(500);
+			return "A longer description, fetched when the book is opened.\n\nIt has two paragraphs.";
+		case "wishlist":
+			return [...foundMarks.values()].reverse();
+		case "wishlist_set":
+			foundMarks.delete(a.item.key);
+			if (a.mark) foundMarks.set(a.item.key, { ...a.item, mark: a.mark });
+			return null;
 		case "detect_devices":
 			await sleep(300);
 			return [
