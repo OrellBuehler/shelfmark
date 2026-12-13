@@ -4170,3 +4170,107 @@ async fn a_device_reports_its_books_and_is_told_which_to_remove() {
     assert_eq!(status(&ann).await["devices"][0]["removeFinished"], true);
     assert_eq!(status(&ann).await["devices"][0]["auto"], false);
 }
+
+#[tokio::test]
+async fn highlights_from_devices_of_two_users_stay_with_their_owner() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (ann_id, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let uri = format!("/api/device/books/{book}/annotations");
+    let highlight = |text: &str, note: Value, updated: i64| {
+        json!({"annotations": [{
+            "datetime": "2026-12-14 10:11:12",
+            "created": 1_797_243_072,
+            "updated": updated,
+            "position": "/body/DocFragment[2]/body/p[4]/text().0",
+            "cfi": "epubcfi(/6/4!/4/8,/1:0,/1:12)",
+            "text": text,
+            "note": note,
+            "chapter": "One",
+            "color": "red",
+        }, {
+            "datetime": "2026-12-14 10:15:00",
+            "created": 1_797_243_300,
+            "position": "/body/DocFragment[2]/body/p[9]",
+        }]})
+    };
+    let import = async |token: &str, body: Value| {
+        let reply = send(&f.app, device("POST", &uri, token, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()["saved"].as_i64().unwrap()
+    };
+    let list = async |cookie: &String| {
+        rpc(&f.app, cookie, "annotations", json!({"id": book}))
+            .await
+            .json()
+    };
+
+    assert_eq!(
+        import(&anns, highlight("fear is the", Value::Null, 1_797_243_072)).await,
+        1
+    );
+    assert_eq!(
+        import(&anns, highlight("fear is the", Value::Null, 1_797_243_072)).await,
+        0
+    );
+    let mine = list(&ann).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(
+        mine[0]["id"].as_str().unwrap().len(),
+        format!("ko{ann_id}-20261214101112-").len() + 16
+    );
+    assert!(
+        mine[0]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("ko{ann_id}-20261214101112-"))
+    );
+    assert_eq!(mine[0]["kind"], "highlight");
+    assert_eq!(mine[0]["position"], "epubcfi(/6/4!/4/8,/1:0,/1:12)");
+    assert_eq!(mine[0]["text"], "fear is the");
+    assert_eq!(mine[0]["color"], "pink");
+    assert_eq!(mine[0]["chapter"], "One");
+    assert_eq!(mine[0]["created"], "2026-12-14T10:11:12.000Z");
+    assert_eq!(list(&mia).await, json!([]));
+
+    assert_eq!(
+        import(&mias, highlight("hers", json!("mine"), 1_797_243_072)).await,
+        1
+    );
+    assert_eq!(
+        import(
+            &anns,
+            highlight("fear is the mind", json!("yes"), 1_797_243_100)
+        )
+        .await,
+        1
+    );
+    let mine = list(&ann).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(mine[0]["text"], "fear is the mind");
+    assert_eq!(mine[0]["note"], "yes");
+    let hers = list(&mia).await;
+    assert_eq!(hers.as_array().unwrap().len(), 1);
+    assert_eq!(hers[0]["text"], "hers");
+    assert_ne!(hers[0]["id"], mine[0]["id"]);
+
+    let pdf = json!({"annotations": [{
+        "datetime": "2026-12-14 11:00:00",
+        "created": 1_797_246_000,
+        "position": "12",
+        "text": "from a pdf",
+    }]});
+    assert_eq!(import(&anns, pdf).await, 1);
+    assert_eq!(list(&ann).await[1]["position"], "koreader:12");
+
+    let missing = device(
+        "POST",
+        "/api/device/books/999/annotations",
+        &anns,
+        json!({"annotations": []}),
+    );
+    assert_eq!(send(&f.app, missing).await.status, StatusCode::NOT_FOUND);
+}

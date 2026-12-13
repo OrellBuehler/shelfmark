@@ -223,6 +223,62 @@ impl ReadingStore {
         Ok(())
     }
 
+    pub fn import_annotations(&self, user: i64, found: &[(Annotation, i64, i64)]) -> Result<usize> {
+        const STAMP: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?10, 'unixepoch')";
+        const CHANGED: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?11, 'unixepoch')";
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut changed = 0;
+        for (a, created, updated) in found {
+            changed += tx.execute(
+                &format!(
+                    "INSERT INTO annotation
+                       (id, user_id, book_id, kind, position, text, note, color, chapter, created, updated)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {STAMP}, {CHANGED})
+                     ON CONFLICT(id) DO UPDATE SET
+                       position = excluded.position,
+                       text = excluded.text,
+                       note = excluded.note,
+                       color = excluded.color,
+                       chapter = excluded.chapter,
+                       updated = excluded.updated
+                     WHERE annotation.user_id = excluded.user_id
+                       AND annotation.book_id = excluded.book_id
+                       AND excluded.updated > annotation.updated"
+                ),
+                params![
+                    a.id,
+                    user,
+                    a.book_id,
+                    kind_to_str(a.kind),
+                    a.position,
+                    a.text,
+                    a.note,
+                    a.color,
+                    a.chapter,
+                    created,
+                    (*updated).max(*created)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    pub fn random_highlight(&self, user: i64) -> Result<Option<(BookId, String)>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT book_id, text FROM annotation
+                 WHERE user_id = ?1 AND book_id > 0 AND kind = 'highlight'
+                   AND length(trim(coalesce(text, ''))) > 0
+                 ORDER BY random() LIMIT 1",
+                [user],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn delete_annotation(&self, user: i64, id: &str) -> Result<()> {
         self.conn()?.execute(
             "DELETE FROM annotation WHERE id = ?1 AND user_id = ?2",
@@ -964,6 +1020,52 @@ mod tests {
         assert!(store.remove_finished(3, "device:1").unwrap());
         store.remove_send_target(3, "device:1").unwrap();
         assert!(store.on_devices(3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn imported_annotations_are_idempotent_and_never_cross_users() {
+        let (_dir, store) = store();
+        let note = |id: &str, text: &str| Annotation {
+            id: id.into(),
+            book_id: 4,
+            position: "epubcfi(/6/4!/4/2,/1:0,/1:5)".into(),
+            text: Some(text.into()),
+            ..Default::default()
+        };
+        let first = [(note("ko1-a", "one"), 1_800_000_000, 1_800_000_000)];
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 1);
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 0);
+        let mine = store.annotations(1, 4).unwrap();
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
+        assert_eq!(mine[0].updated, mine[0].created);
+
+        let edited = [(note("ko1-a", "one, edited"), 1_800_000_000, 1_800_000_060)];
+        assert_eq!(store.import_annotations(1, &edited).unwrap(), 1);
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 0);
+        let mine = store.annotations(1, 4).unwrap();
+        assert_eq!(mine[0].text.as_deref(), Some("one, edited"));
+        assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
+
+        let mut here = mine[0].clone();
+        here.note = Some("added in the reader".into());
+        here.updated = "2027-06-01T00:00:00.000Z".into();
+        store.save_annotation(1, &here).unwrap();
+        assert_eq!(store.import_annotations(1, &edited).unwrap(), 0);
+        assert_eq!(
+            store.annotations(1, 4).unwrap()[0].note.as_deref(),
+            Some("added in the reader")
+        );
+
+        let theirs = [(note("ko1-a", "stolen"), 1_900_000_000, 1_900_000_000)];
+        assert_eq!(store.import_annotations(2, &theirs).unwrap(), 0);
+        assert!(store.annotations(2, 4).unwrap().is_empty());
+        assert_eq!(
+            store.annotations(1, 4).unwrap()[0].text.as_deref(),
+            Some("one, edited")
+        );
+        assert_eq!(store.random_highlight(1).unwrap().unwrap().0, 4);
+        assert_eq!(store.random_highlight(2).unwrap(), None);
     }
 
     mod tempdir {

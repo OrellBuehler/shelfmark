@@ -753,7 +753,109 @@ fn device_inventory(state: &AppState, user: i64, device: i64, has: Inventory) ->
     ))
 }
 
+const MAX_ANNOTATIONS: usize = 2000;
+const MAX_TEXT: usize = 20_000;
+
+#[derive(Deserialize)]
+pub struct DeviceAnnotations {
+    annotations: Vec<DeviceAnnotation>,
+}
+
+#[derive(Deserialize)]
+struct DeviceAnnotation {
+    datetime: String,
+    created: i64,
+    #[serde(default)]
+    updated: Option<i64>,
+    position: String,
+    #[serde(default)]
+    cfi: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    chapter: Option<String>,
+    #[serde(default)]
+    color: Option<String>,
+}
+
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+fn clipped(text: Option<String>) -> Option<String> {
+    let text = text?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(MAX_TEXT).collect())
+}
+
+fn device_color(color: Option<&str>) -> &'static str {
+    match color.unwrap_or_default() {
+        "green" | "olive" => "green",
+        "blue" | "cyan" => "blue",
+        "red" | "orange" => "pink",
+        "purple" => "purple",
+        _ => "yellow",
+    }
+}
+
+fn device_annotations(
+    state: &AppState,
+    user: i64,
+    device: i64,
+    id: BookId,
+    sent: DeviceAnnotations,
+) -> R<Option<Value>> {
+    let open = state.current()?;
+    if id <= 0 || !open.library.has_book(id).map_err(e)? {
+        return Ok(None);
+    }
+    if sent.annotations.len() > MAX_ANNOTATIONS {
+        return Err(format!("At most {MAX_ANNOTATIONS} annotations at a time"));
+    }
+    let mut found = Vec::new();
+    for a in sent.annotations {
+        if a.position.is_empty()
+            || a.position.len() > MAX_POSITION
+            || a.datetime.len() > 40
+            || a.cfi.as_ref().is_some_and(|cfi| cfi.len() > MAX_POSITION)
+        {
+            return Err("An annotation has no usable position".into());
+        }
+        let Some(text) = clipped(a.text) else {
+            continue;
+        };
+        let stamp: String = a.datetime.chars().filter(char::is_ascii_digit).collect();
+        let position = match a.cfi {
+            Some(cfi) if cfi.starts_with("epubcfi(") && cfi.ends_with(')') => cfi,
+            _ => format!("koreader:{}", a.position),
+        };
+        found.push((
+            Annotation {
+                id: format!("ko{device}-{stamp}-{:016x}", fnv(&a.position)),
+                book_id: id,
+                kind: AnnotationKind::Highlight,
+                position,
+                text: Some(text),
+                note: clipped(a.note),
+                color: Some(device_color(a.color.as_deref()).into()),
+                chapter: clipped(a.chapter),
+                created: String::new(),
+                updated: String::new(),
+            },
+            a.created,
+            a.updated.unwrap_or(a.created),
+        ));
+    }
+    let saved = open.reading.import_annotations(user, &found).map_err(e)?;
+    Ok(Some(json!({ "saved": saved })))
+}
+
 pub enum DeviceCall {
+    Annotations(BookId, DeviceAnnotations),
     SetProgress(BookId, DeviceProgress),
     Progress(BookId),
     Inventory(Inventory),
@@ -762,6 +864,7 @@ pub enum DeviceCall {
 pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
     match call {
         DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
+        DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),
         DeviceCall::Progress(id) => device_progress(state, user, id),
     }

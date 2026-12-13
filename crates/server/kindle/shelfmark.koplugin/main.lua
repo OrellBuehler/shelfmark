@@ -335,6 +335,80 @@ function Shelfmark:onCloseDocument()
     end)
 end
 
+local function epoch(datetime)
+    if type(datetime) ~= "string" then
+        return nil
+    end
+    local year, month, day, hour, min, sec = datetime:match("^(%d+)-(%d+)-(%d+) (%d+):(%d+):(%d+)")
+    if not year then
+        return nil
+    end
+    return os.time({
+        year = tonumber(year),
+        month = tonumber(month),
+        day = tonumber(day),
+        hour = tonumber(hour),
+        min = tonumber(min),
+        sec = tonumber(sec),
+    })
+end
+
+function Shelfmark:annotations(path)
+    if self:isOpen(path) then
+        return self.ui.annotation and self.ui.annotation.annotations
+    end
+    if not DocSettings:hasSidecarFile(path) then
+        return nil
+    end
+    return DocSettings:open(path):readSetting("annotations")
+end
+
+function Shelfmark:sendAnnotations()
+    local marks = self:table("marks")
+    for path, id in pairs(self:books()) do
+        local list = self:annotations(path)
+        if type(list) == "table" then
+            local since = marks[tostring(id)] or 0
+            local newest = since
+            local batch = {}
+            for _i, a in ipairs(list) do
+                local created = epoch(a.datetime)
+                local updated = epoch(a.datetime_updated) or created
+                local position = type(a.pos0) == "string" and a.pos0 or (a.page ~= nil and tostring(a.page)) or nil
+                if created and updated > since and a.pos0 and position and type(a.text) == "string" and a.text ~= "" then
+                    table.insert(batch, {
+                        datetime = a.datetime,
+                        created = created,
+                        updated = updated,
+                        position = position,
+                        cfi = type(a.epubcfi) == "string" and a.epubcfi or nil,
+                        text = a.text,
+                        note = type(a.note) == "string" and a.note or nil,
+                        chapter = type(a.chapter) == "string" and a.chapter or nil,
+                        color = type(a.color) == "string" and a.color or nil,
+                    })
+                    if updated > newest then
+                        newest = updated
+                    end
+                end
+            end
+            for from = 1, #batch, 200 do
+                local chunk = {}
+                for i = from, math.min(from + 199, #batch) do
+                    table.insert(chunk, batch[i])
+                end
+                local ok, err = self:request("POST", "/api/device/books/" .. id .. "/annotations",
+                    JSON.encode({ annotations = chunk }))
+                if not ok then
+                    return false, err
+                end
+            end
+            marks[tostring(id)] = newest
+        end
+    end
+    return true
+end
+
 function Shelfmark:finished(path)
     local at = self:position(path)
     return at ~= nil and (at.status == "complete" or at.fraction == 1)
@@ -350,6 +424,7 @@ function Shelfmark:delete(path, id)
     self:books()[path] = nil
     self:table("sent")[tostring(id)] = nil
     self:table("seen")[tostring(id)] = nil
+    self:table("marks")[tostring(id)] = nil
     return true
 end
 
@@ -391,6 +466,10 @@ end
 function Shelfmark:run(result)
     self:forget()
     local ok, err = self:sendProgress()
+    if not ok then
+        return false, err
+    end
+    ok, err = self:sendAnnotations()
     if not ok then
         return false, err
     end

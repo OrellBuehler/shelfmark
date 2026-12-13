@@ -322,6 +322,10 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
         .route("/api/device/books/{id}/done", post(device_done))
         .route(
+            "/api/device/books/{id}/annotations",
+            post(device_annotations).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
             "/api/device/inventory",
             post(device_inventory).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
@@ -985,6 +989,16 @@ async fn device_inventory(
     body: Bytes,
 ) -> Reply {
     let call = DeviceCall::Inventory(parse(&body)?);
+    Ok(device_call(server, linked, call).await)
+}
+
+async fn device_annotations(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<i64>,
+    body: Bytes,
+) -> Reply {
+    let call = DeviceCall::Annotations(id, parse(&body)?);
     Ok(device_call(server, linked, call).await)
 }
 

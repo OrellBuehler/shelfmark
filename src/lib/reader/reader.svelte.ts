@@ -747,7 +747,7 @@ export class Reader {
 
 	async goToAnnotation(a: Annotation) {
 		this.panel = null;
-		await this.view?.goTo(a.position);
+		await this.view?.goTo(a.position)?.catch(() => {});
 	}
 
 	goToToc(href: string) {
