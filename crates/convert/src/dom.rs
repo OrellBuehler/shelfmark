@@ -17,6 +17,8 @@ pub fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
+const MAX_DEPTH: usize = 256;
+
 const VOID: &[&str] = &[
     "area", "base", "basefont", "br", "col", "embed", "frame", "hr", "img", "input", "link",
     "meta", "param", "source", "track", "wbr",
@@ -653,6 +655,13 @@ impl<'a> Parser<'a> {
             self.add_node(Node::Elem(elem));
             return Ok(());
         }
+        if self.stack.len() >= MAX_DEPTH {
+            if !self.html {
+                return Err(());
+            }
+            self.add_node(Node::Elem(elem));
+            return Ok(());
+        }
         self.stack.push(elem);
         Ok(())
     }
@@ -820,6 +829,22 @@ mod tests {
             ser(&e),
             "<html><head><style>a &gt; b { x: y }</style></head><body>1 &lt; 2</body></html>"
         );
+    }
+
+    #[test]
+    fn nesting_is_limited() {
+        fn depth(e: &Elem) -> usize {
+            1 + e.elements().map(depth).max().unwrap_or(0)
+        }
+        let nested = |n: usize| format!("{}x{}", "<div>".repeat(n), "</div>".repeat(n));
+        let e = parse(nested(MAX_DEPTH).as_bytes());
+        assert_eq!(depth(&e), MAX_DEPTH);
+        assert_eq!(ser(&e), nested(MAX_DEPTH));
+        for doc in [nested(100_000), "<div>".repeat(100_000) + "x"] {
+            let e = parse(doc.as_bytes());
+            assert_eq!(depth(&e), MAX_DEPTH + 1);
+            assert_eq!(e.text(), "x");
+        }
     }
 
     #[test]

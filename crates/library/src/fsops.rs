@@ -153,7 +153,21 @@ pub fn book_row(conn: &Connection, id: BookId) -> Result<BookRow> {
     })
 }
 
-pub fn update_path(ctx: &Ctx, conn: &Connection, id: BookId) -> Result<()> {
+pub fn undo_moves(moved: Vec<(PathBuf, PathBuf)>) {
+    for (src, dest) in moved.into_iter().rev() {
+        let _ = move_path(&dest, &src);
+        if let Some(parent) = dest.parent() {
+            remove_dir_if_empty(parent);
+        }
+    }
+}
+
+pub fn update_path(
+    ctx: &Ctx,
+    conn: &Connection,
+    id: BookId,
+    moved: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<()> {
     let row = book_row(conn, id)?;
     let path = text::construct_path_name(ctx.rules.limit, id, &row.title, &row.first_author);
     let extlen = row
@@ -177,8 +191,8 @@ pub fn update_path(ctx: &Ctx, conn: &Connection, id: BookId) -> Result<()> {
     let spath = ctx.join(&row.path);
     let tpath = ctx.join(&path);
 
-    let rename_formats = |base: &Path, from_names: &[(String, String)]| -> Result<()> {
-        for (fmt, name) in from_names {
+    let rename_formats = |base: &Path, moved: &mut Vec<(PathBuf, PathBuf)>| -> Result<()> {
+        for (fmt, name) in &row.formats {
             if *name == fname {
                 continue;
             }
@@ -186,6 +200,7 @@ pub fn update_path(ctx: &Ctx, conn: &Connection, id: BookId) -> Result<()> {
                 let new = base.join(format!("{fname}.{}", fmt.to_lowercase()));
                 if cur != new {
                     fs::rename(&cur, &new)?;
+                    moved.push((cur, new));
                 }
             }
         }
@@ -194,14 +209,14 @@ pub fn update_path(ctx: &Ctx, conn: &Connection, id: BookId) -> Result<()> {
 
     if path == row.path {
         if row.formats.iter().any(|f| f.1 != fname) {
-            rename_formats(&spath, &row.formats)?;
+            rename_formats(&spath, moved)?;
             save(conn)?;
         }
         return Ok(());
     }
 
     if spath.exists() && tpath.exists() && same_dir(&spath, &tpath) {
-        rename_formats(&spath, &row.formats)?;
+        rename_formats(&spath, moved)?;
         let mut cur = ctx.dir.to_path_buf();
         for (old, new) in row.path.split('/').zip(path.split('/')) {
             if old != new && old.to_lowercase() == new.to_lowercase() {
@@ -214,13 +229,13 @@ pub fn update_path(ctx: &Ctx, conn: &Connection, id: BookId) -> Result<()> {
 
     if spath.exists() {
         if tpath.exists() {
-            fs::remove_dir_all(&tpath)?;
+            fs::remove_dir(&tpath).map_err(|e| {
+                std::io::Error::new(e.kind(), format!("cannot replace {path}: {e}"))
+            })?;
         }
         move_path(&spath, &tpath)?;
-        if let Err(e) = rename_formats(&tpath, &row.formats) {
-            let _ = move_path(&tpath, &spath);
-            return Err(e);
-        }
+        moved.push((spath.clone(), tpath.clone()));
+        rename_formats(&tpath, moved)?;
         if let Some(parent) = spath.parent() {
             remove_dir_if_empty(parent);
         }
@@ -240,7 +255,7 @@ pub fn add_format_file(
     }
     let mut row = book_row(conn, id)?;
     if row.path.is_empty() {
-        update_path(ctx, conn, id)?;
+        update_path(ctx, conn, id, &mut Vec::new())?;
         row = book_row(conn, id)?;
     }
     let fmt = fmt.to_uppercase();
@@ -347,7 +362,7 @@ pub fn encode_cover(bytes: &[u8]) -> Result<Vec<u8>> {
 pub fn write_cover(ctx: &Ctx, conn: &Connection, id: BookId, jpeg: &[u8]) -> Result<()> {
     let mut row = book_row(conn, id)?;
     if row.path.is_empty() {
-        update_path(ctx, conn, id)?;
+        update_path(ctx, conn, id, &mut Vec::new())?;
         row = book_row(conn, id)?;
     }
     let dir = ctx.join(&row.path);

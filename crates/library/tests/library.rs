@@ -333,6 +333,84 @@ fn update_tolerates_missing_folders() {
 }
 
 #[test]
+fn update_never_replaces_a_folder_with_files() {
+    let (tmp, lib) = new_library();
+    let epub = write_file(&tmp.path().join("src"), "a.epub", b"1234");
+    let id = lib
+        .add_book(&meta("Title", &["Old Author"]), None, &[epub])
+        .unwrap();
+    let old_dir = lib.book_dir(id).unwrap();
+    let taken = lib.dir().join("New Author/Title (1)");
+    write_file(&taken, "original.epub", b"keep me");
+
+    let patch = BookPatch {
+        authors: Some(vec!["New Author".into()]),
+        ..Default::default()
+    };
+    assert!(matches!(lib.update_book(id, &patch), Err(Error::Io(_))));
+    assert_eq!(
+        std::fs::read(taken.join("original.epub")).unwrap(),
+        b"keep me"
+    );
+    assert!(old_dir.join("Title - Old Author.epub").is_file());
+    let book = lib.get_book(id).unwrap();
+    assert_eq!(book.summary.authors, vec!["Old Author"]);
+    assert_eq!(book.path, "Old Author/Title (1)");
+
+    std::fs::remove_file(taken.join("original.epub")).unwrap();
+    let book = lib.update_book(id, &patch).unwrap();
+    assert_eq!(book.path, "New Author/Title (1)");
+    assert!(taken.join("Title - New Author.epub").is_file());
+    assert!(!old_dir.exists());
+}
+
+#[test]
+fn failed_bulk_update_puts_folders_back() {
+    let (tmp, lib) = new_library();
+    let titles = ["A", "B", "C"];
+    let mut ids = Vec::new();
+    for t in titles {
+        let epub = write_file(&tmp.path().join("src"), "a.epub", t.as_bytes());
+        ids.push(
+            lib.add_book(&meta(t, &["Old Author"]), None, &[epub])
+                .unwrap(),
+        );
+    }
+    let blocker = write_file(
+        &lib.dir().join("New Author"),
+        &format!("C ({})", ids[2]),
+        b"in the way",
+    );
+
+    let patch = BulkPatch {
+        authors: Some(vec!["New Author".into()]),
+        ..Default::default()
+    };
+    assert!(lib.bulk_update(&ids, &patch).is_err());
+    for (&id, t) in ids.iter().zip(titles) {
+        let book = lib.get_book(id).unwrap();
+        assert_eq!(book.summary.authors, vec!["Old Author"]);
+        assert_eq!(book.path, format!("Old Author/{t} ({id})"));
+        let file = lib
+            .dir()
+            .join(format!("Old Author/{t} ({id})/{t} - Old Author.epub"));
+        assert_eq!(lib.format_path(id, "EPUB").unwrap(), file);
+        assert_eq!(std::fs::read(file).unwrap(), t.as_bytes());
+        assert!(!lib.dir().join(format!("New Author/{t} ({id})")).is_dir());
+    }
+
+    std::fs::remove_file(blocker).unwrap();
+    lib.bulk_update(&ids, &patch).unwrap();
+    for (&id, t) in ids.iter().zip(titles) {
+        let file = lib
+            .dir()
+            .join(format!("New Author/{t} ({id})/{t} - New Author.epub"));
+        assert_eq!(lib.format_path(id, "EPUB").unwrap(), file);
+    }
+    assert!(!lib.dir().join("Old Author").exists());
+}
+
+#[test]
 fn update_fields_and_clearing() {
     let (_tmp, lib) = new_library();
     let id = lib
@@ -1107,6 +1185,9 @@ fn search_errors_and_edge_cases() {
     };
     assert!(bad("(dune"));
     assert!(bad("dune or"));
+    assert!(bad(&"(".repeat(50_000)));
+    assert!(bad(&"not ".repeat(50_000)));
+    assert!(bad(&"dune ".repeat(50_000)));
     assert!(bad("title:~(unclosed"));
     assert!(bad("title:\"~[\""));
     assert_eq!(ids(&lib, "title:\"\""), Vec::<i64>::new());

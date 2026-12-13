@@ -7,6 +7,7 @@ use regex::{Regex, RegexBuilder};
 
 use self::date::{DateQuery, Op};
 pub use self::parser::{LOCATIONS, Node, parse};
+use self::parser::{MAX_DEPTH, too_deep};
 use crate::error::{Error, Result};
 use crate::langs;
 use crate::record::Record;
@@ -340,7 +341,7 @@ pub fn compile(query: &str, saved: &dyn Fn(&str) -> Option<String>) -> Result<Co
     let mut needs_comments = false;
     let mut seen = HashSet::new();
     let node = parse(query)?;
-    let expr = build(&node, saved, &mut seen, &mut needs_comments)?;
+    let expr = build(&node, saved, &mut seen, &mut needs_comments, 0)?;
     Ok(Compiled {
         expr,
         needs_comments,
@@ -362,17 +363,22 @@ fn build(
     saved: &dyn Fn(&str) -> Option<String>,
     seen: &mut HashSet<String>,
     needs: &mut bool,
+    depth: usize,
 ) -> Result<Expr> {
+    if depth > MAX_DEPTH {
+        return Err(too_deep());
+    }
+    let depth = depth + 1;
     Ok(match node {
         Node::And(a, b) => Expr::And(
-            Box::new(build(a, saved, seen, needs)?),
-            Box::new(build(b, saved, seen, needs)?),
+            Box::new(build(a, saved, seen, needs, depth)?),
+            Box::new(build(b, saved, seen, needs, depth)?),
         ),
         Node::Or(a, b) => Expr::Or(
-            Box::new(build(a, saved, seen, needs)?),
-            Box::new(build(b, saved, seen, needs)?),
+            Box::new(build(a, saved, seen, needs, depth)?),
+            Box::new(build(b, saved, seen, needs, depth)?),
         ),
-        Node::Not(a) => Expr::Not(Box::new(build(a, saved, seen, needs)?)),
+        Node::Not(a) => Expr::Not(Box::new(build(a, saved, seen, needs, depth)?)),
         Node::Token { loc, query } => {
             if loc == "search" {
                 let name = query.strip_prefix('=').unwrap_or(query).to_lowercase();
@@ -382,7 +388,7 @@ fn build(
                 let text = saved(&name)
                     .ok_or_else(|| Error::Search(format!("unknown saved search: {query}")))?;
                 let inner = parse(&text)?;
-                let expr = build(&inner, saved, seen, needs)?;
+                let expr = build(&inner, saved, seen, needs, depth)?;
                 seen.remove(&name);
                 return Ok(expr);
             }

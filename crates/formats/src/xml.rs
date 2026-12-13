@@ -1,5 +1,7 @@
 use std::borrow::Cow;
 
+const MAX_DEPTH: usize = 256;
+
 #[derive(Debug, Clone)]
 pub enum Node {
     Element(Element),
@@ -479,6 +481,8 @@ pub fn parse_str(src: &str) -> Option<Document> {
             pos += len;
             if selfclose {
                 stack.last_mut()?.children.push(Node::Element(el));
+            } else if stack.len() > MAX_DEPTH {
+                return None;
             } else {
                 stack.push(el);
             }
