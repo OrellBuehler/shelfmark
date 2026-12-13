@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use shelfmark_accounts::Accounts;
-use shelfmark_app::{Caller, Hosted, PrefsStore, Role, Service};
+use shelfmark_app::{Caller, Hosted, PrefsStore, Role, Security, Service, Smtp};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -3374,4 +3374,290 @@ async fn devices_and_their_queues_belong_to_one_user() {
     )
     .await;
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+}
+
+type Mails = Arc<std::sync::Mutex<Vec<String>>>;
+
+fn smtp_server(refused: &'static str) -> (u16, Mails) {
+    use std::io::{BufRead, BufReader};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mails = Mails::default();
+    let seen = mails.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut out) = stream else { break };
+            let mut reader = BufReader::new(out.try_clone().unwrap());
+            out.write_all(b"220 test ESMTP\r\n").unwrap();
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                let command = line.to_ascii_uppercase();
+                let reply = if command.starts_with("EHLO") {
+                    "250-test\r\n250 SIZE 100000000\r\n"
+                } else if command.starts_with("RCPT") && line.contains(refused) {
+                    "550 no such user\r\n"
+                } else if command.starts_with("DATA") {
+                    out.write_all(b"354 go on\r\n").unwrap();
+                    let mut mail = String::new();
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == ".\r\n" {
+                            break;
+                        }
+                        mail.push_str(&line);
+                    }
+                    seen.lock().unwrap().push(mail);
+                    "250 ok\r\n"
+                } else if command.starts_with("QUIT") {
+                    let _ = out.write_all(b"221 bye\r\n");
+                    break;
+                } else {
+                    "250 ok\r\n"
+                };
+                if out.write_all(reply.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (port, mails)
+}
+
+fn mail_through(f: &Fixture, port: u16) {
+    f.service
+        .set_smtp(Smtp {
+            host: "127.0.0.1".into(),
+            port,
+            security: Security::None,
+            user: None,
+            password: None,
+            from: "Shelfmark <books@example.org>".into(),
+        })
+        .unwrap();
+}
+
+async fn sweep(f: &Fixture) -> Result<(), String> {
+    let service = f.service.clone();
+    tokio::task::spawn_blocking(move || service.kindle_sweep())
+        .await
+        .unwrap()
+}
+
+fn address(address: Option<&str>, auto: bool) -> Value {
+    json!({"address": address, "auto": auto})
+}
+
+#[tokio::test]
+async fn queued_books_are_mailed_to_the_kindle_address_once() {
+    let f = fixture(password, 1 << 20);
+    let (port, mails) = smtp_server("bob@");
+    mail_through(&f, port);
+    let ann = sign_in(&f.app).await;
+    let bob = member(&f, "bob").await;
+    let id = add_book(&f, "book.epub").await;
+    let count = || mails.lock().unwrap().len();
+
+    for bad in [
+        "nope",
+        "ann@gmail.com",
+        "ann@kindle.com.example.org",
+        "a b@kindle.com",
+    ] {
+        let reply = rpc(&f.app, &ann, "kindle_set_email", address(Some(bad), false)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let set = rpc(
+        &f.app,
+        &ann,
+        "kindle_set_email",
+        address(Some(" Ann@Kindle.com "), false),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    rpc(
+        &f.app,
+        &bob,
+        "kindle_set_email",
+        address(Some("bob@kindle.com"), false),
+    )
+    .await;
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(status["smtp"], true);
+    assert_eq!(
+        status["email"],
+        json!({"address": "ann@kindle.com", "auto": false})
+    );
+
+    for cookie in [&ann, &bob] {
+        let sent = rpc(
+            &f.app,
+            cookie,
+            "kindle_send",
+            json!({"ids": [id], "target": "email"}),
+        )
+        .await;
+        assert_eq!(sent.status, StatusCode::OK, "{:?}", sent.json());
+    }
+    sweep(&f).await.unwrap();
+    assert_eq!(count(), 1);
+    let mail = mails.lock().unwrap()[0].clone();
+    assert!(mail.contains("To: ann@kindle.com\r\n"), "{mail}");
+    assert!(mail.contains("books@example.org"), "{mail}");
+    assert!(mail.contains("Subject: Dune: Messiah\r\n"), "{mail}");
+    assert!(mail.contains("application/epub+zip"), "{mail}");
+    assert!(
+        mail.contains("Dune_ Messiah - Frank Herbert.epub"),
+        "{mail}"
+    );
+    let file = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&ann))).await;
+    let unwrapped = mail.replace("\r\n", "");
+    assert!(unwrapped.contains(&BASE64.encode(&file.body)));
+
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert!(status["queue"][0]["delivered"].is_string());
+    assert_eq!(status["queue"][0]["error"], Value::Null);
+    let status = rpc(&f.app, &bob, "kindle_status", json!({})).await.json();
+    assert_eq!(status["queue"][0]["delivered"], Value::Null);
+    let refused = status["queue"][0]["error"].as_str().unwrap();
+    assert!(refused.contains("550"), "{refused}");
+
+    sweep(&f).await.unwrap();
+    assert_eq!(count(), 1);
+
+    let test = rpc(&f.app, &ann, "kindle_test_email", json!({})).await;
+    assert_eq!(test.status, StatusCode::OK, "{:?}", test.json());
+    assert_eq!(count(), 2);
+    assert!(mails.lock().unwrap()[1].contains("Shelfmark test.txt"));
+
+    rpc(
+        &f.app,
+        &ann,
+        "kindle_set_email",
+        address(Some("ann@kindle.com"), true),
+    )
+    .await;
+    sweep(&f).await.unwrap();
+    assert_eq!(count(), 2);
+    add_book(&f, "new.epub").await;
+    sweep(&f).await.unwrap();
+    assert_eq!(count(), 3);
+
+    let cleared = rpc(&f.app, &ann, "kindle_set_email", address(None, false)).await;
+    assert_eq!(cleared.status, StatusCode::OK);
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(status["email"], Value::Null);
+    assert!(
+        status["queue"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["target"] != "email")
+    );
+    let unset = rpc(
+        &f.app,
+        &ann,
+        "kindle_send",
+        json!({"ids": [id], "target": "email"}),
+    )
+    .await;
+    assert_eq!(unset.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn mail_waits_while_the_mail_server_is_down_and_needs_one_at_all() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let id = add_book(&f, "book.epub").await;
+    let wanted = address(Some("ann@kindle.com"), false);
+    let none = rpc(&f.app, &cookie, "kindle_set_email", wanted.clone()).await;
+    assert_eq!(none.status, StatusCode::BAD_REQUEST);
+    assert!(
+        none.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("SHELFMARK_SMTP_HOST")
+    );
+    let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+        .await
+        .json();
+    assert_eq!(status["smtp"], false);
+    sweep(&f).await.unwrap();
+
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    mail_through(&f, closed);
+    let set = rpc(&f.app, &cookie, "kindle_set_email", wanted).await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id], "target": "email"}),
+    )
+    .await;
+    assert!(sweep(&f).await.is_err());
+    let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+        .await
+        .json();
+    assert_eq!(status["queue"][0]["delivered"], Value::Null);
+    assert_eq!(status["queue"][0]["error"], Value::Null);
+    let test = rpc(&f.app, &cookie, "kindle_test_email", json!({})).await;
+    assert_eq!(test.status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn mail_settings_come_from_the_environment_together() {
+    let with = |extra: &[(&'static str, &str)]| {
+        let mut pairs = vec![
+            ("SHELFMARK_LIBRARY", "/library".to_string()),
+            ("SHELFMARK_DATA_DIR", "/data".to_string()),
+        ];
+        pairs.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
+        config(move |name: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.clone())
+        })
+    };
+    const HOST: (&str, &str) = ("SHELFMARK_SMTP_HOST", "mail.example.org");
+    const FROM: (&str, &str) = ("SHELFMARK_SMTP_FROM", "books@example.org");
+    assert!(with(&[]).unwrap().smtp.is_none());
+    let plain = with(&[HOST, FROM]).unwrap().smtp.unwrap();
+    assert_eq!((plain.host.as_str(), plain.port), ("mail.example.org", 587));
+    assert_eq!(plain.security, Security::StartTls);
+    assert_eq!((plain.user, plain.password), (None, None));
+    let tls = with(&[HOST, FROM, ("SHELFMARK_SMTP_SECURITY", "tls")]).unwrap();
+    assert_eq!(tls.smtp.unwrap().port, 465);
+    let relay = with(&[
+        HOST,
+        FROM,
+        ("SHELFMARK_SMTP_SECURITY", "none"),
+        ("SHELFMARK_SMTP_PORT", "2525"),
+        ("SHELFMARK_SMTP_USER", "books"),
+        ("SHELFMARK_SMTP_PASSWORD", "secret"),
+    ])
+    .unwrap()
+    .smtp
+    .unwrap();
+    assert_eq!((relay.port, relay.security), (2525, Security::None));
+    assert_eq!(relay.password.as_deref(), Some("secret"));
+    for bad in [
+        vec![HOST],
+        vec![FROM],
+        vec![("SHELFMARK_SMTP_PORT", "25")],
+        vec![HOST, FROM, ("SHELFMARK_SMTP_PORT", "0")],
+        vec![HOST, FROM, ("SHELFMARK_SMTP_PORT", "smtp")],
+        vec![HOST, FROM, ("SHELFMARK_SMTP_SECURITY", "ssl")],
+        vec![HOST, FROM, ("SHELFMARK_SMTP_USER", "books")],
+        vec![HOST, FROM, ("SHELFMARK_SMTP_PASSWORD", "secret")],
+    ] {
+        assert!(with(&bad).is_err(), "{bad:?}");
+    }
 }

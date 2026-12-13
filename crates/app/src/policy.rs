@@ -57,6 +57,8 @@ const MEMBER_OPS: &[&str] = &[
     "set_prefs",
     "kindle_status",
     "kindle_set_auto",
+    "kindle_set_email",
+    "kindle_test_email",
     "kindle_send",
     "kindle_remove",
 ];

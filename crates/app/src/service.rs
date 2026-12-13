@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use shelfmark_model::{AudiobookId, BookId};
 
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
-use crate::kindle::{self, DeviceFile, DeviceStore, Pending};
+use crate::kindle::{self, DeviceFile, DeviceStore, Pending, Smtp};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
 use crate::{Caller, PrefsStore, R, audible, audio, devices, discover, e, library, media};
@@ -321,6 +321,13 @@ impl Service {
             "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
             "kindle_status" => out(kindle::status(s, user)),
             "kindle_set_auto" => out(kindle::set_auto(s, user, a.get("target")?, a.get("auto")?)),
+            "kindle_set_email" => out(kindle::set_email(
+                s,
+                user,
+                a.get("address")?,
+                a.get("auto")?,
+            )),
+            "kindle_test_email" => out(kindle::test_email(s, user)),
             "kindle_send" => out(kindle::send(s, user, a.get("ids")?, a.get("target")?)),
             "kindle_remove" => out(kindle::remove(s, user, a.get("target")?, a.get("bookId")?)),
             "browse_dirs" => match &s.hosted {
@@ -445,6 +452,20 @@ impl Service {
 
     pub fn link_devices(&self, store: Arc<dyn DeviceStore>) {
         let _ = self.state.kindle.devices.set(store);
+    }
+
+    pub fn set_smtp(&self, smtp: Smtp) -> R<()> {
+        let from = kindle::sender(&smtp)?;
+        let _ = self.state.kindle.smtp.set((smtp, from));
+        Ok(())
+    }
+
+    pub fn kindle_sweep(&self) -> R<()> {
+        kindle::sweep(&self.state)
+    }
+
+    pub async fn kindle_wake(&self) {
+        self.state.kindle.wake.notified().await
     }
 
     pub fn device_pending(&self, user: i64, device: i64) -> R<Vec<Pending>> {

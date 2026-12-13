@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::{Address, Message, SmtpTransport, Transport};
 use serde::Serialize;
 use shelfmark_model::*;
 use shelfmark_reading::SendTarget;
@@ -18,6 +22,10 @@ const SOURCES: [&str; 2] = ["EPUB", "KEPUB"];
 const LISTED: usize = 500;
 const NAME_CHARS: usize = 120;
 const KEEP_CONVERTED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const DOMAINS: [&str; 3] = ["kindle.com", "free.kindle.com", "kindle.cn"];
+const MAX_EMAIL: u64 = 50 << 20;
+const SMTP_TIMEOUT: Duration = Duration::from_secs(120);
+const NO_SMTP: &str = "This server has no mail server set up (SHELFMARK_SMTP_HOST)";
 const SERVER_ONLY: &str = "Kindle delivery is only available on a Shelfmark server";
 
 #[derive(Clone, Debug)]
@@ -32,9 +40,27 @@ pub trait DeviceStore: Send + Sync {
     fn devices(&self, user: i64) -> Result<Vec<LinkedDevice>, String>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Security {
+    StartTls,
+    Tls,
+    None,
+}
+
+#[derive(Clone)]
+pub struct Smtp {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub from: String,
+}
+
 #[derive(Default)]
 pub struct Hub {
     pub(crate) devices: OnceLock<Arc<dyn DeviceStore>>,
+    pub(crate) smtp: OnceLock<(Smtp, Mailbox)>,
     converting: Mutex<()>,
     pub(crate) wake: tokio::sync::Notify,
 }
@@ -140,6 +166,15 @@ fn unreadable(book: &Book) -> String {
 }
 
 pub fn file_name(book: &Book, format: &str) -> String {
+    format!(
+        "{} ({}).{}",
+        base_name(book),
+        book.summary.id,
+        format.to_ascii_lowercase()
+    )
+}
+
+fn base_name(book: &Book) -> String {
     let title = book.summary.title.trim();
     let base = match book.summary.authors.first() {
         Some(author) => format!("{title} - {}", author.trim()),
@@ -152,12 +187,7 @@ pub fn file_name(book: &Book, format: &str) -> String {
         .take(NAME_CHARS)
         .collect();
     let clean = clean.trim_matches([' ', '.']);
-    let clean = if clean.is_empty() { "book" } else { clean };
-    format!(
-        "{clean} ({}).{}",
-        book.summary.id,
-        format.to_ascii_lowercase()
-    )
+    if clean.is_empty() { "book" } else { clean }.to_string()
 }
 
 pub fn thumbnail_bytes(cover: &Path) -> Option<Vec<u8>> {
@@ -299,7 +329,7 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
         })
         .collect();
     Ok(Status {
-        smtp: false,
+        smtp: state.kindle.smtp.get().is_some(),
         email,
         devices,
         queue,
@@ -323,6 +353,181 @@ pub fn set_auto(state: &AppState, user: i64, target: String, auto: bool) -> R<()
             auto_after,
         })
         .map_err(e)
+}
+
+pub fn sender(smtp: &Smtp) -> R<Mailbox> {
+    smtp.from
+        .parse()
+        .map_err(|err| format!("SHELFMARK_SMTP_FROM {}: {err}", smtp.from))
+}
+
+fn kindle_address(address: &str) -> R<String> {
+    let address = address.trim().to_ascii_lowercase();
+    let parsed: Address = address
+        .parse()
+        .map_err(|_| "That is not an email address".to_string())?;
+    if !DOMAINS.contains(&parsed.domain()) {
+        return Err(format!("A Kindle address ends in @{}", DOMAINS.join(", @")));
+    }
+    Ok(address)
+}
+
+pub fn set_email(state: &AppState, user: i64, address: Option<String>, auto: bool) -> R<()> {
+    owned(state, user)?;
+    let open = state.current()?;
+    let Some(address) = address.filter(|a| !a.trim().is_empty()) else {
+        return open.reading.remove_send_target(user, EMAIL).map_err(e);
+    };
+    if state.kindle.smtp.get().is_none() {
+        return Err(NO_SMTP.into());
+    }
+    let address = kindle_address(&address)?;
+    let current = open.reading.send_target(user, EMAIL).map_err(e)?;
+    open.reading
+        .put_send_target(&SendTarget {
+            user,
+            target: EMAIL.into(),
+            address: Some(address),
+            auto_after: current.and_then(|t| t.auto_after),
+        })
+        .map_err(e)?;
+    set_auto(state, user, EMAIL.into(), auto)
+}
+
+fn transport(smtp: &Smtp) -> R<SmtpTransport> {
+    let builder = match smtp.security {
+        Security::Tls => SmtpTransport::relay(&smtp.host).map_err(e)?,
+        Security::StartTls => SmtpTransport::starttls_relay(&smtp.host).map_err(e)?,
+        Security::None => SmtpTransport::builder_dangerous(smtp.host.as_str()),
+    };
+    let builder = builder.port(smtp.port).timeout(Some(SMTP_TIMEOUT));
+    Ok(match (&smtp.user, &smtp.password) {
+        (Some(user), Some(password)) => {
+            builder.credentials(Credentials::new(user.clone(), password.clone()))
+        }
+        _ => builder,
+    }
+    .build())
+}
+
+fn message(
+    from: &Mailbox,
+    to: &str,
+    subject: &str,
+    name: String,
+    mime: &str,
+    body: Vec<u8>,
+) -> R<Message> {
+    let to: Address = to.parse().map_err(e)?;
+    let kind = ContentType::parse(mime).map_err(e)?;
+    Message::builder()
+        .from(from.clone())
+        .to(Mailbox::new(None, to))
+        .subject(subject)
+        .multipart(
+            MultiPart::mixed()
+                .singlepart(SinglePart::plain("Sent by Shelfmark.\n".to_string()))
+                .singlepart(Attachment::new(name).body(body, kind)),
+        )
+        .map_err(e)
+}
+
+fn book_message(open: &OpenLibrary, from: &Mailbox, to: &str, id: BookId) -> R<Message> {
+    let book = open.library.get_book(id).map_err(e)?;
+    let format = ["EPUB", "PDF"]
+        .into_iter()
+        .find(|f| {
+            book.summary
+                .formats
+                .iter()
+                .any(|b| b.eq_ignore_ascii_case(f))
+        })
+        .ok_or_else(|| {
+            format!(
+                "Send to Kindle takes EPUB or PDF (has {})",
+                book.summary.formats.join(", ")
+            )
+        })?;
+    let path = open.library.format_path(id, format).map_err(e)?;
+    if std::fs::metadata(&path).map_err(e)?.len() > MAX_EMAIL {
+        return Err(format!(
+            "The file is larger than the {} MB Amazon accepts by email",
+            MAX_EMAIL >> 20
+        ));
+    }
+    let name = format!("{}.{}", base_name(&book), format.to_ascii_lowercase());
+    let body = std::fs::read(&path).map_err(e)?;
+    message(
+        from,
+        to,
+        &book.summary.title,
+        name,
+        crate::media::mime(format),
+        body,
+    )
+}
+
+pub fn test_email(state: &AppState, user: i64) -> R<()> {
+    let (smtp, from) = state.kindle.smtp.get().ok_or(NO_SMTP)?;
+    let open = state.current()?;
+    let address = open
+        .reading
+        .send_target(user, EMAIL)
+        .map_err(e)?
+        .and_then(|t| t.address)
+        .ok_or("Set your Kindle email address first")?;
+    let text =
+        "This test document was sent by Shelfmark. Books you send will arrive the same way.\n";
+    let mail = message(
+        from,
+        &address,
+        "Shelfmark test",
+        "Shelfmark test.txt".into(),
+        "text/plain; charset=utf-8",
+        text.as_bytes().to_vec(),
+    )?;
+    transport(smtp)?.send(&mail).map_err(e)?;
+    Ok(())
+}
+
+pub fn sweep(state: &AppState) -> R<()> {
+    let Some((smtp, from)) = state.kindle.smtp.get() else {
+        return Ok(());
+    };
+    let open = state.current()?;
+    let mut mailer = None;
+    for target in open.reading.send_targets_named(EMAIL).map_err(e)? {
+        let Some(address) = &target.address else {
+            continue;
+        };
+        let user = target.user;
+        auto_enqueue(&open, user, EMAIL)?;
+        for id in open.reading.send_pending(user, EMAIL).map_err(e)? {
+            let mail = match book_message(&open, from, address, id) {
+                Ok(mail) => mail,
+                Err(err) => {
+                    open.reading.mark_failed(user, EMAIL, id, &err).map_err(e)?;
+                    continue;
+                }
+            };
+            let mailer = match &mailer {
+                Some(mailer) => mailer,
+                None => mailer.insert(transport(smtp)?),
+            };
+            match mailer.send(&mail) {
+                Ok(_) => {
+                    open.reading.mark_sent(user, EMAIL, id).map_err(e)?;
+                }
+                Err(err) if err.is_permanent() => {
+                    open.reading
+                        .mark_failed(user, EMAIL, id, &err.to_string())
+                        .map_err(e)?;
+                }
+                Err(err) => return Err(format!("{}:{}: {err}", smtp.host, smtp.port)),
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn send(state: &AppState, user: i64, ids: Vec<BookId>, target: String) -> R<usize> {
