@@ -92,6 +92,8 @@ struct DeviceTarget {
     kind: &'static str,
     last_seen: Option<i64>,
     auto: bool,
+    remove_finished: bool,
+    books: usize,
 }
 
 #[derive(Serialize)]
@@ -104,6 +106,8 @@ struct QueueRow {
     queued: String,
     delivered: Option<String>,
     error: Option<String>,
+    on_device: bool,
+    removing: bool,
 }
 
 pub struct Pending {
@@ -293,20 +297,26 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
             address,
             auto: auto(EMAIL),
         });
-    let devices = devices
-        .into_iter()
-        .map(|d| {
-            let target = device_target(d.id);
-            DeviceTarget {
+    let there = open.reading.on_devices(user).map_err(e)?;
+    let mut devices_out = Vec::new();
+    for d in devices {
+        let target = device_target(d.id);
+        devices_out.push(DeviceTarget {
+            remove_finished: open.reading.remove_finished(user, &target).map_err(e)?,
+            books: there.iter().filter(|(t, _, _)| *t == target).count(),
+            ..DeviceTarget {
                 id: d.id,
                 auto: auto(&target),
-                target,
+                target: target.clone(),
                 name: d.name,
                 kind: if d.kindle { "kindle" } else { "koreader" },
                 last_seen: d.last_seen,
+                remove_finished: false,
+                books: 0,
             }
-        })
-        .collect();
+        });
+    }
+    let devices = devices_out;
     let mut rows = open.reading.send_queue(user).map_err(e)?;
     rows.truncate(LISTED);
     let mut books: HashMap<BookId, BookSummary> = HashMap::new();
@@ -319,7 +329,12 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
         .into_iter()
         .filter_map(|row| {
             let book = books.get(&row.book_id)?;
+            let found = there
+                .iter()
+                .find(|(target, id, _)| *target == row.target && *id == row.book_id);
             Some(QueueRow {
+                on_device: found.is_some(),
+                removing: found.is_some_and(|(_, _, remove)| *remove),
                 target: row.target,
                 book_id: row.book_id,
                 title: book.title.clone(),
@@ -684,18 +699,69 @@ pub struct DeviceProgress {
     cfi: Option<String>,
 }
 
+pub fn set_remove_finished(state: &AppState, user: i64, target: String, on: bool) -> R<()> {
+    let open = state.current()?;
+    check_target(state, &open, user, &target)?;
+    if target == EMAIL {
+        return Err("Only a device can remove finished books".into());
+    }
+    open.reading
+        .set_remove_finished(user, &target, on)
+        .map_err(e)
+}
+
+pub fn remove_from_device(state: &AppState, user: i64, target: String, book: BookId) -> R<()> {
+    owned(state, user)?;
+    let asked = state
+        .current()?
+        .reading
+        .ask_removal(user, &target, book, true)
+        .map_err(e)?;
+    if asked {
+        Ok(())
+    } else {
+        Err("That book is not on the device".into())
+    }
+}
+
+const MAX_INVENTORY: usize = 20_000;
+
+#[derive(Deserialize)]
+pub struct Inventory {
+    books: Vec<BookId>,
+}
+
+fn device_inventory(state: &AppState, user: i64, device: i64, has: Inventory) -> R<Option<Value>> {
+    if has.books.len() > MAX_INVENTORY {
+        return Err(format!("An inventory has at most {MAX_INVENTORY} books"));
+    }
+    let open = state.current()?;
+    let target = device_target(device);
+    let mut known = Vec::new();
+    for id in has.books {
+        if id > 0 && open.library.has_book(id).map_err(e)? {
+            known.push(id);
+        }
+    }
+    let remove = open
+        .reading
+        .set_inventory(user, &target, &known)
+        .map_err(e)?;
+    let finished = open.reading.remove_finished(user, &target).map_err(e)?;
+    Ok(Some(
+        json!({ "remove": remove, "removeFinished": finished }),
+    ))
+}
+
 pub enum DeviceCall {
     SetProgress(BookId, DeviceProgress),
     Progress(BookId),
+    Inventory(Inventory),
 }
 
-pub fn device_call(
-    state: &AppState,
-    user: i64,
-    _device: i64,
-    call: DeviceCall,
-) -> R<Option<Value>> {
+pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
     match call {
+        DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),
         DeviceCall::Progress(id) => device_progress(state, user, id),
     }

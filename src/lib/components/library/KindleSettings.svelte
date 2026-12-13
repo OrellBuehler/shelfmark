@@ -228,12 +228,19 @@
 									</div>
 									<p class="mt-0.5 text-xs text-muted-foreground">
 										{d.lastSeen ? `Last seen ${formatDateTime(new Date(d.lastSeen).toISOString())}` : "Never connected"}
+										{#if d.books}· {d.books} {d.books === 1 ? "book" : "books"} on it{/if}
 									</p>
 								</div>
 								<label class="flex items-center gap-2 text-[13px]">
 									<Switch checked={d.auto} disabled={busy} onCheckedChange={(on) => run(() => kindle.setAuto(d.target, on))} />
 									Send new books
 								</label>
+								{#if d.kind === "koreader"}
+									<label class="flex items-center gap-2 text-[13px]" title="Books marked as finished in KOReader are deleted from the device at its next sync">
+										<Switch checked={d.removeFinished} disabled={busy} onCheckedChange={(on) => run(() => kindle.setRemoveFinished(d.target, on))} />
+										Remove finished books
+									</label>
+								{/if}
 								<Button size="icon-xs" variant="ghost" aria-label="Remove {d.name}" title="Remove device" disabled={busy} onclick={() => (deleting = deleting === d.id ? null : d.id)}>
 									<Trash />
 								</Button>
@@ -262,6 +269,8 @@
 								<p class="truncate text-xs text-muted-foreground">
 									{where(q)} ·
 									{#if q.error}<span class="text-destructive">{q.error}</span>
+									{:else if q.removing}Will be removed from the device at its next sync
+									{:else if q.onDevice}On the device since {formatDateTime(q.delivered ?? q.queued)}
 									{:else if q.delivered}Delivered {formatDateTime(q.delivered)}
 									{:else}Waiting since {formatDateTime(q.queued)}{/if}
 								</p>
@@ -271,9 +280,17 @@
 									<RotateCw />
 								</Button>
 							{/if}
-							<Button size="icon-xs" variant="ghost" aria-label="Remove {q.title} from the list" title="Remove from the list" disabled={busy} onclick={() => run(() => kindle.remove(q.target, q.bookId))}>
-								<X />
-							</Button>
+							{#if q.onDevice}
+								{#if !q.removing}
+									<Button size="icon-xs" variant="ghost" aria-label="Remove {q.title} from the device" title="Remove from the device" disabled={busy} onclick={() => run(() => kindle.removeFromDevice(q.target, q.bookId))}>
+										<Trash />
+									</Button>
+								{/if}
+							{:else}
+								<Button size="icon-xs" variant="ghost" aria-label="Remove {q.title} from the list" title="Remove from the list" disabled={busy} onclick={() => run(() => kindle.remove(q.target, q.bookId))}>
+									<X />
+								</Button>
+							{/if}
 						</li>
 					{/each}
 				</ul>

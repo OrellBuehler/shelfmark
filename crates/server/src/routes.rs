@@ -322,6 +322,10 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
         .route("/api/device/books/{id}/done", post(device_done))
         .route(
+            "/api/device/inventory",
+            post(device_inventory).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
             "/api/device/books/{id}/progress",
             get(device_progress)
                 .put(device_set_progress)
@@ -972,6 +976,15 @@ async fn device_set_progress(
     body: Bytes,
 ) -> Reply {
     let call = DeviceCall::SetProgress(id, parse(&body)?);
+    Ok(device_call(server, linked, call).await)
+}
+
+async fn device_inventory(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let call = DeviceCall::Inventory(parse(&body)?);
     Ok(device_call(server, linked, call).await)
 }
 

@@ -61,6 +61,8 @@ const MEMBER_OPS: &[&str] = &[
     "kindle_test_email",
     "kindle_send",
     "kindle_remove",
+    "kindle_set_remove_finished",
+    "kindle_remove_from_device",
 ];
 pub const NEEDS_ADMIN: &str = "This needs an admin account";
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);

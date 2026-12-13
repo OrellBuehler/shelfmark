@@ -359,6 +359,7 @@ impl ReadingStore {
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM device_book WHERE book_id = ?1", [book])?;
         tx.commit()?;
         Ok(())
     }
@@ -368,7 +369,7 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         for table in TABLES
             .into_iter()
-            .chain(["discover_mark", "send_target", "send_queue"])
+            .chain(["discover_mark", "send_target", "send_queue", "device_book"])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
@@ -450,7 +451,7 @@ impl ReadingStore {
     pub fn remove_send_target(&self, user: i64, target: &str) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in ["send_target", "send_queue"] {
+        for table in ["send_target", "send_queue", "device_book"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE user_id = ?1 AND target = ?2"),
                 params![user, target],
@@ -460,10 +461,99 @@ impl ReadingStore {
         Ok(())
     }
 
+    pub fn remove_finished(&self, user: i64, target: &str) -> Result<bool> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT remove_finished FROM send_target WHERE user_id = ?1 AND target = ?2",
+                params![user, target],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    pub fn set_remove_finished(&self, user: i64, target: &str, on: bool) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO send_target (user_id, target, remove_finished) VALUES (?1, ?2, ?3)
+             ON CONFLICT (user_id, target) DO UPDATE SET remove_finished = excluded.remove_finished",
+            params![user, target, on],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_inventory(&self, user: i64, target: &str, books: &[BookId]) -> Result<Vec<BookId>> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let there: HashSet<BookId> = books.iter().copied().collect();
+        let known: Vec<(BookId, bool)> = {
+            let mut stmt = tx.prepare(
+                "SELECT book_id, remove FROM device_book
+                 WHERE user_id = ?1 AND target = ?2 ORDER BY book_id",
+            )?;
+            let rows = stmt.query_map(params![user, target], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut remove = Vec::new();
+        for (book, asked) in known {
+            if there.contains(&book) {
+                if asked {
+                    remove.push(book);
+                }
+                continue;
+            }
+            tx.execute(
+                "DELETE FROM device_book WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                params![user, target, book],
+            )?;
+            if asked {
+                tx.execute(
+                    "DELETE FROM send_queue WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                    params![user, target, book],
+                )?;
+            }
+        }
+        for book in &there {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO device_book (user_id, target, book_id, seen)
+                     VALUES (?1, ?2, ?3, {NOW})"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.commit()?;
+        Ok(remove)
+    }
+
+    pub fn on_devices(&self, user: i64) -> Result<Vec<(String, BookId, bool)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT target, book_id, remove FROM device_book
+             WHERE user_id = ?1 ORDER BY target, book_id",
+        )?;
+        let rows = stmt.query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn ask_removal(&self, user: i64, target: &str, book: BookId, remove: bool) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            "UPDATE device_book SET remove = ?4
+             WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+            params![user, target, book, remove],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn enqueue(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
         for book in books {
+            tx.execute(
+                "UPDATE device_book SET remove = 0
+                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                params![user, target, book],
+            )?;
             tx.execute(
                 &format!(
                     "INSERT INTO send_queue (user_id, target, book_id, queued)
@@ -579,6 +669,7 @@ impl ReadingStore {
             "discover_mark",
             "send_target",
             "send_queue",
+            "device_book",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -723,8 +814,25 @@ fn migrate(conn: &Connection) -> Result<()> {
            error     TEXT,
            PRIMARY KEY (user_id, target, book_id)
          );
-         CREATE INDEX IF NOT EXISTS send_queue_book ON send_queue (book_id);",
+         CREATE INDEX IF NOT EXISTS send_queue_book ON send_queue (book_id);
+         CREATE TABLE IF NOT EXISTS device_book (
+           user_id INTEGER NOT NULL,
+           target  TEXT    NOT NULL,
+           book_id INTEGER NOT NULL,
+           seen    TEXT    NOT NULL,
+           remove  INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (user_id, target, book_id)
+         );
+         CREATE INDEX IF NOT EXISTS device_book_book ON device_book (book_id);",
     )?;
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('send_target') WHERE name = 'remove_finished'")?
+        .exists([])?;
+    if !has_column {
+        conn.execute_batch(
+            "ALTER TABLE send_target ADD COLUMN remove_finished INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
     Ok(())
 }
 
@@ -802,6 +910,60 @@ mod tests {
         store.set_device_state(2, 7, 0.9, Some("/x"), None).unwrap();
         assert_eq!(store.state(1, 7).unwrap().unwrap().progress, 0.5);
         assert_eq!(store.state(2, 7).unwrap().unwrap().progress, 0.9);
+    }
+
+    #[test]
+    fn an_inventory_is_kept_per_user_and_device_and_carries_removals() {
+        let (_dir, store) = store();
+        store.enqueue(1, "device:1", &[5, 6]).unwrap();
+        store.mark_sent(1, "device:1", 5).unwrap();
+        store.mark_sent(1, "device:1", 6).unwrap();
+        assert!(store.set_inventory(1, "device:1", &[5, 6]).unwrap().is_empty());
+        assert!(store.set_inventory(2, "device:2", &[5]).unwrap().is_empty());
+        assert!(!store.ask_removal(2, "device:1", 5, true).unwrap());
+        assert!(!store.ask_removal(1, "device:1", 9, true).unwrap());
+        assert!(store.ask_removal(1, "device:1", 5, true).unwrap());
+        assert_eq!(
+            store.on_devices(1).unwrap(),
+            [("device:1".to_string(), 5, true), ("device:1".to_string(), 6, false)]
+        );
+        assert_eq!(store.on_devices(2).unwrap(), [("device:2".to_string(), 5, false)]);
+
+        assert_eq!(store.set_inventory(1, "device:1", &[5, 6]).unwrap(), [5]);
+        assert!(store.set_inventory(1, "device:1", &[]).unwrap().is_empty());
+        assert!(store.on_devices(1).unwrap().is_empty());
+        assert_eq!(store.send_listed(1, "device:1").unwrap(), [6]);
+        assert_eq!(store.on_devices(2).unwrap().len(), 1);
+
+        store.set_inventory(1, "device:1", &[6]).unwrap();
+        store.ask_removal(1, "device:1", 6, true).unwrap();
+        store.enqueue(1, "device:1", &[6]).unwrap();
+        assert!(store.set_inventory(1, "device:1", &[6]).unwrap().is_empty());
+
+        assert!(!store.remove_finished(1, "device:1").unwrap());
+        store.set_remove_finished(1, "device:1", true).unwrap();
+        assert!(store.remove_finished(1, "device:1").unwrap());
+        assert!(!store.remove_finished(2, "device:2").unwrap());
+        store
+            .put_send_target(&SendTarget {
+                user: 1,
+                target: "device:1".into(),
+                address: None,
+                auto_after: Some(3),
+            })
+            .unwrap();
+        assert!(store.remove_finished(1, "device:1").unwrap());
+
+        store.delete_book(6).unwrap();
+        assert!(store.on_devices(1).unwrap().is_empty());
+        store.forget_user(2).unwrap();
+        assert!(store.on_devices(2).unwrap().is_empty());
+        store.set_inventory(1, "device:1", &[8]).unwrap();
+        store.reassign(1, 3).unwrap();
+        assert_eq!(store.on_devices(3).unwrap().len(), 1);
+        assert!(store.remove_finished(3, "device:1").unwrap());
+        store.remove_send_target(3, "device:1").unwrap();
+        assert!(store.on_devices(3).unwrap().is_empty());
     }
 
     mod tempdir {

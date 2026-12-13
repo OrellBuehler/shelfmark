@@ -4056,3 +4056,117 @@ async fn devices_of_two_users_keep_their_own_progress_in_the_same_book() {
     let cookie = send(&f.app, api("PUT", &uri, &ann, json!({"fraction": 0.9}))).await;
     assert_eq!(cookie.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_device_reports_its_books_and_is_told_which_to_remove() {
+    let f = fixture(password, 1 << 20);
+    let one = add_book(&f, "One.epub").await;
+    let two = add_book(&f, "Two.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (ann_id, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (mia_id, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let target = |id: i64| format!("device:{id}");
+    let has = async |token: &str, books: Value| {
+        let reply = send(
+            &f.app,
+            device(
+                "POST",
+                "/api/device/inventory",
+                token,
+                json!({"books": books}),
+            ),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let status =
+        async |cookie: &String| rpc(&f.app, cookie, "kindle_status", json!({})).await.json();
+
+    for (cookie, id, token) in [(&ann, ann_id, &anns), (&mia, mia_id, &mias)] {
+        rpc(
+            &f.app,
+            cookie,
+            "kindle_send",
+            json!({"ids": [one, two], "target": target(id)}),
+        )
+        .await;
+        for book in [one, two] {
+            let done = bearer("POST", &format!("/api/device/books/{book}/done"), token);
+            assert_eq!(send(&f.app, done).await.status, StatusCode::NO_CONTENT);
+        }
+    }
+    assert_eq!(
+        has(&anns, json!([one, two, 999])).await,
+        json!({"remove": [], "removeFinished": false})
+    );
+    assert_eq!(has(&mias, json!([one])).await["remove"], json!([]));
+
+    let mine = status(&ann).await;
+    assert_eq!(mine["devices"][0]["books"], 2);
+    assert_eq!(mine["devices"][0]["removeFinished"], false);
+    assert!(
+        mine["queue"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["onDevice"] == true)
+    );
+    let hers = status(&mia).await;
+    assert_eq!(hers["devices"][0]["books"], 1);
+    let on = hers["queue"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["onDevice"] == true)
+        .count();
+    assert_eq!(on, 1);
+
+    let ask = async |cookie: &String, id: i64, book: i64| {
+        rpc(
+            &f.app,
+            cookie,
+            "kindle_remove_from_device",
+            json!({"target": target(id), "bookId": book}),
+        )
+        .await
+    };
+    assert_eq!(ask(&mia, ann_id, one).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(ask(&mia, mia_id, two).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(ask(&ann, ann_id, one).await.status, StatusCode::OK);
+    let mine = status(&ann).await;
+    let row = |status: &Value, book: i64| {
+        status["queue"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["bookId"] == book)
+            .cloned()
+    };
+    assert_eq!(row(&mine, one).unwrap()["removing"], true);
+    assert_eq!(row(&mine, two).unwrap()["removing"], false);
+    assert_eq!(has(&mias, json!([one])).await["remove"], json!([]));
+    assert_eq!(has(&anns, json!([one, two])).await["remove"], json!([one]));
+    assert_eq!(has(&anns, json!([two])).await["remove"], json!([]));
+    let mine = status(&ann).await;
+    assert_eq!(row(&mine, one), None);
+    assert_eq!(row(&mine, two).unwrap()["onDevice"], true);
+    assert_eq!(row(&status(&mia).await, one).unwrap()["onDevice"], true);
+
+    let finished = async |cookie: &String, id: i64| {
+        rpc(
+            &f.app,
+            cookie,
+            "kindle_set_remove_finished",
+            json!({"target": target(id), "on": true}),
+        )
+        .await
+    };
+    assert_eq!(finished(&mia, ann_id).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(finished(&ann, ann_id).await.status, StatusCode::OK);
+    assert_eq!(has(&anns, json!([two])).await["removeFinished"], true);
+    assert_eq!(has(&mias, json!([one])).await["removeFinished"], false);
+    assert_eq!(status(&ann).await["devices"][0]["removeFinished"], true);
+    assert_eq!(status(&ann).await["devices"][0]["auto"], false);
+}

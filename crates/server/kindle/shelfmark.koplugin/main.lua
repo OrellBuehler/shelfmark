@@ -335,13 +335,77 @@ function Shelfmark:onCloseDocument()
     end)
 end
 
+function Shelfmark:finished(path)
+    local at = self:position(path)
+    return at ~= nil and (at.status == "complete" or at.fraction == 1)
+end
+
+function Shelfmark:delete(path, id)
+    if self:isOpen(path) then
+        return false
+    end
+    if lfs.attributes(path, "mode") == "file" and not FileManager:deleteFile(path, true) then
+        return false
+    end
+    self:books()[path] = nil
+    self:table("sent")[tostring(id)] = nil
+    self:table("seen")[tostring(id)] = nil
+    return true
+end
+
+function Shelfmark:inventory(result, act)
+    local ids = {}
+    for _path, id in pairs(self:books()) do
+        table.insert(ids, id)
+    end
+    local body = #ids > 0 and JSON.encode({ books = ids }) or '{"books":[]}'
+    local ok, answer = self:request("POST", "/api/device/inventory", body)
+    if not ok then
+        return false, answer
+    end
+    answer = self:decode(answer)
+    if not act or not answer then
+        return true
+    end
+    local unwanted = {}
+    if type(answer.remove) == "table" then
+        for _i, id in ipairs(answer.remove) do
+            unwanted[tonumber(id) or 0] = true
+        end
+    end
+    local gone = {}
+    for path, id in pairs(self:books()) do
+        if unwanted[id] or (answer.removeFinished == true and self:finished(path)) then
+            table.insert(gone, { path = path, id = id })
+        end
+    end
+    for _i, book in ipairs(gone) do
+        if self:delete(book.path, book.id) then
+            result.removed = result.removed + 1
+        end
+    end
+    settings:flush()
+    return true
+end
+
 function Shelfmark:run(result)
     self:forget()
     local ok, err = self:sendProgress()
     if not ok then
         return false, err
     end
-    return self:receive(result)
+    ok, err = self:inventory(result, true)
+    if not ok then
+        return false, err
+    end
+    ok, err = self:receive(result)
+    if not ok then
+        return false, err
+    end
+    if result.removed > 0 or result.received > 0 then
+        return self:inventory(result, false)
+    end
+    return true
 end
 
 function Shelfmark:summary(result)
@@ -349,6 +413,9 @@ function Shelfmark:summary(result)
         return result.error
     end
     local parts = { T(_("%1 new"), result.received) }
+    if result.removed > 0 then
+        table.insert(parts, T(_("%1 removed"), result.removed))
+    end
     if result.failed > 0 then
         table.insert(parts, T(_("%1 failed"), result.failed))
     end
@@ -366,7 +433,7 @@ function Shelfmark:sync(manual)
         UIManager:show(info)
         UIManager:forceRePaint()
     end
-    local result = { received = 0, failed = 0 }
+    local result = { received = 0, failed = 0, removed = 0 }
     local ran, ok, err = pcall(self.run, self, result)
     if not ran then
         logger.err("Shelfmark: sync stopped:", ok)
@@ -381,10 +448,10 @@ function Shelfmark:sync(manual)
     if info then
         UIManager:close(info)
     end
-    if result.received > 0 and FileManager.instance then
+    if (result.received > 0 or result.removed > 0) and FileManager.instance then
         FileManager.instance:onRefresh()
     end
-    if manual or result.received > 0 or result.failed > 0 then
+    if manual or result.received > 0 or result.failed > 0 or result.removed > 0 then
         UIManager:show(InfoMessage:new{ text = T(_("Shelfmark: %1"), text), timeout = 4 })
     end
 end

@@ -329,6 +329,18 @@ impl Service {
             )),
             "kindle_test_email" => out(kindle::test_email(s, user)),
             "kindle_send" => out(kindle::send(s, user, a.get("ids")?, a.get("target")?)),
+            "kindle_set_remove_finished" => out(kindle::set_remove_finished(
+                s,
+                user,
+                a.get("target")?,
+                a.get("on")?,
+            )),
+            "kindle_remove_from_device" => out(kindle::remove_from_device(
+                s,
+                user,
+                a.get("target")?,
+                a.get("bookId")?,
+            )),
             "kindle_remove" => out(kindle::remove(s, user, a.get("target")?, a.get("bookId")?)),
             "browse_dirs" => match &s.hosted {
                 Some(policy) => out(policy.browse(a.get("path")?)),

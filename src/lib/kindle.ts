@@ -11,6 +11,8 @@ export interface KindleDevice {
 	kind: ReaderKind;
 	lastSeen: number | null;
 	auto: boolean;
+	removeFinished: boolean;
+	books: number;
 }
 
 export interface KindleQueued {
@@ -21,6 +23,8 @@ export interface KindleQueued {
 	queued: string;
 	delivered: string | null;
 	error: string | null;
+	onDevice: boolean;
+	removing: boolean;
 }
 
 export interface KindleStatus {
@@ -59,6 +63,8 @@ export const kindle = {
 	setAuto: (target: string, auto: boolean) => platform.invoke<null>("kindle_set_auto", { target, auto }),
 	send: (ids: BookId[], target: string) => platform.invoke<number>("kindle_send", { ids, target }),
 	remove: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove", { target, bookId }),
+	setRemoveFinished: (target: string, on: boolean) => platform.invoke<null>("kindle_set_remove_finished", { target, on }),
+	removeFromDevice: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove_from_device", { target, bookId }),
 	addDevice: (name: string, kind: ReaderKind) => http<NewDevice>("POST", "/api/account/devices", { name, kind }),
 	removeDevice: (id: number) => http<null>("DELETE", `/api/account/devices/${id}`),
 	client: (token: string, kind: ReaderKind) => httpBlob("/api/account/devices/client", { server: location.origin, token, kind })
