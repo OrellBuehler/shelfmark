@@ -20,7 +20,7 @@
 
 	const KINDS: { value: ReaderKind; label: string }[] = [
 		{ value: "kindle", label: "Kindle sync client" },
-		{ value: "koreader", label: "KOReader (OPDS)" }
+		{ value: "koreader", label: "KOReader" }
 	];
 
 	let status = $state.raw<KindleStatus | null>(null);
@@ -80,8 +80,9 @@
 		});
 	}
 
-	async function download(token: string) {
-		await run(async () => save(await kindle.client(token), "shelfmark-sync.zip"));
+	async function download(made: NewDevice) {
+		const file = made.kind === "kindle" ? "shelfmark-sync.zip" : "shelfmark.koplugin.zip";
+		await run(async () => save(await kindle.client(made.token, made.kind), file));
 	}
 
 	async function copy(text: string) {
@@ -166,7 +167,7 @@
 				<h3 class="text-sm font-medium">Devices</h3>
 			</div>
 			<p class="text-xs text-muted-foreground">
-				For a jailbroken Kindle. The sync client is a KUAL extension that downloads what you send; KOReader browses the library as an OPDS catalog. Each device signs in with its own token.
+				For a jailbroken Kindle. The sync client is a KUAL extension for the Kindle's own reader; KOReader gets a plugin that fetches what you send as the original EPUB, and can browse the library as an OPDS catalog. Each device signs in with its own token.
 			</p>
 			<form class="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end" onsubmit={addDevice} aria-label="Add a device">
 				<div class="grid gap-2">
@@ -202,10 +203,12 @@
 					</div>
 					{#if made.kind === "kindle"}
 						<p>Download the sync client, unzip it into the <code>extensions</code> folder of the Kindle once over USB, then start it from KUAL.</p>
-						<Button size="sm" disabled={busy} onclick={() => download(made.token)}><Download />Download sync client</Button>
+						<Button size="sm" disabled={busy} onclick={() => download(made)}><Download />Download sync client</Button>
 					{:else}
+						<p>Download the plugin, unzip it into <code>koreader/plugins</code> on the device once over USB, then restart KOReader. It is under Tools › Shelfmark.</p>
+						<Button size="sm" disabled={busy} onclick={() => download(made)}><Download />Download KOReader plugin</Button>
 						<p>
-							In KOReader add an OPDS catalog with the address <code class="select-all">{catalog}</code>, any username and the token as the password.
+							To browse the whole library, add an OPDS catalog in KOReader with the address <code class="select-all">{catalog}</code>, any username and the token as the password.
 						</p>
 						<Button size="xs" variant="outline" onclick={() => copy(catalog)}><Copy />Copy address</Button>
 					{/if}

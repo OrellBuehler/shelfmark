@@ -1,0 +1,354 @@
+local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
+local FileManager = require("apps/filemanager/filemanager")
+local InfoMessage = require("ui/widget/infomessage")
+local LuaSettings = require("luasettings")
+local MultiInputDialog = require("ui/widget/multiinputdialog")
+local NetworkMgr = require("ui/network/manager")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local filemanagerutil = require("apps/filemanager/filemanagerutil")
+local http = require("socket.http")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local ltn12 = require("ltn12")
+local socket = require("socket")
+local socketutil = require("socketutil")
+local util = require("util")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local AUTO_EVERY = 15 * 60
+
+local settings
+local config
+local syncing = false
+local last_auto = 0
+
+local Shelfmark = WidgetContainer:extend{
+    name = "shelfmark",
+    is_doc_only = false,
+}
+
+function Shelfmark:onDispatcherRegisterActions()
+    Dispatcher:registerAction("shelfmark_sync", {
+        category = "none",
+        event = "ShelfmarkSync",
+        title = _("Sync with Shelfmark"),
+        general = true,
+    })
+end
+
+function Shelfmark:init()
+    if not settings then
+        settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/shelfmark.lua")
+    end
+    if not config then
+        local ok, found = pcall(dofile, (self.path or ".") .. "/config.lua")
+        config = ok and type(found) == "table" and found or {}
+    end
+    self:onDispatcherRegisterActions()
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function Shelfmark:server()
+    local server = settings:readSetting("server") or config.server
+    if type(server) ~= "string" or server == "" then
+        return nil
+    end
+    return (server:gsub("/+$", ""))
+end
+
+function Shelfmark:token()
+    local token = settings:readSetting("token") or config.token
+    if type(token) ~= "string" or token == "" then
+        return nil
+    end
+    return token
+end
+
+function Shelfmark:dir()
+    return settings:readSetting("dir") or (filemanagerutil.getHomeFolder() .. "/Shelfmark")
+end
+
+function Shelfmark:books()
+    local books = settings:readSetting("books")
+    if type(books) ~= "table" then
+        books = {}
+        settings:saveSetting("books", books)
+    end
+    return books
+end
+
+function Shelfmark:request(method, path, body, file)
+    local server, token = self:server(), self:token()
+    if not server or not token then
+        return false, _("Set the server address and the device token first.")
+    end
+    local chunks = {}
+    local sink
+    if file then
+        local handle, err = io.open(file, "wb")
+        if not handle then
+            return false, err
+        end
+        sink = ltn12.sink.file(handle)
+        socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, -1)
+    else
+        sink = ltn12.sink.table(chunks)
+        socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
+    end
+    local headers = {
+        ["Authorization"] = "Bearer " .. token,
+        ["X-Shelfmark"] = "1",
+    }
+    local source
+    if body then
+        headers["Content-Type"] = "application/json"
+        headers["Content-Length"] = tostring(#body)
+        source = ltn12.source.string(body)
+    elseif method ~= "GET" then
+        headers["Content-Length"] = "0"
+    end
+    local code, response_headers, status = socket.skip(1, http.request{
+        url = server .. path,
+        method = method,
+        headers = headers,
+        sink = sink,
+        source = source,
+    })
+    socketutil:reset_timeout()
+    if response_headers == nil then
+        logger.warn("Shelfmark:", method, path, "failed:", status or code)
+        return false, T(_("Could not reach %1"), server)
+    end
+    if code ~= 200 and code ~= 204 then
+        logger.warn("Shelfmark:", method, path, "answered", status or code)
+        if code == 401 then
+            return false, _("The server does not accept this device's token."), code
+        end
+        return false, T(_("The server answered %1"), tostring(code)), code
+    end
+    return true, table.concat(chunks), code
+end
+
+function Shelfmark:forget()
+    local books = self:books()
+    for path in pairs(books) do
+        if lfs.attributes(path, "mode") ~= "file" then
+            books[path] = nil
+        end
+    end
+end
+
+function Shelfmark:receive(result)
+    local ok, list = self:request("GET", "/api/device/pending")
+    if not ok then
+        return false, list
+    end
+    local dir = self:dir()
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        util.makePath(dir)
+    end
+    local books = self:books()
+    for line in list:gmatch("[^\n]+") do
+        local id, name = line:match("^(%d+)\t[^\t]*\t(.+)$")
+        if id then
+            if name:find("/", 1, true) or name:sub(1, 1) == "." then
+                name = "book-" .. id .. ".epub"
+            end
+            local path = dir .. "/" .. util.getSafeFilename(name, dir)
+            local part = dir .. "/.shelfmark-" .. id .. ".part"
+            local got = self:request("GET", "/api/device/books/" .. id .. "/file", nil, part)
+            if got and (lfs.attributes(part, "size") or 0) > 0 and os.rename(part, path) then
+                for other, known in pairs(books) do
+                    if known == tonumber(id) and other ~= path then
+                        books[other] = nil
+                    end
+                end
+                books[path] = tonumber(id)
+                settings:flush()
+                if not self:request("POST", "/api/device/books/" .. id .. "/done") then
+                    logger.warn("Shelfmark: could not confirm book", id)
+                end
+                result.received = result.received + 1
+            else
+                os.remove(part)
+                result.failed = result.failed + 1
+            end
+        end
+    end
+    return true
+end
+
+function Shelfmark:run(result)
+    self:forget()
+    return self:receive(result)
+end
+
+function Shelfmark:summary(result)
+    if result.error then
+        return result.error
+    end
+    local parts = { T(_("%1 new"), result.received) }
+    if result.failed > 0 then
+        table.insert(parts, T(_("%1 failed"), result.failed))
+    end
+    return table.concat(parts, ", ")
+end
+
+function Shelfmark:sync(manual)
+    if syncing then
+        return
+    end
+    syncing = true
+    local info
+    if manual then
+        info = InfoMessage:new{ text = _("Syncing with Shelfmark…") }
+        UIManager:show(info)
+        UIManager:forceRePaint()
+    end
+    local result = { received = 0, failed = 0 }
+    local ran, ok, err = pcall(self.run, self, result)
+    if not ran then
+        logger.err("Shelfmark: sync stopped:", ok)
+        result.error = _("The sync stopped with an error; see the log.")
+    elseif not ok then
+        result.error = err
+    end
+    syncing = false
+    local text = self:summary(result)
+    settings:saveSetting("last", { time = os.time(), text = text })
+    settings:flush()
+    if info then
+        UIManager:close(info)
+    end
+    if result.received > 0 and FileManager.instance then
+        FileManager.instance:onRefresh()
+    end
+    if manual or result.received > 0 or result.failed > 0 then
+        UIManager:show(InfoMessage:new{ text = T(_("Shelfmark: %1"), text), timeout = 4 })
+    end
+end
+
+function Shelfmark:onShelfmarkSync()
+    NetworkMgr:runWhenOnline(function()
+        self:sync(true)
+    end)
+    return true
+end
+
+function Shelfmark:onNetworkConnected()
+    if not settings:nilOrTrue("auto") or not self:server() or not self:token() then
+        return
+    end
+    if os.time() - last_auto < AUTO_EVERY then
+        return
+    end
+    last_auto = os.time()
+    UIManager:scheduleIn(5, function()
+        self:sync(false)
+    end)
+end
+
+function Shelfmark:showStatus()
+    local count = 0
+    for _path in pairs(self:books()) do
+        count = count + 1
+    end
+    local last = settings:readSetting("last")
+    local lines = {
+        T(_("Server: %1"), self:server() or _("not set")),
+        T(_("Folder: %1"), self:dir()),
+        T(_("Books from Shelfmark: %1"), count),
+    }
+    if type(last) == "table" then
+        table.insert(lines, T(_("Last sync: %1"), os.date("%Y-%m-%d %H:%M", last.time)))
+        table.insert(lines, tostring(last.text))
+    else
+        table.insert(lines, _("Not synced yet."))
+    end
+    UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n") })
+end
+
+function Shelfmark:editServer()
+    local dialog
+    dialog = MultiInputDialog:new{
+        title = _("Shelfmark server"),
+        fields = {
+            { text = self:server() or "", hint = _("Server address, https://…") },
+            { text = self:token() or "", hint = _("Device token") },
+        },
+        buttons = {
+            {
+                {
+                    text = _("Cancel"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = _("Save"),
+                    callback = function()
+                        local fields = dialog:getFields()
+                        local server = util.trim(fields[1]):gsub("/+$", "")
+                        if not server:match("^https?://") then
+                            UIManager:show(InfoMessage:new{
+                                text = _("The address starts with http:// or https://."),
+                            })
+                            return
+                        end
+                        settings:saveSetting("server", server)
+                        settings:saveSetting("token", util.trim(fields[2]))
+                        settings:flush()
+                        UIManager:close(dialog)
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function Shelfmark:addToMainMenu(menu_items)
+    menu_items.shelfmark = {
+        text = _("Shelfmark"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            {
+                text = _("Sync now"),
+                callback = function()
+                    self:onShelfmarkSync()
+                end,
+            },
+            {
+                text = _("Sync when Wi-Fi connects"),
+                checked_func = function()
+                    return settings:nilOrTrue("auto")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("auto")
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Status"),
+                keep_menu_open = true,
+                callback = function()
+                    self:showStatus()
+                end,
+            },
+            {
+                text = _("Server and device token"),
+                keep_menu_open = true,
+                callback = function()
+                    self:editServer()
+                end,
+            },
+        },
+    }
+end
+
+return Shelfmark

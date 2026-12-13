@@ -3863,6 +3863,50 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
         let reply = send(&f.app, pack(server, token)).await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{server} {token}");
     }
+    let plugin = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/devices/client",
+            &cookie,
+            json!({"server": "https://books.example.org", "token": token, "kind": "koreader"}),
+        ),
+    )
+    .await;
+    assert_eq!(plugin.status, StatusCode::OK);
+    assert!(
+        plugin
+            .header(header::CONTENT_DISPOSITION)
+            .contains("shelfmark.koplugin.zip")
+    );
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(plugin.body)).unwrap();
+    let mut names: Vec<String> = zip
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "shelfmark.koplugin/README.txt",
+            "shelfmark.koplugin/_meta.lua",
+            "shelfmark.koplugin/config.lua",
+            "shelfmark.koplugin/main.lua",
+        ]
+    );
+    let mut config = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_name("shelfmark.koplugin/config.lua").unwrap(),
+        &mut config,
+    )
+    .unwrap();
+    assert_eq!(
+        config,
+        format!(
+            "return {{\n    server = \"https://books.example.org\",\n    token = \"{token}\",\n}}\n"
+        )
+    );
+
     let anonymous = send(
         &f.app,
         post(

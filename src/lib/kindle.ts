@@ -61,7 +61,7 @@ export const kindle = {
 	remove: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove", { target, bookId }),
 	addDevice: (name: string, kind: ReaderKind) => http<NewDevice>("POST", "/api/account/devices", { name, kind }),
 	removeDevice: (id: number) => http<null>("DELETE", `/api/account/devices/${id}`),
-	client: (token: string) => httpBlob("/api/account/devices/client", { server: location.origin, token })
+	client: (token: string, kind: ReaderKind) => httpBlob("/api/account/devices/client", { server: location.origin, token, kind })
 };
 
 export function save(blob: Blob, name: string) {

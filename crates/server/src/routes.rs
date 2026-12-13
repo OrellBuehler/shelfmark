@@ -159,9 +159,10 @@ struct NewUser {
     role: Kind,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy, Default)]
 #[serde(rename_all = "lowercase")]
 enum Reader {
+    #[default]
     Kindle,
     Koreader,
 }
@@ -170,7 +171,28 @@ enum Reader {
 struct Client {
     server: String,
     token: String,
+    #[serde(default)]
+    kind: Reader,
 }
+
+const PLUGIN: &str = "shelfmark.koplugin";
+const PLUGIN_FILES: [(&str, &str, u32); 3] = [
+    (
+        "_meta.lua",
+        include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
+        0o644,
+    ),
+    (
+        "main.lua",
+        include_str!("../kindle/shelfmark.koplugin/main.lua"),
+        0o644,
+    ),
+    (
+        "README.txt",
+        include_str!("../kindle/shelfmark.koplugin/README.txt"),
+        0o644,
+    ),
+];
 
 const CLIENT: &str = "shelfmark-sync";
 const CLIENT_FILES: [(&str, &str, u32); 5] = [
@@ -745,16 +767,33 @@ async fn add_device(
     .into_response())
 }
 
-fn client_zip(server: &str, token: &str) -> zip::result::ZipResult<Vec<u8>> {
+fn client_zip(kind: Reader, server: &str, token: &str) -> zip::result::ZipResult<Vec<u8>> {
     use std::io::Write;
+    let (folder, files, config, text): (_, &[_], _, _) = match kind {
+        Reader::Kindle => (
+            CLIENT,
+            &CLIENT_FILES,
+            "config",
+            format!("SERVER='{server}'\nTOKEN='{token}'\nINSECURE=0\n"),
+        ),
+        Reader::Koreader => (
+            PLUGIN,
+            &PLUGIN_FILES,
+            "config.lua",
+            format!("return {{\n    server = \"{server}\",\n    token = \"{token}\",\n}}\n"),
+        ),
+    };
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
-    for (name, text, mode) in CLIENT_FILES {
-        zip.start_file(format!("{CLIENT}/{name}"), options.unix_permissions(mode))?;
+    for (name, text, mode) in files {
+        zip.start_file(format!("{folder}/{name}"), options.unix_permissions(*mode))?;
         zip.write_all(text.as_bytes())?;
     }
-    zip.start_file(format!("{CLIENT}/config"), options.unix_permissions(0o600))?;
-    zip.write_all(format!("SERVER='{server}'\nTOKEN='{token}'\nINSECURE=0\n").as_bytes())?;
+    zip.start_file(
+        format!("{folder}/{config}"),
+        options.unix_permissions(0o600),
+    )?;
+    zip.write_all(text.as_bytes())?;
     Ok(zip.finish()?.into_inner())
 }
 
@@ -784,17 +823,18 @@ async fn device_client(body: Bytes) -> Reply {
         )
         .into());
     }
-    let bytes = client_zip(server, &client.token).map_err(|err| {
+    let bytes = client_zip(client.kind, server, &client.token).map_err(|err| {
         eprintln!("shelfmark-server: could not pack the Kindle client: {err}");
         error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
     })?;
+    let name = match client.kind {
+        Reader::Kindle => "attachment; filename=\"shelfmark-sync.zip\"",
+        Reader::Koreader => "attachment; filename=\"shelfmark.koplugin.zip\"",
+    };
     Ok((
         [
             (CONTENT_TYPE, "application/zip"),
-            (
-                CONTENT_DISPOSITION,
-                "attachment; filename=\"shelfmark-sync.zip\"",
-            ),
+            (CONTENT_DISPOSITION, name),
             (CACHE_CONTROL, "no-store"),
         ],
         bytes,
