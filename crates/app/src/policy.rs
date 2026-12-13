@@ -49,6 +49,7 @@ const MEMBER_OPS: &[&str] = &[
     "discover_countries",
     "discover_shelves",
     "discover_shelf",
+    "discover_search",
     "discover_description",
     "wishlist",
     "wishlist_set",

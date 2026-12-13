@@ -53,26 +53,31 @@ pub fn by_subject(subject: &str, languages: &[&str]) -> String {
     in_languages(format!("subject:{}", phrase(subject)), languages)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Relevance,
+    MostRead,
+}
+
 pub async fn search(
     client: &reqwest::Client,
     base: &str,
     query: &str,
+    sort: Sort,
     limit: usize,
 ) -> Result<Vec<DiscoverItem>> {
     let limit = limit.min(100).to_string();
     let fields = format!("{FIELDS},{EDITION}");
-    let json = get_json(
-        client,
-        &format!("{base}/search.json"),
-        &[
-            ("q", query),
-            ("sort", "readinglog"),
-            ("limit", &limit),
-            ("fields", &fields),
-        ],
-    )
-    .await?;
+    let mut params = vec![("q", query), ("limit", &limit), ("fields", &fields)];
+    if sort == Sort::MostRead {
+        params.push(("sort", "readinglog"));
+    }
+    let json = get_json(client, &format!("{base}/search.json"), &params).await?;
     Ok(parse_works(&json))
+}
+
+pub fn cover_of(work: &str) -> String {
+    format!("https://covers.openlibrary.org/w/olid/{work}-M.jpg?default=false")
 }
 
 pub async fn description(client: &reqwest::Client, base: &str, id: &str) -> Result<Option<String>> {
@@ -305,15 +310,20 @@ mod tests {
         let server = serve(200, r#"{"docs":[{"key":"/works/OL9W","title":"Found"}]}"#);
         let client = crate::client().unwrap();
         let query = by_subject("Fantasy", &[]);
-        let got = block(search(&client, &server.base, &query, 500)).unwrap();
+        let got = block(search(&client, &server.base, &query, Sort::MostRead, 500)).unwrap();
         assert_eq!(got[0].key, "ol:OL9W");
+        block(search(&client, &server.base, "dune", Sort::Relevance, 5)).unwrap();
         let targets = server.targets();
         assert!(
-            targets[0].starts_with(
-                "/search.json?q=subject%3A%22Fantasy%22&sort=readinglog&limit=100&fields="
-            ),
+            targets[0].starts_with("/search.json?q=subject%3A%22Fantasy%22&limit=100&fields="),
             "{targets:?}"
         );
-        assert!(targets[0].ends_with("editions.cover_i"), "{targets:?}");
+        assert!(targets[0].ends_with("editions.cover_i&sort=readinglog"), "{targets:?}");
+        assert!(targets[1].starts_with("/search.json?q=dune&limit=5&"), "{targets:?}");
+        assert!(targets[1].ends_with("editions.cover_i"), "{targets:?}");
+        assert_eq!(
+            cover_of("OL5W"),
+            "https://covers.openlibrary.org/w/olid/OL5W-M.jpg?default=false"
+        );
     }
 }

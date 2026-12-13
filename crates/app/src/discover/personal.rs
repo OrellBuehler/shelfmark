@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use shelfmark_discover::audible::{self, Similar};
 use shelfmark_discover::lang::{self, Language};
-use shelfmark_discover::openlibrary;
+use shelfmark_discover::openlibrary::{self, Sort};
 use shelfmark_discover::{Country, Profile, profile};
 use shelfmark_model::*;
 
@@ -115,13 +115,13 @@ pub(super) fn listed(state: &AppState, user: i64, scope: Scope) -> Vec<ShelfInfo
 }
 
 #[derive(Default)]
-struct Gathered {
+pub(super) struct Gathered {
     lists: Vec<Vec<DiscoverItem>>,
     failed: Option<String>,
 }
 
 impl Gathered {
-    fn add(&mut self, got: R<Vec<DiscoverItem>>) {
+    pub(super) fn add(&mut self, got: R<Vec<DiscoverItem>>) {
         match got {
             Ok(list) => self.lists.push(list),
             Err(err) => {
@@ -130,8 +130,8 @@ impl Gathered {
         }
     }
 
-    fn finish(self) -> R<Vec<DiscoverItem>> {
-        let items = profile::mix(self.lists, SHELF_SIZE);
+    pub(super) fn finish(self, max: usize) -> R<Vec<DiscoverItem>> {
+        let items = profile::mix(self.lists, max);
         match self.failed {
             Some(err) if items.is_empty() => Err(err),
             _ => Ok(items),
@@ -185,7 +185,7 @@ async fn similar(
 async fn works(state: &AppState, query: &str, limit: usize) -> R<Vec<DiscoverItem>> {
     let key = format!("ol-search-most-read-{query}");
     cached(state, &key, SIMILAR_TTL, async |c| {
-        openlibrary::search(c, openlibrary::BASE, query, limit).await
+        openlibrary::search(c, openlibrary::BASE, query, Sort::MostRead, limit).await
     })
     .await
 }
@@ -210,6 +210,23 @@ async fn releases(
     Ok(found)
 }
 
+fn spoken(profile: &Profile, country: Country) -> Vec<Language> {
+    match profile.languages.is_empty() {
+        true => lang::of_shop(country.audible),
+        false => profile.languages.clone(),
+    }
+}
+
+pub(super) async fn languages(
+    state: &Arc<AppState>,
+    user: i64,
+    country: Country,
+) -> R<Vec<Language>> {
+    let state = state.clone();
+    let books = blocking(move || books(&state, user, Scope::All)).await?;
+    Ok(spoken(&Profile::new(&books, 0), country))
+}
+
 pub(super) async fn fetch(
     state: &Arc<AppState>,
     user: i64,
@@ -224,10 +241,7 @@ pub(super) async fn fetch(
     let day = today();
     let profile = Profile::new(&books, day);
     let shop = country.audible;
-    let languages = match profile.languages.is_empty() {
-        true => lang::of_shop(shop),
-        false => profile.languages.clone(),
-    };
+    let languages = spoken(&profile, country);
     let marc: Vec<&str> = languages.iter().map(|l| l.marc).collect();
     let mut found = Gathered::default();
     match kind {
@@ -272,5 +286,5 @@ pub(super) async fn fetch(
             }
         }
     }
-    found.finish()
+    found.finish(SHELF_SIZE)
 }

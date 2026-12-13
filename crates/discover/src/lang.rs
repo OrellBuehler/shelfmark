@@ -28,6 +28,7 @@ const SHOPS: &[(&str, &str)] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Language {
     pub code: &'static str,
+    pub short: &'static str,
     pub marc: &'static str,
     pub name: &'static str,
 }
@@ -40,6 +41,7 @@ pub fn language(code: &str) -> Option<Language> {
         .find(|l| [l.0, l.1, l.2, l.3].contains(&code))
         .map(|l| Language {
             code: l.0,
+            short: l.1,
             marc: l.2,
             name: l.3,
         })
@@ -61,7 +63,7 @@ mod tests {
     #[test]
     fn languages_are_found_by_any_of_their_codes() {
         let german = language("deu").unwrap();
-        assert_eq!((german.marc, german.name), ("ger", "german"));
+        assert_eq!((german.short, german.marc, german.name), ("de", "ger", "german"));
         assert_eq!(language(" GER "), Some(german));
         assert_eq!(language("de-CH"), Some(german));
         assert_eq!(language("German"), Some(german));

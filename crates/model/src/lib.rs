@@ -231,7 +231,7 @@ pub struct DiscoverItem {
     pub asin: Option<String>,
     pub url: Option<String>,
     pub links: Vec<DiscoverLink>,
-    pub free: bool,
+    pub gutenberg_id: Option<u32>,
     pub owned: Option<BookId>,
     pub mark: Option<DiscoverMark>,
 }

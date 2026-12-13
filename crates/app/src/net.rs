@@ -1,5 +1,8 @@
 use std::error::Error;
+use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::Path;
+use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Url, redirect};
@@ -118,6 +121,59 @@ fn client() -> R<reqwest::Client> {
         .map_err(|err| describe(&err))
 }
 
+fn within(url: &Url, site: &str) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    let under = host
+        .strip_suffix(site)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+    url.scheme() == "https" && under
+}
+
+pub async fn download_from(
+    site: &'static str,
+    url: &str,
+    file: &Path,
+    max: u64,
+    patience: Duration,
+) -> R<u64> {
+    let parsed = Url::parse(url).map_err(|_| format!("Not a web address: {url}"))?;
+    if !within(&parsed, site) {
+        return Err(format!("{url} is not on {site}"));
+    }
+    let client = sources::client_builder()
+        .no_proxy()
+        .dns_resolver(PublicOnly)
+        .redirect(redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= REDIRECTS {
+                attempt.error("too many redirects")
+            } else if !within(attempt.url(), site) {
+                attempt.error(format!("{site} sent the download elsewhere"))
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(|err| describe(&err))?;
+    let sent = client.get(parsed).timeout(patience).send().await;
+    let mut resp = sent
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|err| describe(&err))?;
+    let too_large = || format!("The download from {site} is too large");
+    if resp.content_length().is_some_and(|size| size > max) {
+        return Err(too_large());
+    }
+    let mut out = std::fs::File::create(file).map_err(|err| err.to_string())?;
+    let mut size = 0u64;
+    while let Some(chunk) = resp.chunk().await.map_err(|err| describe(&err))? {
+        size += chunk.len() as u64;
+        if size > max {
+            return Err(too_large());
+        }
+        out.write_all(&chunk).map_err(|err| err.to_string())?;
+    }
+    Ok(size)
+}
+
 pub async fn fetch_cover(url: &str) -> R<Vec<u8>> {
     let parsed = Url::parse(url).map_err(|_| format!("Not a web address: {url}"))?;
     check(&parsed)?;
@@ -129,6 +185,26 @@ pub async fn fetch_cover(url: &str) -> R<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_stay_on_the_named_site() {
+        let on = |url: &str| within(&Url::parse(url).unwrap(), "gutenberg.org");
+        assert!(on("https://www.gutenberg.org/ebooks/84.epub3.images"));
+        assert!(on("https://gutenberg.org/cache/epub/84/pg84.epub"));
+        assert!(!on("http://www.gutenberg.org/ebooks/84.epub3.images"));
+        assert!(!on("https://evilgutenberg.org/x"));
+        assert!(!on("https://gutenberg.org.evil.example/x"));
+        assert!(!on("https://127.0.0.1/gutenberg.org"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("book.epub");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let wait = Duration::from_secs(1);
+        let refused = rt.block_on(download_from("gutenberg.org", "https://example.org/a.epub", &file, 10, wait));
+        assert_eq!(refused, Err("https://example.org/a.epub is not on gutenberg.org".to_string()));
+        assert!(rt.block_on(download_from("gutenberg.org", "not a url", &file, 10, wait)).is_err());
+        assert!(!file.exists());
+    }
 
     #[test]
     fn only_globally_reachable_addresses_count_as_public() {

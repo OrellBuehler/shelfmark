@@ -61,6 +61,20 @@ pub async fn search(
     products(client, &url, limit, &params).await
 }
 
+pub async fn keywords(
+    client: &reqwest::Client,
+    base: &str,
+    text: &str,
+    limit: usize,
+) -> Result<Vec<DiscoverItem>> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!("{base}/1.0/catalog/products");
+    products(client, &url, limit, &[("keywords", text)]).await
+}
+
 pub async fn releases(
     client: &reqwest::Client,
     base: &str,
@@ -305,6 +319,8 @@ mod tests {
         block(search(&client, base, " Dune ", "Frank Herbert", 5)).unwrap();
         block(search(&client, base, "Dune", " ", 5)).unwrap();
         block(releases(&client, base, "Frank Herbert", 20)).unwrap();
+        block(keywords(&client, base, " hail mary ", 20)).unwrap();
+        assert!(block(keywords(&client, base, " ", 5)).unwrap().is_empty());
 
         assert!(block(similar(&client, base, "../x", Similar::Alike, 3)).unwrap().is_empty());
         assert!(block(similar(&client, base, "", Similar::Alike, 3)).unwrap().is_empty());
@@ -318,7 +334,8 @@ mod tests {
 
         let targets = server.targets();
         let tail = |n: usize| targets[n].rsplit_once("image_sizes=500").unwrap().1;
-        assert_eq!(targets.len(), 5, "{targets:?}");
+        assert_eq!(targets.len(), 6, "{targets:?}");
+        assert_eq!(tail(5), "&keywords=hail+mary");
         assert!(targets[0].starts_with("/1.0/catalog/products/B003ZWFO7E/sims?num_results=3&"));
         assert_eq!(tail(0), "&similarity_type=NextInSameSeries");
         assert_eq!(tail(1), "&similarity_type=RawSimilarities");

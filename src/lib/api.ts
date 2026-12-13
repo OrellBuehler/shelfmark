@@ -208,7 +208,7 @@ export interface DiscoverItem {
 	asin: string | null;
 	url: string | null;
 	links: DiscoverLink[];
-	free: boolean;
+	gutenbergId: number | null;
 	owned: BookId | null;
 	mark: DiscoverMark | null;
 }
@@ -597,6 +597,8 @@ export const api = {
 	discoverCountries: () => invoke<DiscoverCountry[]>("discover_countries"),
 	discoverShelves: (scope: Scope, country: string) => invoke<ShelfInfo[]>("discover_shelves", { scope, country }),
 	discoverShelf: (id: string, scope: Scope, country: string) => invoke<DiscoverItem[]>("discover_shelf", { id, scope, country }),
+	discoverSearch: (text: string, scope: Scope, country: string) => invoke<DiscoverItem[]>("discover_search", { text, scope, country }),
+	discoverAdd: (gutenbergId: number) => invoke<number>("discover_add", { gutenbergId }),
 	discoverDescription: (key: string) => invoke<string | null>("discover_description", { key }),
 	wishlist: (country: string) => invoke<DiscoverItem[]>("wishlist", { country }),
 	wishlistSet: (item: DiscoverItem, mark: DiscoverMark | null) => invoke<void>("wishlist_set", { item, mark }),
