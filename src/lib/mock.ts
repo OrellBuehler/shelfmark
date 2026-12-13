@@ -919,6 +919,8 @@ const MOCK_SHELVES: (ShelfInfo & { kind: "ebook" | "audiobook" })[] = [
 	{ id: "tag:Fantasy", group: "forYou", kind: "ebook", title: "Popular in Fantasy", reason: "Most read on Open Library" },
 	{ id: "trending", group: "popular", kind: "ebook", title: "Trending this week", reason: "Most read on Open Library" },
 	{ id: "apple-ebooks", group: "popular", kind: "ebook", title: "Top ebooks", reason: "Apple Books chart for Switzerland" },
+	{ id: "awards", group: "popular", kind: "ebook", title: "Award winners", reason: "Booker, Pulitzer, Hugo, Nebula and other prizes since 2000" },
+	{ id: "free-classics", group: "popular", kind: "ebook", title: "Free classics", reason: "Most downloaded on Project Gutenberg" },
 	{ id: "audible-best", group: "popular", kind: "audiobook", title: "Selling now on Audible", reason: "Bestsellers on audible.de" },
 	{ id: "apple-audiobooks", group: "popular", kind: "audiobook", title: "Top audiobooks", reason: "Apple Books chart for Switzerland" }
 ];
@@ -950,7 +952,7 @@ function foundItems(shelf: (typeof MOCK_SHELVES)[number]): DiscoverItem[] {
 			asin: null,
 			url: null,
 			links: ["Open Library", "Audible", "Google Books", "Amazon"].map((label) => ({ label, url: `https://example.com/${label.toLowerCase().replace(" ", "-")}?q=${query}` })),
-			free: false,
+			gutenbergId: shelf.id === "free-classics" || (shelf.id === "search" && i % 4 === 1) ? 1000 + i : null,
 			owned: null,
 			mark: foundMarks.get(key)?.mark ?? null
 		};
@@ -1488,6 +1490,19 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			if (a.id === "series") return foundItems(shelf).filter((item) => item.series).slice(0, 4);
 			return foundItems(shelf).filter((item) => item.mark !== "hidden");
 		}
+		case "discover_search": {
+			await sleep(700);
+			const text = String(a.text).toLowerCase();
+			if (text === "fail") throw "openlibrary.org answered with an unexpected response";
+			const kind = a.scope === "audiobooks" ? "audiobook" : "ebook";
+			return foundItems({ id: "search", group: "popular", kind, title: "", reason: null })
+				.filter((item) => `${item.title} ${item.authors.join(" ")}`.toLowerCase().includes(text))
+				.map((item, i) => ({ ...item, owned: i === 2 ? 1 : null }));
+		}
+		case "discover_add":
+			await sleep(1200);
+			if (a.gutenbergId % 2) throw "www.gutenberg.org sent the download elsewhere";
+			return 1;
 		case "discover_description":
 			await sleep(500);
 			return "A longer description, fetched when the book is opened.\n\nIt has two paragraphs.";

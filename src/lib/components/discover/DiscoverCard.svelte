@@ -36,6 +36,11 @@
 		{:else if item.mark === "want"}
 			<span class={cn(badge, "top-1.5 right-1.5 bg-brand text-brand-foreground")} title="On your wishlist"><Bookmark /></span>
 		{/if}
+		{#if item.gutenbergId !== null && item.owned === null}
+			<span class="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] leading-4 font-medium text-white shadow-sm">
+				Free
+			</span>
+		{/if}
 		{#if item.kind === "audiobook" && lib.scope === "all"}
 			<span class={cn(badge, "bottom-1.5 left-1.5 bg-black/65 text-white backdrop-blur-sm")} title="Audiobook"><Headphones /></span>
 		{/if}

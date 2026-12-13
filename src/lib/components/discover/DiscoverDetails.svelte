@@ -2,6 +2,7 @@
 	import Bookmark from "@lucide/svelte/icons/bookmark";
 	import BookmarkCheck from "@lucide/svelte/icons/bookmark-check";
 	import Check from "@lucide/svelte/icons/check";
+	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
 	import EyeOff from "@lucide/svelte/icons/eye-off";
 	import Undo2 from "@lucide/svelte/icons/undo-2";
@@ -10,6 +11,7 @@
 	import Stars from "#lib/components/library/Stars.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import { openLink } from "#lib/links";
+	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { discover } from "#lib/stores/discover.svelte";
 	import RemoteCover from "./RemoteCover.svelte";
@@ -19,6 +21,8 @@
 	const fetched = $derived(discover.descriptions[item.key]);
 	const waiting = $derived(!item.description && item.key.startsWith("ol:") && fetched === undefined);
 	const html = $derived(toHtml(item.description ?? fetched ?? ""));
+	const addable = $derived(item.gutenbergId !== null && item.owned === null && session.isAdmin);
+	const adding = $derived(discover.adding === item.key);
 	const count = $derived(item.ratingCount ? new Intl.NumberFormat().format(item.ratingCount) : null);
 
 	function toHtml(text: string) {
@@ -80,6 +84,15 @@
 			<p class="flex items-center gap-2 rounded-lg bg-emerald-600/10 px-3 py-2 text-[13px] text-emerald-800 dark:text-emerald-300">
 				<Check class="size-4 shrink-0" />This book is in your library.
 			</p>
+		{/if}
+
+		{#if addable}
+			<div>
+				<Button class="w-full" variant="outline" disabled={discover.adding !== null} onclick={() => discover.add(item)}>
+					<Download />{adding ? "Adding…" : "Add to library"}
+				</Button>
+				<p class="mt-1.5 text-xs text-muted-foreground">A free EPUB from Project Gutenberg. It is in the public domain in the USA.</p>
+			</div>
 		{/if}
 
 		<div class="flex gap-2">

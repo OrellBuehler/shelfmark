@@ -132,8 +132,9 @@ fn answers_nobody_asked_for_in_months_are_deleted() {
 
 #[test]
 fn every_source_is_paced_on_its_own() {
-    let lanes = ["ol-trending", "audible-best-de", "apple-ebooks-ch"].map(lane);
-    assert_eq!(lanes, [2, 0, 1]);
+    let keys = ["ol-trending", "audible-best-de", "apple-ebooks-ch", "gutenberg-popular-en", "wikidata-awards"];
+    assert_eq!(lane("gutenberg-find-emma"), 2);
+    assert_eq!(keys.map(lane), [4, 0, 1, 2, 3]);
     assert_eq!(lane("audible-sims-de-B1-next"), lane("audible-find-de-a-b"));
     assert_eq!(lane("ol-search-newest-x"), lane("ol-work-OL1W"));
 }
@@ -152,12 +153,17 @@ fn shelves_follow_the_scope_and_name_the_country() {
         [
             "trending",
             "apple-ebooks",
+            "awards",
+            "free-classics",
             "audible-best",
             "apple-audiobooks"
         ]
     );
-    assert_eq!(ids(None, "ch").len(), 4);
-    assert_eq!(ids(Some(Scope::Ebooks), "ch"), ["trending", "apple-ebooks"]);
+    assert_eq!(ids(None, "ch").len(), 6);
+    assert_eq!(
+        ids(Some(Scope::Ebooks), "ch"),
+        ["trending", "apple-ebooks", "awards", "free-classics"]
+    );
     assert_eq!(
         ids(Some(Scope::Audiobooks), "ch"),
         ["audible-best", "apple-audiobooks"]
@@ -171,11 +177,11 @@ fn shelves_follow_the_scope_and_name_the_country() {
     };
     let swiss = reasons(Some("CH"));
     assert_eq!(swiss[1], "Apple Books chart for Switzerland");
-    assert_eq!(swiss[2], "Bestsellers on audible.de");
+    assert_eq!(swiss[4], "Bestsellers on audible.de");
     for unknown in [None, Some("zz"), Some("../etc")] {
         let fallback = reasons(unknown);
         assert_eq!(fallback[1], "Apple Books chart for United States");
-        assert_eq!(fallback[2], "Bestsellers on audible.com");
+        assert_eq!(fallback[4], "Bestsellers on audible.com");
     }
 }
 

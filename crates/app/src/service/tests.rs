@@ -2067,7 +2067,7 @@ fn discover_lists_and_countries_need_no_library_but_shelves_do() {
     assert_eq!(shelves[0]["id"], "audible-best");
     assert_eq!(shelves[0]["reason"], "Bestsellers on audible.co.uk");
     assert_eq!(shelves[0]["group"], "popular");
-    assert_eq!(call(&service, "discover_shelves", json!({})).unwrap().as_array().unwrap().len(), 4);
+    assert_eq!(call(&service, "discover_shelves", json!({})).unwrap().as_array().unwrap().len(), 6);
     let countries = call(&service, "discover_countries", json!({})).unwrap();
     assert!(countries.as_array().unwrap().contains(&json!({"code": "ch", "name": "Switzerland"})));
 
@@ -2115,11 +2115,14 @@ fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
     let liked = format!("liked:{one}");
     assert_eq!(
         shelf_ids(&ann, &service, "ebooks"),
-        ["series", liked.as_str(), "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks"]
+        [
+            "series", liked.as_str(), "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks",
+            "awards", "free-classics"
+        ]
     );
     assert_eq!(
         shelf_ids(&ben, &service, "ebooks"),
-        ["series", "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks"]
+        ["series", "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks", "awards", "free-classics"]
     );
     assert_eq!(shelf_ids(&ann, &service, "audiobooks"), ["audible-best", "apple-audiobooks"]);
     let shelves = call_as(&ann, &service, "discover_shelves", json!({"scope": "ebooks"})).unwrap();
@@ -2205,4 +2208,75 @@ fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
     assert_eq!(load(&ann, "tag:Elsewhere"), Err("Unknown list: tag:Elsewhere".to_string()));
     assert_eq!(load(&ann, "liked:999"), Err("Unknown list: liked:999".to_string()));
     assert_eq!(load(&ann, "liked:x"), Err("Unknown list: liked:x".to_string()));
+}
+
+#[test]
+fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
+    use shelfmark_model::DiscoverItem;
+
+    let (_dir, service) = hosted();
+    let state = &service.state;
+    let book = add_book(&service, "Dune.epub");
+    call(&service, "update_book", json!({"id": book, "patch": {"title": "Dune", "authors": ["Frank Herbert"]}})).unwrap();
+    let ann = member(1);
+    let fresh = Duration::from_secs(60);
+    let free = DiscoverItem {
+        gutenberg_id: Some(158),
+        ..found("gutenberg:158", "Emma", "Jane Austen")
+    };
+    let heard = DiscoverItem {
+        kind: shelfmark_model::EntryKind::Audiobook,
+        asin: Some("B00DUNE001".into()),
+        ..found("audible:B00DUNE001", "Dune", "Frank Herbert")
+    };
+    let works = vec![found("ol:OL1W", "Dune", "Frank Herbert"), found("ol:OL2W", "Dune Messiah", "Frank Herbert")];
+    crate::discover::seed(state, "ol-find-dune herbert", &works, fresh);
+    crate::discover::seed(state, "gutenberg-find-dune herbert", &vec![free.clone()], fresh);
+    crate::discover::seed(state, "audible-keywords-de-dune herbert", &vec![heard], fresh);
+
+    let search = |scope: &str| {
+        call_as(&ann, &service, "discover_search", json!({"text": "  Dune   HERBERT ", "scope": scope, "country": "ch"})).unwrap()
+    };
+    let all = search("all");
+    assert_eq!(found_titles(&all), ["Dune", "Emma", "Dune Messiah"]);
+    assert_eq!(all[0]["key"], "ol:OL1W");
+    assert_eq!(all[0]["owned"], book);
+    assert_eq!(all[2]["owned"], Value::Null);
+    assert_eq!(all[1]["gutenbergId"], 158);
+    assert_eq!(all[1]["links"][0]["url"], "https://www.gutenberg.org/ebooks/158");
+    assert_eq!(found_titles(&search("ebooks")), ["Dune", "Emma", "Dune Messiah"]);
+    let audio = search("audiobooks");
+    assert_eq!(found_titles(&audio), ["Dune"]);
+    assert_eq!(audio[0]["owned"], Value::Null);
+
+    call_as(&ann, &service, "wishlist_set", json!({"item": all[2], "mark": "hidden"})).unwrap();
+    call_as(&ann, &service, "wishlist_set", json!({"item": all[1], "mark": "want"})).unwrap();
+    let again = search("ebooks");
+    assert_eq!((&again[2]["mark"], &again[1]["mark"]), (&json!("hidden"), &json!("want")));
+    let saved = call_as(&ann, &service, "wishlist", json!({})).unwrap();
+    assert_eq!(saved[0]["gutenbergId"], 158);
+
+    let short = call_as(&ann, &service, "discover_search", json!({"text": " d ", "scope": "all"}));
+    assert_eq!(short, Ok(json!([])));
+
+    let faust = DiscoverItem {
+        gutenberg_id: Some(2229),
+        ..found("gutenberg:2229", "Faust", "Johann Wolfgang von Goethe")
+    };
+    crate::discover::seed(state, "gutenberg-popular-de", &vec![faust], fresh);
+    crate::discover::seed(state, "gutenberg-popular-en", &vec![free], fresh);
+    let mut winners = vec![works[0].clone()];
+    winners.extend((0..50).map(|n| found(&format!("ol:OL9{n}W"), &format!("Winner {n}"), "A Writer")));
+    crate::discover::seed(state, "wikidata-awards", &winners, fresh);
+    let shelf = |id: &str| call_as(&ann, &service, "discover_shelf", json!({"id": id, "country": "ch"})).unwrap();
+    assert_eq!(found_titles(&shelf("free-classics")), ["Faust", "Emma"]);
+    let awards = shelf("awards");
+    assert_eq!(awards.as_array().unwrap().len(), 40);
+    assert_eq!(awards[0]["title"], "Winner 0");
+
+    let refused = call_as(&ann, &service, "discover_add", json!({"gutenbergId": 1342}));
+    assert_eq!(refused, Err(crate::policy::NEEDS_ADMIN.to_string()));
+    assert!(call(&service, "discover_add", json!({"gutenbergId": "https://example.org/x.epub"})).is_err());
+    assert!(call(&service, "discover_add", json!({"gutenbergId": -1})).is_err());
+    assert!(call(&service, "discover_add", json!({})).is_err());
 }

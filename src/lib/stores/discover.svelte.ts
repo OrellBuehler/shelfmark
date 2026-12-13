@@ -25,6 +25,10 @@ class DiscoverState {
 	selected = $state.raw<DiscoverItem | null>(null);
 	descriptions = $state.raw<Record<string, string | null>>({});
 	failed = $state<string | null>(null);
+	query = $state("");
+	searched = $state<string | null>(null);
+	results = $state.raw<ShelfState | null>(null);
+	adding = $state<string | null>(null);
 
 	wanted = $derived(this.marked.filter((i) => i.mark === "want"));
 	hidden = $derived(this.marked.filter((i) => i.mark === "hidden"));
@@ -44,12 +48,14 @@ class DiscoverState {
 	country = $derived(this.countries.find((c) => c.code === lib.discoverCountry) ?? this.countries.find((c) => c.code === "us") ?? null);
 
 	private generation = 0;
+	private searches = 0;
 
 	async load() {
 		const mine = ++this.generation;
 		const country = lib.discoverCountry;
 		this.failed = null;
 		this.shelfState = {};
+		if (this.searched) void this.search(this.searched);
 		try {
 			const [shelves, marked] = await Promise.all([api.discoverShelves(lib.scope, country), api.wishlist(country)]);
 			if (mine !== this.generation) return;
@@ -80,6 +86,58 @@ class DiscoverState {
 		if (mine === this.generation) this.shelfState = { ...this.shelfState, [id]: next };
 	}
 
+	async search(text: string) {
+		const wanted = text.trim();
+		if (wanted.length < 2) return this.clearSearch();
+		const mine = ++this.searches;
+		this.searched = wanted;
+		this.results = { status: "loading" };
+		let next: ShelfState;
+		try {
+			next = { status: "ready", items: await api.discoverSearch(wanted, lib.scope, lib.discoverCountry) };
+		} catch (e) {
+			next = { status: "error", message: errorMessage(e) };
+		}
+		if (mine === this.searches) this.results = next;
+	}
+
+	clearSearch() {
+		this.searches++;
+		this.query = "";
+		this.searched = null;
+		this.results = null;
+	}
+
+	async add(item: DiscoverItem) {
+		if (item.gutenbergId === null || this.adding) return;
+		this.adding = item.key;
+		try {
+			const owned = await api.discoverAdd(item.gutenbergId);
+			this.replace({ ...item, owned }, false);
+			toast.success(`"${item.title}" was added to your library`);
+			void lib.reload();
+		} catch (e) {
+			toast.error(`Could not add "${item.title}": ${errorMessage(e)}`);
+		} finally {
+			this.adding = null;
+		}
+	}
+
+	private replace(next: DiscoverItem, dropHidden: boolean) {
+		const swap = (items: DiscoverItem[]) => items.map((i) => (i.key === next.key ? next : i));
+		const states: Record<string, ShelfState> = {};
+		for (const [id, state] of Object.entries(this.shelfState)) {
+			states[id] =
+				state.status === "ready"
+					? { status: "ready", items: swap(state.items).filter((i) => !dropHidden || i.mark !== "hidden") }
+					: state;
+		}
+		this.shelfState = states;
+		if (this.results?.status === "ready") this.results = { status: "ready", items: swap(this.results.items) };
+		this.marked = swap(this.marked);
+		if (this.selected?.key === next.key) this.selected = next;
+	}
+
 	select(item: DiscoverItem | null) {
 		this.selected = item;
 		if (item?.key.startsWith("ol:") && !item.description && !(item.key in this.descriptions)) void this.describe(item.key);
@@ -97,22 +155,15 @@ class DiscoverState {
 
 	private apply(item: DiscoverItem, mark: DiscoverMark | null) {
 		const next = { ...item, mark };
-		const states: Record<string, ShelfState> = {};
-		for (const [id, state] of Object.entries(this.shelfState)) {
-			states[id] =
-				state.status === "ready"
-					? { status: "ready", items: state.items.map((i) => (i.key === item.key ? next : i)).filter((i) => i.mark !== "hidden") }
-					: state;
-		}
-		this.shelfState = states;
+		this.replace(next, true);
 		const rest = this.marked.filter((i) => i.key !== item.key);
 		this.marked = mark ? [next, ...rest] : rest;
-		if (this.selected?.key === item.key) this.selected = mark === "hidden" ? null : next;
+		if (mark === "hidden" && this.selected?.key === item.key && !this.searched) this.selected = null;
 		return next;
 	}
 
 	async setMark(item: DiscoverItem, mark: DiscoverMark | null) {
-		const before = { shelfState: this.shelfState, marked: this.marked, selected: this.selected };
+		const before = { shelfState: this.shelfState, results: this.results, marked: this.marked, selected: this.selected };
 		const was = item.mark;
 		this.apply(item, mark);
 		try {

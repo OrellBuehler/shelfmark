@@ -3,15 +3,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use shelfmark_discover::{self as sources, Country, Owned, apple, audible, openlibrary};
+use shelfmark_discover::openlibrary::Sort;
+use shelfmark_discover::{
+    self as sources, Country, Owned, apple, audible, gutenberg, openlibrary, wikidata,
+};
 use shelfmark_model::*;
 use tokio::time::Instant;
 
-use crate::net::describe;
+use crate::net::{self, describe};
 use crate::state::AppState;
 use crate::{R, e, library};
 
 const CHART_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const CLASSICS_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const DETAIL_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const KEPT: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 const GAP: Duration = Duration::from_millis(350);
@@ -19,8 +23,12 @@ const SHELF_SIZE: usize = 40;
 const MAX_TEXT: usize = 500;
 const MAX_DESCRIPTION: usize = 20_000;
 const MAX_LIST: usize = 12;
+const MAX_QUERY: usize = 200;
+const SEARCH_SIZE: usize = 30;
+const MAX_EPUB: u64 = 128 << 20;
+const DOWNLOAD: Duration = Duration::from_secs(180);
 
-const LANES: [&str; 2] = ["audible-", "apple-"];
+const LANES: [&str; 4] = ["audible-", "apple-", "gutenberg-", "wikidata-"];
 
 pub(crate) type Pace = [tokio::sync::Mutex<Option<Instant>>; LANES.len() + 1];
 
@@ -55,6 +63,18 @@ fn shelves(country: Country) -> Vec<Shelf> {
             EntryKind::Ebook,
             "Top ebooks",
             format!("Apple Books chart for {}", country.name),
+        ),
+        shelf(
+            "awards",
+            EntryKind::Ebook,
+            "Award winners",
+            "Booker, Pulitzer, Hugo, Nebula and other prizes since 2000".into(),
+        ),
+        shelf(
+            "free-classics",
+            EntryKind::Ebook,
+            "Free classics",
+            "Most downloaded on Project Gutenberg".into(),
         ),
         shelf(
             "audible-best",
@@ -180,9 +200,33 @@ where
     }
 }
 
-async fn fetch_shelf(state: &AppState, id: &str, country: Country) -> R<Vec<DiscoverItem>> {
+async fn fetch_shelf(
+    state: &Arc<AppState>,
+    user: i64,
+    id: &str,
+    country: Country,
+) -> R<Vec<DiscoverItem>> {
     let (code, shop) = (country.code, country.audible);
     match id {
+        "awards" => {
+            cached(state, "wikidata-awards", DETAIL_TTL, async |c| {
+                wikidata::winners(c, wikidata::BASE).await
+            })
+            .await
+        }
+        "free-classics" => {
+            let mut found = personal::Gathered::default();
+            for language in personal::languages(state, user, country).await? {
+                let key = format!("gutenberg-popular-{}", language.short);
+                found.add(
+                    cached(state, &key, CLASSICS_TTL, async |c| {
+                        gutenberg::popular(c, gutenberg::BASE, language).await
+                    })
+                    .await,
+                );
+            }
+            found.finish(SHELF_SIZE)
+        }
         "trending" => {
             cached(state, "ol-trending", CHART_TTL, async |c| {
                 openlibrary::trending(c, openlibrary::BASE, SHELF_SIZE).await
@@ -282,10 +326,110 @@ pub async fn discover_shelf(
         Some(kind) => {
             personal::fetch(state, user, kind, scope.unwrap_or(Scope::All), country).await?
         }
-        None => fetch_shelf(state, &id, country).await?,
+        None => fetch_shelf(state, user, &id, country).await?,
     };
     let state = state.clone();
-    blocking(move || present(&state, user, items, country, mine)).await
+    let mut shown = blocking(move || present(&state, user, items, country, mine)).await?;
+    shown.truncate(SHELF_SIZE);
+    Ok(shown)
+}
+
+fn label(
+    state: &AppState,
+    user: i64,
+    mut items: Vec<DiscoverItem>,
+    country: Country,
+) -> R<Vec<DiscoverItem>> {
+    let (owned, marks) = (owned(state, user)?, marks(state, user)?);
+    for item in &mut items {
+        item.owned = owned.find(item);
+        item.mark = marks.get(&item.key).copied();
+        item.links = sources::links(item, country);
+    }
+    Ok(items)
+}
+
+pub async fn discover_search(
+    state: &Arc<AppState>,
+    user: i64,
+    text: String,
+    scope: Option<Scope>,
+    country: Option<String>,
+) -> R<Vec<DiscoverItem>> {
+    state.current()?;
+    let country = place(country);
+    let scope = scope.unwrap_or(Scope::All);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let text = clip(&words.join(" "), MAX_QUERY);
+    if text.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let (lower, shop) = (text.to_lowercase(), country.audible);
+    let books = async {
+        if scope == Scope::Audiobooks {
+            return Ok(Vec::new());
+        }
+        cached(state, &format!("ol-find-{lower}"), CHART_TTL, async |c| {
+            openlibrary::search(c, openlibrary::BASE, &text, Sort::Relevance, SEARCH_SIZE).await
+        })
+        .await
+    };
+    let heard = async {
+        if scope == Scope::Ebooks {
+            return Ok(Vec::new());
+        }
+        let key = format!("audible-keywords-{shop}-{lower}");
+        cached(state, &key, CHART_TTL, async |c| {
+            audible::keywords(c, &audible::base(shop), &text, SEARCH_SIZE).await
+        })
+        .await
+    };
+    let free = async {
+        if scope == Scope::Audiobooks {
+            return Ok(Vec::new());
+        }
+        cached(state, &format!("gutenberg-find-{lower}"), CHART_TTL, async |c| {
+            gutenberg::search(c, gutenberg::BASE, &text).await
+        })
+        .await
+    };
+    let mut found = personal::Gathered::default();
+    let (books, heard, free) = tokio::join!(books, heard, free);
+    for list in [books, heard, free] {
+        found.add(list);
+    }
+    let items = found.finish(SEARCH_SIZE * 2)?;
+    let state = state.clone();
+    blocking(move || label(&state, user, items, country)).await
+}
+
+pub async fn discover_add(state: &Arc<AppState>, gutenberg_id: u32) -> R<BookId> {
+    state.current()?;
+    let dir = state.cache_dir.join("discover-incoming");
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let name = format!(
+        "pg{gutenberg_id}-{:x}.epub",
+        stamp.unwrap_or_default().as_nanos()
+    );
+    let file = dir.join(name);
+    let url = gutenberg::epub_url(gutenberg_id);
+    let fetched = net::download_from("gutenberg.org", &url, &file, MAX_EPUB, DOWNLOAD).await;
+    let outcome = match fetched {
+        Ok(_) => {
+            let (state, file) = (state.clone(), file.clone());
+            blocking(move || Ok(library::import_file(&*state.current()?, &file))).await
+        }
+        Err(err) => Err(err),
+    };
+    let _ = std::fs::remove_file(&file);
+    let outcome = outcome?;
+    match outcome.book_id {
+        Some(id) => Ok(id),
+        None => Err(outcome
+            .error
+            .unwrap_or_else(|| "The book could not be added".into())),
+    }
 }
 
 pub async fn discover_description(state: &AppState, key: String) -> R<Option<String>> {
@@ -359,7 +503,7 @@ fn tidy(item: DiscoverItem) -> R<DiscoverItem> {
         isbn: item.isbn.map(|i| short(&i)),
         asin: item.asin.map(|a| short(&a)),
         url: web(item.url),
-        free: item.free,
+        gutenberg_id: item.gutenberg_id,
         ..Default::default()
     })
 }

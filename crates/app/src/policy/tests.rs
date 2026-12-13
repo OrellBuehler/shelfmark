@@ -64,6 +64,7 @@ fn member() -> Caller {
 }
 
 const ADMIN_ONLY: &[&str] = &[
+    "discover_add",
     "set_saved_searches",
     "update_book",
     "bulk_update",

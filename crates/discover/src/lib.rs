@@ -1,9 +1,11 @@
 pub mod apple;
 pub mod audible;
+pub mod gutenberg;
 pub mod lang;
 pub mod openlibrary;
 mod owned;
 pub mod profile;
+pub mod wikidata;
 #[cfg(test)]
 mod testserver;
 
@@ -19,6 +21,7 @@ pub const DEFAULT_COUNTRY: &str = "us";
 
 const REPOSITORY: &str = "https://github.com/OrellBuehler/shelfmark";
 const MAX_BODY: usize = 8 << 20;
+const SLOW: std::time::Duration = std::time::Duration::from_secs(30);
 
 const COUNTRIES: &[(&str, &str, &str)] = &[
     ("ar", "Argentina", "com"),
@@ -106,21 +109,41 @@ pub(crate) async fn get_json(
     url: &str,
     params: &[(&str, &str)],
 ) -> Result<Value> {
-    let mut resp = client
-        .get(url)
-        .query(params)
-        .send()
-        .await?
-        .error_for_status()?;
-    let host = || Error::Unexpected(resp_host(url));
+    read_json(client.get(url).query(params), url).await
+}
+
+pub(crate) async fn get_json_slowly(
+    client: &reqwest::Client,
+    url: &str,
+    params: &[(&str, &str)],
+) -> Result<Value> {
+    read_json(client.get(url).query(params).timeout(SLOW), url).await
+}
+
+pub(crate) async fn get_text(
+    client: &reqwest::Client,
+    url: &str,
+    params: &[(&str, &str)],
+) -> Result<String> {
+    let body = read(client.get(url).query(params), url).await?;
+    String::from_utf8(body).map_err(|_| Error::Unexpected(resp_host(url)))
+}
+
+async fn read(request: reqwest::RequestBuilder, url: &str) -> Result<Vec<u8>> {
+    let mut resp = request.send().await?.error_for_status()?;
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await? {
         if body.len() + chunk.len() > MAX_BODY {
-            return Err(host());
+            return Err(Error::Unexpected(resp_host(url)));
         }
         body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&body).map_err(|_| host())
+    Ok(body)
+}
+
+async fn read_json(request: reqwest::RequestBuilder, url: &str) -> Result<Value> {
+    let body = read(request, url).await?;
+    serde_json::from_slice(&body).map_err(|_| Error::Unexpected(resp_host(url)))
 }
 
 fn resp_host(url: &str) -> String {
@@ -176,6 +199,13 @@ pub fn links(item: &DiscoverItem, country: Country) -> Vec<DiscoverLink> {
         && let Some(url) = item.url.as_deref().filter(|u| secure(u))
     {
         out.extend(link("Apple Books", url, &[]));
+    }
+    if let Some(book) = item.gutenberg_id {
+        out.extend(link(
+            "Project Gutenberg",
+            &format!("https://www.gutenberg.org/ebooks/{book}"),
+            &[],
+        ));
     }
     if source == "ol" && plain(id) {
         out.extend(link(
@@ -275,6 +305,17 @@ mod tests {
         assert!(got.iter().all(|l| l.url.starts_with("https://")));
         assert!(got.iter().all(|l| l.label != "Apple Books"));
         assert!(got.iter().all(|l| !l.url.contains("evil")));
+
+        let item = DiscoverItem {
+            key: "gutenberg:1342".into(),
+            gutenberg_id: Some(1342),
+            title: "Pride and Prejudice".into(),
+            ..Default::default()
+        };
+        let got = links(&item, country("us"));
+        assert_eq!(got[0].label, "Project Gutenberg");
+        assert_eq!(got[0].url, "https://www.gutenberg.org/ebooks/1342");
+        assert_eq!(got[1].label, "Open Library");
 
         let item = DiscoverItem {
             key: "ol:../../x".into(),

@@ -4235,6 +4235,7 @@ version = "1.6.1"
 dependencies = [
  "deunicode",
  "reqwest",
+ "roxmltree",
  "serde_json",
  "shelfmark-formats",
  "shelfmark-model",

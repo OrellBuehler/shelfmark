@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import Bookmark from "@lucide/svelte/icons/bookmark";
+	import Search from "@lucide/svelte/icons/search";
+	import SearchX from "@lucide/svelte/icons/search-x";
+	import X from "@lucide/svelte/icons/x";
 	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import { Button } from "#lib/components/ui/button";
 	import * as Select from "#lib/components/ui/select";
@@ -11,10 +14,12 @@
 	import DiscoverDetails from "./DiscoverDetails.svelte";
 	import Shelf from "./Shelf.svelte";
 
+	const library = $derived(lib.info?.path);
+
 	$effect(() => {
 		void lib.scope;
 		void lib.discoverCountry;
-		void lib.info?.path;
+		void library;
 		untrack(() => {
 			discover.select(null);
 			void discover.load();
@@ -35,7 +40,7 @@
 		<div class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background/95 px-6 py-2.5 backdrop-blur-sm">
 			<div class="flex items-center rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Discover">
 				{#each discover.tabs as tab (tab)}
-					{@const on = discover.tab === tab}
+					{@const on = discover.tab === tab && !discover.searched}
 					<button
 						type="button"
 						role="tab"
@@ -44,7 +49,10 @@
 							"flex h-7 items-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 							on ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"
 						)}
-						onclick={() => (discover.tabPref = tab)}
+						onclick={() => {
+							discover.tabPref = tab;
+							if (discover.searched) discover.clearSearch();
+						}}
 					>
 						{TAB_LABELS[tab]}
 						{#if tab === "wishlist" && discover.wanted.length}
@@ -53,9 +61,42 @@
 					</button>
 				{/each}
 			</div>
-			{#if discover.country && discover.tab !== "wishlist"}
+			<form
+				class="relative min-w-0 flex-1 sm:max-w-xs"
+				role="search"
+				onsubmit={(e) => {
+					e.preventDefault();
+					void discover.search(discover.query);
+				}}
+			>
+				<Search class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+				<input
+					type="search"
+					bind:value={discover.query}
+					placeholder="Search for a title or author"
+					aria-label="Search the catalog"
+					maxlength="200"
+					class="h-7 w-full rounded-md border bg-background pr-7 pl-7 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+					onkeydown={(e) => {
+						if (e.key !== "Escape" || !(discover.query || discover.searched)) return;
+						e.stopPropagation();
+						discover.clearSearch();
+					}}
+				/>
+				{#if discover.query || discover.searched}
+					<button
+						type="button"
+						class="absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+						aria-label="Clear the search"
+						onclick={() => discover.clearSearch()}
+					>
+						<X class="size-3.5" />
+					</button>
+				{/if}
+			</form>
+			{#if discover.country && (discover.searched || discover.tab !== "wishlist")}
 				<div class="ml-auto flex min-w-0 items-center gap-2">
-					<span class="hidden text-xs text-muted-foreground sm:inline">Charts and stores for</span>
+					<span class="hidden text-xs text-muted-foreground lg:inline">Charts and stores for</span>
 					<Select.Root type="single" value={discover.country.code} onValueChange={(code) => (lib.discoverCountry = code)}>
 						<Select.Trigger size="sm" class="h-7 text-[13px]" aria-label="Country for charts and stores">
 							<span class="truncate">{discover.country.name}</span>
@@ -75,6 +116,48 @@
 				<span class="min-w-0 flex-1">Discover could not be loaded. {discover.failed}</span>
 				<Button variant="outline" size="sm" onclick={() => discover.load()}>Try again</Button>
 			</div>
+		{:else if discover.searched && discover.results}
+			{@const found = discover.results}
+			<section class="py-6" aria-label="Search results">
+				<div class="px-6">
+					<h2 class="text-base leading-tight font-semibold">Results for "{discover.searched}"</h2>
+					<p class="mt-0.5 text-xs text-muted-foreground">
+						{lib.scope === "audiobooks"
+							? "From Audible"
+							: lib.scope === "ebooks"
+								? "From Open Library and Project Gutenberg"
+								: "From Open Library, Audible and Project Gutenberg"}
+					</p>
+				</div>
+				{#if found.status === "loading"}
+					<div class={cn(grid, "mt-2")} aria-hidden="true">
+						{#each { length: 12 } as _, i (i)}
+							<div class="p-1.5">
+								<div class="aspect-[2/3] animate-pulse rounded-[4px] bg-muted"></div>
+								<div class="mt-2 h-3 w-4/5 animate-pulse rounded bg-muted"></div>
+								<div class="mt-1.5 h-2.5 w-1/2 animate-pulse rounded bg-muted"></div>
+							</div>
+						{/each}
+					</div>
+				{:else if found.status === "error"}
+					<div class="mx-6 mt-3 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+						<span class="min-w-0 flex-1">The search could not be run. {found.message}</span>
+						<Button variant="outline" size="sm" onclick={() => discover.search(discover.searched ?? "")}>Try again</Button>
+					</div>
+				{:else if !found.items.length}
+					<div class="mx-auto flex max-w-sm flex-col items-center gap-2 px-6 py-16 text-center">
+						<SearchX class="size-8 text-muted-foreground/60" />
+						<p class="text-base font-semibold">Nothing found</p>
+						<p class="text-sm text-muted-foreground">Try fewer words, or the author's name on its own.</p>
+					</div>
+				{:else}
+					<div class={cn(grid, "mt-2")}>
+						{#each found.items as item (item.key)}
+							<DiscoverCard {item} class={cn(item.mark === "hidden" && "opacity-60")} />
+						{/each}
+					</div>
+				{/if}
+			</section>
 		{:else if discover.tab === "wishlist"}
 			<div class="flex flex-col gap-8 py-6">
 				{#if discover.wanted.length}

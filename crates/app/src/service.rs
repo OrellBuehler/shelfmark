@@ -139,6 +139,16 @@ impl Service {
                 let user = caller.user;
                 out(discover::discover_shelf(&self.state, user, id, scope, country).await)
             }
+            "discover_search" => {
+                self.admit(caller, op, &mut a)?;
+                let (text, scope, country) = (a.get("text")?, a.get("scope")?, a.get("country")?);
+                let user = caller.user;
+                out(discover::discover_search(&self.state, user, text, scope, country).await)
+            }
+            "discover_add" => {
+                self.admit(caller, op, &mut a)?;
+                out(discover::discover_add(&self.state, a.get("gutenbergId")?).await)
+            }
             "discover_description" => {
                 self.admit(caller, op, &mut a)?;
                 out(discover::discover_description(s, a.get("key")?).await)
