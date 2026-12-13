@@ -161,7 +161,7 @@ fn native(formats: &[String]) -> Option<&'static str> {
 
 fn unreadable(book: &Book) -> String {
     format!(
-        "No format a Kindle can read (has {})",
+        "No format this device can read (has {})",
         book.summary.formats.join(", ")
     )
 }
@@ -559,7 +559,29 @@ pub fn remove(state: &AppState, user: i64, target: String, book: BookId) -> R<()
         .map_err(e)
 }
 
-pub fn device_pending(state: &AppState, user: i64, device: i64) -> R<Vec<Pending>> {
+enum Choice {
+    Have(String),
+    Convert(&'static str),
+}
+
+fn choose(book: &Book, kindle: bool) -> Option<Choice> {
+    let formats = &book.summary.formats;
+    if kindle {
+        return match (native(formats), convertible(formats)) {
+            (Some(format), _) => Some(Choice::Have(format.to_string())),
+            (None, Some(source)) => Some(Choice::Convert(source)),
+            (None, None) => None,
+        };
+    }
+    ["EPUB", "PDF"]
+        .into_iter()
+        .find(|w| formats.iter().any(|f| f.eq_ignore_ascii_case(w)))
+        .map(str::to_string)
+        .or_else(|| formats.first().map(|f| f.to_ascii_uppercase()))
+        .map(Choice::Have)
+}
+
+pub fn device_pending(state: &AppState, user: i64, device: i64, kindle: bool) -> R<Vec<Pending>> {
     let open = state.current()?;
     let target = device_target(device);
     auto_enqueue(&open, user, &target)?;
@@ -568,11 +590,10 @@ pub fn device_pending(state: &AppState, user: i64, device: i64) -> R<Vec<Pending
         let Ok(book) = open.library.get_book(id) else {
             continue;
         };
-        let formats = &book.summary.formats;
-        let (format, uuid) = match (native(formats), convertible(formats)) {
-            (Some(format), _) => (format, None),
-            (None, Some(_)) => ("AZW3", Some(book.uuid.clone())),
-            (None, None) => {
+        let (format, uuid) = match choose(&book, kindle) {
+            Some(Choice::Have(format)) => (format, None),
+            Some(Choice::Convert(_)) => ("AZW3".to_string(), Some(book.uuid.clone())),
+            None => {
                 open.reading
                     .mark_failed(user, &target, id, &unreadable(&book))
                     .map_err(e)?;
@@ -582,7 +603,7 @@ pub fn device_pending(state: &AppState, user: i64, device: i64) -> R<Vec<Pending
         pending.push(Pending {
             id,
             uuid,
-            name: file_name(&book, format),
+            name: file_name(&book, &format),
         });
     }
     Ok(pending)
@@ -597,21 +618,22 @@ pub fn device_queue(state: &AppState, user: i64, device: i64) -> R<Vec<BookId>> 
 
 pub type DeviceFile = (PathBuf, &'static str, String);
 
-pub fn device_file(state: &AppState, id: BookId) -> R<Option<DeviceFile>> {
+pub fn device_file(state: &AppState, id: BookId, kindle: bool) -> R<Option<DeviceFile>> {
     let open = state.current()?;
     let Ok(book) = open.library.get_book(id) else {
         return Ok(None);
     };
-    let formats = &book.summary.formats;
-    let (path, format) = match (native(formats), convertible(formats)) {
-        (Some(format), _) => (open.library.format_path(id, format).map_err(e)?, format),
-        (None, Some(source)) => (converted(state, &open, &book, source)?, "AZW3"),
-        (None, None) => return Err(unreadable(&book)),
+    let (path, format) = match choose(&book, kindle) {
+        Some(Choice::Have(format)) => (open.library.format_path(id, &format).map_err(e)?, format),
+        Some(Choice::Convert(source)) => {
+            (converted(state, &open, &book, source)?, "AZW3".to_string())
+        }
+        None => return Err(unreadable(&book)),
     };
     Ok(Some((
         path,
-        crate::media::mime(format),
-        file_name(&book, format),
+        crate::media::mime(&format),
+        file_name(&book, &format),
     )))
 }
 

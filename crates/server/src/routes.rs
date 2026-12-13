@@ -827,8 +827,8 @@ async fn device_pending(
     Extension(linked): Extension<DeviceAuthed>,
 ) -> Response {
     let service = server.service.clone();
-    let (user, device) = (linked.user.id, linked.device);
-    match blocking(move || service.device_pending(user, device)).await {
+    let (user, device, kindle) = (linked.user.id, linked.device, linked.kindle);
+    match blocking(move || service.device_pending(user, device, kindle)).await {
         Ok(pending) => {
             let mut lines = String::new();
             for book in pending {
@@ -858,9 +858,9 @@ async fn device_file(
         return not_found();
     };
     let service = server.service.clone();
-    let (user, device) = (linked.user.id, linked.device);
+    let (user, device, kindle) = (linked.user.id, linked.device, linked.kindle);
     let found = blocking(move || {
-        let found = service.device_file(id);
+        let found = service.device_file(id, kindle);
         if let Err(err) = &found {
             let _ = service.device_failed(user, device, id, err);
         }

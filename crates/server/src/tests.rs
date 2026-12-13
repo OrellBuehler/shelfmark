@@ -3874,3 +3874,33 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
     .await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_koreader_device_gets_the_book_as_it_is_in_the_library() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let id = add_book(&f, "book.epub").await;
+    let (device, token) = link_device(&f, &cookie, "KOReader", "koreader").await;
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id], "target": format!("device:{device}")}),
+    )
+    .await;
+
+    let lines = pending(&f, &token).await;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0][1], "-");
+    assert!(lines[0][2].ends_with(&format!("({id}).epub")), "{lines:?}");
+    let file = send(
+        &f.app,
+        bearer("GET", &format!("/api/device/books/{id}/file"), &token),
+    )
+    .await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(file.header(header::CONTENT_TYPE), "application/epub+zip");
+    assert!(file.header(header::CONTENT_DISPOSITION).contains(".epub"));
+    let original = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&cookie))).await;
+    assert_eq!(file.body, original.body);
+}

@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
-use shelfmark_accounts::{Accounts, User, now};
+use shelfmark_accounts::{Accounts, DeviceKind, User, now};
 use shelfmark_app::{Caller, Role, Service};
 use tokio::time::Instant;
 
@@ -57,6 +57,7 @@ pub struct Authed {
 pub struct DeviceAuthed {
     pub user: User,
     pub device: i64,
+    pub kindle: bool,
 }
 
 impl Authed {
@@ -319,6 +320,7 @@ impl Gate {
             Ok(found) => found.map(|linked| DeviceAuthed {
                 user: linked.user,
                 device: linked.device.id,
+                kindle: linked.device.kind == DeviceKind::Kindle,
             }),
             Err(err) => {
                 eprintln!("shelfmark-server: could not look up the device: {err}");

@@ -468,16 +468,16 @@ impl Service {
         self.state.kindle.wake.notified().await
     }
 
-    pub fn device_pending(&self, user: i64, device: i64) -> R<Vec<Pending>> {
-        kindle::device_pending(&self.state, user, device)
+    pub fn device_pending(&self, user: i64, device: i64, kindle: bool) -> R<Vec<Pending>> {
+        kindle::device_pending(&self.state, user, device, kindle)
     }
 
     pub fn device_queue(&self, user: i64, device: i64) -> R<Vec<BookId>> {
         kindle::device_queue(&self.state, user, device)
     }
 
-    pub fn device_file(&self, id: BookId) -> R<Option<DeviceFile>> {
-        kindle::device_file(&self.state, id)
+    pub fn device_file(&self, id: BookId, kindle: bool) -> R<Option<DeviceFile>> {
+        kindle::device_file(&self.state, id, kindle)
     }
 
     pub fn device_failed(&self, user: i64, device: i64, book: BookId, error: &str) -> R<()> {
