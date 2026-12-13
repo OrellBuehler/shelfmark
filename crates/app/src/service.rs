@@ -11,7 +11,7 @@ use shelfmark_model::{AudiobookId, BookId};
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{Caller, PrefsStore, R, audible, audio, devices, e, library, media};
+use crate::{Caller, PrefsStore, R, audible, audio, devices, discover, e, library, media};
 
 #[derive(Clone)]
 pub struct Service {
@@ -132,6 +132,15 @@ impl Service {
             "best_metadata" => {
                 self.admit(caller, op, &mut a)?;
                 out(library::best_metadata(s, a.get("id")?).await)
+            }
+            "discover_shelf" => {
+                self.admit(caller, op, &mut a)?;
+                let (id, country) = (a.get("id")?, a.get("country")?);
+                out(discover::discover_shelf(&self.state, caller.user, id, country).await)
+            }
+            "discover_description" => {
+                self.admit(caller, op, &mut a)?;
+                out(discover::discover_description(s, a.get("key")?).await)
             }
             "audible_login_finish" => {
                 self.admit(caller, op, &mut a)?;
@@ -282,6 +291,18 @@ impl Service {
             "audible_set_download_target" => {
                 out(audible::audible_set_download_target(s, a.get("rootId")?))
             }
+            "discover_countries" => out(Ok(discover::discover_countries())),
+            "discover_shelves" => out(Ok(discover::discover_shelves(
+                a.get("scope")?,
+                a.get("country")?,
+            ))),
+            "wishlist" => out(discover::wishlist(s, user, a.get("country")?)),
+            "wishlist_set" => out(discover::wishlist_set(
+                s,
+                user,
+                a.get("item")?,
+                a.given("mark")?,
+            )),
             "get_prefs" => out(prefs(s)?.get(user)),
             "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
             "browse_dirs" => match &s.hosted {

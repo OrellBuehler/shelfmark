@@ -49,6 +49,7 @@ pub struct AppState {
     pub(crate) seen: Mutex<Seen>,
     pub(crate) logins: Mutex<HashMap<String, PendingLogin>>,
     pub(crate) saving: Mutex<()>,
+    pub(crate) discover_pace: crate::discover::Pace,
 }
 
 impl OpenLibrary {
@@ -85,6 +86,7 @@ impl AppState {
             seen: Mutex::new(HashMap::new()),
             logins: Mutex::new(HashMap::new()),
             saving: Mutex::new(()),
+            discover_pace: Default::default(),
         }
     }
 

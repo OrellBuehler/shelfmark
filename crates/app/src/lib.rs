@@ -3,6 +3,7 @@ mod audible_download;
 mod audio;
 mod caller;
 mod devices;
+mod discover;
 pub mod jobs;
 mod library;
 mod media;

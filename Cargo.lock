@@ -4154,6 +4154,7 @@ dependencies = [
  "shelfmark-audio",
  "shelfmark-convert",
  "shelfmark-devices",
+ "shelfmark-discover",
  "shelfmark-formats",
  "shelfmark-library",
  "shelfmark-model",
@@ -4226,6 +4227,18 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shelfmark-discover"
+version = "1.6.1"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "shelfmark-formats",
+ "shelfmark-model",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

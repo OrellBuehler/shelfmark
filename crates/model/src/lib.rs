@@ -179,6 +179,79 @@ pub struct SourceResult {
     pub url: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DiscoverMark {
+    Want,
+    Hidden,
+}
+
+impl DiscoverMark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DiscoverMark::Want => "want",
+            DiscoverMark::Hidden => "hidden",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "want" => Some(DiscoverMark::Want),
+            "hidden" => Some(DiscoverMark::Hidden),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoverLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiscoverItem {
+    pub key: String,
+    pub kind: EntryKind,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub narrators: Vec<String>,
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    pub year: Option<i32>,
+    pub description: Option<String>,
+    pub cover_url: Option<String>,
+    pub rating: Option<f64>,
+    pub rating_count: Option<u64>,
+    pub subjects: Vec<String>,
+    pub language: Option<String>,
+    pub isbn: Option<String>,
+    pub asin: Option<String>,
+    pub url: Option<String>,
+    pub links: Vec<DiscoverLink>,
+    pub free: bool,
+    pub owned: Option<BookId>,
+    pub mark: Option<DiscoverMark>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfInfo {
+    pub id: String,
+    pub group: String,
+    pub title: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoverCountry {
+    pub code: String,
+    pub name: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum DeviceKind {

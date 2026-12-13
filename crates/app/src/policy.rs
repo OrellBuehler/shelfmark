@@ -46,6 +46,12 @@ const MEMBER_OPS: &[&str] = &[
     "audible_sync",
     "audible_download",
     "job_cancel",
+    "discover_countries",
+    "discover_shelves",
+    "discover_shelf",
+    "discover_description",
+    "wishlist",
+    "wishlist_set",
     "get_prefs",
     "set_prefs",
 ];

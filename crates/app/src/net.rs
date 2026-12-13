@@ -88,7 +88,7 @@ impl Resolve for PublicOnly {
     }
 }
 
-fn describe(err: &dyn Error) -> String {
+pub(crate) fn describe(err: &dyn Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
     while let Some(cause) = source {
