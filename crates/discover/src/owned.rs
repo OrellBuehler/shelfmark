@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
-use shelfmark_formats::sources::tokens;
 use shelfmark_model::{BookId, BookSummary, DiscoverItem, EntryKind};
+
+use crate::tokens;
 
 const ARTICLES: &[&str] = &[
     "the", "a", "an", "der", "die", "das", "ein", "eine", "le", "la", "les", "un", "une", "el",
@@ -24,7 +25,7 @@ pub struct Owned {
     entries: Vec<Entry>,
 }
 
-fn key(title: &str) -> String {
+pub(crate) fn key(title: &str) -> String {
     let mut words: Vec<String> = tokens(title)
         .into_iter()
         .filter(|t| !ARTICLES.contains(&t.as_str()))
@@ -36,7 +37,7 @@ fn key(title: &str) -> String {
     words.join(" ")
 }
 
-fn main_title(title: &str) -> Option<&str> {
+pub(crate) fn main_title(title: &str) -> Option<&str> {
     let cut = SUBTITLE.iter().filter_map(|mark| title.find(mark)).min()?;
     let head = title[..cut].trim();
     (!head.is_empty()).then_some(head)
@@ -85,7 +86,15 @@ impl Owned {
     }
 
     pub fn find(&self, item: &DiscoverItem) -> Option<BookId> {
-        let kind = |at: &&usize| covers(self.entries[**at].kind, item.kind);
+        self.lookup(item, false)
+    }
+
+    pub fn find_any(&self, item: &DiscoverItem) -> Option<BookId> {
+        self.lookup(item, true)
+    }
+
+    fn lookup(&self, item: &DiscoverItem, any: bool) -> Option<BookId> {
+        let kind = |at: &&usize| any || covers(self.entries[**at].kind, item.kind);
         let by_id = [
             item.isbn.as_deref().and_then(|i| self.isbn.get(&digits(i))),
             item.asin.as_deref().and_then(|a| self.asin.get(&digits(a))),
@@ -170,6 +179,11 @@ mod tests {
             Some(5)
         );
 
+        let nordic = Owned::new(&[book(6, "Trapped", &["Camilla Lackberg"])]);
+        assert_eq!(
+            nordic.find(&item("Trapped", &["Camilla Läckberg", "Henrik Fexeus"])),
+            Some(6)
+        );
         assert_eq!(owned.find(&item("Dune Messiah", &["Frank Herbert"])), None);
         assert_eq!(owned.find(&item("Dune", &["Someone Else"])), None);
         assert_eq!(owned.find(&item("Dune", &[])), None);
@@ -216,6 +230,7 @@ mod tests {
         let mut dune = item("Dune", &["Frank Herbert"]);
         dune.kind = EntryKind::Audiobook;
         assert_eq!(owned.find(&dune), None);
+        assert_eq!(owned.find_any(&dune), Some(1));
         assert_eq!(
             owned.find(&item("Words of Radiance", &["Brandon Sanderson"])),
             None

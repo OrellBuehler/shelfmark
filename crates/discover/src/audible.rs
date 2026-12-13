@@ -1,7 +1,7 @@
 use serde_json::Value;
 use shelfmark_model::{DiscoverItem, EntryKind};
 
-use crate::{Result, get_json, secure, text, year};
+use crate::{Error, Result, get_json, secure, text, year};
 
 const GROUPS: &str =
     "contributors,media,product_attrs,product_desc,product_extended_attrs,rating,series";
@@ -11,24 +11,96 @@ pub fn base(shop: &str) -> String {
     format!("https://api.audible.{shop}")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Similar {
+    NextInSeries,
+    Alike,
+}
+
+async fn products(
+    client: &reqwest::Client,
+    url: &str,
+    limit: usize,
+    params: &[(&str, &str)],
+) -> Result<Vec<DiscoverItem>> {
+    let limit = limit.min(50).to_string();
+    let mut all = vec![
+        ("num_results", limit.as_str()),
+        ("response_groups", GROUPS),
+        ("image_sizes", IMAGE_SIZE),
+    ];
+    all.extend_from_slice(params);
+    Ok(parse_products(&get_json(client, url, &all).await?))
+}
+
 pub async fn bestsellers(
     client: &reqwest::Client,
     base: &str,
     limit: usize,
 ) -> Result<Vec<DiscoverItem>> {
-    let limit = limit.min(50).to_string();
-    let json = get_json(
-        client,
-        &format!("{base}/1.0/catalog/products"),
-        &[
-            ("num_results", &limit),
-            ("products_sort_by", "BestSellers"),
-            ("response_groups", GROUPS),
-            ("image_sizes", IMAGE_SIZE),
-        ],
-    )
-    .await?;
-    Ok(parse_products(&json))
+    let url = format!("{base}/1.0/catalog/products");
+    products(client, &url, limit, &[("products_sort_by", "BestSellers")]).await
+}
+
+pub async fn search(
+    client: &reqwest::Client,
+    base: &str,
+    title: &str,
+    author: &str,
+    limit: usize,
+) -> Result<Vec<DiscoverItem>> {
+    let (title, author) = (title.trim(), author.trim());
+    if title.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!("{base}/1.0/catalog/products");
+    let mut params = vec![("title", title)];
+    if !author.is_empty() {
+        params.push(("author", author));
+    }
+    products(client, &url, limit, &params).await
+}
+
+pub async fn releases(
+    client: &reqwest::Client,
+    base: &str,
+    author: &str,
+    limit: usize,
+) -> Result<Vec<DiscoverItem>> {
+    let author = author.trim();
+    if author.is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = format!("{base}/1.0/catalog/products");
+    let params = [("author", author), ("products_sort_by", "-ReleaseDate")];
+    products(client, &url, limit, &params).await
+}
+
+pub fn asin(id: &str) -> bool {
+    (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+pub async fn similar(
+    client: &reqwest::Client,
+    base: &str,
+    id: &str,
+    kind: Similar,
+    limit: usize,
+) -> Result<Vec<DiscoverItem>> {
+    if !asin(id) {
+        return Ok(Vec::new());
+    }
+    let kind = match kind {
+        Similar::NextInSeries => "NextInSameSeries",
+        Similar::Alike => "RawSimilarities",
+    };
+    let url = format!("{base}/1.0/catalog/products/{id}/sims");
+    match products(client, &url, limit, &[("similarity_type", kind)]).await {
+        Err(Error::Http(err)) if err.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
+            Ok(Vec::new())
+        }
+        other => other,
+    }
 }
 
 fn names(v: &Value) -> Vec<String> {
@@ -82,8 +154,8 @@ pub fn parse_products(json: &Value) -> Vec<DiscoverItem> {
         .find_map(Value::as_array);
     let mut out = Vec::new();
     for p in products.into_iter().flatten() {
-        let asin = text(p, "asin").filter(|a| a.bytes().all(|b| b.is_ascii_alphanumeric()));
-        let (Some(asin), Some(title)) = (asin, text(p, "title")) else {
+        let (Some(asin), Some(title)) = (text(p, "asin").filter(|a| asin(a)), text(p, "title"))
+        else {
             continue;
         };
         if p["is_adult_product"].as_bool() == Some(true) {
@@ -212,10 +284,46 @@ mod tests {
         assert_eq!(got.len(), 1);
         let target = &server.targets()[0];
         assert!(
-            target
-                .starts_with("/1.0/catalog/products?num_results=50&products_sort_by=BestSellers&"),
+            target.starts_with("/1.0/catalog/products?num_results=50&"),
             "{target}"
         );
+        assert!(target.ends_with("&products_sort_by=BestSellers"), "{target}");
         assert_eq!(base("co.uk"), "https://api.audible.co.uk");
+    }
+
+    #[test]
+    fn searches_releases_and_similar_titles_are_requested() {
+        let server = serve(
+            200,
+            r#"{"similar_products":[{"asin":"B000000002","title":"Next"}]}"#,
+        );
+        let client = crate::client().unwrap();
+        let base = &server.base;
+        let next = block(similar(&client, base, "B003ZWFO7E", Similar::NextInSeries, 3)).unwrap();
+        assert_eq!(next[0].title, "Next");
+        block(similar(&client, base, "B003ZWFO7E", Similar::Alike, 30)).unwrap();
+        block(search(&client, base, " Dune ", "Frank Herbert", 5)).unwrap();
+        block(search(&client, base, "Dune", " ", 5)).unwrap();
+        block(releases(&client, base, "Frank Herbert", 20)).unwrap();
+
+        assert!(block(similar(&client, base, "../x", Similar::Alike, 3)).unwrap().is_empty());
+        assert!(block(similar(&client, base, "", Similar::Alike, 3)).unwrap().is_empty());
+        assert!(block(search(&client, base, " ", "Frank Herbert", 5)).unwrap().is_empty());
+        assert!(block(releases(&client, base, "", 5)).unwrap().is_empty());
+
+        let missing = serve(404, "{}");
+        let gone = block(similar(&client, &missing.base, "B003ZWFO7E", Similar::Alike, 3));
+        assert!(gone.unwrap().is_empty());
+        assert!(block(releases(&client, &missing.base, "Frank Herbert", 3)).is_err());
+
+        let targets = server.targets();
+        let tail = |n: usize| targets[n].rsplit_once("image_sizes=500").unwrap().1;
+        assert_eq!(targets.len(), 5, "{targets:?}");
+        assert!(targets[0].starts_with("/1.0/catalog/products/B003ZWFO7E/sims?num_results=3&"));
+        assert_eq!(tail(0), "&similarity_type=NextInSameSeries");
+        assert_eq!(tail(1), "&similarity_type=RawSimilarities");
+        assert_eq!(tail(2), "&title=Dune&author=Frank+Herbert");
+        assert_eq!(tail(3), "&title=Dune");
+        assert_eq!(tail(4), "&author=Frank+Herbert&products_sort_by=-ReleaseDate");
     }
 }

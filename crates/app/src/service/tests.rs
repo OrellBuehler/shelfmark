@@ -2077,3 +2077,132 @@ fn discover_lists_and_countries_need_no_library_but_shelves_do() {
     assert_eq!(call(&service, "discover_description", json!({"key": "apple:1"})), Ok(Value::Null));
     assert_eq!(call(&service, "discover_description", json!({"key": "ol:../x"})), Ok(Value::Null));
 }
+
+fn shelf_ids(caller: &Caller, service: &Service, scope: &str) -> Vec<String> {
+    call_as(caller, service, "discover_shelves", json!({"scope": scope, "country": "ch"}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
+    use shelfmark_model::DiscoverItem;
+
+    let (_dir, service) = hosted();
+    let state = &service.state;
+    let patch = |name: &str, patch: Value| {
+        let id = add_book(&service, name);
+        call(&service, "update_book", json!({"id": id, "patch": patch})).unwrap();
+        id
+    };
+    let author = json!(["Ann Author"]);
+    let one = patch(
+        "one.epub",
+        json!({"title": "Saga One", "authors": author, "series": "Saga", "seriesIndex": 1.0, "tags": ["Fantasy", "Thin"]}),
+    );
+    patch(
+        "two.epub",
+        json!({"title": "Saga Two: The Middle", "authors": author, "series": "Saga", "seriesIndex": 2.0, "tags": ["Fantasy"]}),
+    );
+    let ann = member(1);
+    let ben = member(2);
+    call_as(&ann, &service, "set_book_status", json!({"id": one, "status": "read", "rating": 10})).unwrap();
+
+    let liked = format!("liked:{one}");
+    assert_eq!(
+        shelf_ids(&ann, &service, "ebooks"),
+        ["series", liked.as_str(), "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks"]
+    );
+    assert_eq!(
+        shelf_ids(&ben, &service, "ebooks"),
+        ["series", "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks"]
+    );
+    assert_eq!(shelf_ids(&ann, &service, "audiobooks"), ["audible-best", "apple-audiobooks"]);
+    let shelves = call_as(&ann, &service, "discover_shelves", json!({"scope": "ebooks"})).unwrap();
+    assert_eq!(shelves[1]["title"], "Because you liked Saga One");
+    assert_eq!(shelves[1]["group"], "forYou");
+    assert_eq!(shelves[2]["reason"], "Ann Author");
+
+    let heard = |asin: &str, title: &str| DiscoverItem {
+        kind: shelfmark_model::EntryKind::Audiobook,
+        asin: Some(asin.into()),
+        ..found(&format!("audible:{asin}"), title, "Ann Author")
+    };
+    let dated = |asin: &str, title: &str, year: i32, author: &str, language: &str| DiscoverItem {
+        year: Some(year),
+        authors: vec![author.into()],
+        language: Some(language.into()),
+        ..heard(asin, title)
+    };
+    let week = Duration::from_secs(60);
+    let seed = crate::discover::seed::<Vec<DiscoverItem>>;
+    crate::discover::seed(state, "audible-find-de-saga two-ann author", &Some("B00SAGA002"), week);
+    seed(
+        state,
+        "audible-sims-de-B00SAGA002-next",
+        &vec![heard("B00SAGA002", "Saga Two"), heard("B00SAGA003", "Saga Three"), heard("B00SAGA004", "Saga Four")],
+        week,
+    );
+    crate::discover::seed(state, "audible-find-de-saga one-ann author", &Some("B00SAGA001"), week);
+    seed(
+        state,
+        "audible-sims-de-B00SAGA001-alike",
+        &vec![heard("B00SAGA002", "Saga Two"), heard("B00OTHER01", "Another Tale")],
+        week,
+    );
+    let by_ann = r#"author:"Ann Author" language:(ger OR eng)"#;
+    seed(
+        state,
+        &format!("ol-search-most-read-{by_ann}"),
+        &vec![found("ol:OL1W", "Saga One", "Ann Author"), found("ol:OL5W", "Standalone", "Ann Author")],
+        week,
+    );
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 86_400;
+    let year = 1970 + (days as f64 / 365.2425) as i32;
+    seed(
+        state,
+        "audible-new-de-ann author",
+        &vec![
+            dated("B00NEW0001", "Out Next Year", year + 1, "Ann Author", "german"),
+            dated("B00NEW0002", "Brand New", year, "Ann Author, Tom Translator", "english"),
+            dated("B00NEW0003", "Brand New (Dramatized)", year, "Ann Author", "english"),
+            dated("B00NEW0004", "Nueva", year, "Ann Author", "spanish"),
+            dated("B00NEW0005", "By Someone Else", year, "Ann Other", "english"),
+            dated("B00NEW0006", "Last Year", year - 1, "Ann Author", "english"),
+            dated("B00NEW0007", "Long Ago", year - 2, "Ann Author", "english"),
+        ],
+        week,
+    );
+    let fantasy: Vec<DiscoverItem> = (20..26)
+        .map(|n| found(&format!("ol:OL{n}W"), &format!("Fantasy {n}"), "Someone"))
+        .collect();
+    seed(state, r#"ol-search-most-read-subject:"Fantasy" language:(ger OR eng)"#, &fantasy, week);
+    seed(state, r#"ol-search-most-read-subject:"Thin" language:(ger OR eng)"#, &fantasy[..4].to_vec(), week);
+
+    let load = |caller: &Caller, id: &str| {
+        call_as(caller, &service, "discover_shelf", json!({"id": id, "scope": "ebooks", "country": "ch"}))
+    };
+    let next = load(&ann, "series").unwrap();
+    assert_eq!(found_titles(&next), ["Saga Three"]);
+    assert_eq!(next[0]["links"][1]["url"], "https://www.audible.de/pd/B00SAGA003");
+    assert_eq!(found_titles(&load(&ann, &liked).unwrap()), ["Another Tale"]);
+    assert_eq!(found_titles(&load(&ann, "authors").unwrap()), ["Standalone"]);
+    assert_eq!(
+        found_titles(&load(&ann, "new-releases").unwrap()),
+        ["Out Next Year", "Brand New", "Last Year"]
+    );
+    assert_eq!(load(&ann, "tag:Fantasy").unwrap().as_array().unwrap().len(), 6);
+    assert_eq!(load(&ann, "tag:Thin").unwrap(), json!([]));
+
+    call_as(&ann, &service, "wishlist_set", json!({"item": next[0], "mark": "hidden"})).unwrap();
+    assert_eq!(load(&ann, "series").unwrap(), json!([]));
+    assert_eq!(found_titles(&load(&ben, "series").unwrap()), ["Saga Three"]);
+
+    assert_eq!(load(&ann, "tag:Elsewhere"), Err("Unknown list: tag:Elsewhere".to_string()));
+    assert_eq!(load(&ann, "liked:999"), Err("Unknown list: liked:999".to_string()));
+    assert_eq!(load(&ann, "liked:x"), Err("Unknown list: liked:x".to_string()));
+}

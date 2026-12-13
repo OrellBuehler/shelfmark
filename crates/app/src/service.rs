@@ -135,8 +135,9 @@ impl Service {
             }
             "discover_shelf" => {
                 self.admit(caller, op, &mut a)?;
-                let (id, country) = (a.get("id")?, a.get("country")?);
-                out(discover::discover_shelf(&self.state, caller.user, id, country).await)
+                let (id, scope, country) = (a.get("id")?, a.get("scope")?, a.get("country")?);
+                let user = caller.user;
+                out(discover::discover_shelf(&self.state, user, id, scope, country).await)
             }
             "discover_description" => {
                 self.admit(caller, op, &mut a)?;
@@ -293,6 +294,8 @@ impl Service {
             }
             "discover_countries" => out(Ok(discover::discover_countries())),
             "discover_shelves" => out(Ok(discover::discover_shelves(
+                s,
+                user,
                 a.get("scope")?,
                 a.get("country")?,
             ))),

@@ -1,7 +1,9 @@
 pub mod apple;
 pub mod audible;
+pub mod lang;
 pub mod openlibrary;
 mod owned;
+pub mod profile;
 #[cfg(test)]
 mod testserver;
 
@@ -11,6 +13,7 @@ use shelfmark_formats::sources::client_builder;
 use shelfmark_model::{DiscoverCountry, DiscoverItem, DiscoverLink};
 
 pub use owned::Owned;
+pub use profile::Profile;
 
 pub const DEFAULT_COUNTRY: &str = "us";
 
@@ -125,6 +128,10 @@ fn resp_host(url: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_else(|| url.to_string())
+}
+
+pub(crate) fn tokens(text: &str) -> Vec<String> {
+    shelfmark_formats::sources::tokens(&deunicode::deunicode(text))
 }
 
 pub(crate) fn text(v: &Value, key: &str) -> Option<String> {

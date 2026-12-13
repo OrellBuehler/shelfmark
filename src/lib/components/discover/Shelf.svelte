@@ -4,6 +4,7 @@
 	import type { ShelfInfo } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import { discover } from "#lib/stores/discover.svelte";
+	import { cn } from "#lib/utils";
 	import DiscoverCard from "./DiscoverCard.svelte";
 
 	let { shelf }: { shelf: ShelfInfo } = $props();
@@ -16,6 +17,7 @@
 
 	const current = $derived(discover.shelfState[shelf.id]);
 	const items = $derived(current?.status === "ready" ? current.items : []);
+	const spent = $derived(shelf.group === "forYou" && current?.status === "ready" && !items.length);
 
 	$effect(() => {
 		if (!section) return;
@@ -48,7 +50,7 @@
 	}
 </script>
 
-<section bind:this={section} aria-label={shelf.title}>
+<section bind:this={section} aria-label={shelf.title} class={cn(spent && "hidden")}>
 	<div class="flex items-end gap-3 px-6">
 		<div class="min-w-0 flex-1">
 			<h2 class="truncate text-base leading-tight font-semibold">{shelf.title}</h2>
