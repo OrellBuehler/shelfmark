@@ -15,6 +15,7 @@ pub use error::{Error, Result};
 const SCHEMA_VERSION: i64 = 2;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
+const DEVICE_FORMAT: &str = "KOREADER";
 const MAX_MARKS: i64 = 5000;
 const MAX_MARK_KEY: usize = 200;
 
@@ -81,7 +82,8 @@ impl ReadingStore {
         Ok(conn
             .query_row(
                 "SELECT book_id, format, position, progress, updated FROM reading_state
-                 WHERE user_id = ?1 AND book_id = ?2 ORDER BY updated DESC, rowid DESC LIMIT 1",
+                 WHERE user_id = ?1 AND book_id = ?2
+                 ORDER BY updated DESC, format = 'KOREADER', rowid DESC LIMIT 1",
                 params![user, book],
                 |r| {
                     Ok(ReadingState {
@@ -123,6 +125,45 @@ impl ReadingStore {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn set_device_state(
+        &self,
+        user: i64,
+        book: BookId,
+        progress: f64,
+        position: Option<&str>,
+        also: Option<(&str, &str)>,
+    ) -> Result<String> {
+        let updated: String =
+            self.conn()?.query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))?;
+        let mut state = ReadingState {
+            book_id: book,
+            format: DEVICE_FORMAT.into(),
+            position: position.map(str::to_string),
+            progress,
+            updated: updated.clone(),
+        };
+        self.set_state(user, &state)?;
+        if let Some((format, position)) = also {
+            state.format = format.into();
+            state.position = Some(position.into());
+            self.set_state(user, &state)?;
+        }
+        Ok(updated)
+    }
+
+    pub fn device_position(&self, user: i64, book: BookId, updated: &str) -> Result<Option<String>> {
+        let conn = self.conn()?;
+        Ok(conn
+            .query_row(
+                "SELECT position FROM reading_state
+                 WHERE user_id = ?1 AND book_id = ?2 AND format = ?3 AND updated = ?4",
+                params![user, book, DEVICE_FORMAT, updated],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     pub fn annotations(&self, user: i64, book: BookId) -> Result<Vec<Annotation>> {
@@ -730,6 +771,37 @@ mod tests {
         let dir = tempdir::Dir::new();
         let store = ReadingStore::open(dir.path()).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn a_device_position_is_kept_next_to_the_one_the_reader_opens() {
+        let (_dir, store) = store();
+        let at = store
+            .set_device_state(1, 7, 0.4, Some("/body/p[3]"), Some(("EPUB", "epubcfi(/6/4!/4)")))
+            .unwrap();
+        let state = store.state(1, 7).unwrap().unwrap();
+        assert_eq!(state.format, "EPUB");
+        assert_eq!(state.position.as_deref(), Some("epubcfi(/6/4!/4)"));
+        assert_eq!(state.progress, 0.4);
+        assert_eq!(state.updated, at);
+        assert_eq!(
+            store.device_position(1, 7, &at).unwrap().as_deref(),
+            Some("/body/p[3]")
+        );
+        assert_eq!(store.progress(1).unwrap()[&7], 0.4);
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let later = store.set_device_state(1, 7, 0.5, Some("12"), None).unwrap();
+        let state = store.state(1, 7).unwrap().unwrap();
+        assert!(later >= at);
+        assert_eq!(state.progress, 0.5);
+        assert_eq!(store.device_position(1, 7, &later).unwrap().as_deref(), Some("12"));
+
+        assert_eq!(store.state(2, 7).unwrap(), None);
+        assert_eq!(store.device_position(2, 7, &later).unwrap(), None);
+        store.set_device_state(2, 7, 0.9, Some("/x"), None).unwrap();
+        assert_eq!(store.state(1, 7).unwrap().unwrap().progress, 0.5);
+        assert_eq!(store.state(2, 7).unwrap().unwrap().progress, 0.9);
     }
 
     mod tempdir {

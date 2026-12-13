@@ -9,7 +9,8 @@ use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, Message, SmtpTransport, Transport};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use shelfmark_model::*;
 use shelfmark_reading::SendTarget;
 
@@ -670,4 +671,82 @@ pub fn forget_device(state: &AppState, user: i64, device: i64) -> R<()> {
         .reading
         .remove_send_target(user, &device_target(device))
         .map_err(e)
+}
+
+const MAX_POSITION: usize = 2000;
+
+#[derive(Deserialize)]
+pub struct DeviceProgress {
+    fraction: f64,
+    #[serde(default)]
+    position: Option<String>,
+    #[serde(default)]
+    cfi: Option<String>,
+}
+
+pub enum DeviceCall {
+    SetProgress(BookId, DeviceProgress),
+    Progress(BookId),
+}
+
+pub fn device_call(
+    state: &AppState,
+    user: i64,
+    _device: i64,
+    call: DeviceCall,
+) -> R<Option<Value>> {
+    match call {
+        DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),
+        DeviceCall::Progress(id) => device_progress(state, user, id),
+    }
+}
+
+fn device_set_progress(
+    state: &AppState,
+    user: i64,
+    id: BookId,
+    at: DeviceProgress,
+) -> R<Option<Value>> {
+    let open = state.current()?;
+    if id <= 0 || !open.library.has_book(id).map_err(e)? {
+        return Ok(None);
+    }
+    if !at.fraction.is_finite() {
+        return Err("The fraction is not a number".into());
+    }
+    let fits = |text: &Option<String>| text.as_ref().is_none_or(|t| t.len() <= MAX_POSITION);
+    if !fits(&at.position) || !fits(&at.cfi) {
+        return Err(format!("A position has at most {MAX_POSITION} characters"));
+    }
+    let book = open.library.get_book(id).map_err(e)?;
+    let epub = matches!(choose(&book, false), Some(Choice::Have(format)) if format == "EPUB");
+    let also = at
+        .cfi
+        .as_deref()
+        .filter(|cfi| epub && cfi.starts_with("epubcfi(") && cfi.ends_with(')'))
+        .map(|cfi| ("EPUB", cfi));
+    let updated = open
+        .reading
+        .set_device_state(user, id, at.fraction, at.position.as_deref(), also)
+        .map_err(e)?;
+    Ok(Some(json!({ "updated": updated })))
+}
+
+fn device_progress(state: &AppState, user: i64, id: BookId) -> R<Option<Value>> {
+    let open = state.current()?;
+    if id <= 0 || !open.library.has_book(id).map_err(e)? {
+        return Ok(None);
+    }
+    let Some(latest) = open.reading.state(user, id).map_err(e)? else {
+        return Ok(Some(Value::Null));
+    };
+    let mut found = json!({ "fraction": latest.progress, "updated": latest.updated });
+    if let Some(position) = open
+        .reading
+        .device_position(user, id, &latest.updated)
+        .map_err(e)?
+    {
+        found["position"] = position.into();
+    }
+    Ok(Some(found))
 }

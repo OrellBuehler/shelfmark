@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use shelfmark_model::{AudiobookId, BookId};
 
 use crate::jobs::{JobEvent, JobSnapshot, Reporter};
-use crate::kindle::{self, DeviceFile, DeviceStore, Pending, Smtp};
+use crate::kindle::{self, DeviceCall, DeviceFile, DeviceStore, Pending, Smtp};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
 use crate::{Caller, PrefsStore, R, audible, audio, devices, discover, e, library, media};
@@ -490,6 +490,10 @@ impl Service {
 
     pub fn device_done(&self, user: i64, device: i64, book: BookId) -> R<bool> {
         kindle::device_done(&self.state, user, device, book)
+    }
+
+    pub fn device_call(&self, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
+        kindle::device_call(&self.state, user, device, call)
     }
 
     pub fn forget_device(&self, user: i64, device: i64) -> R<()> {

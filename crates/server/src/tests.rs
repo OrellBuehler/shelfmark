@@ -3948,3 +3948,111 @@ async fn a_koreader_device_gets_the_book_as_it_is_in_the_library() {
     let original = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&cookie))).await;
     assert_eq!(file.body, original.body);
 }
+
+fn device(method: &str, uri: &str, token: &str, body: Value) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("x-shelfmark", "1")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn devices_of_two_users_keep_their_own_progress_in_the_same_book() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let uri = format!("/api/device/books/{book}/progress");
+
+    let none = send(&f.app, bearer("GET", &uri, &anns)).await;
+    assert_eq!(none.status, StatusCode::NO_CONTENT);
+
+    let put = send(
+        &f.app,
+        device(
+            "PUT",
+            &uri,
+            &anns,
+            json!({"fraction": 0.25, "position": "/body/DocFragment[2]/body/p[4]/text().0", "cfi": "epubcfi(/6/4!/4/8/1:0)"}),
+        ),
+    )
+    .await;
+    assert_eq!(put.status, StatusCode::OK, "{:?}", put.json());
+    let stamp = put.json()["updated"].as_str().unwrap().to_string();
+    let put = send(
+        &f.app,
+        device(
+            "PUT",
+            &uri,
+            &mias,
+            json!({"fraction": 0.75, "position": "/body/DocFragment[5]"}),
+        ),
+    )
+    .await;
+    assert_eq!(put.status, StatusCode::OK);
+
+    let got = send(&f.app, bearer("GET", &uri, &anns)).await;
+    assert_eq!(got.header(header::CACHE_CONTROL), "no-store");
+    assert_eq!(
+        got.json(),
+        json!({"fraction": 0.25, "updated": stamp, "position": "/body/DocFragment[2]/body/p[4]/text().0"})
+    );
+    let got = send(&f.app, bearer("GET", &uri, &mias)).await.json();
+    assert_eq!(got["fraction"], 0.75);
+    assert_eq!(got["position"], "/body/DocFragment[5]");
+
+    let state = async |cookie: &String| {
+        rpc(&f.app, cookie, "reading_state", json!({"id": book}))
+            .await
+            .json()
+    };
+    let web = state(&ann).await;
+    assert_eq!(web["format"], "EPUB");
+    assert_eq!(web["position"], "epubcfi(/6/4!/4/8/1:0)");
+    assert_eq!(web["progress"], 0.25);
+    let web = state(&mia).await;
+    assert_eq!(web["format"], "KOREADER");
+    assert_eq!(web["progress"], 0.75);
+    let all = rpc(&f.app, &ann, "reading_progress", json!({}))
+        .await
+        .json();
+    assert_eq!(all[book.to_string()], 0.25);
+
+    let set = rpc(
+        &f.app,
+        &ann,
+        "set_reading_state",
+        json!({"state": {"bookId": book, "format": "EPUB", "position": "epubcfi(/6/8!/4)", "progress": 0.5, "updated": "2999-01-01T00:00:00.000Z"}}),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK);
+    assert_eq!(
+        send(&f.app, bearer("GET", &uri, &anns)).await.json(),
+        json!({"fraction": 0.5, "updated": "2999-01-01T00:00:00.000Z"})
+    );
+    assert_eq!(
+        send(&f.app, bearer("GET", &uri, &mias)).await.json()["fraction"],
+        0.75
+    );
+
+    let missing = "/api/device/books/999/progress";
+    assert_eq!(
+        send(&f.app, bearer("GET", missing, &anns)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let put = send(
+        &f.app,
+        device("PUT", missing, &anns, json!({"fraction": 0.1})),
+    )
+    .await;
+    assert_eq!(put.status, StatusCode::NOT_FOUND);
+    let bad = send(&f.app, device("PUT", &uri, &anns, json!({"fraction": "x"}))).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let cookie = send(&f.app, api("PUT", &uri, &ann, json!({"fraction": 0.9}))).await;
+    assert_eq!(cookie.status, StatusCode::UNAUTHORIZED);
+}

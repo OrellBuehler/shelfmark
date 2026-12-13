@@ -1,7 +1,11 @@
+local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
+local DocSettings = require("docsettings")
+local Event = require("ui/event")
 local FileManager = require("apps/filemanager/filemanager")
 local InfoMessage = require("ui/widget/infomessage")
+local JSON = require("json")
 local LuaSettings = require("luasettings")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
@@ -71,16 +75,31 @@ function Shelfmark:dir()
     return settings:readSetting("dir") or (filemanagerutil.getHomeFolder() .. "/Shelfmark")
 end
 
-function Shelfmark:books()
-    local books = settings:readSetting("books")
-    if type(books) ~= "table" then
-        books = {}
-        settings:saveSetting("books", books)
+function Shelfmark:table(key)
+    local found = settings:readSetting(key)
+    if type(found) ~= "table" then
+        found = {}
+        settings:saveSetting(key, found)
     end
-    return books
+    return found
 end
 
-function Shelfmark:request(method, path, body, file)
+function Shelfmark:books()
+    return self:table("books")
+end
+
+function Shelfmark:decode(body)
+    if type(body) ~= "string" or body == "" then
+        return nil
+    end
+    local ok, found = pcall(JSON.decode, body)
+    if ok and type(found) == "table" then
+        return found
+    end
+    return nil
+end
+
+function Shelfmark:request(method, path, body, file, quick)
     local server, token = self:server(), self:token()
     if not server or not token then
         return false, _("Set the server address and the device token first.")
@@ -94,6 +113,9 @@ function Shelfmark:request(method, path, body, file)
         end
         sink = ltn12.sink.file(handle)
         socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, -1)
+    elseif quick then
+        sink = ltn12.sink.table(chunks)
+        socketutil:set_timeout(4, 8)
     else
         sink = ltn12.sink.table(chunks)
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
@@ -181,8 +203,144 @@ function Shelfmark:receive(result)
     return true
 end
 
+function Shelfmark:isOpen(path)
+    local ui = self.ui
+    return ui and ui.document and ui.document.file == path
+end
+
+function Shelfmark:position(path)
+    if self:isOpen(path) then
+        local ui = self.ui
+        local at = {}
+        if ui.rolling then
+            at.fraction = ui.rolling:getLastPercent()
+            at.position = ui.rolling:getLastProgress()
+            if at.position and ui.document.getEPubCFIFromXPointer then
+                local ok, cfi = pcall(ui.document.getEPubCFIFromXPointer, ui.document, at.position)
+                if ok and type(cfi) == "string" and cfi ~= "" then
+                    at.cfi = cfi
+                end
+            end
+        elseif ui.paging then
+            at.fraction = ui.paging:getLastPercent()
+            at.position = ui.paging:getLastProgress()
+        end
+        return at
+    end
+    if not DocSettings:hasSidecarFile(path) then
+        return nil
+    end
+    local doc = DocSettings:open(path)
+    local summary = doc:readSetting("summary")
+    return {
+        fraction = doc:readSetting("percent_finished"),
+        position = doc:readSetting("last_xpointer") or doc:readSetting("last_page"),
+        cfi = doc:readSetting("last_epubcfi"),
+        status = type(summary) == "table" and summary.status or nil,
+    }
+end
+
+function Shelfmark:sendProgress()
+    local sent = self:table("sent")
+    local seen = self:table("seen")
+    for path, id in pairs(self:books()) do
+        local at = self:position(path)
+        if at and type(at.fraction) == "number" then
+            local key = string.format("%.4f|%s", at.fraction, tostring(at.position))
+            if sent[tostring(id)] ~= key then
+                local ok, body = self:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
+                    fraction = at.fraction,
+                    position = at.position and tostring(at.position) or nil,
+                    cfi = type(at.cfi) == "string" and at.cfi ~= "" and at.cfi or nil,
+                }))
+                if not ok then
+                    return false, body
+                end
+                sent[tostring(id)] = key
+                local answer = self:decode(body)
+                if answer and type(answer.updated) == "string" then
+                    seen[tostring(id)] = answer.updated
+                end
+            end
+        end
+    end
+    return true
+end
+
+function Shelfmark:offerProgress(file, id)
+    if not self:isOpen(file) then
+        return
+    end
+    local ok, body, code = self:request("GET", "/api/device/books/" .. id .. "/progress", nil, nil, true)
+    local remote = ok and code == 200 and self:decode(body)
+    if not remote or type(remote.fraction) ~= "number" or type(remote.updated) ~= "string" then
+        return
+    end
+    local seen = self:table("seen")
+    if seen[tostring(id)] == remote.updated then
+        return
+    end
+    seen[tostring(id)] = remote.updated
+    settings:flush()
+    local at = self:position(file)
+    local here = at and type(at.fraction) == "number" and at.fraction or 0
+    if math.abs(remote.fraction - here) < 0.01 then
+        return
+    end
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Shelfmark has this book at %1 %, here it is at %2 %. Go there?"),
+            math.floor(remote.fraction * 100 + 0.5), math.floor(here * 100 + 0.5)),
+        ok_text = _("Go there"),
+        ok_callback = function()
+            if not self:isOpen(file) then
+                return
+            end
+            if self.ui.rolling and type(remote.position) == "string" and remote.position:sub(1, 1) == "/" then
+                self.ui:handleEvent(Event:new("GotoXPointer", remote.position))
+            else
+                self.ui:handleEvent(Event:new("GotoPercent", remote.fraction * 100))
+            end
+        end,
+    })
+end
+
+function Shelfmark:onReaderReady()
+    local file = self.ui.document and self.ui.document.file
+    local id = file and self:books()[file]
+    local last = settings:readSetting("last")
+    if not id or not settings:nilOrTrue("auto") or not NetworkMgr:isConnected() then
+        return
+    end
+    if type(last) ~= "table" or not last.ok then
+        return
+    end
+    UIManager:scheduleIn(1, function()
+        local ok, err = pcall(self.offerProgress, self, file, id)
+        if not ok then
+            logger.warn("Shelfmark: could not compare the position:", err)
+        end
+    end)
+end
+
+function Shelfmark:onCloseDocument()
+    local file = self.ui.document and self.ui.document.file
+    if not file or not self:books()[file] then
+        return
+    end
+    if not settings:nilOrTrue("auto") or not NetworkMgr:isConnected() then
+        return
+    end
+    UIManager:scheduleIn(3, function()
+        self:sync(false)
+    end)
+end
+
 function Shelfmark:run(result)
     self:forget()
+    local ok, err = self:sendProgress()
+    if not ok then
+        return false, err
+    end
     return self:receive(result)
 end
 
@@ -218,7 +376,7 @@ function Shelfmark:sync(manual)
     end
     syncing = false
     local text = self:summary(result)
-    settings:saveSetting("last", { time = os.time(), text = text })
+    settings:saveSetting("last", { time = os.time(), text = text, ok = result.error == nil })
     settings:flush()
     if info then
         UIManager:close(info)

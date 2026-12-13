@@ -213,6 +213,8 @@ export class Reader {
 				console.warn("could not restore position", e);
 				await view.init({});
 			}
+			if (!this.#loadedPosition && state && state.progress > 0 && state.progress < 1)
+				await view.goToFraction(state.progress).catch(() => {});
 			this.#ready = true;
 			this.status = "ready";
 			this.#schedulePoke();

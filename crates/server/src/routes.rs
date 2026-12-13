@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shelfmark_accounts::{DeviceKind, Error as AccountsError, Patch, User, now};
-use shelfmark_app::{NEEDS_ADMIN, Role, Service};
+use shelfmark_app::{DeviceCall, NEEDS_ADMIN, Role, Service};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -39,6 +39,7 @@ use crate::opds;
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
+const DEVICE_LIMIT: usize = 1 << 20;
 const QUICK: Duration = Duration::from_secs(30);
 const ADOPT_RETRY: Duration = Duration::from_secs(30);
 const MEMBER_UPLOAD: u64 = 1 << 20;
@@ -320,6 +321,12 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
         .route("/api/device/books/{id}/done", post(device_done))
+        .route(
+            "/api/device/books/{id}/progress",
+            get(device_progress)
+                .put(device_set_progress)
+                .layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
         .route("/opds", get(opds::root))
         .route("/opds/", get(opds::root))
         .route("/opds/queue", get(opds::queue))
@@ -945,6 +952,35 @@ async fn device_done(
         Ok(false) => not_found(),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err),
     }
+}
+
+async fn device_call(server: Server, linked: DeviceAuthed, call: DeviceCall) -> Response {
+    let service = server.service.clone();
+    let (user, device) = (linked.user.id, linked.device);
+    match blocking(move || service.device_call(user, device, call)).await {
+        Ok(Some(Value::Null)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(found)) => ([(CACHE_CONTROL, "no-store")], Json(found)).into_response(),
+        Ok(None) => not_found(),
+        Err(err) => error(StatusCode::UNPROCESSABLE_ENTITY, &err),
+    }
+}
+
+async fn device_set_progress(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<i64>,
+    body: Bytes,
+) -> Reply {
+    let call = DeviceCall::SetProgress(id, parse(&body)?);
+    Ok(device_call(server, linked, call).await)
+}
+
+async fn device_progress(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<i64>,
+) -> Response {
+    device_call(server, linked, DeviceCall::Progress(id)).await
 }
 
 async fn users(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
