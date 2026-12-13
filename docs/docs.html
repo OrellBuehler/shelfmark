@@ -295,6 +295,13 @@ nav.toc { margin: 0; display: block; }
 </ul></li>
 <li><a href="#proxy-auth">Proxy authentication</a></li>
 <li><a href="#password-recovery">Password recovery</a></li>
+<li><a href="#kindle">Kindle over Wi-Fi</a>
+<ul>
+<li><a href="#kindle-email">Send to Kindle email</a></li>
+<li><a href="#kindle-sync">Sync client</a></li>
+<li><a href="#kindle-opds">OPDS catalog</a></li>
+<li><a href="#kindle-tokens">Device tokens</a></li>
+</ul></li>
 <li><a href="#backups">Backups</a></li>
 <li><a href="#limits">Server limits</a></li>
 <li><a href="#building">Building from source</a></li>
@@ -478,6 +485,12 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <tr><td data-label="Variable"><code>SHELFMARK_PROXY_SECRET</code></td><td data-label="Default">none</td><td data-label="Meaning">With <code>SHELFMARK_AUTH=proxy</code>: a secret of at least 32 characters that the proxy must send as the <code>X-Shelfmark-Proxy-Secret</code> header</td></tr>
 <tr><td data-label="Variable"><code>SHELFMARK_MAX_UPLOAD_MB</code></td><td data-label="Default"><code>1024</code></td><td data-label="Meaning">Largest file an admin can upload. Members can upload files of up to 1 MB, enough for an Audible sign-in file</td></tr>
 <tr><td data-label="Variable"><code>SHELFMARK_GOOGLE_BOOKS_KEY</code></td><td data-label="Default">none</td><td data-label="Meaning">Google Books API key, as on the desktop</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_HOST</code></td><td data-label="Default">none</td><td data-label="Meaning">Mail server for <a href="#kindle">Send to Kindle email</a>. Unset, sending by email is off</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_PORT</code></td><td data-label="Default"><code>587</code>, <code>465</code> or <code>25</code></td><td data-label="Meaning">Its port; the default follows <code>SHELFMARK_SMTP_SECURITY</code></td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_SECURITY</code></td><td data-label="Default"><code>starttls</code></td><td data-label="Meaning"><code>starttls</code>, <code>tls</code> (TLS from the first byte) or <code>none</code> (no encryption, for a relay on the same machine)</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_USER</code></td><td data-label="Default">none</td><td data-label="Meaning">User name for the mail server, together with a password</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_PASSWORD</code></td><td data-label="Default">none</td><td data-label="Meaning">Its password; <code>SHELFMARK_SMTP_PASSWORD_FILE</code> names a file holding it instead</td></tr>
+<tr><td data-label="Variable"><code>SHELFMARK_SMTP_FROM</code></td><td data-label="Default">required with a host</td><td data-label="Meaning">The address Kindle mail is sent from, such as <code>Shelfmark &lt;books@example.org&gt;</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -547,6 +560,37 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <p>It sets the password for that user, turns the user on, makes them an admin and signs them out everywhere. It only needs <code>SHELFMARK_DATA_DIR</code> (set in the image) and can run while the server runs. <code>--create</code> makes the user when there is none, which also creates the first admin of an empty data directory.</p>
 </section>
 
+<section id="kindle">
+<h2><a href="#kindle">Kindle over Wi-Fi</a></h2>
+<p>The server can get books onto a Kindle without a cable, in three ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
+
+<h3 id="kindle-email"><a href="#kindle-email">Send to Kindle email</a></h3>
+<p>Works with any Kindle. The server mails the book to your <code>@kindle.com</code> address and Amazon delivers it.</p>
+<ul>
+<li>It needs a mail server: set <code>SHELFMARK_SMTP_HOST</code> and <code>SHELFMARK_SMTP_FROM</code> (see <a href="#configuration">Configuration</a>).</li>
+<li>The sender address must be on the approved list under Preferences, Personal Document Settings in your Amazon account.</li>
+<li>Books go as EPUB, or PDF when there is no EPUB, of up to 50 MB, and pass through Amazon.</li>
+<li>Mail goes out as soon as a book is sent and at least every five minutes. While the mail server cannot be reached, books stay queued; a refusal, such as an unknown address, is shown with the book.</li>
+<li>Only addresses at <code>kindle.com</code>, <code>free.kindle.com</code> and <code>kindle.cn</code> are accepted.</li>
+</ul>
+
+<h3 id="kindle-sync"><a href="#kindle-sync">Sync client</a></h3>
+<p>For a jailbroken Kindle with <a href="https://wiki.mobileread.com/wiki/KUAL">KUAL</a>. Nothing leaves your network.</p>
+<ol>
+<li>Under Settings, Kindle, add a device of the type "Kindle sync client" and download the client.</li>
+<li>Unzip it into the Kindle's <code>extensions</code> folder, once, over USB.</li>
+<li>In KUAL open Shelfmark. "Sync now" fetches what you sent; "Start automatic sync" does so whenever Wi-Fi connects and every 30 minutes while the Kindle is awake, until the Kindle restarts.</li>
+</ol>
+<p>Books arrive in <code>documents/Shelfmark</code> as AZW3, AZW, MOBI or PDF; an EPUB is converted to AZW3 on the way without changing the library. The client's <code>config</code> file holds the server address and the token; set <code>INSECURE=1</code> there only if the Kindle does not trust the server's certificate, and read <code>sync.log</code> next to it when something does not arrive.</p>
+
+<h3 id="kindle-opds"><a href="#kindle-opds">OPDS catalog</a></h3>
+<p>For <a href="https://koreader.rocks">KOReader</a>. Add a device of the type "KOReader (OPDS)", then add a catalog in KOReader with the address <code>https://your-server/opds</code>, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.</p>
+
+<h3 id="kindle-tokens"><a href="#kindle-tokens">Device tokens</a></h3>
+<p>A device signs in with its own token, shown once when the device is added. The token only opens <code>/opds</code> and <code>/api/device/</code>: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it.</p>
+<p>A Kindle does not send the session cookie, so these two paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With <code>SHELFMARK_AUTH=proxy</code>, let the proxy pass <code>/opds</code> and <code>/api/device/</code> without its own sign-in (still adding <code>X-Shelfmark-Proxy-Secret</code> if you use one), since a Kindle cannot sign in there.</p>
+</section>
+
 <section id="backups">
 <h2><a href="#backups">Backups</a></h2>
 <p><code>accounts.db</code> in <code>SHELFMARK_DATA_DIR</code> holds the accounts, password hashes, sessions and interface settings. Back it up together with the library, which holds the reading data: <code>/data</code> and <code>/library</code> in the image.</p>
@@ -564,7 +608,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <li>When reading books, Shelfmark skips EPUB and CBZ metadata entries larger than 16 MB and covers larger than 64 MB, and refuses images over 16384 pixels a side or needing more than 256 MB to decode. Covers that are not JPEG are stored at most 4096 pixels on their longer side. These limits apply to the desktop app as well.</li>
 <li>Files reach the server by upload. Folders picked in the interface must be inside the library or one of <code>SHELFMARK_MEDIA_ROOTS</code>. Covers from a web address are only fetched from public addresses.</li>
 <li>Audiobook locations an earlier setup stored in the library that lie elsewhere stay listed, but scanning them, downloading or transferring to or from them and acting on their duplicates are refused until they are turned off or removed in Settings; the server names them when it starts.</li>
-<li>E-readers, switching libraries and opening files in other programs remain desktop features.</li>
+<li>E-readers over USB, switching libraries and opening files in other programs remain desktop features.</li>
 </ul>
 </section>
 
