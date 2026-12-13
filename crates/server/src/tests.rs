@@ -3661,3 +3661,136 @@ fn mail_settings_come_from_the_environment_together() {
         assert!(with(&bad).is_err(), "{bad:?}");
     }
 }
+
+fn basic(uri: &str, token: &str) -> Request<Body> {
+    Request::get(uri)
+        .header(
+            header::AUTHORIZATION,
+            format!("Basic {}", BASE64.encode(format!("reader:{token}"))),
+        )
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn feed(f: &Fixture, uri: &str, token: &str) -> String {
+    let reply = send(&f.app, basic(uri, token)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{uri}");
+    assert!(
+        reply
+            .header(header::CONTENT_TYPE)
+            .starts_with("application/atom+xml;profile=opds-catalog"),
+        "{uri}"
+    );
+    let xml = String::from_utf8(reply.body).unwrap();
+    assert!(
+        xml.starts_with("<?xml") && xml.ends_with("</feed>\n"),
+        "{xml}"
+    );
+    assert_eq!(
+        xml.matches("<entry>").count(),
+        xml.matches("</entry>").count()
+    );
+    xml
+}
+
+#[tokio::test]
+async fn the_catalog_lists_books_for_a_device_that_signs_in_with_its_token() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let id = add_book(&f, "book.epub").await;
+    let (device, token) = link_device(&f, &cookie, "KOReader", "koreader").await;
+
+    let anonymous = send(&f.app, get("/opds", None)).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        anonymous
+            .header(header::WWW_AUTHENTICATE)
+            .starts_with("Basic realm=")
+    );
+    let signed_in = send(&f.app, get("/opds/all", Some(&cookie))).await;
+    assert_eq!(signed_in.status, StatusCode::UNAUTHORIZED);
+    let wrong = send(&f.app, basic("/opds", "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA")).await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    let by_bearer = send(&f.app, bearer("GET", "/opds", &token)).await;
+    assert_eq!(by_bearer.status, StatusCode::OK);
+
+    let root = feed(&f, "/opds", &token).await;
+    for href in [
+        "/opds/queue",
+        "/opds/new",
+        "/opds/all",
+        "/opds/opensearch.xml",
+    ] {
+        assert!(root.contains(&format!("href=\"{href}\"")), "{href}");
+    }
+    assert!(root.contains("/opds/search?q={searchTerms}"));
+    let described = send(&f.app, basic("/opds/opensearch.xml", &token)).await;
+    assert_eq!(described.status, StatusCode::OK);
+
+    let link = format!("href=\"/opds/books/{id}/book.epub\" type=\"application/epub+zip\"");
+    for uri in [
+        "/opds/all",
+        "/opds/new",
+        "/opds/search?q=dune",
+        "/opds/all?page=1",
+    ] {
+        let xml = feed(&f, uri, &token).await;
+        assert!(xml.contains("<title>Dune: Messiah</title>"), "{uri}");
+        assert!(xml.contains("<author><name>Frank Herbert</name></author>"));
+        assert!(xml.contains(&link), "{xml}");
+        assert!(!xml.contains("rel=\"next\""));
+    }
+    for uri in ["/opds/search?q=zzz", "/opds/all?page=2", "/opds/queue"] {
+        assert!(!feed(&f, uri, &token).await.contains("<entry>"), "{uri}");
+    }
+    assert!(
+        feed(&f, "/opds/all?page=2", &token)
+            .await
+            .contains("rel=\"previous\" href=\"/opds/all?page=1\"")
+    );
+
+    let file = send(
+        &f.app,
+        basic(&format!("/opds/books/{id}/book.epub"), &token),
+    )
+    .await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(file.header(header::CONTENT_TYPE), "application/epub+zip");
+    assert_eq!(&file.body[..2], b"PK");
+    for missing in [
+        format!("/opds/books/{id}/book.pdf"),
+        format!("/opds/books/{id}/book"),
+        "/opds/books/999/book.epub".to_string(),
+        "/opds/covers/999".to_string(),
+        "/opds/nothing".to_string(),
+    ] {
+        let reply = send(&f.app, basic(&missing, &token)).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{missing}");
+    }
+
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id], "target": format!("device:{device}")}),
+    )
+    .await;
+    assert!(feed(&f, "/opds/queue", &token).await.contains(&link));
+}
+
+#[test]
+fn catalog_text_is_escaped_dated_and_paged() {
+    use crate::opds::{PAGE, esc, page_of, stamp};
+    assert_eq!(
+        esc("Tom & <Jerry> \"x\" 'y'\u{1}\u{b}\tz"),
+        "Tom &amp; &lt;Jerry&gt; &quot;x&quot; &apos;y&apos;\tz"
+    );
+    assert_eq!(stamp(0), "1970-01-01T00:00:00Z");
+    assert_eq!(stamp(951_782_400_000), "2000-02-29T00:00:00Z");
+    assert_eq!(stamp(1_797_206_399_999), "2026-12-13T23:59:59Z");
+    let items: Vec<usize> = (0..PAGE + 3).collect();
+    assert_eq!(page_of(&items, 1), (&items[..PAGE], true));
+    assert_eq!(page_of(&items, 2), (&items[PAGE..], false));
+    assert_eq!(page_of(&items, 3), (&items[..0], false));
+    assert_eq!(page_of(&items, 0), (&items[..PAGE], true));
+}

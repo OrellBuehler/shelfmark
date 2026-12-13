@@ -35,6 +35,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
+use crate::opds;
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
@@ -49,7 +50,7 @@ const PRIVATE_REVALIDATE: &str = "private, no-cache";
 
 #[derive(Clone)]
 pub struct Server {
-    service: Service,
+    pub(crate) service: Service,
     gate: Arc<Gate>,
     static_dir: PathBuf,
     csp: HeaderValue,
@@ -258,6 +259,16 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
         .route("/api/device/books/{id}/done", post(device_done))
+        .route("/opds", get(opds::root))
+        .route("/opds/", get(opds::root))
+        .route("/opds/queue", get(opds::queue))
+        .route("/opds/new", get(opds::newest))
+        .route("/opds/all", get(opds::all))
+        .route("/opds/search", get(opds::search))
+        .route("/opds/opensearch.xml", get(opds::description))
+        .route("/opds/covers/{id}", get(opds::book_cover))
+        .route("/opds/books/{id}/{file}", get(opds::book_file))
+        .route("/opds/{*rest}", any(|| async { not_found() }))
         .route("/api/covers/{id}", get(book_cover))
         .route("/api/covers/a/{id}", get(audiobook_cover))
         .route("/api/books/{id}/{format}", get(book_file))
@@ -279,11 +290,11 @@ pub fn router(server: Server) -> Router {
         .with_state(server)
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not found")
 }
 
@@ -973,7 +984,7 @@ pub fn snap(width: u32) -> u32 {
         .unwrap_or(last)
 }
 
-async fn cover(
+pub(crate) async fn cover(
     server: Server,
     query: Option<String>,
     load: impl FnOnce(&Service, Option<u32>) -> Option<(Vec<u8>, &'static str)> + Send + 'static,
@@ -1064,7 +1075,7 @@ fn inert(mime: &'static str) -> &'static str {
     }
 }
 
-async fn serve(request: Request, path: PathBuf, mime: &'static str) -> Response {
+pub(crate) async fn serve(request: Request, path: PathBuf, mime: &'static str) -> Response {
     let mut response = match ServeFile::new(&path).oneshot(request).await {
         Ok(response) => response.map(Body::new),
         Err(never) => match never {},

@@ -1,4 +1,5 @@
 mod auth;
+mod opds;
 mod reset;
 mod routes;
 #[cfg(test)]
