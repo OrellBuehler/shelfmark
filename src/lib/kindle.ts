@@ -1,0 +1,76 @@
+import type { BookId } from "./api";
+import { platform } from "./platform";
+import { http, httpBlob } from "./platform/web";
+
+export type ReaderKind = "kindle" | "koreader";
+
+export interface KindleDevice {
+	id: number;
+	target: string;
+	name: string;
+	kind: ReaderKind;
+	lastSeen: number | null;
+	auto: boolean;
+}
+
+export interface KindleQueued {
+	target: string;
+	bookId: BookId;
+	title: string;
+	authors: string[];
+	queued: string;
+	delivered: string | null;
+	error: string | null;
+}
+
+export interface KindleStatus {
+	smtp: boolean;
+	sender: string | null;
+	email: { address: string; auto: boolean } | null;
+	devices: KindleDevice[];
+	queue: KindleQueued[];
+}
+
+export interface NewDevice {
+	id: number;
+	name: string;
+	kind: ReaderKind;
+	token: string;
+}
+
+export interface KindleTarget {
+	target: string;
+	label: string;
+}
+
+export const EMAIL = "email";
+
+export function targets(status: KindleStatus): KindleTarget[] {
+	return [
+		...(status.email ? [{ target: EMAIL, label: `Email to ${status.email.address}` }] : []),
+		...status.devices.map((d) => ({ target: d.target, label: d.name }))
+	];
+}
+
+export const kindle = {
+	status: () => platform.invoke<KindleStatus>("kindle_status"),
+	setEmail: (address: string | null, auto: boolean) => platform.invoke<null>("kindle_set_email", { address, auto }),
+	testEmail: () => platform.invoke<null>("kindle_test_email"),
+	setAuto: (target: string, auto: boolean) => platform.invoke<null>("kindle_set_auto", { target, auto }),
+	send: (ids: BookId[], target: string) => platform.invoke<number>("kindle_send", { ids, target }),
+	remove: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove", { target, bookId }),
+	addDevice: (name: string, kind: ReaderKind) => http<NewDevice>("POST", "/api/account/devices", { name, kind }),
+	removeDevice: (id: number) => http<null>("DELETE", `/api/account/devices/${id}`),
+	client: (token: string) => httpBlob("/api/account/devices/client", { server: location.origin, token })
+};
+
+export function save(blob: Blob, name: string) {
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = name;
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

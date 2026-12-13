@@ -20,6 +20,7 @@ import {
 } from "#lib/api";
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
+import { kindle, targets, type KindleTarget } from "#lib/kindle";
 import { openLink, saveFile } from "#lib/links";
 import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
 import { fileName, platform, type FileRef } from "#lib/platform";
@@ -198,6 +199,8 @@ class LibraryState {
 	bulkOpen = $state(false);
 	bulkIds = $state.raw<number[]>([]);
 	devicesOpen = $state(false);
+	kindleOpen = $state(false);
+	kindleTargets = $state.raw<KindleTarget[]>([]);
 	settingsOpen = $state(false);
 	transferOpen = $state(false);
 	transferIds = $state.raw<number[]>([]);
@@ -929,6 +932,31 @@ class LibraryState {
 
 	sendSelected() {
 		if (this.selectedIds.length) this.devicesOpen = true;
+	}
+
+	async sendToKindle(target?: string) {
+		const ids = this.selectedIds;
+		if (!ids.length) return;
+		this.kindleOpen = false;
+		try {
+			if (!target) {
+				const found = targets(await kindle.status());
+				if (!found.length) {
+					toast.info("Set up your Kindle first", { action: { label: "Open settings", onClick: () => (this.settingsOpen = true) } });
+					return;
+				}
+				if (found.length > 1) {
+					this.kindleTargets = found;
+					this.kindleOpen = true;
+					return;
+				}
+				target = found[0].target;
+			}
+			const sent = await kindle.send(ids, target);
+			toast.success(`${plural(sent, "book")} queued for your Kindle`);
+		} catch (e) {
+			toast.error(`Send to Kindle: ${errorMessage(e)}`);
+		}
 	}
 
 	askDelete() {

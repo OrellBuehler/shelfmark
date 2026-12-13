@@ -3487,6 +3487,7 @@ async fn queued_books_are_mailed_to_the_kindle_address_once() {
     .await;
     let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
     assert_eq!(status["smtp"], true);
+    assert_eq!(status["sender"], "books@example.org");
     assert_eq!(
         status["email"],
         json!({"address": "ann@kindle.com", "auto": false})

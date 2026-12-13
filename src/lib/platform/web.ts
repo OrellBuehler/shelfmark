@@ -130,6 +130,14 @@ export async function http<T>(method: string, url: string, body?: unknown, keepa
 	return (text ? JSON.parse(text) : null) as T;
 }
 
+export async function httpBlob(url: string, body: unknown): Promise<Blob> {
+	const res = await request(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body) });
+	if (!res.ok) throw failure(res.status, res.statusText, await res.text().catch(() => ""));
+	return res.blob().catch(() => {
+		throw OFFLINE;
+	});
+}
+
 const post = <T>(url: string, body: unknown, keepalive = false) => http<T>("POST", url, body ?? {}, keepalive);
 
 async function enter() {

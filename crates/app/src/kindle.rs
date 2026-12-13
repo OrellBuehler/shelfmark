@@ -69,6 +69,7 @@ pub struct Hub {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     smtp: bool,
+    sender: Option<String>,
     email: Option<EmailTarget>,
     devices: Vec<DeviceTarget>,
     queue: Vec<QueueRow>,
@@ -330,6 +331,11 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
         .collect();
     Ok(Status {
         smtp: state.kindle.smtp.get().is_some(),
+        sender: state
+            .kindle
+            .smtp
+            .get()
+            .map(|(_, from)| from.email.to_string()),
         email,
         devices,
         queue,
