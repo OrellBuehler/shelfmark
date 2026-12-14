@@ -844,6 +844,24 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
     assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
     assert!(accounts.adopted().unwrap());
     assert!(accounts.devices(ann.id).unwrap().is_empty());
+    let backup = dir.path().join("accounts.db.backup-v2");
+    let old = Connection::open(&backup).unwrap();
+    let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 2);
+    let users: i64 = old.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap();
+    assert_eq!(users, 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&backup).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    Accounts::open(dir.path()).unwrap();
+    let backups = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("backup"))
+        .count();
+    assert_eq!(backups, 1);
     accounts
         .add_device(ann.id, "Kindle", DeviceKind::Kindle)
         .unwrap();

@@ -4264,6 +4264,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "shelfmark-app",
+ "shelfmark-reading",
  "tempfile",
  "thiserror 2.0.21",
 ]

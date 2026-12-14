@@ -1236,6 +1236,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version > SCHEMA_VERSION {
         return Err(Error::SchemaVersion(version));
     }
+    if version > 0 && version < SCHEMA_VERSION {
+        shelfmark_reading::backup_before_upgrade(conn, "audio-v", version)?;
+    }
     if version < 1 {
         conn.execute_batch(
             "BEGIN;

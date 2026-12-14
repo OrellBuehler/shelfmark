@@ -24,7 +24,7 @@
 
 Shelfmark reads and writes calibre's `metadata.db` and folder layout directly. There is nothing to import or migrate: point it at the library you already have, and keep using calibre next to it whenever you like.
 
-Reading positions, highlights and notes are stored in a separate `shelfmark.db` next to `metadata.db`, so calibre's own data stays as calibre expects it.
+Reading positions, highlights and notes are stored in a separate `shelfmark.db` next to `metadata.db`, so calibre's own data stays as calibre expects it. Before a new version changes the layout of `shelfmark.db` or the server's `accounts.db`, it first writes a copy next to it, named like `shelfmark.db.backup-reading-v2` after the layout it holds, and keeps the newest three. If the copy cannot be written, the database is left as it is and the error is shown.
 
 ## Features
 
