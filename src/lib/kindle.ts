@@ -4,12 +4,26 @@ import { http, httpBlob } from "./platform/web";
 
 export type ReaderKind = "kindle" | "koreader";
 
+export interface DeviceState {
+	battery: number | null;
+	charging: boolean | null;
+	model: string | null;
+	koreader: string | null;
+	plugin: number | null;
+	free: number | null;
+	total: number | null;
+	wifi: string | null;
+	books: number | null;
+}
+
 export interface KindleDevice {
 	id: number;
 	target: string;
 	name: string;
 	kind: ReaderKind;
 	lastSeen: number | null;
+	state: DeviceState | null;
+	stateAt: number | null;
 	auto: boolean;
 	removeFinished: boolean;
 	books: number;
@@ -83,6 +97,7 @@ export const kindle = {
 	remove: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove", { target, bookId }),
 	setRemoveFinished: (target: string, on: boolean) => platform.invoke<null>("kindle_set_remove_finished", { target, on }),
 	removeFromDevice: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove_from_device", { target, bookId }),
+	plugin: () => http<{ version: number }>("GET", "/api/account/devices/plugin"),
 	addDevice: (name: string, kind: ReaderKind) => http<NewDevice>("POST", "/api/account/devices", { name, kind }),
 	removeDevice: (id: number) => http<null>("DELETE", `/api/account/devices/${id}`),
 	client: (token: string, kind: ReaderKind) => httpBlob("/api/account/devices/client", { server: location.origin, token, kind })

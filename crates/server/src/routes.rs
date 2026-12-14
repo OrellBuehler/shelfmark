@@ -16,7 +16,7 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, delete, get, patch, post};
+use axum::routing::{any, delete, get, patch, post, put};
 use axum::{Extension, Router};
 use axum::{Json, extract::Path as Params};
 use base64::Engine;
@@ -25,7 +25,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use shelfmark_accounts::{DeviceKind, Error as AccountsError, Patch, User, now};
+use shelfmark_accounts::{DeviceKind, Error as AccountsError, MAX_WALLPAPER, Patch, User, now};
 use shelfmark_app::{DeviceCall, NEEDS_ADMIN, Role, Service};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
@@ -37,6 +37,7 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 use crate::eink;
 use crate::opds;
+use crate::profiles;
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
@@ -105,6 +106,10 @@ impl Server {
         }
     }
 
+    pub(crate) fn users(&self) -> &Arc<shelfmark_accounts::Accounts> {
+        self.gate.users()
+    }
+
     async fn caller(&self, headers: &HeaderMap) -> Option<Authed> {
         let authed = self.gate.authenticate(headers).await?;
         if authed.admin() && self.adoption.due() {
@@ -114,9 +119,9 @@ impl Server {
     }
 }
 
-struct Denied(Box<Response>);
+pub(crate) struct Denied(Box<Response>);
 
-type Reply = Result<Response, Denied>;
+pub(crate) type Reply = Result<Response, Denied>;
 
 impl From<Response> for Denied {
     fn from(response: Response) -> Self {
@@ -320,6 +325,37 @@ pub fn router(server: Server) -> Router {
             "/api/account/devices/client",
             post(device_client).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
+        .route("/api/account/devices/plugin", get(plugin_latest))
+        .route(
+            "/api/account/devices/{id}/profile",
+            put(profiles::assign).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/profiles",
+            get(profiles::list)
+                .post(profiles::create)
+                .layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
+            "/api/account/profiles/{id}",
+            put(profiles::update)
+                .delete(profiles::remove)
+                .layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
+            "/api/account/wallpapers",
+            post(profiles::upload).layer(DefaultBodyLimit::max(MAX_WALLPAPER + 1024)),
+        )
+        .route(
+            "/api/account/wallpapers/{id}",
+            get(profiles::picture).delete(profiles::discard),
+        )
+        .route("/api/device/settings", get(profiles::device_settings))
+        .route(
+            "/api/device/settings/applied",
+            post(profiles::device_applied).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/device/wallpapers/{id}", get(profiles::device_picture))
         .route("/api/account/devices/{id}", delete(remove_device))
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
@@ -578,7 +614,7 @@ fn user_json(user: &User) -> Value {
     })
 }
 
-fn failure(err: AccountsError) -> Response {
+pub(crate) fn failure(err: AccountsError) -> Response {
     match err {
         AccountsError::Invalid(message) => error(StatusCode::BAD_REQUEST, &message),
         AccountsError::Conflict(message) => error(StatusCode::CONFLICT, &message),
@@ -602,7 +638,7 @@ fn throttled(wait: Duration) -> Response {
     response
 }
 
-fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Denied> {
+pub(crate) fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Denied> {
     serde_json::from_slice(body)
         .map_err(|err| error(StatusCode::BAD_REQUEST, &format!("invalid request: {err}")).into())
 }
@@ -1111,6 +1147,10 @@ async fn device_state(
         .await
         .map_err(failure)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn plugin_latest() -> Response {
+    Json(json!({"version": plugin_version()})).into_response()
 }
 
 pub fn plugin_version() -> u64 {

@@ -19,5 +19,8 @@ Files with highlights are kept. A folder left without books is removed.
 While a book is being fetched, a tap on the screen stops the transfer. What
 arrived so far is kept.
 
+Reader settings chosen for this device on the server's Devices page (sleep
+screen, library view, reading defaults, light) are applied at a sync.
+
 The plugin updates itself from the server at the end of a sync; the new
 version is used after KOReader restarts. config.lua is never changed.

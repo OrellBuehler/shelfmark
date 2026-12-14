@@ -815,7 +815,8 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
-        conn.execute_batch("DROP TABLE meta; DROP TABLE devices; PRAGMA user_version = 1;")
+        conn.execute_batch("DROP TABLE meta; DROP TABLE devices; DROP TABLE device_profile;
+             DROP TABLE device_wallpaper; PRAGMA user_version = 1;")
             .unwrap();
     }
     let accounts = Accounts::open(dir.path()).unwrap();
@@ -834,7 +835,8 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         let ann = add(&accounts, "ann", Role::Admin);
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
-        conn.execute_batch("DROP TABLE devices; PRAGMA user_version = 2;")
+        conn.execute_batch("DROP TABLE devices; DROP TABLE device_profile; DROP TABLE device_wallpaper;
+             PRAGMA user_version = 2;")
             .unwrap();
         ann
     };
@@ -1157,4 +1159,34 @@ fn devices_need_a_name_an_owner_and_room() {
     }
     let full = accounts.add_device(ann.id, "One more", DeviceKind::Kindle);
     assert!(matches!(full, Err(Error::Conflict(_))));
+}
+
+#[test]
+fn deleting_a_user_takes_their_reader_settings_and_wallpapers_along() {
+    let (_dir, accounts) = open();
+    add(&accounts, "ann", Role::Admin);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (device, _) = accounts
+        .add_device(mia.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    let profile = accounts
+        .save_profile(mia.id, None, "Evening", &json!({"reading": {"night": true}}), T0)
+        .unwrap();
+    accounts
+        .add_wallpaper(mia.id, "Lake", "image/png", b"picture", T0)
+        .unwrap();
+    assert!(accounts.assign_profile(mia.id, device.id, Some(profile.id)).unwrap());
+    let touched = accounts.device_profile(mia.id, device.id).unwrap().unwrap();
+    assert!(touched.updated >= profile.updated);
+
+    assert!(accounts.delete_profile(mia.id, profile.id).unwrap());
+    assert!(accounts.device_profile(mia.id, device.id).unwrap().is_none());
+    assert_eq!(accounts.devices(mia.id).unwrap()[0].profile, None);
+
+    accounts
+        .save_profile(mia.id, None, "Morning", &json!({}), T0)
+        .unwrap();
+    accounts.delete(mia.id).unwrap();
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_profile"), 0);
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_wallpaper"), 0);
 }

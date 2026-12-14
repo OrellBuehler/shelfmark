@@ -4664,3 +4664,231 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+fn png() -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+    data.extend_from_slice(&[7; 64]);
+    data
+}
+
+async fn save_profile(f: &Fixture, cookie: &str, name: &str, settings: Value) -> Reply {
+    send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/profiles",
+            cookie,
+            json!({"name": name, "settings": settings}),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn reader_settings_reach_only_the_device_they_are_assigned_to() {
+    use ring::digest::{SHA256, digest};
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (anns_id, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (mias_id, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+
+    let none = send(&f.app, bearer("GET", "/api/device/settings", &anns)).await;
+    assert_eq!(none.status, StatusCode::NO_CONTENT);
+
+    let uploaded = send(
+        &f.app,
+        post("/api/account/wallpapers?name=Lake", Some(&ann), png()),
+    )
+    .await;
+    assert_eq!(uploaded.status, StatusCode::OK, "{:?}", uploaded.json());
+    let picture = uploaded.json()["id"].as_i64().unwrap();
+    let text = send(
+        &f.app,
+        post("/api/account/wallpapers?name=Notes", Some(&ann), "just text"),
+    )
+    .await;
+    assert_eq!(text.status, StatusCode::BAD_REQUEST);
+
+    let saved = save_profile(
+        &f,
+        &ann,
+        "Evening",
+        json!({
+            "sleep": {"show": "wallpaper", "wallpaper": picture, "message": "text", "text": "Back soon"},
+            "library": {"flat": true, "sort": "title", "view": "mosaic_image"},
+            "reading": {"size": 22.5, "spacing": 110, "night": true},
+            "device": {"suspend": 30, "light": 40},
+        }),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let profile = saved.json()["id"].as_i64().unwrap();
+    let updated = saved.json()["updated"].as_i64().unwrap();
+
+    for wrong in [
+        json!({"reading": {"size": 90}}),
+        json!({"sleep": {"show": "wallpaper", "wallpaper": picture + 100}}),
+        json!({"sleep": {"message": "text"}}),
+        json!({"library": {"sort": "shuffled"}}),
+        json!({"device": {"language": "../etc"}}),
+        json!({"gestures": {"tap": "anything"}}),
+        json!({"reading": {"cre_font": "x"}}),
+    ] {
+        let reply = save_profile(&f, &ann, "Wrong", wrong.clone()).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
+
+    let assign = |cookie: String, device: i64, profile: Value| {
+        let app = f.app.clone();
+        async move {
+            send(
+                &app,
+                api(
+                    "PUT",
+                    &format!("/api/account/devices/{device}/profile"),
+                    &cookie,
+                    json!({"profile": profile}),
+                ),
+            )
+            .await
+            .status
+        }
+    };
+    assert_eq!(
+        assign(mia.clone(), mias_id, json!(profile)).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        assign(mia.clone(), anns_id, json!(profile)).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        assign(ann.clone(), anns_id, json!(profile)).await,
+        StatusCode::NO_CONTENT
+    );
+
+    let got = send(&f.app, bearer("GET", "/api/device/settings", &anns)).await;
+    assert_eq!(got.status, StatusCode::OK);
+    let got = got.json();
+    assert_eq!(got["profile"], profile);
+    assert_eq!(got["updated"], updated);
+    assert!(got["applied"].is_null());
+    assert_eq!(got["settings"]["sleep"]["text"], "Back soon");
+    assert_eq!(got["settings"]["library"]["flat"], true);
+    assert_eq!(got["settings"]["reading"]["size"], 22.5);
+    assert!(got["settings"]["reading"].get("font").is_none());
+    assert_eq!(got["wallpapers"].as_array().unwrap().len(), 1);
+    assert_eq!(got["wallpapers"][0]["id"], picture);
+    assert_eq!(got["wallpapers"][0]["name"], format!("{picture}.png"));
+    let sum: String = digest(&SHA256, &png())
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(got["wallpapers"][0]["sha256"], sum.as_str());
+
+    let uri = format!("/api/device/wallpapers/{picture}");
+    let file = send(&f.app, bearer("GET", &uri, &anns)).await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(file.header(header::CONTENT_TYPE), "image/png");
+    assert_eq!(file.body, png());
+    let foreign = send(&f.app, bearer("GET", &uri, &mias)).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    let foreign = send(
+        &f.app,
+        get(&format!("/api/account/wallpapers/{picture}"), Some(&mia)),
+    )
+    .await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&f.app, bearer("GET", "/api/device/settings", &mias))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+
+    let applied = send(
+        &f.app,
+        device(
+            "POST",
+            "/api/device/settings/applied",
+            &anns,
+            json!({"updated": updated}),
+        ),
+    )
+    .await;
+    assert_eq!(applied.status, StatusCode::NO_CONTENT);
+    let list = send(&f.app, get("/api/account/profiles", Some(&ann)))
+        .await
+        .json();
+    assert_eq!(list["profiles"][0]["name"], "Evening");
+    assert_eq!(list["wallpapers"][0]["name"], "Lake");
+    assert_eq!(list["devices"][0]["profile"], profile);
+    assert_eq!(list["devices"][0]["applied"], updated);
+    let others = send(&f.app, get("/api/account/profiles", Some(&mia)))
+        .await
+        .json();
+    assert_eq!(others["profiles"], json!([]));
+    assert_eq!(others["wallpapers"], json!([]));
+
+    let edited = send(
+        &f.app,
+        api(
+            "PUT",
+            &format!("/api/account/profiles/{profile}"),
+            &mia,
+            json!({"name": "Mine now", "settings": {}}),
+        ),
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::NOT_FOUND);
+    let edited = send(
+        &f.app,
+        api(
+            "PUT",
+            &format!("/api/account/profiles/{profile}"),
+            &ann,
+            json!({"name": "Evening", "settings": {"sleep": {"show": "wallpapers"}}}),
+        ),
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::OK, "{:?}", edited.json());
+    let later = edited.json()["updated"].as_i64().unwrap();
+    assert!(later > updated);
+
+    let gone = send(
+        &f.app,
+        api(
+            "DELETE",
+            &format!("/api/account/wallpapers/{picture}"),
+            &ann,
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    let got = send(&f.app, bearer("GET", "/api/device/settings", &anns))
+        .await
+        .json();
+    assert!(got["updated"].as_i64().unwrap() > later);
+    assert_eq!(got["wallpapers"], json!([]));
+
+    let removed = send(
+        &f.app,
+        api(
+            "DELETE",
+            &format!("/api/account/profiles/{profile}"),
+            &ann,
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&f.app, bearer("GET", "/api/device/settings", &anns))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+}

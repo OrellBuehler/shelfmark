@@ -28,7 +28,7 @@
 			<button
 				type="button"
 				class="flex items-center gap-1.5 rounded px-1 text-foreground tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				onclick={() => (lib.settingsOpen = true)}
+				onclick={() => lib.openSettings("audiobooks")}
 			>
 				<LoaderCircle class="size-3 animate-spin" />
 				Scanning audiobooks{#if p?.phase === "reading" && p.total}{" "}{p.done.toLocaleString()} of {p.total.toLocaleString()}{/if}
@@ -38,7 +38,7 @@
 			<button
 				type="button"
 				class="flex items-center gap-1.5 rounded px-1 text-foreground tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				onclick={() => (lib.settingsOpen = true)}
+				onclick={() => lib.openSettings("audible")}
 			>
 				<LoaderCircle class="size-3 animate-spin" />
 				Syncing Audible

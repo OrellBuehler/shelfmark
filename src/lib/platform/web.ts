@@ -130,6 +130,15 @@ export async function http<T>(method: string, url: string, body?: unknown, keepa
 	return (text ? JSON.parse(text) : null) as T;
 }
 
+export async function httpUpload<T>(url: string, body: Blob): Promise<T> {
+	const res = await request(url, { method: "POST", headers: POST, body });
+	const text = await res.text().catch(() => {
+		throw OFFLINE;
+	});
+	if (!res.ok) throw failure(res.status, res.statusText, text);
+	return (text ? JSON.parse(text) : null) as T;
+}
+
 export async function httpBlob(url: string, body: unknown): Promise<Blob> {
 	const res = await request(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body) });
 	if (!res.ok) throw failure(res.status, res.statusText, await res.text().catch(() => ""));
