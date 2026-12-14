@@ -1054,6 +1054,270 @@ function Shelfmark:update()
     return true
 end
 
+local SHOWS = {
+    cover = "cover",
+    wallpaper = "document_cover",
+    wallpapers = "random_image",
+    progress = "readingprogress",
+    status = "bookstatus",
+    keep = "disable",
+}
+local BACKGROUNDS = { black = true, white = true, none = true }
+local SORTS = {
+    strcoll = true, natural = true, access = true, date = true, size = true, type = true,
+    title = true, authors = true, series = true,
+    percent_unopened_first = true, percent_unopened_last = true,
+}
+local VIEWS = {
+    classic = true, mosaic_image = true, list_image_meta = true,
+    list_only_meta = true, list_image_filename = true,
+}
+local SHOWN = {
+    { "flat", "show_flat_view" },
+    { "hidden", "show_hidden" },
+    { "unsupported", "show_unsupported" },
+}
+
+local function flag(value)
+    return type(value) == "boolean"
+end
+
+local function within(value, low, high)
+    return type(value) == "number" and value >= low and value <= high
+end
+
+local function intact(path, sha256)
+    local has, sha2 = pcall(require, "ffi/sha2")
+    if not has or type(sha2.sha256) ~= "function" then
+        return false
+    end
+    local handle = io.open(path, "rb")
+    if not handle then
+        return false
+    end
+    local data = handle:read("*a")
+    handle:close()
+    return data ~= nil and sha2.sha256(data) == sha256:lower()
+end
+
+function Shelfmark:pictures(list)
+    local dir = DataStorage:getDataDir() .. "/shelfmark-wallpapers"
+    local there = lfs.attributes(dir, "mode") == "directory"
+    local wanted, paths = {}, {}
+    if type(list) ~= "table" then
+        list = {}
+    end
+    if #list > 0 and not there then
+        if not lfs.mkdir(dir) then
+            return nil
+        end
+        there = true
+    end
+    for _i, picture in ipairs(list) do
+        local name = picture.name
+        if type(picture.id) ~= "number" or type(name) ~= "string" or type(picture.sha256) ~= "string"
+            or not name:match("^%d+%.%a+$") then
+            return nil
+        end
+        local path = dir .. "/" .. name
+        if not intact(path, picture.sha256) then
+            local part = dir .. "/.shelfmark-" .. name .. ".part"
+            local got = self:download(
+                "/api/device/wallpapers/" .. string.format("%d", picture.id), part, _("Fetching a wallpaper…"))
+            if not got or not intact(part, picture.sha256) or not os.rename(part, path) then
+                os.remove(part)
+                return nil
+            end
+        end
+        wanted[name] = true
+        paths[picture.id] = path
+    end
+    if there then
+        local stale = {}
+        for name in lfs.dir(dir) do
+            if name ~= "." and name ~= ".." and not wanted[name] then
+                table.insert(stale, name)
+            end
+        end
+        for _i, name in ipairs(stale) do
+            os.remove(dir .. "/" .. name)
+        end
+    end
+    return { dir = dir, paths = paths }
+end
+
+function Shelfmark:pendingView()
+    local view = settings:readSetting("pending_view")
+    local manager = FileManager.instance
+    if not view or not manager then
+        return
+    end
+    settings:delSetting("pending_view")
+    settings:flush()
+    if VIEWS[view] then
+        manager:onSetDisplayMode(view)
+    end
+end
+
+function Shelfmark:apply(found, pictures)
+    local restart = false
+    local sleep, library, reading, device = found.sleep, found.library, found.reading, found.device
+    if type(sleep) == "table" then
+        local kind = SHOWS[sleep.show]
+        if kind == "document_cover" then
+            local path = pictures.paths[sleep.wallpaper]
+            if path then
+                G_reader_settings:saveSetting("screensaver_document_cover", path)
+                G_reader_settings:saveSetting("screensaver_type", kind)
+            end
+        elseif kind == "random_image" then
+            if next(pictures.paths) then
+                G_reader_settings:saveSetting("screensaver_dir", pictures.dir)
+                G_reader_settings:saveSetting("screensaver_type", kind)
+            end
+        elseif kind then
+            G_reader_settings:saveSetting("screensaver_type", kind)
+        end
+        if sleep.message == "none" then
+            settings:makeFalse("sleep_highlight")
+            settings:delSetting("sleep_before")
+            G_reader_settings:makeFalse("screensaver_show_message")
+        elseif sleep.message == "text" and type(sleep.text) == "string" and #sleep.text <= 2000 then
+            settings:makeFalse("sleep_highlight")
+            settings:delSetting("sleep_before")
+            G_reader_settings:saveSetting("screensaver_message", sleep.text)
+            G_reader_settings:makeTrue("screensaver_show_message")
+        elseif sleep.message == "highlight" and not settings:isTrue("sleep_highlight") then
+            settings:saveSetting("sleep_before", {
+                message = G_reader_settings:readSetting("screensaver_message"),
+                show = G_reader_settings:isTrue("screensaver_show_message"),
+            })
+            settings:makeTrue("sleep_highlight")
+        end
+        if BACKGROUNDS[sleep.background] then
+            G_reader_settings:saveSetting("screensaver_img_background", sleep.background)
+        end
+        if sleep.fit == "stretch" then
+            G_reader_settings:makeTrue("screensaver_stretch_images")
+            G_reader_settings:delSetting("screensaver_stretch_limit_percentage")
+        elseif sleep.fit == "fit" then
+            G_reader_settings:makeFalse("screensaver_stretch_images")
+        end
+    end
+    if type(library) == "table" then
+        local FileChooser = require("ui/widget/filechooser")
+        for _i, mode in ipairs(SHOWN) do
+            local value = library[mode[1]]
+            if flag(value) then
+                FileChooser[mode[2]] = value
+                G_reader_settings:saveSetting(mode[2], value)
+            end
+        end
+        if SORTS[library.sort] then
+            G_reader_settings:saveSetting("collate", library.sort)
+        end
+        if flag(library.reverse) then
+            G_reader_settings:saveSetting("reverse_collate", library.reverse or nil)
+        end
+        if VIEWS[library.view] then
+            settings:saveSetting("pending_view", library.view)
+        end
+        local manager = FileManager.instance
+        if manager and manager.file_chooser then
+            if manager.file_chooser.clearSortingCache then
+                manager.file_chooser:clearSortingCache()
+            end
+            self:pendingView()
+            manager:onRefresh()
+        end
+    end
+    if type(reading) == "table" then
+        if type(reading.font) == "string" and reading.font ~= "" and #reading.font <= 64 then
+            G_reader_settings:saveSetting("cre_font", reading.font)
+        end
+        if within(reading.size, 12, 44) then
+            G_reader_settings:saveSetting("copt_font_size", reading.size)
+        end
+        if within(reading.spacing, 70, 200) then
+            G_reader_settings:saveSetting("copt_line_spacing", math.floor(reading.spacing))
+        end
+        if within(reading.margin, 0, 100) then
+            local margin = math.floor(reading.margin)
+            G_reader_settings:saveSetting("copt_h_page_margins", { margin, margin })
+            G_reader_settings:saveSetting("copt_t_page_margin", margin)
+            G_reader_settings:saveSetting("copt_b_page_margin", margin)
+        end
+        if flag(reading.night) then
+            UIManager:broadcastEvent(Event:new("SetNightMode", reading.night))
+        end
+        if flag(reading.clock12) then
+            G_reader_settings:saveSetting("twelve_hour_clock", reading.clock12)
+        end
+    end
+    if type(device) == "table" then
+        if within(device.suspend, 1, 240) then
+            local seconds = math.floor(device.suspend) * 60
+            if G_reader_settings:readSetting("auto_suspend_timeout_seconds") ~= seconds then
+                G_reader_settings:saveSetting("auto_suspend_timeout_seconds", seconds)
+                restart = true
+            end
+        end
+        if type(device.language) == "string" and #device.language <= 10 and device.language:match("^%a%a[%a_]*$")
+            and G_reader_settings:readSetting("language") ~= device.language then
+            G_reader_settings:saveSetting("language", device.language)
+            restart = true
+        end
+        local power = Device:getPowerDevice()
+        if power and Device:hasFrontlight() and within(device.light, 0, 100) then
+            if device.light == 0 then
+                power:turnOffFrontlight()
+            else
+                local span = power.fl_max - power.fl_min
+                power:setIntensity(power.fl_min + math.max(1, math.floor(device.light / 100 * span + 0.5)))
+            end
+            if power.updateResumeFrontlightState then
+                power:updateResumeFrontlightState()
+            end
+        end
+        if power and Device:hasNaturalLight() and within(device.warmth, 0, 100) then
+            power:setWarmth(math.floor(device.warmth))
+        end
+    end
+    return restart
+end
+
+function Shelfmark:applySettings()
+    self:pendingView()
+    local ok, body, code = self:request("GET", "/api/device/settings")
+    local found = ok and code == 200 and self:decode(body)
+    if not found or type(found.settings) ~= "table" or type(found.updated) ~= "number"
+        or type(found.profile) ~= "number" then
+        return false
+    end
+    local key = string.format("%d:%d", found.profile, found.updated)
+    local told = string.format('{"updated":%d}', found.updated)
+    if settings:readSetting("profile") == key then
+        if found.applied ~= found.updated then
+            self:request("POST", "/api/device/settings/applied", told)
+        end
+        return false
+    end
+    local pictures = self:pictures(found.wallpapers)
+    if not pictures then
+        return false
+    end
+    local ran, restart = pcall(self.apply, self, found.settings, pictures)
+    if not ran then
+        logger.warn("Shelfmark: could not apply the reader settings:", restart)
+        return false
+    end
+    settings:saveSetting("profile", key)
+    settings:flush()
+    G_reader_settings:flush()
+    self:request("POST", "/api/device/settings/applied", told)
+    return true, restart
+end
+
 function Shelfmark:hollowFolders()
     local home = filemanagerutil.getHomeFolder():gsub("/+$", "")
     local own = self:dir()
@@ -1163,6 +1427,13 @@ function Shelfmark:run(result)
             return false, err
         end
     end
+    local applied, changed, restart = pcall(self.applySettings, self)
+    if not applied then
+        logger.warn("Shelfmark: could not apply the reader settings:", changed)
+    elseif changed then
+        result.settings = true
+        result.restart = restart
+    end
     self:showHighlight()
     local ran, updated = pcall(self.update, self)
     if not ran then
@@ -1183,6 +1454,9 @@ function Shelfmark:summary(result)
     end
     if result.failed > 0 then
         table.insert(parts, T(_("%1 failed"), result.failed))
+    end
+    if result.settings then
+        table.insert(parts, _("settings applied"))
     end
     if result.stopped then
         table.insert(parts, _("stopped by you"))
@@ -1220,13 +1494,14 @@ function Shelfmark:work(manual)
     if (result.received > 0 or result.removed > 0) and FileManager.instance then
         FileManager.instance:onRefresh()
     end
-    if result.updated and manual and UIManager.askForRestart then
-        UIManager:askForRestart(T(_("Shelfmark: %1\n\nThe Shelfmark plugin was updated. The new version is used after KOReader restarts."), text))
-    elseif result.updated then
-        UIManager:show(InfoMessage:new{
-            text = _("The Shelfmark plugin was updated. The new version is used after KOReader restarts."),
-        })
-    elseif manual or result.received > 0 or result.failed > 0 or result.removed > 0 then
+    local why = result.updated
+        and _("The Shelfmark plugin was updated. The new version is used after KOReader restarts.")
+        or result.restart and _("Some of the new reader settings are used after KOReader restarts.")
+    if why and manual and UIManager.askForRestart then
+        UIManager:askForRestart(T(_("Shelfmark: %1\n\n%2"), text, why))
+    elseif why then
+        UIManager:show(InfoMessage:new{ text = why })
+    elseif manual or result.settings or result.received > 0 or result.failed > 0 or result.removed > 0 then
         UIManager:show(InfoMessage:new{ text = T(_("Shelfmark: %1"), text), timeout = 4 })
     end
 end

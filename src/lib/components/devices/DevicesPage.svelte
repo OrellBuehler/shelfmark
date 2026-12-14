@@ -25,6 +25,7 @@
 	import { errorMessage, formatDateTime, formatSize, plural } from "#lib/format";
 	import { kindle, save, type DeviceState, type KindleDevice, type KindleStatus, type NewDevice, type ReaderKind } from "#lib/kindle";
 	import { cn } from "#lib/utils";
+	import ReaderSettings from "./ReaderSettings.svelte";
 	import ReadingStats from "./ReadingStats.svelte";
 
 	const KINDS: { value: ReaderKind; label: string }[] = [
@@ -332,6 +333,10 @@
 						</li>
 					{/each}
 				</ul>
+			{/if}
+
+			{#if devices.some((d) => d.kind === "koreader")}
+				<ReaderSettings {devices} />
 			{/if}
 
 			<ReadingStats />

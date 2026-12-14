@@ -1,6 +1,7 @@
 mod auth;
 mod eink;
 mod opds;
+mod profiles;
 mod reset;
 mod routes;
 #[cfg(test)]

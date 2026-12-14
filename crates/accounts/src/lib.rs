@@ -21,7 +21,10 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
+pub const MAX_PROFILES: i64 = 20;
+pub const MAX_WALLPAPERS: i64 = 20;
+pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
 const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
 const TOKEN_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -99,6 +102,25 @@ pub struct Device {
     pub last_seen: Option<i64>,
     pub state: Option<String>,
     pub state_at: Option<i64>,
+    pub profile: Option<i64>,
+    pub profile_applied: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    pub id: i64,
+    pub name: String,
+    pub settings: String,
+    pub updated: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wallpaper {
+    pub id: i64,
+    pub name: String,
+    pub mime: String,
+    pub sha256: String,
+    pub size: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,6 +248,30 @@ fn device(r: &Row, at: usize) -> rusqlite::Result<Device> {
         last_seen: r.get(at + 5)?,
         state: r.get(at + 6)?,
         state_at: r.get(at + 7)?,
+        profile: r.get(at + 8)?,
+        profile_applied: r.get(at + 9)?,
+    })
+}
+
+const DEVICE: &str = "d.id, d.user_id, d.name, d.kind, d.created, d.last_seen, d.state, d.state_at,
+     d.profile_id, d.profile_applied";
+
+fn profile(r: &Row) -> rusqlite::Result<Profile> {
+    Ok(Profile {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        settings: r.get(2)?,
+        updated: r.get(3)?,
+    })
+}
+
+fn wallpaper(r: &Row) -> rusqlite::Result<Wallpaper> {
+    Ok(Wallpaper {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        mime: r.get(2)?,
+        sha256: r.get(3)?,
+        size: r.get(4)?,
     })
 }
 
@@ -256,6 +302,14 @@ fn user(r: &Row, at: usize) -> rusqlite::Result<User> {
         created: r.get(at + 4)?,
         has_password: r.get(at + 5)?,
     })
+}
+
+fn touch_profiles(conn: &Connection, user: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE device_profile SET updated = MAX(?2, updated + 1) WHERE user_id = ?1",
+        params![user, now],
+    )?;
+    Ok(())
 }
 
 fn find(conn: &Connection, id: i64) -> Result<Option<User>> {
@@ -378,6 +432,35 @@ fn migrate(conn: &Connection) -> Result<()> {
              ALTER TABLE devices ADD COLUMN state TEXT;
              ALTER TABLE devices ADD COLUMN state_at INTEGER;
              PRAGMA user_version = 4;
+             COMMIT;",
+        )?;
+    }
+    if version < 5 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE device_profile (
+               id       INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               name     TEXT    NOT NULL,
+               settings TEXT    NOT NULL,
+               updated  INTEGER NOT NULL
+             );
+             CREATE INDEX device_profile_user ON device_profile (user_id);
+             CREATE TABLE device_wallpaper (
+               id      INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               name    TEXT    NOT NULL,
+               mime    TEXT    NOT NULL,
+               sha256  TEXT    NOT NULL,
+               size    INTEGER NOT NULL,
+               data    BLOB    NOT NULL,
+               created INTEGER NOT NULL
+             );
+             CREATE INDEX device_wallpaper_user ON device_wallpaper (user_id);
+             ALTER TABLE devices ADD COLUMN profile_id INTEGER
+               REFERENCES device_profile (id) ON DELETE SET NULL;
+             ALTER TABLE devices ADD COLUMN profile_applied INTEGER;
+             PRAGMA user_version = 5;
              COMMIT;",
         )?;
     }
@@ -790,6 +873,8 @@ impl Accounts {
             last_seen: None,
             state: None,
             state_at: None,
+            profile: None,
+            profile_applied: None,
         };
         Ok((device, token))
     }
@@ -797,8 +882,7 @@ impl Accounts {
     pub fn devices(&self, user: i64) -> Result<Vec<Device>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, user_id, name, kind, created, last_seen, state, state_at FROM devices
-             WHERE user_id = ?1 ORDER BY id",
+            &format!("SELECT {DEVICE} FROM devices d WHERE d.user_id = ?1 ORDER BY d.id"),
         )?;
         let rows = stmt.query_map([user], |r| device(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -820,14 +904,14 @@ impl Accounts {
         let conn = self.conn();
         let found = conn
             .query_row(
-                "SELECT d.id, d.user_id, d.name, d.kind, d.created, d.last_seen,
-                        d.state, d.state_at,
-                        u.id, u.name, u.role, u.disabled, u.created,
-                        u.password_hash IS NOT NULL
-                 FROM devices d JOIN users u ON u.id = d.user_id
-                 WHERE d.token_hash = ?1",
+                &format!(
+                    "SELECT {DEVICE}, u.id, u.name, u.role, u.disabled, u.created,
+                            u.password_hash IS NOT NULL
+                     FROM devices d JOIN users u ON u.id = d.user_id
+                     WHERE d.token_hash = ?1"
+                ),
                 [&hash],
-                |r| Ok((device(r, 0)?, user(r, 8)?)),
+                |r| Ok((device(r, 0)?, user(r, 10)?)),
             )
             .optional()?;
         let Some((mut device, user)) = found else {
@@ -856,6 +940,210 @@ impl Accounts {
             params![user, id, state, now],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn profiles(&self, user: i64) -> Result<Vec<Profile>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, settings, updated FROM device_profile
+             WHERE user_id = ?1 ORDER BY name COLLATE NOCASE, id",
+        )?;
+        let rows = stmt.query_map([user], profile)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn save_profile(
+        &self,
+        user: i64,
+        id: Option<i64>,
+        name: &str,
+        settings: &Value,
+        now: i64,
+    ) -> Result<Profile> {
+        let name = clean(name)?;
+        let settings = settings.to_string();
+        if settings.len() > MAX_VALUE {
+            return Err(Error::Invalid("The settings are too long".into()));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (id, updated) = match id {
+            Some(id) => {
+                let before: Option<i64> = tx
+                    .query_row(
+                        "SELECT updated FROM device_profile WHERE user_id = ?1 AND id = ?2",
+                        params![user, id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let updated = now.max(before.ok_or(Error::Missing)? + 1);
+                tx.execute(
+                    "UPDATE device_profile SET name = ?3, settings = ?4, updated = ?5
+                     WHERE user_id = ?1 AND id = ?2",
+                    params![user, id, name, settings, updated],
+                )?;
+                (id, updated)
+            }
+            None => {
+                if find(&tx, user)?.is_none() {
+                    return Err(Error::Missing);
+                }
+                let owned: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM device_profile WHERE user_id = ?1",
+                    [user],
+                    |r| r.get(0),
+                )?;
+                if owned >= MAX_PROFILES {
+                    return Err(Error::Conflict(format!(
+                        "An account has at most {MAX_PROFILES} sets of reader settings"
+                    )));
+                }
+                tx.execute(
+                    "INSERT INTO device_profile (user_id, name, settings, updated)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![user, name, settings, now],
+                )?;
+                (tx.last_insert_rowid(), now)
+            }
+        };
+        tx.commit()?;
+        Ok(Profile {
+            id,
+            name,
+            settings,
+            updated,
+        })
+    }
+
+    pub fn delete_profile(&self, user: i64, id: i64) -> Result<bool> {
+        let removed = self.conn().execute(
+            "DELETE FROM device_profile WHERE user_id = ?1 AND id = ?2",
+            params![user, id],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn assign_profile(&self, user: i64, device: i64, profile: Option<i64>) -> Result<bool> {
+        let conn = self.conn();
+        if let Some(profile) = profile {
+            let owned: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM device_profile WHERE user_id = ?1 AND id = ?2)",
+                params![user, profile],
+                |r| r.get(0),
+            )?;
+            if !owned {
+                return Ok(false);
+            }
+        }
+        let changed = conn.execute(
+            "UPDATE devices SET profile_id = ?3, profile_applied = NULL
+             WHERE user_id = ?1 AND id = ?2",
+            params![user, device, profile],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn device_profile(&self, user: i64, device: i64) -> Result<Option<Profile>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT p.id, p.name, p.settings, p.updated
+                 FROM devices d JOIN device_profile p ON p.id = d.profile_id
+                 WHERE d.user_id = ?1 AND d.id = ?2 AND p.user_id = ?1",
+                params![user, device],
+                profile,
+            )
+            .optional()?)
+    }
+
+    pub fn profile_applied(&self, user: i64, device: i64, updated: i64) -> Result<bool> {
+        let changed = self.conn().execute(
+            "UPDATE devices SET profile_applied = ?3 WHERE user_id = ?1 AND id = ?2",
+            params![user, device, updated],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn wallpapers(&self, user: i64) -> Result<Vec<Wallpaper>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, mime, sha256, size FROM device_wallpaper
+             WHERE user_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([user], wallpaper)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_wallpaper(
+        &self,
+        user: i64,
+        name: &str,
+        mime: &str,
+        data: &[u8],
+        now: i64,
+    ) -> Result<Wallpaper> {
+        let name = clean(name)?;
+        if data.is_empty() || data.len() > MAX_WALLPAPER {
+            return Err(Error::Invalid(format!(
+                "A wallpaper may be at most {} MB",
+                MAX_WALLPAPER / (1024 * 1024)
+            )));
+        }
+        let sha256 = hex(digest(&SHA256, data).as_ref());
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if find(&tx, user)?.is_none() {
+            return Err(Error::Missing);
+        }
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM device_wallpaper WHERE user_id = ?1",
+            [user],
+            |r| r.get(0),
+        )?;
+        if owned >= MAX_WALLPAPERS {
+            return Err(Error::Conflict(format!(
+                "An account has at most {MAX_WALLPAPERS} wallpapers"
+            )));
+        }
+        tx.execute(
+            "INSERT INTO device_wallpaper (user_id, name, mime, sha256, size, data, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![user, name, mime, sha256, data.len() as i64, data, now],
+        )?;
+        let id = tx.last_insert_rowid();
+        touch_profiles(&tx, user, now)?;
+        tx.commit()?;
+        Ok(Wallpaper {
+            id,
+            name,
+            mime: mime.to_owned(),
+            sha256,
+            size: data.len() as i64,
+        })
+    }
+
+    pub fn wallpaper(&self, user: i64, id: i64) -> Result<Option<(Wallpaper, Vec<u8>)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT id, name, mime, sha256, size, data FROM device_wallpaper
+                 WHERE user_id = ?1 AND id = ?2",
+                params![user, id],
+                |r| Ok((wallpaper(r)?, r.get(5)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn delete_wallpaper(&self, user: i64, id: i64, now: i64) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = tx.execute(
+            "DELETE FROM device_wallpaper WHERE user_id = ?1 AND id = ?2",
+            params![user, id],
+        )?;
+        touch_profiles(&tx, user, now)?;
+        tx.commit()?;
+        Ok(removed > 0)
     }
 
     fn prefs(&self, user: i64) -> Result<Value> {
