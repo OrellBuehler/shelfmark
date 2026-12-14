@@ -35,6 +35,8 @@ pub struct LinkedDevice {
     pub name: String,
     pub kindle: bool,
     pub last_seen: Option<i64>,
+    pub state: Option<Value>,
+    pub state_at: Option<i64>,
 }
 
 pub trait DeviceStore: Send + Sync {
@@ -91,6 +93,8 @@ struct DeviceTarget {
     name: String,
     kind: &'static str,
     last_seen: Option<i64>,
+    state: Option<Value>,
+    state_at: Option<i64>,
     auto: bool,
     remove_finished: bool,
     books: usize,
@@ -311,6 +315,8 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
                 name: d.name,
                 kind: if d.kindle { "kindle" } else { "koreader" },
                 last_seen: d.last_seen,
+                state: d.state,
+                state_at: d.state_at,
                 remove_finished: false,
                 books: 0,
             }

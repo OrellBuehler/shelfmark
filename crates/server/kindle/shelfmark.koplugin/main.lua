@@ -1,5 +1,6 @@
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
+local Device = require("device")
 local Dispatcher = require("dispatcher")
 local DocSettings = require("docsettings")
 local Event = require("ui/event")
@@ -9,6 +10,8 @@ local JSON = require("json")
 local LuaSettings = require("luasettings")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
+local PluginShare = require("pluginshare")
+local Trapper = require("ui/trapper")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
@@ -20,15 +23,19 @@ local socket = require("socket")
 local socketutil = require("socketutil")
 local util = require("util")
 local _ = require("gettext")
-local T = require("ffi/util").template
+local ffiUtil = require("ffi/util")
+local T = ffiUtil.template
 
 local AUTO_EVERY = 15 * 60
+local FILE_TOTAL = 10 * 60
 local OLD = { mobi = true, azw = true, azw3 = true, prc = true }
 
 local settings
 local config
 local syncing = false
 local last_auto = 0
+local kept_awake = false
+local version = 0
 
 local Shelfmark = WidgetContainer:extend{
     name = "shelfmark",
@@ -51,6 +58,13 @@ function Shelfmark:init()
     if not config then
         local ok, found = pcall(dofile, (self.path or ".") .. "/config.lua")
         config = ok and type(found) == "table" and found or {}
+    end
+    if version == 0 then
+        local ok, meta = pcall(dofile, (self.path or ".") .. "/_meta.lua")
+        version = ok and type(meta) == "table" and tonumber(meta.version) or 0
+    end
+    if not syncing and settings:isTrue("awake") then
+        self:awake(false)
     end
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
@@ -100,27 +114,18 @@ function Shelfmark:decode(body)
     return nil
 end
 
-function Shelfmark:request(method, path, body, file, quick)
+function Shelfmark:request(method, path, body, quick)
     local server, token = self:server(), self:token()
     if not server or not token then
         return false, _("Set the server address and the device token first.")
     end
     local chunks = {}
-    local sink
-    if file then
-        local handle, err = io.open(file, "wb")
-        if not handle then
-            return false, err
-        end
-        sink = ltn12.sink.file(handle)
-        socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, -1)
-    elseif quick then
-        sink = ltn12.sink.table(chunks)
+    if quick then
         socketutil:set_timeout(4, 8)
     else
-        sink = ltn12.sink.table(chunks)
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
     end
+    local sink = socketutil.table_sink(chunks)
     local headers = {
         ["Authorization"] = "Bearer " .. token,
         ["X-Shelfmark"] = "1",
@@ -155,6 +160,146 @@ function Shelfmark:request(method, path, body, file, quick)
     return true, table.concat(chunks), code
 end
 
+function Shelfmark:fetch(path, part, text)
+    local server, token = self:server(), self:token()
+    if not server or not token then
+        return false
+    end
+    local completed, outcome = Trapper:dismissableRunInSubprocess(function()
+        local handle = io.open(part, "wb")
+        if not handle then
+            return "file"
+        end
+        socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, FILE_TOTAL)
+        local code, headers = socket.skip(1, http.request{
+            url = server .. path,
+            method = "GET",
+            headers = {
+                ["Authorization"] = "Bearer " .. token,
+                ["X-Shelfmark"] = "1",
+            },
+            sink = socketutil.file_sink(handle),
+        })
+        socketutil:reset_timeout()
+        if headers == nil then
+            return "unreachable"
+        end
+        return tostring(code)
+    end, text, true)
+    if not completed then
+        os.remove(part)
+        return false, true
+    end
+    if outcome ~= "200" or (lfs.attributes(part, "size") or 0) == 0 then
+        logger.warn("Shelfmark: GET", path, "ended with", outcome)
+        os.remove(part)
+        return false
+    end
+    return true
+end
+
+function Shelfmark:download(path, part, text)
+    while true do
+        local got, stopped = self:fetch(path, part, text)
+        if not stopped then
+            return got
+        end
+        if Trapper:confirm(_("Stop here? What was fetched so far is kept."), _("Continue"), _("Stop")) then
+            return false, true
+        end
+    end
+end
+
+function Shelfmark:awake(on)
+    if not Device:isKindle() then
+        return
+    end
+    if on then
+        if PluginShare.keepalive then
+            return
+        end
+        kept_awake = true
+        settings:makeTrue("awake")
+        settings:flush()
+        PluginShare.keepalive = true
+        os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver 1")
+    elseif kept_awake or settings:isTrue("awake") then
+        kept_awake = false
+        settings:delSetting("awake")
+        settings:flush()
+        PluginShare.keepalive = nil
+        os.execute("lipc-set-prop com.lab126.powerd preventScreenSaver 0")
+    end
+end
+
+function Shelfmark:sweep()
+    local dir = self:dir()
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        return
+    end
+    local stale = {}
+    for name in lfs.dir(dir) do
+        if name:match("^%.shelfmark%-%d+%.part$") then
+            table.insert(stale, dir .. "/" .. name)
+        end
+    end
+    for _i, part in ipairs(stale) do
+        os.remove(part)
+    end
+end
+
+function Shelfmark:hollow(dir)
+    local names = {}
+    for name in lfs.dir(dir) do
+        if name ~= "." and name ~= ".." then
+            names[name] = true
+        end
+    end
+    local stems = {}
+    for name in pairs(names) do
+        if lfs.attributes(dir .. "/" .. name, "mode") == "file" and name:sub(1, 2) ~= "._" and name ~= ".DS_Store" then
+            stems[name:gsub("%.[^.]*$", "")] = true
+        end
+    end
+    local litter = {}
+    for name in pairs(names) do
+        local path = dir .. "/" .. name
+        local mode = lfs.attributes(path, "mode")
+        local stem = name:match("^(.*)%.sdr$")
+        if mode == "directory" and stem and not stems[stem] and not names[stem] then
+            table.insert(litter, { path = path, dir = true })
+        elseif mode == "file" and (name:sub(1, 2) == "._" or name == ".DS_Store") then
+            table.insert(litter, { path = path })
+        else
+            return nil
+        end
+    end
+    return litter
+end
+
+function Shelfmark:tidy(dir)
+    dir = dir:gsub("/+$", "")
+    local home = filemanagerutil.getHomeFolder():gsub("/+$", "")
+    if dir == home or dir == self:dir() or dir:sub(1, #home + 1) ~= home .. "/" then
+        return false
+    end
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        return false
+    end
+    local litter = self:hollow(dir)
+    if not litter then
+        return false
+    end
+    for _i, entry in ipairs(litter) do
+        if entry.dir then
+            ffiUtil.purgeDir(entry.path)
+        else
+            os.remove(entry.path)
+        end
+    end
+    return lfs.rmdir(dir) == true
+end
+
 function Shelfmark:forget()
     local books = self:books()
     for path in pairs(books) do
@@ -169,36 +314,51 @@ function Shelfmark:receive(result)
     if not ok then
         return false, list
     end
+    local wanted = {}
+    for line in list:gmatch("[^\n]+") do
+        local id, name = line:match("^(%d+)\t[^\t]*\t(.+)$")
+        if id then
+            table.insert(wanted, { id = id, name = name })
+        end
+    end
+    if #wanted == 0 then
+        return true
+    end
     local dir = self:dir()
     if lfs.attributes(dir, "mode") ~= "directory" then
         util.makePath(dir)
     end
+    self:hush()
+    self:awake(true)
     local books = self:books()
-    for line in list:gmatch("[^\n]+") do
-        local id, name = line:match("^(%d+)\t[^\t]*\t(.+)$")
-        if id then
-            if name:find("/", 1, true) or name:sub(1, 1) == "." then
-                name = "book-" .. id .. ".epub"
-            end
-            local path = dir .. "/" .. util.getSafeFilename(name, dir)
-            local part = dir .. "/.shelfmark-" .. id .. ".part"
-            local got = self:request("GET", "/api/device/books/" .. id .. "/file", nil, part)
-            if got and (lfs.attributes(part, "size") or 0) > 0 and os.rename(part, path) then
-                for other, known in pairs(books) do
-                    if known == tonumber(id) and other ~= path then
-                        books[other] = nil
-                    end
+    for i, book in ipairs(wanted) do
+        local id, name = book.id, book.name
+        if name:find("/", 1, true) or name:sub(1, 1) == "." then
+            name = "book-" .. id .. ".epub"
+        end
+        local path = dir .. "/" .. util.getSafeFilename(name, dir)
+        local part = dir .. "/.shelfmark-" .. id .. ".part"
+        local got, stopped = self:download("/api/device/books/" .. id .. "/file", part,
+            T(_("Shelfmark: fetching book %1 of %2…\nTap to stop."), i, #wanted))
+        if stopped then
+            result.stopped = true
+            break
+        end
+        if got and os.rename(part, path) then
+            for other, known in pairs(books) do
+                if known == tonumber(id) and other ~= path then
+                    books[other] = nil
                 end
-                books[path] = tonumber(id)
-                settings:flush()
-                if not self:request("POST", "/api/device/books/" .. id .. "/done") then
-                    logger.warn("Shelfmark: could not confirm book", id)
-                end
-                result.received = result.received + 1
-            else
-                os.remove(part)
-                result.failed = result.failed + 1
             end
+            books[path] = tonumber(id)
+            settings:flush()
+            if not self:request("POST", "/api/device/books/" .. id .. "/done") then
+                logger.warn("Shelfmark: could not confirm book", id)
+            end
+            result.received = result.received + 1
+        else
+            os.remove(part)
+            result.failed = result.failed + 1
         end
     end
     return true
@@ -274,7 +434,7 @@ function Shelfmark:offerProgress(file, id)
     if not self:isOpen(file) then
         return
     end
-    local ok, body, code = self:request("GET", "/api/device/books/" .. id .. "/progress", nil, nil, true)
+    local ok, body, code = self:request("GET", "/api/device/books/" .. id .. "/progress", nil, true)
     local remote = ok and code == 200 and self:decode(body)
     if not remote or type(remote.fraction) ~= "number" or type(remote.updated) ~= "string" then
         return
@@ -585,7 +745,7 @@ function Shelfmark:matchOld(files)
     return matches
 end
 
-function Shelfmark:replaceOne(match, done)
+function Shelfmark:replaceOne(match, done, text)
     local old = match.path
     if self:isOpen(old) or lfs.attributes(old, "mode") ~= "file" then
         return "skipped"
@@ -619,12 +779,16 @@ function Shelfmark:replaceOne(match, done)
         end
         path = dir .. "/" .. util.getSafeFilename(name, dir)
         local part = dir .. "/.shelfmark-" .. match.id .. ".part"
-        local got = self:request("GET", "/api/device/books/" .. match.id .. "/file", nil, part)
-        if not got or (lfs.attributes(part, "size") or 0) == 0 or not os.rename(part, path) then
+        local got, stopped = self:download("/api/device/books/" .. match.id .. "/file", part, text)
+        if stopped then
+            return "stopped"
+        end
+        if not got or not os.rename(part, path) then
             os.remove(part)
             return "failed"
         end
         self:books()[path] = match.id
+        settings:flush()
     end
     if type(fraction) == "number" and fraction > 0 and not DocSettings:hasSidecarFile(path) then
         local doc = DocSettings:open(path)
@@ -643,6 +807,7 @@ function Shelfmark:replaceOne(match, done)
     if not FileManager:deleteFile(old, true) then
         return "failed"
     end
+    self:tidy((util.splitFilePathName(old)))
     table.insert(done, match.id)
     return "replaced"
 end
@@ -657,34 +822,42 @@ function Shelfmark:replaceMatched(matches)
         util.makePath(dir)
     end
     local counts = { replaced = 0, kept = 0, failed = 0, skipped = 0 }
-    local done = {}
-    local info
-    for i, match in ipairs(matches) do
-        if info then
-            UIManager:close(info)
+    local stopped = false
+    local ran, err = pcall(function()
+        self:sweep()
+        self:awake(true)
+        local done = {}
+        for i, match in ipairs(matches) do
+            local text = T(_("Replacing old files: %1 of %2…\nTap to stop."), i, #matches)
+            local worked, outcome = pcall(self.replaceOne, self, match, done, text)
+            if not worked then
+                logger.err("Shelfmark: could not replace", match.path, outcome)
+                outcome = "failed"
+            end
+            if outcome == "stopped" then
+                stopped = true
+                break
+            end
+            counts[outcome] = (counts[outcome] or 0) + 1
+            if outcome == "failed" and not NetworkMgr:isConnected() then
+                break
+            end
         end
-        info = InfoMessage:new{ text = T(_("Replacing old files: %1 of %2…"), i, #matches) }
-        UIManager:show(info)
-        UIManager:forceRePaint()
-        local ran, outcome = pcall(self.replaceOne, self, match, done)
-        if not ran then
-            logger.err("Shelfmark: could not replace", match.path, outcome)
-            outcome = "failed"
-        end
-        counts[outcome] = (counts[outcome] or 0) + 1
-        if outcome == "failed" and not NetworkMgr:isConnected() then
-            break
-        end
+    end)
+    if not ran then
+        logger.err("Shelfmark: replacing stopped:", err)
     end
+    self:awake(false)
     syncing = false
     settings:flush()
-    if info then
-        UIManager:close(info)
-    end
     if FileManager.instance then
         FileManager.instance:onRefresh()
     end
-    local lines = { T(_("%1 old files replaced with EPUBs."), counts.replaced) }
+    local lines = {}
+    if stopped then
+        table.insert(lines, _("Stopped by you."))
+    end
+    table.insert(lines, T(_("%1 old files replaced with EPUBs."), counts.replaced))
     if counts.kept > 0 then
         table.insert(lines, T(_("%1 kept because they have highlights."), counts.kept))
     end
@@ -726,7 +899,9 @@ function Shelfmark:replaceOld()
         ok_text = _("Replace"),
         ok_callback = function()
             UIManager:nextTick(function()
-                self:replaceMatched(matches)
+                Trapper:wrap(function()
+                    self:replaceMatched(matches)
+                end)
             end)
         end,
     })
@@ -741,8 +916,11 @@ function Shelfmark:delete(path, id)
     if self:isOpen(path) then
         return false
     end
-    if lfs.attributes(path, "mode") == "file" and not FileManager:deleteFile(path, true) then
-        return false
+    if lfs.attributes(path, "mode") == "file" then
+        if not FileManager:deleteFile(path, true) then
+            return false
+        end
+        self:tidy((util.splitFilePathName(path)))
     end
     self:books()[path] = nil
     self:table("sent")[tostring(id)] = nil
@@ -786,8 +964,176 @@ function Shelfmark:inventory(result, act)
     return true
 end
 
+function Shelfmark:sendState()
+    local state = { plugin = version, model = Device.model }
+    local power = Device:getPowerDevice()
+    if power then
+        state.battery = power:getCapacity()
+        state.charging = power:isCharging() and true or false
+    end
+    local ok, Version = pcall(require, "version")
+    if ok and Version.getShortVersion then
+        state.koreader = Version:getShortVersion()
+    end
+    local usage = util.diskUsage(filemanagerutil.getHomeFolder())
+    if type(usage) == "table" then
+        state.free = usage.available
+        state.total = usage.total
+    end
+    if NetworkMgr.getCurrentNetwork then
+        local network = NetworkMgr:getCurrentNetwork()
+        if type(network) == "table" and type(network.ssid) == "string" then
+            state.wifi = network.ssid
+        end
+    end
+    local count = 0
+    for _path in pairs(self:books()) do
+        count = count + 1
+    end
+    state.books = count
+    self:request("POST", "/api/device/state", JSON.encode(state))
+end
+
+function Shelfmark:update()
+    if not settings:nilOrTrue("update") or not self.path then
+        return false
+    end
+    local ok, body, code = self:request("GET", "/api/device/plugin")
+    local found = ok and code == 200 and self:decode(body)
+    if not found or type(found.version) ~= "number" or found.version <= version or type(found.files) ~= "table" then
+        return false
+    end
+    local has, sha2 = pcall(require, "ffi/sha2")
+    if not has or type(sha2.sha256) ~= "function" then
+        return false
+    end
+    local fresh = {}
+    local main = false
+    for _i, file in ipairs(found.files) do
+        local name = file.name
+        if type(name) ~= "string" or type(file.sha256) ~= "string" or name == "config.lua"
+            or not (name:match("^[%w_]+%.lua$") or name == "README.txt") then
+            return false
+        end
+        local got, text = self:request("GET", "/api/device/plugin/" .. name)
+        if not got or sha2.sha256(text) ~= file.sha256:lower() then
+            logger.warn("Shelfmark: the update's", name, "did not arrive intact")
+            return false
+        end
+        main = main or name == "main.lua"
+        if name == "_meta.lua" then
+            table.insert(fresh, { name = name, text = text })
+        else
+            table.insert(fresh, 1, { name = name, text = text })
+        end
+    end
+    if not main then
+        return false
+    end
+    local written = true
+    for _i, file in ipairs(fresh) do
+        local handle = io.open(self.path .. "/" .. file.name .. ".new", "wb")
+        if handle then
+            written = handle:write(file.text) and written
+            handle:close()
+        else
+            written = false
+        end
+    end
+    for _i, file in ipairs(fresh) do
+        local new = self.path .. "/" .. file.name .. ".new"
+        if not written or not os.rename(new, self.path .. "/" .. file.name) then
+            written = false
+            os.remove(new)
+        end
+    end
+    if not written then
+        return false
+    end
+    version = found.version
+    return true
+end
+
+function Shelfmark:hollowFolders()
+    local home = filemanagerutil.getHomeFolder():gsub("/+$", "")
+    local own = self:dir()
+    local found = {}
+    local function walk(dir, depth)
+        if depth > 8 then
+            return
+        end
+        local dirs = {}
+        for name in lfs.dir(dir) do
+            local path = dir .. "/" .. name
+            if name:sub(1, 1) ~= "." and not name:match("%.sdr$") and path ~= own
+                and lfs.attributes(path, "mode") == "directory" then
+                table.insert(dirs, path)
+            end
+        end
+        for _i, path in ipairs(dirs) do
+            walk(path, depth + 1)
+            if self:hollow(path) then
+                table.insert(found, path)
+            end
+        end
+    end
+    walk(home, 0)
+    return found
+end
+
+function Shelfmark:removeEmpty()
+    local home = filemanagerutil.getHomeFolder():gsub("/+$", "")
+    if home == Device.home_dir then
+        UIManager:show(InfoMessage:new{
+            text = _("The home folder is the whole device. Set the folder with your books as home folder first."),
+        })
+        return
+    end
+    local found = self:hollowFolders()
+    if #found == 0 then
+        UIManager:show(InfoMessage:new{ text = _("No folders without books in the home folder.") })
+        return
+    end
+    local names = {}
+    for i = 1, math.min(#found, 8) do
+        local _dir, name = util.splitFilePathName(found[i])
+        table.insert(names, name)
+    end
+    if #found > 8 then
+        table.insert(names, "…")
+    end
+    UIManager:show(ConfirmBox:new{
+        text = T(_("%1 folders in the home folder hold no books:\n%2\n\nRemove them? Leftover data folders of deleted books in them go too."),
+            #found, table.concat(names, "\n")),
+        ok_text = _("Remove"),
+        ok_callback = function()
+            local removed = 0
+            for _round = 1, 8 do
+                local before = removed
+                for _i, dir in ipairs(self:hollowFolders()) do
+                    if self:tidy(dir) then
+                        removed = removed + 1
+                    end
+                end
+                if removed == before then
+                    break
+                end
+            end
+            if FileManager.instance then
+                FileManager.instance:onRefresh()
+            end
+            UIManager:show(InfoMessage:new{ text = T(_("%1 folders removed."), removed) })
+        end,
+    })
+end
+
 function Shelfmark:run(result)
     self:forget()
+    self:sweep()
+    local told, why = pcall(self.sendState, self)
+    if not told then
+        logger.warn("Shelfmark: could not report the device state:", why)
+    end
     local ok, err = self:sendProgress()
     if not ok then
         return false, err
@@ -818,6 +1164,12 @@ function Shelfmark:run(result)
         end
     end
     self:showHighlight()
+    local ran, updated = pcall(self.update, self)
+    if not ran then
+        logger.warn("Shelfmark: could not update the plugin:", updated)
+    elseif updated then
+        result.updated = true
+    end
     return true
 end
 
@@ -832,18 +1184,23 @@ function Shelfmark:summary(result)
     if result.failed > 0 then
         table.insert(parts, T(_("%1 failed"), result.failed))
     end
+    if result.stopped then
+        table.insert(parts, _("stopped by you"))
+    end
     return table.concat(parts, ", ")
 end
 
-function Shelfmark:sync(manual)
-    if syncing then
-        return
+function Shelfmark:hush()
+    if self.info then
+        UIManager:close(self.info)
+        self.info = nil
     end
-    syncing = true
-    local info
+end
+
+function Shelfmark:work(manual)
     if manual then
-        info = InfoMessage:new{ text = _("Syncing with Shelfmark…") }
-        UIManager:show(info)
+        self.info = InfoMessage:new{ text = _("Syncing with Shelfmark…") }
+        UIManager:show(self.info)
         UIManager:forceRePaint()
     end
     local result = { received = 0, failed = 0, removed = 0 }
@@ -854,19 +1211,39 @@ function Shelfmark:sync(manual)
     elseif not ok then
         result.error = err
     end
+    self:awake(false)
     syncing = false
     local text = self:summary(result)
     settings:saveSetting("last", { time = os.time(), text = text, ok = result.error == nil })
     settings:flush()
-    if info then
-        UIManager:close(info)
-    end
+    self:hush()
     if (result.received > 0 or result.removed > 0) and FileManager.instance then
         FileManager.instance:onRefresh()
     end
-    if manual or result.received > 0 or result.failed > 0 or result.removed > 0 then
+    if result.updated and manual and UIManager.askForRestart then
+        UIManager:askForRestart(T(_("Shelfmark: %1\n\nThe Shelfmark plugin was updated. The new version is used after KOReader restarts."), text))
+    elseif result.updated then
+        UIManager:show(InfoMessage:new{
+            text = _("The Shelfmark plugin was updated. The new version is used after KOReader restarts."),
+        })
+    elseif manual or result.received > 0 or result.failed > 0 or result.removed > 0 then
         UIManager:show(InfoMessage:new{ text = T(_("Shelfmark: %1"), text), timeout = 4 })
     end
+end
+
+function Shelfmark:sync(manual)
+    if syncing then
+        return
+    end
+    syncing = true
+    Trapper:wrap(function()
+        local ran, err = pcall(self.work, self, manual)
+        if not ran then
+            logger.err("Shelfmark: sync stopped:", err)
+            syncing = false
+            self:hush()
+        end
+    end)
 end
 
 function Shelfmark:onShelfmarkSync()
@@ -899,6 +1276,7 @@ function Shelfmark:showStatus()
         T(_("Server: %1"), self:server() or _("not set")),
         T(_("Folder: %1"), self:dir()),
         T(_("Books from Shelfmark: %1"), count),
+        T(_("Plugin version: %1"), version),
     }
     if type(last) == "table" then
         table.insert(lines, T(_("Last sync: %1"), os.date("%Y-%m-%d %H:%M", last.time)))
@@ -987,6 +1365,23 @@ function Shelfmark:addToMainMenu(menu_items)
                     NetworkMgr:runWhenOnline(function()
                         self:replaceOld()
                     end)
+                end,
+            },
+            {
+                text = _("Remove folders without books…"),
+                keep_menu_open = true,
+                callback = function()
+                    self:removeEmpty()
+                end,
+            },
+            {
+                text = _("Update the plugin automatically"),
+                checked_func = function()
+                    return settings:nilOrTrue("update")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("update")
+                    settings:flush()
                 end,
             },
             {

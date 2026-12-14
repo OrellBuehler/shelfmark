@@ -21,7 +21,8 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
+const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
 const TOKEN_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TOKEN_LENGTH: usize = 25;
@@ -96,6 +97,8 @@ pub struct Device {
     pub kind: DeviceKind,
     pub created: i64,
     pub last_seen: Option<i64>,
+    pub state: Option<String>,
+    pub state_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,6 +224,8 @@ fn device(r: &Row, at: usize) -> rusqlite::Result<Device> {
         },
         created: r.get(at + 4)?,
         last_seen: r.get(at + 5)?,
+        state: r.get(at + 6)?,
+        state_at: r.get(at + 7)?,
     })
 }
 
@@ -364,6 +369,15 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE INDEX devices_user ON devices (user_id);
              PRAGMA user_version = 3;
+             COMMIT;",
+        )?;
+    }
+    if version < 4 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE devices ADD COLUMN state TEXT;
+             ALTER TABLE devices ADD COLUMN state_at INTEGER;
+             PRAGMA user_version = 4;
              COMMIT;",
         )?;
     }
@@ -774,6 +788,8 @@ impl Accounts {
             kind,
             created,
             last_seen: None,
+            state: None,
+            state_at: None,
         };
         Ok((device, token))
     }
@@ -781,7 +797,7 @@ impl Accounts {
     pub fn devices(&self, user: i64) -> Result<Vec<Device>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT id, user_id, name, kind, created, last_seen FROM devices
+            "SELECT id, user_id, name, kind, created, last_seen, state, state_at FROM devices
              WHERE user_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([user], |r| device(r, 0))?;
@@ -805,12 +821,13 @@ impl Accounts {
         let found = conn
             .query_row(
                 "SELECT d.id, d.user_id, d.name, d.kind, d.created, d.last_seen,
+                        d.state, d.state_at,
                         u.id, u.name, u.role, u.disabled, u.created,
                         u.password_hash IS NOT NULL
                  FROM devices d JOIN users u ON u.id = d.user_id
                  WHERE d.token_hash = ?1",
                 [&hash],
-                |r| Ok((device(r, 0)?, user(r, 6)?)),
+                |r| Ok((device(r, 0)?, user(r, 8)?)),
             )
             .optional()?;
         let Some((mut device, user)) = found else {
@@ -827,6 +844,18 @@ impl Accounts {
             device.last_seen = Some(now);
         }
         Ok(Some(Linked { device, user }))
+    }
+
+    pub fn set_device_state(&self, user: i64, id: i64, state: &Value, now: i64) -> Result<bool> {
+        let state = state.to_string();
+        if state.len() > MAX_STATE {
+            return Err(Error::Invalid("The device state is too long".into()));
+        }
+        let changed = self.conn().execute(
+            "UPDATE devices SET state = ?3, state_at = ?4 WHERE user_id = ?1 AND id = ?2",
+            params![user, id, state, now],
+        )?;
+        Ok(changed > 0)
     }
 
     fn prefs(&self, user: i64) -> Result<Value> {
@@ -888,6 +917,8 @@ impl DeviceStore for Accounts {
                 name: d.name,
                 kindle: d.kind == DeviceKind::Kindle,
                 last_seen: d.last_seen,
+                state: d.state.and_then(|state| serde_json::from_str(&state).ok()),
+                state_at: d.state_at,
             })
             .collect())
     }

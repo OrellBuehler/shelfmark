@@ -4557,3 +4557,110 @@ async fn old_files_on_a_device_are_matched_to_books_with_an_epub() {
     .await;
     assert_eq!(file.header(header::CONTENT_TYPE), "application/epub+zip");
 }
+
+#[tokio::test]
+async fn a_device_reports_its_state_to_its_own_account() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    link_device(&f, &mia, "Mia's", "koreader").await;
+
+    let reply = send(
+        &f.app,
+        device(
+            "POST",
+            "/api/device/state",
+            &anns,
+            json!({
+                "battery": 87.0, "charging": true, "model": "KindlePaperWhite5",
+                "koreader": "v2026.07", "plugin": 2, "free": 25242394624.0,
+                "total": 29315391488.0, "wifi": "home\u{7}net", "books": 12,
+                "unknown": "ignored",
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    let state = &status["devices"][0]["state"];
+    assert_eq!(state["battery"], 87);
+    assert_eq!(state["charging"], true);
+    assert_eq!(state["model"], "KindlePaperWhite5");
+    assert_eq!(state["free"], 25242394624u64);
+    assert_eq!(state["wifi"], "homenet");
+    assert_eq!(state["books"], 12);
+    assert!(state.get("unknown").is_none());
+    assert!(status["devices"][0]["stateAt"].is_i64());
+
+    let other = rpc(&f.app, &mia, "kindle_status", json!({})).await.json();
+    assert!(other["devices"][0]["state"].is_null());
+
+    let odd = send(
+        &f.app,
+        device(
+            "POST",
+            "/api/device/state",
+            &anns,
+            json!({"battery": 250, "model": "x".repeat(300), "free": -1}),
+        ),
+    )
+    .await;
+    assert_eq!(odd.status, StatusCode::NO_CONTENT);
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    let state = &status["devices"][0]["state"];
+    assert_eq!(state["battery"], 100);
+    assert_eq!(state["model"].as_str().unwrap().len(), 64);
+    assert!(state["free"].is_null());
+}
+
+#[tokio::test]
+async fn a_koreader_device_can_fetch_the_current_plugin() {
+    use ring::digest::{SHA256, digest};
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let (_, reader) = link_device(&f, &cookie, "Reader", "koreader").await;
+    let (_, kindle) = link_device(&f, &cookie, "Kindle", "kindle").await;
+
+    let listed = send(&f.app, bearer("GET", "/api/device/plugin", &reader)).await;
+    assert_eq!(listed.status, StatusCode::OK);
+    let listed = listed.json();
+    assert!(listed["version"].as_u64().unwrap() >= 2);
+    assert_eq!(listed["version"], crate::routes::plugin_version());
+    let files = listed["files"].as_array().unwrap();
+    let names: Vec<&str> = files.iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["_meta.lua", "main.lua", "README.txt"]);
+    for file in files {
+        let name = file["name"].as_str().unwrap();
+        let got = send(
+            &f.app,
+            bearer("GET", &format!("/api/device/plugin/{name}"), &reader),
+        )
+        .await;
+        assert_eq!(got.status, StatusCode::OK);
+        let hash: String = digest(&SHA256, &got.body)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(file["sha256"], hash);
+    }
+    let meta = send(&f.app, bearer("GET", "/api/device/plugin/_meta.lua", &reader)).await;
+    assert!(String::from_utf8_lossy(&meta.body).contains("version = "));
+
+    for uri in ["/api/device/plugin/config.lua", "/api/device/plugin/..%2Fmain.lua"] {
+        let missing = send(&f.app, bearer("GET", uri, &reader)).await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    }
+    for uri in ["/api/device/plugin", "/api/device/plugin/main.lua"] {
+        assert_eq!(
+            send(&f.app, bearer("GET", uri, &kindle)).await.status,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        send(&f.app, get("/api/device/plugin", Some(&cookie))).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}

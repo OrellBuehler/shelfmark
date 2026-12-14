@@ -172,7 +172,11 @@ The server can get books onto a Kindle without a cable, in several ways. Each pe
 - sends reading time and pages from KOReader's statistics, shown under Settings, Kindle as time read, pages per day and streaks;
 - reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished;
 - can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu);
-- can replace old `.mobi`, `.azw`, `.azw3` and `.prc` files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over.
+- can replace old `.mobi`, `.azw`, `.azw3` and `.prc` files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed, together with leftover data folders of the deleted books; "Remove folders without books" in the menu does the same for the whole home folder after asking;
+- reports its battery level, model, free space and versions at each sync;
+- updates itself from the server at the end of a sync and asks for a restart of KOReader ("Update the plugin automatically" in the menu, on by default).
+
+While a book is being fetched the device shows which one; a tap stops the transfer after asking, and what arrived so far is kept.
 
 All of this is kept per person: a device belongs to the account that added it.
 

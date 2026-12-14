@@ -14,4 +14,10 @@ It runs from the menu and, unless switched off, when Wi-Fi connects.
 "Replace old Kindle files with EPUBs" looks for .mobi, .azw, .azw3 and .prc
 files in the home folder that match a book in Shelfmark, downloads the EPUB,
 carries over the position reached in KOReader and then deletes the old file.
-Files with highlights are kept.
+Files with highlights are kept. A folder left without books is removed.
+
+While a book is being fetched, a tap on the screen stops the transfer. What
+arrived so far is kept.
+
+The plugin updates itself from the server at the end of a sync; the new
+version is used after KOReader restarts. config.lua is never changed.

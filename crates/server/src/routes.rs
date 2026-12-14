@@ -339,6 +339,12 @@ pub fn router(server: Server) -> Router {
             post(device_stats).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
         .route(
+            "/api/device/state",
+            post(device_state).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/device/plugin", get(device_plugin))
+        .route("/api/device/plugin/{name}", get(device_plugin_file))
+        .route(
             "/api/device/inventory",
             post(device_inventory).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
@@ -1051,6 +1057,99 @@ async fn device_stats(
 ) -> Reply {
     let call = DeviceCall::Stats(parse(&body)?);
     Ok(device_call(server, linked, call).await)
+}
+
+#[derive(Deserialize)]
+struct DeviceState {
+    battery: Option<f64>,
+    charging: Option<bool>,
+    model: Option<String>,
+    koreader: Option<String>,
+    plugin: Option<f64>,
+    free: Option<f64>,
+    total: Option<f64>,
+    wifi: Option<String>,
+    books: Option<f64>,
+}
+
+fn whole(value: Option<f64>, most: f64) -> Option<u64> {
+    value
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map(|v| v.min(most) as u64)
+}
+
+fn short(value: Option<String>) -> Option<String> {
+    let text: String = value?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+async fn device_state(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let state: DeviceState = parse(&body)?;
+    let state = json!({
+        "battery": whole(state.battery, 100.0),
+        "charging": state.charging,
+        "model": short(state.model),
+        "koreader": short(state.koreader),
+        "plugin": whole(state.plugin, 1e9),
+        "free": whole(state.free, 1e18),
+        "total": whole(state.total, 1e18),
+        "wifi": short(state.wifi),
+        "books": whole(state.books, 1e9),
+    });
+    let accounts = server.gate.users().clone();
+    let (user, device) = (linked.user.id, linked.device);
+    blocking(move || accounts.set_device_state(user, device, &state, now()))
+        .await
+        .map_err(failure)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub fn plugin_version() -> u64 {
+    let meta = PLUGIN_FILES[0].1;
+    meta.split_once("version = ")
+        .and_then(|(_, rest)| {
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        })
+        .unwrap_or(0)
+}
+
+async fn device_plugin(Extension(linked): Extension<DeviceAuthed>) -> Response {
+    if linked.kindle {
+        return not_found();
+    }
+    let files: Vec<Value> = PLUGIN_FILES
+        .iter()
+        .map(|(name, text, _)| {
+            let hash = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+            let hex: String = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+            json!({"name": name, "sha256": hex})
+        })
+        .collect();
+    Json(json!({"version": plugin_version(), "files": files})).into_response()
+}
+
+async fn device_plugin_file(
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(name): Params<String>,
+) -> Response {
+    match PLUGIN_FILES.iter().find(|(file, _, _)| *file == name) {
+        Some((_, text, _)) if !linked.kindle => (
+            [(CONTENT_TYPE, "text/plain; charset=utf-8")],
+            *text,
+        )
+            .into_response(),
+        _ => not_found(),
+    }
 }
 
 async fn device_highlight(
