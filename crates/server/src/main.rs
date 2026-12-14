@@ -1,5 +1,6 @@
 mod auth;
 mod eink;
+mod mcp;
 mod opds;
 mod profiles;
 mod reset;

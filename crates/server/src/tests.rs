@@ -4892,3 +4892,198 @@ async fn reader_settings_reach_only_the_device_they_are_assigned_to() {
         StatusCode::NO_CONTENT
     );
 }
+
+fn mcp(token: &str, body: Value) -> Request<Body> {
+    Request::post("/mcp")
+        .header(header::HOST, "shelf.example")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-06-18")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn access_token(f: &Fixture, cookie: &str, scopes: &[&str]) -> (i64, String) {
+    let reply = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/tokens",
+            cookie,
+            json!({"name": "Assistant", "scopes": scopes}),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let made = reply.json();
+    (
+        made["id"].as_i64().unwrap(),
+        made["token"].as_str().unwrap().to_string(),
+    )
+}
+
+async fn tool(f: &Fixture, token: &str, name: &str, arguments: Value) -> (bool, String) {
+    let reply = send(
+        &f.app,
+        mcp(
+            token,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": name, "arguments": arguments}}),
+        ),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let result = reply.json()["result"].clone();
+    (
+        result["isError"] == true,
+        result["content"][0]["text"].as_str().unwrap().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias_device) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let (id, token) = access_token(&f, &mia, &["read", "edit", "delete"]).await;
+    let (_, anns) = access_token(&f, &ann, &["read", "admin"]).await;
+
+    let refused = send(
+        &f.app,
+        api(
+            "POST",
+            "/api/account/tokens",
+            &mia,
+            json!({"name": "Root", "scopes": ["admin"]}),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+
+    let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"}}});
+    for wrong in ["", "smk_0000000000000000000000000000000000000000", &mias_device] {
+        let reply = send(&f.app, mcp(wrong, hello.clone())).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{wrong}");
+        assert_eq!(reply.header(header::WWW_AUTHENTICATE), "Bearer");
+    }
+    let mut by_cookie = mcp("", hello.clone());
+    by_cookie
+        .headers_mut()
+        .insert(header::COOKIE, mia.parse().unwrap());
+    assert_eq!(send(&f.app, by_cookie).await.status, StatusCode::UNAUTHORIZED);
+    for uri in ["/api/account/tokens", "/api/device/pending", "/api/session"] {
+        let reply = send(&f.app, bearer("GET", uri, &token)).await;
+        assert!(
+            reply.status == StatusCode::UNAUTHORIZED || reply.json()["authenticated"] == false,
+            "{uri}"
+        );
+    }
+
+    let mut elsewhere = mcp(&token, hello.clone());
+    elsewhere
+        .headers_mut()
+        .insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+    assert_eq!(send(&f.app, elsewhere).await.status, StatusCode::FORBIDDEN);
+    let mut same = mcp(&token, hello.clone());
+    same.headers_mut()
+        .insert(header::ORIGIN, "https://shelf.example".parse().unwrap());
+    let reply = send(&f.app, same).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json()["result"]["serverInfo"]["name"], "shelfmark");
+
+    let mut modern = mcp(
+        &token,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+            "io.modelcontextprotocol/clientCapabilities": {}}}}),
+    );
+    modern
+        .headers_mut()
+        .insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
+    modern
+        .headers_mut()
+        .insert("mcp-method", "server/discover".parse().unwrap());
+    let reply = send(&f.app, modern).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", String::from_utf8_lossy(&reply.body));
+    assert!(
+        reply.json()["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("2026-07-28"))
+    );
+
+    let names = |reply: Reply| -> Vec<String> {
+        reply.json()["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let list = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"});
+    let mine = names(send(&f.app, mcp(&token, list.clone())).await);
+    assert!(mine.contains(&"search_books".to_string()));
+    assert!(mine.contains(&"update_book".to_string()));
+    assert!(mine.contains(&"delete_books".to_string()));
+    assert!(!mine.contains(&"send_to_device".to_string()));
+    assert!(!mine.contains(&"list_users".to_string()));
+    let admins = names(send(&f.app, mcp(&anns, list)).await);
+    assert!(admins.contains(&"list_users".to_string()));
+    assert!(!admins.contains(&"update_book".to_string()));
+
+    let (failed, found) = tool(&f, &token, "search_books", json!({"search": "dune"})).await;
+    assert!(!failed, "{found}");
+    let found: Value = serde_json::from_str(&found).unwrap();
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["books"][0]["id"], book);
+
+    let (failed, why) = tool(&f, &token, "send_to_device", json!({"ids": [book], "target": "device:1"})).await;
+    assert!(failed);
+    assert!(why.contains("send"), "{why}");
+    let (failed, why) = tool(&f, &token, "delete_books", json!({"ids": [book]})).await;
+    assert!(failed);
+    assert!(why.contains("admin"), "{why}");
+    let (failed, why) = tool(&f, &token, "list_users", json!({})).await;
+    assert!(failed, "{why}");
+    let (failed, users) = tool(&f, &anns, "list_users", json!({})).await;
+    assert!(!failed);
+    assert!(users.contains("mia"));
+
+    let (failed, devices) = tool(&f, &token, "list_devices", json!({})).await;
+    assert!(!failed);
+    assert!(devices.contains("Mia's") && !devices.contains("Ann's"), "{devices}");
+    let (failed, _) = tool(&f, &token, "set_book_status", json!({"id": book, "status": "read"})).await;
+    assert!(!failed);
+    let status = rpc(&f.app, &mia, "book_status", json!({"id": book})).await.json();
+    assert_eq!(status["status"], "read");
+    let other = rpc(&f.app, &ann, "book_status", json!({"id": book})).await.json();
+    assert!(other["status"].is_null());
+
+    let listed = send(&f.app, get("/api/account/tokens", Some(&mia))).await.json();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert!(listed[0]["lastUsed"].is_i64());
+    assert!(listed[0].get("token").is_none());
+    let foreign = send(
+        &f.app,
+        api("DELETE", &format!("/api/account/tokens/{id}"), &ann, json!({})),
+    )
+    .await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    let revoked = send(
+        &f.app,
+        api("DELETE", &format!("/api/account/tokens/{id}"), &mia, json!({})),
+    )
+    .await;
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&f.app, mcp(&token, hello)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}

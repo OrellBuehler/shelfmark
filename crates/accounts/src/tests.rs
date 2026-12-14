@@ -816,7 +816,7 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
         conn.execute_batch("DROP TABLE meta; DROP TABLE devices; DROP TABLE device_profile;
-             DROP TABLE device_wallpaper; PRAGMA user_version = 1;")
+             DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 1;")
             .unwrap();
     }
     let accounts = Accounts::open(dir.path()).unwrap();
@@ -836,7 +836,7 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
         conn.execute_batch("DROP TABLE devices; DROP TABLE device_profile; DROP TABLE device_wallpaper;
-             PRAGMA user_version = 2;")
+             DROP TABLE access_token; PRAGMA user_version = 2;")
             .unwrap();
         ann
     };
@@ -1189,4 +1189,47 @@ fn deleting_a_user_takes_their_reader_settings_and_wallpapers_along() {
     accounts.delete(mia.id).unwrap();
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_profile"), 0);
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_wallpaper"), 0);
+}
+
+#[test]
+fn access_tokens_open_only_their_own_account_until_they_expire_or_are_revoked() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let mia = add(&accounts, "mia", Role::Member);
+    let scopes = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let (made, token) = accounts
+        .add_access_token(mia.id, "Laptop", &scopes(&["read", "send", "read"]), None, T0)
+        .unwrap();
+    assert!(token.starts_with(ACCESS_PREFIX));
+    assert_eq!(made.scopes, ["read", "send"]);
+    assert!(accounts.add_access_token(mia.id, "x", &scopes(&[]), None, T0).is_err());
+    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["root"]), None, T0).is_err());
+    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["admin"]), None, T0).is_err());
+    assert!(accounts.add_access_token(ann.id, "x", &scopes(&["admin"]), None, T0).is_ok());
+    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["read"]), Some(T0), T0).is_err());
+
+    let (user, found) = accounts.resolve_access_token(&token, T0 + 5).unwrap().unwrap();
+    assert_eq!(user.id, mia.id);
+    assert_eq!(found.id, made.id);
+    assert_eq!(found.last_used, Some(T0 + 5));
+    assert!(accounts.resolve_access_token("smk_nothing", T0).unwrap().is_none());
+    assert!(accounts.resolve_access_token(&token[4..], T0).unwrap().is_none());
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM access_token WHERE token_hash = CAST('x' AS BLOB)"), 0);
+
+    let (_, short) = accounts
+        .add_access_token(mia.id, "Short", &scopes(&["read"]), Some(T0 + 1000), T0)
+        .unwrap();
+    assert!(accounts.resolve_access_token(&short, T0 + 999).unwrap().is_some());
+    assert!(accounts.resolve_access_token(&short, T0 + 1000).unwrap().is_none());
+
+    assert_eq!(accounts.access_tokens(mia.id).unwrap().len(), 2);
+    assert_eq!(accounts.access_tokens(ann.id).unwrap().len(), 1);
+    assert!(!accounts.delete_access_token(ann.id, made.id).unwrap());
+    assert!(accounts.delete_access_token(mia.id, made.id).unwrap());
+    assert!(accounts.resolve_access_token(&token, T0 + 10).unwrap().is_none());
+
+    accounts.delete(mia.id).unwrap();
+    assert!(accounts.resolve_access_token(&short, T0 + 10).unwrap().is_none());
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM access_token"), 1);
 }

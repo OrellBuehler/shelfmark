@@ -21,9 +21,12 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
+pub const MAX_ACCESS_TOKENS: i64 = 20;
+pub const ACCESS_PREFIX: &str = "smk_";
+pub const SCOPES: [&str; 7] = ["read", "edit", "send", "devices", "audio", "delete", "admin"];
 pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
 const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
@@ -112,6 +115,16 @@ pub struct Profile {
     pub name: String,
     pub settings: String,
     pub updated: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessToken {
+    pub id: i64,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub created: i64,
+    pub last_used: Option<i64>,
+    pub expires: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -304,6 +317,24 @@ fn user(r: &Row, at: usize) -> rusqlite::Result<User> {
     })
 }
 
+const ACCESS: &str = "t.id, t.name, t.scopes, t.created, t.last_used, t.expires";
+
+fn access_token(r: &Row, at: usize) -> rusqlite::Result<AccessToken> {
+    Ok(AccessToken {
+        id: r.get(at)?,
+        name: r.get(at + 1)?,
+        scopes: r
+            .get::<_, String>(at + 2)?
+            .split(' ')
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        created: r.get(at + 3)?,
+        last_used: r.get(at + 4)?,
+        expires: r.get(at + 5)?,
+    })
+}
+
 fn touch_profiles(conn: &Connection, user: i64, now: i64) -> Result<()> {
     conn.execute(
         "UPDATE device_profile SET updated = MAX(?2, updated + 1) WHERE user_id = ?1",
@@ -461,6 +492,24 @@ fn migrate(conn: &Connection) -> Result<()> {
                REFERENCES device_profile (id) ON DELETE SET NULL;
              ALTER TABLE devices ADD COLUMN profile_applied INTEGER;
              PRAGMA user_version = 5;
+             COMMIT;",
+        )?;
+    }
+    if version < 6 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE access_token (
+               id         INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               name       TEXT    NOT NULL,
+               token_hash BLOB    NOT NULL UNIQUE,
+               scopes     TEXT    NOT NULL,
+               created    INTEGER NOT NULL,
+               last_used  INTEGER,
+               expires    INTEGER
+             );
+             CREATE INDEX access_token_user ON access_token (user_id);
+             PRAGMA user_version = 6;
              COMMIT;",
         )?;
     }
@@ -1062,6 +1111,121 @@ impl Accounts {
             params![user, device, updated],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn add_access_token(
+        &self,
+        user: i64,
+        name: &str,
+        scopes: &[String],
+        expires: Option<i64>,
+        now: i64,
+    ) -> Result<(AccessToken, String)> {
+        let name = clean(name)?;
+        let mut kept: Vec<String> = Vec::new();
+        for scope in scopes {
+            if !SCOPES.contains(&scope.as_str()) {
+                return Err(Error::Invalid(format!("Unknown permission: {scope}")));
+            }
+            if !kept.contains(scope) {
+                kept.push(scope.clone());
+            }
+        }
+        if kept.is_empty() {
+            return Err(Error::Invalid("Choose at least one permission".into()));
+        }
+        if expires.is_some_and(|at| at <= now) {
+            return Err(Error::Invalid("The expiry lies in the past".into()));
+        }
+        let token = format!("{ACCESS_PREFIX}{}", hex(&random()?[..20]));
+        let hash = key(&token);
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(owner) = find(&tx, user)? else {
+            return Err(Error::Missing);
+        };
+        if owner.role != Role::Admin && kept.iter().any(|s| s == "admin") {
+            return Err(Error::Invalid(
+                "Only an admin can give the admin permission".into(),
+            ));
+        }
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM access_token WHERE user_id = ?1",
+            [user],
+            |r| r.get(0),
+        )?;
+        if owned >= MAX_ACCESS_TOKENS {
+            return Err(Error::Conflict(format!(
+                "An account has at most {MAX_ACCESS_TOKENS} access tokens"
+            )));
+        }
+        tx.execute(
+            "INSERT INTO access_token (user_id, name, token_hash, scopes, created, expires)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![user, name, hash, kept.join(" "), now, expires],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        let made = AccessToken {
+            id,
+            name,
+            scopes: kept,
+            created: now,
+            last_used: None,
+            expires,
+        };
+        Ok((made, token))
+    }
+
+    pub fn access_tokens(&self, user: i64) -> Result<Vec<AccessToken>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {ACCESS} FROM access_token t WHERE t.user_id = ?1 ORDER BY t.id"
+        ))?;
+        let rows = stmt.query_map([user], |r| access_token(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn delete_access_token(&self, user: i64, id: i64) -> Result<bool> {
+        let removed = self.conn().execute(
+            "DELETE FROM access_token WHERE user_id = ?1 AND id = ?2",
+            params![user, id],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn resolve_access_token(&self, token: &str, now: i64) -> Result<Option<(User, AccessToken)>> {
+        if !token.starts_with(ACCESS_PREFIX) || token.len() > 128 {
+            return Ok(None);
+        }
+        let hash = key(token);
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                &format!(
+                    "SELECT {ACCESS}, u.id, u.name, u.role, u.disabled, u.created,
+                            u.password_hash IS NOT NULL
+                     FROM access_token t JOIN users u ON u.id = t.user_id
+                     WHERE t.token_hash = ?1"
+                ),
+                [&hash],
+                |r| Ok((access_token(r, 0)?, user(r, 6)?)),
+            )
+            .optional()?;
+        let Some((mut token, user)) = found else {
+            return Ok(None);
+        };
+        if user.disabled || token.expires.is_some_and(|at| at <= now) {
+            return Ok(None);
+        }
+        if token.last_used.is_none_or(|used| now - used >= TOUCH) {
+            conn.execute(
+                "UPDATE access_token SET last_used = ?2 WHERE id = ?1",
+                params![token.id, now],
+            )?;
+            token.last_used = Some(now);
+        }
+        Ok(Some((user, token)))
     }
 
     pub fn wallpapers(&self, user: i64) -> Result<Vec<Wallpaper>> {

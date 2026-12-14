@@ -342,6 +342,13 @@ impl Gate {
         }
     }
 
+    pub fn trusts(&self, headers: &HeaderMap) -> bool {
+        match self {
+            Gate::Proxy(proxy) => proxy.secret.as_ref().is_none_or(|s| s.matches(headers)),
+            Gate::Accounts(_) => true,
+        }
+    }
+
     pub fn users(&self) -> &Arc<Accounts> {
         match self {
             Gate::Proxy(proxy) => &proxy.accounts,

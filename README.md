@@ -187,6 +187,30 @@ All of this is kept per person: a device belongs to the account that added it.
 
 A device signs in with its own token, shown once when the device is added. The token only opens `/opds`, `/kindle` and `/api/device/`: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it. A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With `SHELFMARK_AUTH=proxy`, let the proxy pass `/opds`, `/kindle` and `/api/device/` without its own sign-in (still adding `X-Shelfmark-Proxy-Secret` if you use one), since a Kindle cannot sign in there.
 
+### AI assistants (MCP)
+
+The server speaks the [Model Context Protocol](https://modelcontextprotocol.io) at `https://your-server/mcp`, so an AI assistant can search the library, edit metadata, send books to a device and more. Each person makes access tokens under Settings, Access tokens and ticks what a token may do:
+
+| Permission | Allows |
+|---|---|
+| Read | search and read books, highlights, reading progress and statistics, devices |
+| Edit | change metadata, tags and series, look up metadata online, set reading status and rating |
+| Send | send books to devices and to Kindle by email, or take them off the list |
+| Devices | remove books from devices, manage and assign reader settings |
+| Audiobooks | read audiobooks and link them to books |
+| Delete | delete books and single formats |
+| Admin | list the users (admins only) |
+
+A token acts as the person who made it and never does more than their account: a member's token cannot edit or delete books whatever is ticked. The assistant is only offered the tools its token allows. A token is shown once, can expire, and is revoked on the same page.
+
+With Claude Code:
+
+```sh
+claude mcp add --transport http shelfmark https://your-server/mcp --header "Authorization: Bearer smk_…"
+```
+
+Other assistants take the same address and the header `Authorization: Bearer smk_…` as a custom connector or remote MCP server. An assistant running in the cloud has to reach the server, so the address must be public for it. A reverse proxy needs nothing extra.
+
 ## Development
 
 You need Rust, [Bun](https://bun.sh) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.

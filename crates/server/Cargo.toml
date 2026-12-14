@@ -19,6 +19,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 ring = "0.17"
 base64 = "0.23"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+rmcp = { version = "~3.14", default-features = false, features = ["server", "transport-streamable-http-server"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

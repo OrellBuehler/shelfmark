@@ -137,7 +137,7 @@ struct Behaviour {
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
-struct Settings {
+pub(crate) struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     sleep: Option<Sleep>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -229,9 +229,8 @@ fn wallpaper_json(wallpaper: &Wallpaper) -> Value {
     json!({"id": wallpaper.id, "name": wallpaper.name, "size": wallpaper.size})
 }
 
-pub async fn list(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
+pub(crate) async fn overview(server: &Server, user: i64) -> Result<Value, shelfmark_accounts::Error> {
     let accounts = server.users().clone();
-    let user = authed.user.id;
     let (profiles, wallpapers, devices) = blocking(move || {
         Ok::<_, shelfmark_accounts::Error>((
             accounts.profiles(user)?,
@@ -239,9 +238,8 @@ pub async fn list(State(server): State<Server>, Extension(authed): Extension<Aut
             accounts.devices(user)?,
         ))
     })
-    .await
-    .map_err(failure)?;
-    Ok(Json(json!({
+    .await?;
+    Ok(json!({
         "profiles": profiles.iter().map(profile_json).collect::<Vec<_>>(),
         "wallpapers": wallpapers.iter().map(wallpaper_json).collect::<Vec<_>>(),
         "devices": devices.iter().map(|d| json!({
@@ -250,7 +248,31 @@ pub async fn list(State(server): State<Server>, Extension(authed): Extension<Aut
             "applied": d.profile_applied,
         })).collect::<Vec<_>>(),
     }))
-    .into_response())
+}
+
+pub async fn list(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
+    let found = overview(&server, authed.user.id).await.map_err(failure)?;
+    Ok(Json(found).into_response())
+}
+
+pub(crate) async fn store(
+    server: &Server,
+    user: i64,
+    id: Option<i64>,
+    name: String,
+    settings: Settings,
+) -> Result<Value, shelfmark_accounts::Error> {
+    let accounts = server.users().clone();
+    let profile = blocking(move || {
+        let wallpapers = accounts.wallpapers(user)?;
+        settings
+            .check(&wallpapers)
+            .map_err(shelfmark_accounts::Error::Invalid)?;
+        let settings = serde_json::to_value(&settings).unwrap_or(Value::Null);
+        accounts.save_profile(user, id, &name, &settings, now())
+    })
+    .await?;
+    Ok(profile_json(&profile))
 }
 
 #[derive(Deserialize)]
@@ -261,22 +283,13 @@ struct Saved {
 
 async fn save(server: Server, user: i64, id: Option<i64>, body: Bytes) -> Reply {
     let saved: Saved = parse(&body)?;
-    let accounts = server.users().clone();
-    let profile = blocking(move || {
-        let wallpapers = accounts.wallpapers(user)?;
-        saved
-            .settings
-            .check(&wallpapers)
-            .map_err(shelfmark_accounts::Error::Invalid)?;
-        let settings = serde_json::to_value(&saved.settings).unwrap_or(Value::Null);
-        accounts.save_profile(user, id, &saved.name, &settings, now())
-    })
-    .await
-    .map_err(|err| match err {
-        shelfmark_accounts::Error::Missing => not_found(),
-        err => failure(err),
-    })?;
-    Ok(Json(profile_json(&profile)).into_response())
+    let profile = store(&server, user, id, saved.name, saved.settings)
+        .await
+        .map_err(|err| match err {
+            shelfmark_accounts::Error::Missing => not_found(),
+            err => failure(err),
+        })?;
+    Ok(Json(profile).into_response())
 }
 
 pub async fn create(
