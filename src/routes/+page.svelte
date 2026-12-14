@@ -5,6 +5,7 @@
 	import * as Resizable from "#lib/components/ui/resizable";
 	import BulkEditDialog from "#lib/components/edit/BulkEditDialog.svelte";
 	import EditMetadataDialog from "#lib/components/edit/EditMetadataDialog.svelte";
+	import DevicesPage from "#lib/components/devices/DevicesPage.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
@@ -12,7 +13,7 @@
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
 	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
 	import KindleSendDialog from "#lib/components/library/KindleSendDialog.svelte";
-	import SettingsDialog from "#lib/components/library/SettingsDialog.svelte";
+	import SettingsPage from "#lib/components/settings/SettingsPage.svelte";
 	import Sidebar from "#lib/components/library/Sidebar.svelte";
 	import StatusBar from "#lib/components/library/StatusBar.svelte";
 	import TopBar from "#lib/components/library/TopBar.svelte";
@@ -142,6 +143,10 @@
 		<TopBar />
 		{#if lib.page === "discover"}
 			<div class="min-h-0 flex-1"><DiscoverArea /></div>
+		{:else if lib.page === "settings"}
+			<div class="min-h-0 flex-1"><SettingsPage /></div>
+		{:else if lib.page === "devices" && platform.caps.kindle}
+			<div class="min-h-0 flex-1"><DevicesPage /></div>
 		{:else}
 			<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
 				{#if lib.sidebarOpen}
@@ -196,7 +201,6 @@
 	{#if platform.caps.devices}
 		<DevicesSheet bind:open={lib.devicesOpen} selectedIds={lib.selectedIds} onchanged={() => lib.reload()} />
 	{/if}
-	<SettingsDialog bind:open={lib.settingsOpen} />
 	{#if platform.caps.kindle}
 		<KindleSendDialog bind:open={lib.kindleOpen} />
 	{/if}

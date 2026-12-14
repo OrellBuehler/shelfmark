@@ -14,6 +14,7 @@
 	import Sun from "@lucide/svelte/icons/sun";
 	import Table2 from "@lucide/svelte/icons/table-2";
 	import Tablet from "@lucide/svelte/icons/tablet-smartphone";
+	import TabletSmartphone from "@lucide/svelte/icons/tablet";
 	import UserCog from "@lucide/svelte/icons/user-cog";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
@@ -21,19 +22,17 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { lib, type Page } from "#lib/stores/library.svelte";
-	import AccountDialog from "./AccountDialog.svelte";
 	import IconButton from "./IconButton.svelte";
 	import LibrarySwitcher from "./LibrarySwitcher.svelte";
 	import ScopeSwitch from "./ScopeSwitch.svelte";
 	import SearchBar from "./SearchBar.svelte";
 	import SortMenu from "./SortMenu.svelte";
 
-	let accountOpen = $state(false);
-
-	const pages = [
+	const pages = $derived<{ value: Page; label: string; icon: typeof Compass }[]>([
 		{ value: "library", label: "Library", icon: LibraryBig },
-		{ value: "discover", label: "Discover", icon: Compass }
-	] satisfies { value: Page; label: string; icon: typeof Compass }[];
+		{ value: "discover", label: "Discover", icon: Compass },
+		...(platform.caps.kindle ? [{ value: "devices" as const, label: "Devices", icon: TabletSmartphone }] : [])
+	]);
 	const inLibrary = $derived(lib.page === "library");
 </script>
 
@@ -107,7 +106,13 @@
 		{#if platform.caps.devices}
 			<IconButton label="Devices" icon={Tablet} onclick={() => (lib.devicesOpen = true)} />
 		{/if}
-		<IconButton label="Settings" icon={Settings} onclick={() => (lib.settingsOpen = true)} />
+		<IconButton
+			label="Settings"
+			icon={Settings}
+			variant={lib.page === "settings" ? "secondary" : "ghost"}
+			aria-pressed={lib.page === "settings"}
+			onclick={() => (lib.page = lib.page === "settings" ? "library" : "settings")}
+		/>
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
@@ -136,13 +141,13 @@
 						<IconButton {...props} label="Account" icon={CircleUser} />
 					{/snippet}
 				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end" class="w-52" onCloseAutoFocus={(e) => accountOpen && e.preventDefault()}>
+				<DropdownMenu.Content align="end" class="w-52">
 					<DropdownMenu.Label class="px-2 py-1.5 font-normal">
 						<span class="block truncate text-sm font-medium text-foreground">{session.user.name}</span>
 						<span class="block text-xs text-muted-foreground capitalize">{session.user.role}</span>
 					</DropdownMenu.Label>
 					<DropdownMenu.Separator />
-					<DropdownMenu.Item onSelect={() => (accountOpen = true)}><UserCog />Account</DropdownMenu.Item>
+					<DropdownMenu.Item onSelect={() => lib.openSettings("account")}><UserCog />Account</DropdownMenu.Item>
 					{#if platform.caps.signIn}
 						<DropdownMenu.Item onSelect={() => platform.logout?.()}><LogOut />Sign out</DropdownMenu.Item>
 					{/if}
@@ -154,6 +159,3 @@
 	</div>
 </header>
 
-{#if platform.caps.accounts}
-	<AccountDialog bind:open={accountOpen} />
-{/if}

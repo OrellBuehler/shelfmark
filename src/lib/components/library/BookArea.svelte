@@ -81,7 +81,7 @@
 					{session.isAdmin ? "Scan your audiobook locations or sync your Audible library to find audiobooks." : "Sync your Audible library to find audiobooks."}
 				</p>
 			</div>
-			<Button size="sm" onclick={() => (lib.settingsOpen = true)}><Settings />Open settings</Button>
+			<Button size="sm" onclick={() => lib.openSettings(session.isAdmin ? "audiobooks" : "audible")}><Settings />Open settings</Button>
 		{:else}
 			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><BookPlus class="size-5 text-brand-foreground dark:text-brand" /></div>
 			<div>

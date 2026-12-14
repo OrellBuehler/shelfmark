@@ -159,7 +159,7 @@ Files reach the server by upload. Folders picked in the interface must be inside
 
 ### Kindle over Wi-Fi
 
-The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.
+The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up on the Devices page, or under Settings, Send to Kindle email for the mail way, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.
 
 **Send to Kindle email** works with any Kindle. The server mails the book to your `@kindle.com` address and Amazon delivers it. It needs a mail server (`SHELFMARK_SMTP_HOST` and `SHELFMARK_SMTP_FROM`), and the sender address must be on the approved list under Preferences, Personal Document Settings in your Amazon account. Books go as EPUB, or PDF when there is no EPUB, of up to 50 MB, and pass through Amazon. Mail goes out as soon as a book is sent and at least every five minutes. While the mail server cannot be reached, books stay queued; a refusal, such as an unknown address, is shown with the book. Only addresses at `kindle.com`, `free.kindle.com` and `kindle.cn` are accepted.
 
@@ -169,11 +169,11 @@ The server can get books onto a Kindle without a cable, in several ways. Each pe
 
 - sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place; when a book was read further elsewhere, KOReader offers to jump there on opening it;
 - sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device;
-- sends reading time and pages from KOReader's statistics, shown under Settings, Kindle as time read, pages per day and streaks;
+- sends reading time and pages from KOReader's statistics, shown on the Devices page as time read, pages per day and streaks;
 - reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished;
 - can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu);
 - can replace old `.mobi`, `.azw`, `.azw3` and `.prc` files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed, together with leftover data folders of the deleted books; "Remove folders without books" in the menu does the same for the whole home folder after asking;
-- reports its battery level, model, free space and versions at each sync;
+- reports its battery level, model, free space and versions at each sync, shown on the Devices page with the time it last connected;
 - updates itself from the server at the end of a sync and asks for a restart of KOReader ("Update the plugin automatically" in the menu, on by default).
 
 While a book is being fetched the device shows which one; a tap stops the transfer after asking, and what arrived so far is kept.

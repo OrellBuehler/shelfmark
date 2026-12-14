@@ -40,7 +40,7 @@ export interface Filter {
 }
 
 export type ViewMode = "grid" | "table";
-export type Page = "library" | "discover";
+export type Page = "library" | "discover" | "devices" | "settings";
 
 function localCountry() {
 	try {
@@ -201,7 +201,7 @@ class LibraryState {
 	devicesOpen = $state(false);
 	kindleOpen = $state(false);
 	kindleTargets = $state.raw<KindleTarget[]>([]);
-	settingsOpen = $state(false);
+	settingsSection = $state("");
 	transferOpen = $state(false);
 	transferIds = $state.raw<number[]>([]);
 	deleteOpen = $state(false);
@@ -934,6 +934,11 @@ class LibraryState {
 		if (this.selectedIds.length) this.devicesOpen = true;
 	}
 
+	openSettings(section = "") {
+		if (section) this.settingsSection = section;
+		this.page = "settings";
+	}
+
 	async sendToKindle(target?: string) {
 		const ids = this.selectedIds;
 		if (!ids.length) return;
@@ -942,7 +947,7 @@ class LibraryState {
 			if (!target) {
 				const found = targets(await kindle.status());
 				if (!found.length) {
-					toast.info("Set up your Kindle first", { action: { label: "Open settings", onClick: () => (this.settingsOpen = true) } });
+					toast.info("Set up your Kindle first", { action: { label: "Open settings", onClick: () => (this.page = "devices") } });
 					return;
 				}
 				if (found.length > 1) {
@@ -1123,4 +1128,4 @@ export async function pickFolder(title: string): Promise<string | null> {
 
 export const lib = new LibraryState();
 audio.onChanged = () => lib.reload();
-downloads.openSettings = () => (lib.settingsOpen = true);
+downloads.openSettings = () => lib.openSettings("audible");

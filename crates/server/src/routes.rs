@@ -320,6 +320,7 @@ pub fn router(server: Server) -> Router {
             "/api/account/devices/client",
             post(device_client).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
+        .route("/api/account/devices/plugin", get(plugin_latest))
         .route("/api/account/devices/{id}", delete(remove_device))
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
@@ -1111,6 +1112,10 @@ async fn device_state(
         .await
         .map_err(failure)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn plugin_latest() -> Response {
+    Json(json!({"version": plugin_version()})).into_response()
 }
 
 pub fn plugin_version() -> u64 {
