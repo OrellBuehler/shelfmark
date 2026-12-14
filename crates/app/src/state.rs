@@ -50,6 +50,7 @@ pub struct AppState {
     pub(crate) logins: Mutex<HashMap<String, PendingLogin>>,
     pub(crate) saving: Mutex<()>,
     pub(crate) discover_pace: crate::discover::Pace,
+    pub(crate) kindle: crate::kindle::Hub,
 }
 
 impl OpenLibrary {
@@ -87,6 +88,7 @@ impl AppState {
             logins: Mutex::new(HashMap::new()),
             saving: Mutex::new(()),
             discover_pace: Default::default(),
+            kindle: Default::default(),
         }
     }
 

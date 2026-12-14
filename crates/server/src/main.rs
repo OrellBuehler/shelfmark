@@ -1,4 +1,6 @@
 mod auth;
+mod eink;
+mod opds;
 mod reset;
 mod routes;
 #[cfg(test)]
@@ -22,7 +24,7 @@ use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use shelfmark_accounts::{Accounts, MIN_PASSWORD, clean, now};
 use shelfmark_app::jobs::JobEvent;
-use shelfmark_app::{Caller, Hosted, PrefsStore, Service};
+use shelfmark_app::{Caller, Hosted, PrefsStore, Security, Service, Smtp};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -38,6 +40,7 @@ const DEFAULT_BIND: &str = "0.0.0.0:8080";
 const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
 const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
+const MAIL_EVERY: Duration = Duration::from_secs(5 * 60);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -58,12 +61,89 @@ struct Config {
     proxy_header: String,
     secure_cookie: bool,
     max_upload: u64,
+    smtp: Option<Smtp>,
 }
 
 pub struct Limits {
     pub header: Duration,
     pub stall: Duration,
     pub connections: usize,
+}
+
+fn secret(
+    var: &impl Fn(&str) -> Option<String>,
+    name: &str,
+    file: &str,
+) -> Result<Option<String>, String> {
+    match (var(name), var(file)) {
+        (Some(_), Some(_)) => Err(format!("set {name} or {file}, not both")),
+        (Some(value), None) => Ok(Some(value)),
+        (None, Some(path)) => Ok(Some(
+            std::fs::read_to_string(&path)
+                .map_err(|err| format!("{file} {path}: {err}"))?
+                .trim_end_matches(['\r', '\n'])
+                .to_string(),
+        )),
+        (None, None) => Ok(None),
+    }
+}
+
+fn smtp(var: &impl Fn(&str) -> Option<String>) -> Result<Option<Smtp>, String> {
+    const REST: [&str; 6] = [
+        "SHELFMARK_SMTP_PORT",
+        "SHELFMARK_SMTP_SECURITY",
+        "SHELFMARK_SMTP_USER",
+        "SHELFMARK_SMTP_PASSWORD",
+        "SHELFMARK_SMTP_PASSWORD_FILE",
+        "SHELFMARK_SMTP_FROM",
+    ];
+    let Some(host) = var("SHELFMARK_SMTP_HOST") else {
+        return match REST.into_iter().find(|name| var(name).is_some()) {
+            Some(name) => Err(format!("{name} is only used with SHELFMARK_SMTP_HOST")),
+            None => Ok(None),
+        };
+    };
+    let security = match var("SHELFMARK_SMTP_SECURITY").as_deref() {
+        None | Some("starttls") => Security::StartTls,
+        Some("tls") => Security::Tls,
+        Some("none") => Security::None,
+        Some(other) => {
+            return Err(format!(
+                "SHELFMARK_SMTP_SECURITY must be starttls, tls or none, not {other}"
+            ));
+        }
+    };
+    let port = match var("SHELFMARK_SMTP_PORT") {
+        Some(port) => port
+            .parse::<u16>()
+            .ok()
+            .filter(|p| *p > 0)
+            .ok_or(format!("SHELFMARK_SMTP_PORT is not a port: {port}"))?,
+        None => match security {
+            Security::StartTls => 587,
+            Security::Tls => 465,
+            Security::None => 25,
+        },
+    };
+    let user = var("SHELFMARK_SMTP_USER");
+    let password = secret(
+        var,
+        "SHELFMARK_SMTP_PASSWORD",
+        "SHELFMARK_SMTP_PASSWORD_FILE",
+    )?;
+    if user.is_some() != password.is_some() {
+        return Err("set SHELFMARK_SMTP_USER together with SHELFMARK_SMTP_PASSWORD".into());
+    }
+    let smtp = Smtp {
+        host,
+        port,
+        security,
+        user,
+        password,
+        from: var("SHELFMARK_SMTP_FROM")
+            .ok_or("SHELFMARK_SMTP_FROM is not set: the address Kindle mail is sent from")?,
+    };
+    Ok(Some(smtp))
 }
 
 fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
@@ -73,19 +153,7 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
             .map(PathBuf::from)
             .ok_or(format!("{name} is not set"))
     };
-    let password = match (var("SHELFMARK_PASSWORD"), var("SHELFMARK_PASSWORD_FILE")) {
-        (Some(_), Some(_)) => {
-            return Err("set SHELFMARK_PASSWORD or SHELFMARK_PASSWORD_FILE, not both".into());
-        }
-        (Some(password), None) => Some(password),
-        (None, Some(file)) => Some(
-            std::fs::read_to_string(&file)
-                .map_err(|err| format!("SHELFMARK_PASSWORD_FILE {file}: {err}"))?
-                .trim_end_matches(['\r', '\n'])
-                .to_string(),
-        ),
-        (None, None) => None,
-    };
+    let password = secret(&var, "SHELFMARK_PASSWORD", "SHELFMARK_PASSWORD_FILE")?;
     let proxy_secret = var("SHELFMARK_PROXY_SECRET");
     let proxy_header = var("SHELFMARK_PROXY_USER_HEADER");
     let admin = var("SHELFMARK_ADMIN_USER");
@@ -172,6 +240,7 @@ fn config(var: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         proxy_header: proxy_header.unwrap_or_else(|| USER_HEADER.into()),
         secure_cookie,
         max_upload: max_upload.saturating_mul(1 << 20),
+        smtp: smtp(&var)?,
     })
 }
 
@@ -454,6 +523,24 @@ async fn run() -> Result<(), String> {
             }
         }
     });
+    if let Some(smtp) = config.smtp.clone() {
+        service.set_smtp(smtp)?;
+        let mailer = service.clone();
+        tokio::spawn(async move {
+            loop {
+                let service = mailer.clone();
+                if let Err(err) = blocking(move || service.kindle_sweep()).await {
+                    eprintln!(
+                        "shelfmark-server: could not send Kindle mail, will try again: {err}"
+                    );
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(MAIL_EVERY) => {}
+                    () = mailer.kindle_wake() => {}
+                }
+            }
+        });
+    }
     let server = Server::new(service.clone(), gate, &config.static_dir, config.max_upload);
     let listener = tokio::net::TcpListener::bind(&config.bind)
         .await

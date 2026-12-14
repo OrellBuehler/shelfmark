@@ -9,7 +9,7 @@ use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::{Map, Value};
-use shelfmark_app::{PrefsStore, Role};
+use shelfmark_app::{DeviceStore, LinkedDevice, PrefsStore, Role};
 use thiserror::Error;
 
 pub const MIN_PASSWORD: usize = 12;
@@ -21,7 +21,11 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 4;
+const MAX_STATE: usize = 2048;
+pub const MAX_DEVICES: i64 = 20;
+const TOKEN_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TOKEN_LENGTH: usize = 25;
 const USER: &str = "id, name, role, disabled, created, password_hash IS NOT NULL";
 
 #[derive(Debug, Error)]
@@ -68,6 +72,39 @@ pub struct Session {
     pub last_seen: i64,
     pub agent: String,
     pub current: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceKind {
+    Kindle,
+    KoReader,
+}
+
+impl DeviceKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            DeviceKind::Kindle => "kindle",
+            DeviceKind::KoReader => "koreader",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub id: i64,
+    pub user: i64,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub created: i64,
+    pub last_seen: Option<i64>,
+    pub state: Option<String>,
+    pub state_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    pub device: Device,
+    pub user: User,
 }
 
 #[derive(Default)]
@@ -152,6 +189,44 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
         *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
     }
     Some(bytes)
+}
+
+fn device_token() -> Result<String> {
+    let bytes = random()?;
+    let mut token = String::new();
+    for (i, byte) in bytes[..TOKEN_LENGTH].iter().enumerate() {
+        if i > 0 && i % 5 == 0 {
+            token.push('-');
+        }
+        token.push(TOKEN_ALPHABET[(byte & 31) as usize] as char);
+    }
+    Ok(token)
+}
+
+fn squeeze(token: &str) -> Option<String> {
+    let plain: String = token
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' '))
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    (plain.len() == TOKEN_LENGTH && plain.bytes().all(|b| TOKEN_ALPHABET.contains(&b)))
+        .then_some(plain)
+}
+
+fn device(r: &Row, at: usize) -> rusqlite::Result<Device> {
+    Ok(Device {
+        id: r.get(at)?,
+        user: r.get(at + 1)?,
+        name: r.get(at + 2)?,
+        kind: match r.get::<_, String>(at + 3)?.as_str() {
+            "koreader" => DeviceKind::KoReader,
+            _ => DeviceKind::Kindle,
+        },
+        created: r.get(at + 4)?,
+        last_seen: r.get(at + 5)?,
+        state: r.get(at + 6)?,
+        state_at: r.get(at + 7)?,
+    })
 }
 
 fn key(token: &str) -> Vec<u8> {
@@ -277,6 +352,32 @@ fn migrate(conn: &Connection) -> Result<()> {
                value TEXT NOT NULL
              );
              PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
+    if version < 3 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE devices (
+               id         INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               name       TEXT    NOT NULL,
+               kind       TEXT    NOT NULL CHECK (kind IN ('kindle', 'koreader')),
+               token_hash BLOB    NOT NULL UNIQUE,
+               created    INTEGER NOT NULL,
+               last_seen  INTEGER
+             );
+             CREATE INDEX devices_user ON devices (user_id);
+             PRAGMA user_version = 3;
+             COMMIT;",
+        )?;
+    }
+    if version < 4 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE devices ADD COLUMN state TEXT;
+             ALTER TABLE devices ADD COLUMN state_at INTEGER;
+             PRAGMA user_version = 4;
              COMMIT;",
         )?;
     }
@@ -653,6 +754,110 @@ impl Accounts {
             .execute("DELETE FROM sessions WHERE expires <= ?1", [now])?)
     }
 
+    pub fn add_device(&self, user: i64, name: &str, kind: DeviceKind) -> Result<(Device, String)> {
+        let name = clean(name)?;
+        let token = device_token()?;
+        let hash = key(&squeeze(&token).expect("a fresh token is well formed"));
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if find(&tx, user)?.is_none() {
+            return Err(Error::Missing);
+        }
+        let owned: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM devices WHERE user_id = ?1",
+            [user],
+            |r| r.get(0),
+        )?;
+        if owned >= MAX_DEVICES {
+            return Err(Error::Conflict(format!(
+                "An account has at most {MAX_DEVICES} devices"
+            )));
+        }
+        let created = now();
+        tx.execute(
+            "INSERT INTO devices (user_id, name, kind, token_hash, created)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![user, name, kind.name(), hash, created],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        let device = Device {
+            id,
+            user,
+            name,
+            kind,
+            created,
+            last_seen: None,
+            state: None,
+            state_at: None,
+        };
+        Ok((device, token))
+    }
+
+    pub fn devices(&self, user: i64) -> Result<Vec<Device>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, user_id, name, kind, created, last_seen, state, state_at FROM devices
+             WHERE user_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([user], |r| device(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn remove_device(&self, user: i64, id: i64) -> Result<bool> {
+        let removed = self.conn().execute(
+            "DELETE FROM devices WHERE user_id = ?1 AND id = ?2",
+            params![user, id],
+        )?;
+        Ok(removed > 0)
+    }
+
+    pub fn resolve_device(&self, token: &str, now: i64) -> Result<Option<Linked>> {
+        let Some(token) = squeeze(token) else {
+            return Ok(None);
+        };
+        let hash = key(&token);
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                "SELECT d.id, d.user_id, d.name, d.kind, d.created, d.last_seen,
+                        d.state, d.state_at,
+                        u.id, u.name, u.role, u.disabled, u.created,
+                        u.password_hash IS NOT NULL
+                 FROM devices d JOIN users u ON u.id = d.user_id
+                 WHERE d.token_hash = ?1",
+                [&hash],
+                |r| Ok((device(r, 0)?, user(r, 8)?)),
+            )
+            .optional()?;
+        let Some((mut device, user)) = found else {
+            return Ok(None);
+        };
+        if user.disabled {
+            return Ok(None);
+        }
+        if device.last_seen.is_none_or(|seen| now - seen >= TOUCH) {
+            conn.execute(
+                "UPDATE devices SET last_seen = ?2 WHERE id = ?1",
+                params![device.id, now],
+            )?;
+            device.last_seen = Some(now);
+        }
+        Ok(Some(Linked { device, user }))
+    }
+
+    pub fn set_device_state(&self, user: i64, id: i64, state: &Value, now: i64) -> Result<bool> {
+        let state = state.to_string();
+        if state.len() > MAX_STATE {
+            return Err(Error::Invalid("The device state is too long".into()));
+        }
+        let changed = self.conn().execute(
+            "UPDATE devices SET state = ?3, state_at = ?4 WHERE user_id = ?1 AND id = ?2",
+            params![user, id, state, now],
+        )?;
+        Ok(changed > 0)
+    }
+
     fn prefs(&self, user: i64) -> Result<Value> {
         let conn = self.conn();
         let mut stmt = conn.prepare("SELECT key, value FROM prefs WHERE user_id = ?1")?;
@@ -699,6 +904,23 @@ impl PrefsStore for Accounts {
 
     fn set(&self, user: i64, key: &str, value: Value) -> std::result::Result<(), String> {
         self.put(user, key, &value).map_err(|err| err.to_string())
+    }
+}
+
+impl DeviceStore for Accounts {
+    fn devices(&self, user: i64) -> std::result::Result<Vec<LinkedDevice>, String> {
+        let devices = Accounts::devices(self, user).map_err(|err| err.to_string())?;
+        Ok(devices
+            .into_iter()
+            .map(|d| LinkedDevice {
+                id: d.id,
+                name: d.name,
+                kindle: d.kind == DeviceKind::Kindle,
+                last_seen: d.last_seen,
+                state: d.state.and_then(|state| serde_json::from_str(&state).ok()),
+                state_at: d.state_at,
+            })
+            .collect())
     }
 }
 

@@ -18,6 +18,7 @@ export interface InvokeOptions {
 
 export interface Caps {
 	devices: boolean;
+	kindle: boolean;
 	revealInFolder: boolean;
 	openExternally: boolean;
 	externalPlayer: boolean;
@@ -55,6 +56,7 @@ const local = kind !== "web";
 
 const caps: Caps = {
 	devices: local,
+	kindle: !local,
 	revealInFolder: local,
 	openExternally: local,
 	externalPlayer: local,

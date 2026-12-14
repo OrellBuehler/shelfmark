@@ -147,6 +147,10 @@
 					<ContextMenu.Separator />
 					<ContextMenu.Item onSelect={() => lib.sendSelected()}><Send />Send to device</ContextMenu.Item>
 				{/if}
+				{#if ebooks && platform.caps.kindle}
+					<ContextMenu.Separator />
+					<ContextMenu.Item onSelect={() => lib.sendToKindle()}><Send />Send to Kindle</ContextMenu.Item>
+				{/if}
 				{#if (!ebooks || !platform.caps.devices) && (folder || (session.isAdmin && lib.selectedAudiobookIds.length))}<ContextMenu.Separator />{/if}
 				{#if folder}
 					<ContextMenu.Item disabled={!single} onSelect={() => first && lib.showInFolder(first)}><FolderOpen />Show in folder</ContextMenu.Item>

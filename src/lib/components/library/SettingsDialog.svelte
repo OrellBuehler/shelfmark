@@ -7,6 +7,7 @@
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Plus from "@lucide/svelte/icons/plus";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+	import Tablet from "@lucide/svelte/icons/tablet";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 	import Users from "@lucide/svelte/icons/users";
 	import X from "@lucide/svelte/icons/x";
@@ -25,13 +26,14 @@
 	import { cn } from "#lib/utils";
 	import AudibleSettings from "./AudibleSettings.svelte";
 	import IssuesPanel from "./IssuesPanel.svelte";
+	import KindleSettings from "./KindleSettings.svelte";
 	import UsersSettings from "./UsersSettings.svelte";
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
 	let confirming = $state<number | null>(null);
 	let forgetting = $state<number | null>(null);
-	let section = $state<"audiobooks" | "audible" | "issues" | "users">("audiobooks");
+	let section = $state<"audiobooks" | "audible" | "kindle" | "issues" | "users">("audiobooks");
 	let adding = $state(false);
 
 	const roots = $derived(audio.status.roots);
@@ -39,6 +41,7 @@
 	const sections = $derived([
 		...(session.isAdmin ? [{ id: "audiobooks" as const, label: "Audiobooks", icon: Headphones, count: 0 }] : []),
 		{ id: "audible" as const, label: "Audible", icon: Cloud, count: 0 },
+		...(platform.caps.kindle ? [{ id: "kindle" as const, label: "Kindle", icon: Tablet, count: 0 }] : []),
 		...(session.isAdmin ? [{ id: "issues" as const, label: "Issues", icon: TriangleAlert, count: issueCount }] : []),
 		...(session.isAdmin && platform.caps.accounts ? [{ id: "users" as const, label: "Users", icon: Users, count: 0 }] : [])
 	]);
@@ -120,6 +123,8 @@
 				<div class="min-h-0 min-w-0 flex-1"><IssuesPanel /></div>
 			{:else if shown === "audible"}
 				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><AudibleSettings onaudiobooks={() => (section = "audiobooks")} /></div>
+			{:else if shown === "kindle"}
+				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><KindleSettings /></div>
 			{:else if shown === "users"}
 				<div class="thin-scroll min-h-0 flex-1 overflow-y-auto p-6"><UsersSettings /></div>
 			{:else}

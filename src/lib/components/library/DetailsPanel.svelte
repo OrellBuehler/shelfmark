@@ -115,6 +115,11 @@
 						<Send />
 					</Button>
 				{/if}
+				{#if platform.caps.kindle}
+					<Button variant="outline" size="icon" aria-label="Send to Kindle" title="Send to Kindle" onclick={() => lib.sendToKindle()}>
+						<Send />
+					</Button>
+				{/if}
 			</div>
 
 			<StatusToggle book={summary} />
@@ -271,6 +276,9 @@
 					{/if}
 					{#if platform.caps.devices}
 						<Button variant="outline" onclick={() => lib.sendSelected()}><Send />Send to device</Button>
+					{/if}
+					{#if platform.caps.kindle}
+						<Button variant="outline" onclick={() => lib.sendToKindle()}><Send />Send to Kindle</Button>
 					{/if}
 					{#if session.isAdmin}
 						<Button variant="destructive" onclick={() => lib.askDelete()}><Trash />Delete</Button>

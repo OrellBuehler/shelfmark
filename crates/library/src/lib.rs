@@ -276,6 +276,19 @@ impl Library {
             .is_some())
     }
 
+    pub fn last_book_id(&self) -> Result<BookId> {
+        Ok(self
+            .conn()
+            .query_row("SELECT COALESCE(MAX(id), 0) FROM books", [], |r| r.get(0))?)
+    }
+
+    pub fn book_ids_after(&self, id: BookId) -> Result<Vec<BookId>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT id FROM books WHERE id > ?1 ORDER BY id")?;
+        let rows = stmt.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn book_count(&self) -> Result<u64> {
         let n: i64 = self
             .conn()

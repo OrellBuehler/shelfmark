@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build the image for
+        description: Release tag to build the image for, or a branch for a test image tagged with its name
         required: true
 
 permissions:
@@ -16,6 +16,7 @@ permissions:
 env:
   IMAGE: ghcr.io/orellbuehler/shelfmark
   TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  RELEASE: ${{ github.event_name == 'release' || startsWith(inputs.tag, 'v') }}
 
 jobs:
   build:
@@ -84,9 +85,10 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=semver,pattern={{version}},value=${{ env.TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
-            type=raw,value=latest
+            type=semver,pattern={{version}},value=${{ env.TAG }},enable=${{ env.RELEASE }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ env.RELEASE }}
+            type=raw,value=latest,enable=${{ env.RELEASE }}
+            type=raw,value=${{ env.TAG }},enable=${{ env.RELEASE != 'true' }}
 
       - working-directory: ${{ runner.temp }}/digests
         run: |

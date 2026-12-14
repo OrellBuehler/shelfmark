@@ -9,7 +9,7 @@ shelfmark-app.workspace = true
 shelfmark-accounts.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util", "time", "sync"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "compression-gzip", "catch-panic", "timeout"] }
@@ -18,6 +18,7 @@ hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 ring = "0.17"
 base64 = "0.23"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -25,4 +26,3 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 tempfile = "3"
-zip = { version = "9", default-features = false, features = ["deflate"] }

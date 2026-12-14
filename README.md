@@ -124,6 +124,12 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 | `SHELFMARK_PROXY_SECRET` | | With `SHELFMARK_AUTH=proxy`: a secret of at least 32 characters that the proxy must send as the `X-Shelfmark-Proxy-Secret` header |
 | `SHELFMARK_MAX_UPLOAD_MB` | `1024` | Largest file an admin can upload. Members can upload files of up to 1 MB, enough for an Audible sign-in file |
 | `SHELFMARK_GOOGLE_BOOKS_KEY` | | Google Books API key, as on the desktop |
+| `SHELFMARK_SMTP_HOST` | | Mail server for Send to Kindle email. Unset, sending by email is off |
+| `SHELFMARK_SMTP_PORT` | `587`, `465` or `25` | Its port; the default follows `SHELFMARK_SMTP_SECURITY` |
+| `SHELFMARK_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte) or `none` (no encryption, for a relay on the same machine) |
+| `SHELFMARK_SMTP_USER` | | User name for the mail server, together with a password |
+| `SHELFMARK_SMTP_PASSWORD` | | Its password; `SHELFMARK_SMTP_PASSWORD_FILE` names a file holding it instead |
+| `SHELFMARK_SMTP_FROM` | required with a host | The address Kindle mail is sent from, such as `Shelfmark <books@example.org>` |
 
 ### Accounts
 
@@ -149,7 +155,36 @@ Request headers must arrive within 15 seconds, and idle connections are closed a
 
 Book and audio files are always sent as downloads with a sandboxing `Content-Security-Policy`, and formats a browser would display, such as FB2, as `application/octet-stream`. When reading books, Shelfmark skips EPUB and CBZ metadata entries larger than 16 MB and covers larger than 64 MB, and refuses images over 16384 pixels a side or needing more than 256 MB to decode; covers that are not JPEG are stored at most 4096 pixels on their longer side. These limits apply to the desktop app as well.
 
-Files reach the server by upload. Folders picked in the interface must be inside the library or one of `SHELFMARK_MEDIA_ROOTS`. Audiobook locations an earlier setup stored in the library that lie elsewhere stay listed, but scanning them, downloading or transferring to or from them and acting on their duplicates are refused until they are turned off or removed in Settings; the server names them when it starts. E-readers, switching libraries and opening files in other programs remain desktop features. Covers from a web address are only fetched from public addresses.
+Files reach the server by upload. Folders picked in the interface must be inside the library or one of `SHELFMARK_MEDIA_ROOTS`. Audiobook locations an earlier setup stored in the library that lie elsewhere stay listed, but scanning them, downloading or transferring to or from them and acting on their duplicates are refused until they are turned off or removed in Settings; the server names them when it starts. E-readers over USB, switching libraries and opening files in other programs remain desktop features. Covers from a web address are only fetched from public addresses.
+
+### Kindle over Wi-Fi
+
+The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.
+
+**Send to Kindle email** works with any Kindle. The server mails the book to your `@kindle.com` address and Amazon delivers it. It needs a mail server (`SHELFMARK_SMTP_HOST` and `SHELFMARK_SMTP_FROM`), and the sender address must be on the approved list under Preferences, Personal Document Settings in your Amazon account. Books go as EPUB, or PDF when there is no EPUB, of up to 50 MB, and pass through Amazon. Mail goes out as soon as a book is sent and at least every five minutes. While the mail server cannot be reached, books stay queued; a refusal, such as an unknown address, is shown with the book. Only addresses at `kindle.com`, `free.kindle.com` and `kindle.cn` are accepted.
+
+**The sync client** is for a jailbroken Kindle with [KUAL](https://wiki.mobileread.com/wiki/KUAL). Add a device of the type "Kindle sync client", download the client, unzip it into the Kindle's `extensions` folder once over USB and start it from KUAL under Shelfmark. "Sync now" fetches what you sent; "Start automatic sync" does so whenever Wi-Fi connects and every 30 minutes while the Kindle is awake, until the Kindle restarts. Books arrive in `documents/Shelfmark` as AZW3, AZW, MOBI or PDF; an EPUB is converted to AZW3 on the way without changing the library. Nothing leaves your network. The client's `config` file holds the server address and the token; set `INSECURE=1` there only if the Kindle does not trust the server's certificate, and read `sync.log` next to it when something does not arrive.
+
+**The KOReader plugin** is for a jailbroken Kindle, or any other reader, running [KOReader](https://koreader.rocks). Add a device of the type "KOReader", download the plugin, unzip it into `koreader/plugins` once over USB and restart KOReader; it is under Tools, Shelfmark. It syncs from the menu and whenever Wi-Fi connects. Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder `Shelfmark` of KOReader's home folder. For the books it fetched, the plugin also:
+
+- sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place; when a book was read further elsewhere, KOReader offers to jump there on opening it;
+- sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device;
+- sends reading time and pages from KOReader's statistics, shown under Settings, Kindle as time read, pages per day and streaks;
+- reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished;
+- can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu);
+- can replace old `.mobi`, `.azw`, `.azw3` and `.prc` files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed, together with leftover data folders of the deleted books; "Remove folders without books" in the menu does the same for the whole home folder after asking;
+- reports its battery level, model, free space and versions at each sync;
+- updates itself from the server at the end of a sync and asks for a restart of KOReader ("Update the plugin automatically" in the menu, on by default).
+
+While a book is being fetched the device shows which one; a tap stops the transfer after asking, and what arrived so far is kept.
+
+All of this is kept per person: a device belongs to the account that added it.
+
+**The OPDS catalog** is for browsing the whole library from KOReader. On a device of the type "KOReader", add a catalog in KOReader with the address `https://your-server/opds`, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.
+
+**The page for the Kindle's own browser** is `https://your-server/kindle`: plain pages without scripts, made for an e-ink screen. Sign in once with a device's token, then search or page through the library. "Send to this device" puts a book on the device's list for its next sync, and a book the library holds as AZW3, MOBI, AZW or PDF can be downloaded right there.
+
+A device signs in with its own token, shown once when the device is added. The token only opens `/opds`, `/kindle` and `/api/device/`: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it. A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With `SHELFMARK_AUTH=proxy`, let the proxy pass `/opds`, `/kindle` and `/api/device/` without its own sign-in (still adding `X-Shelfmark-Proxy-Secret` if you use one), since a Kindle cannot sign in there.
 
 ## Development
 
@@ -183,7 +218,7 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/aax` | Turns Audible downloads into M4B files |
 | `crates/audible` | Audible library sync and downloads |
 | `crates/app` | Every command the interface calls, application state, background jobs and Audible download runs |
-| `crates/server` | Web server for a self-hosted Shelfmark |
+| `crates/server` | Web server for a self-hosted Shelfmark, with the sync client for Kindles in `kindle/` |
 | `src-tauri` | Desktop shell: forwards commands to `crates/app` and opens files and folders |
 | `src` | Svelte interface |
 | `docs` | Website |

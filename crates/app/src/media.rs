@@ -97,7 +97,7 @@ pub fn audiobook_cover(
     Some((shrink(thumb, clamp(width)), COVER_TYPE))
 }
 
-fn mime(format: &str) -> &'static str {
+pub(crate) fn mime(format: &str) -> &'static str {
     match format.to_ascii_uppercase().as_str() {
         "EPUB" | "KEPUB" => "application/epub+zip",
         "PDF" => "application/pdf",

@@ -11,6 +11,7 @@
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
 	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
+	import KindleSendDialog from "#lib/components/library/KindleSendDialog.svelte";
 	import SettingsDialog from "#lib/components/library/SettingsDialog.svelte";
 	import Sidebar from "#lib/components/library/Sidebar.svelte";
 	import StatusBar from "#lib/components/library/StatusBar.svelte";
@@ -196,6 +197,9 @@
 		<DevicesSheet bind:open={lib.devicesOpen} selectedIds={lib.selectedIds} onchanged={() => lib.reload()} />
 	{/if}
 	<SettingsDialog bind:open={lib.settingsOpen} />
+	{#if platform.caps.kindle}
+		<KindleSendDialog bind:open={lib.kindleOpen} />
+	{/if}
 	{#if session.isAdmin}
 		<TransferDialog bind:open={lib.transferOpen} ids={lib.transferIds} />
 	{/if}

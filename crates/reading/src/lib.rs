@@ -15,11 +15,56 @@ pub use error::{Error, Result};
 const SCHEMA_VERSION: i64 = 2;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
+const DEVICE_FORMAT: &str = "KOREADER";
 const MAX_MARKS: i64 = 5000;
 const MAX_MARK_KEY: usize = 200;
 
 pub struct ReadingStore {
     conn: Mutex<Connection>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendTarget {
+    pub user: i64,
+    pub target: String,
+    pub address: Option<String>,
+    pub auto_after: Option<BookId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub book_id: BookId,
+    pub page: i64,
+    pub start: i64,
+    pub duration: i64,
+    pub total_pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DayRead {
+    pub day: i64,
+    pub date: String,
+    pub seconds: i64,
+    pub pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queued {
+    pub user: i64,
+    pub target: String,
+    pub book_id: BookId,
+    pub queued: String,
+    pub delivered: Option<String>,
+    pub error: Option<String>,
+}
+
+fn send_target(r: &Row) -> rusqlite::Result<SendTarget> {
+    Ok(SendTarget {
+        user: r.get(0)?,
+        target: r.get(1)?,
+        address: r.get(2)?,
+        auto_after: r.get(3)?,
+    })
 }
 
 impl ReadingStore {
@@ -54,7 +99,8 @@ impl ReadingStore {
         Ok(conn
             .query_row(
                 "SELECT book_id, format, position, progress, updated FROM reading_state
-                 WHERE user_id = ?1 AND book_id = ?2 ORDER BY updated DESC, rowid DESC LIMIT 1",
+                 WHERE user_id = ?1 AND book_id = ?2
+                 ORDER BY updated DESC, format = 'KOREADER', rowid DESC LIMIT 1",
                 params![user, book],
                 |r| {
                     Ok(ReadingState {
@@ -96,6 +142,45 @@ impl ReadingStore {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn set_device_state(
+        &self,
+        user: i64,
+        book: BookId,
+        progress: f64,
+        position: Option<&str>,
+        also: Option<(&str, &str)>,
+    ) -> Result<String> {
+        let updated: String =
+            self.conn()?.query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))?;
+        let mut state = ReadingState {
+            book_id: book,
+            format: DEVICE_FORMAT.into(),
+            position: position.map(str::to_string),
+            progress,
+            updated: updated.clone(),
+        };
+        self.set_state(user, &state)?;
+        if let Some((format, position)) = also {
+            state.format = format.into();
+            state.position = Some(position.into());
+            self.set_state(user, &state)?;
+        }
+        Ok(updated)
+    }
+
+    pub fn device_position(&self, user: i64, book: BookId, updated: &str) -> Result<Option<String>> {
+        let conn = self.conn()?;
+        Ok(conn
+            .query_row(
+                "SELECT position FROM reading_state
+                 WHERE user_id = ?1 AND book_id = ?2 AND format = ?3 AND updated = ?4",
+                params![user, book, DEVICE_FORMAT, updated],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     pub fn annotations(&self, user: i64, book: BookId) -> Result<Vec<Annotation>> {
@@ -153,6 +238,62 @@ impl ReadingStore {
             ));
         }
         Ok(())
+    }
+
+    pub fn import_annotations(&self, user: i64, found: &[(Annotation, i64, i64)]) -> Result<usize> {
+        const STAMP: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?10, 'unixepoch')";
+        const CHANGED: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?11, 'unixepoch')";
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut changed = 0;
+        for (a, created, updated) in found {
+            changed += tx.execute(
+                &format!(
+                    "INSERT INTO annotation
+                       (id, user_id, book_id, kind, position, text, note, color, chapter, created, updated)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {STAMP}, {CHANGED})
+                     ON CONFLICT(id) DO UPDATE SET
+                       position = excluded.position,
+                       text = excluded.text,
+                       note = excluded.note,
+                       color = excluded.color,
+                       chapter = excluded.chapter,
+                       updated = excluded.updated
+                     WHERE annotation.user_id = excluded.user_id
+                       AND annotation.book_id = excluded.book_id
+                       AND excluded.updated > annotation.updated"
+                ),
+                params![
+                    a.id,
+                    user,
+                    a.book_id,
+                    kind_to_str(a.kind),
+                    a.position,
+                    a.text,
+                    a.note,
+                    a.color,
+                    a.chapter,
+                    created,
+                    (*updated).max(*created)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    pub fn random_highlight(&self, user: i64) -> Result<Option<(BookId, String)>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT book_id, text FROM annotation
+                 WHERE user_id = ?1 AND book_id > 0 AND kind = 'highlight'
+                   AND length(trim(coalesce(text, ''))) > 0
+                 ORDER BY random() LIMIT 1",
+                [user],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
     }
 
     pub fn delete_annotation(&self, user: i64, id: &str) -> Result<()> {
@@ -290,6 +431,9 @@ impl ReadingStore {
         tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM device_book WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM reading_session WHERE book_id = ?1", [book])?;
         tx.commit()?;
         Ok(())
     }
@@ -297,7 +441,16 @@ impl ReadingStore {
     pub fn forget_user(&self, user: i64) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in TABLES.into_iter().chain(["discover_mark"]) {
+        for table in TABLES
+            .into_iter()
+            .chain([
+                "discover_mark",
+                "send_target",
+                "send_queue",
+                "device_book",
+                "reading_session",
+            ])
+        {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
         tx.commit()?;
@@ -327,13 +480,330 @@ impl ReadingStore {
         Ok(())
     }
 
+    pub fn send_targets(&self, user: i64) -> Result<Vec<SendTarget>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, address, auto_after FROM send_target
+             WHERE user_id = ?1 ORDER BY target",
+        )?;
+        let rows = stmt.query_map([user], send_target)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_targets_named(&self, target: &str) -> Result<Vec<SendTarget>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, address, auto_after FROM send_target
+             WHERE target = ?1 ORDER BY user_id",
+        )?;
+        let rows = stmt.query_map([target], send_target)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_target(&self, user: i64, target: &str) -> Result<Option<SendTarget>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT user_id, target, address, auto_after FROM send_target
+                 WHERE user_id = ?1 AND target = ?2",
+                params![user, target],
+                send_target,
+            )
+            .optional()?)
+    }
+
+    pub fn put_send_target(&self, target: &SendTarget) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO send_target (user_id, target, address, auto_after)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (user_id, target) DO UPDATE SET
+               address = excluded.address, auto_after = excluded.auto_after",
+            params![
+                target.user,
+                target.target,
+                target.address,
+                target.auto_after
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_send_target(&self, user: i64, target: &str) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for table in ["send_target", "send_queue", "device_book"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE user_id = ?1 AND target = ?2"),
+                params![user, target],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn add_sessions(&self, user: i64, target: &str, sessions: &[Session]) -> Result<usize> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut added = 0;
+        for s in sessions {
+            added += tx.execute(
+                "INSERT INTO reading_session
+                   (user_id, target, book_id, page, start, duration, total_pages)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (user_id, target, book_id, page, start) DO UPDATE SET
+                   duration = excluded.duration
+                 WHERE excluded.duration > reading_session.duration",
+                params![user, target, s.book_id, s.page, s.start, s.duration, s.total_pages],
+            )?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn days_read(&self, user: i64, offset: i64) -> Result<Vec<DayRead>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT (start + ?2) / 86400 AS day,
+                    date((start + ?2) / 86400 * 86400, 'unixepoch'),
+                    SUM(duration),
+                    COUNT(DISTINCT book_id || ':' || page)
+             FROM reading_session WHERE user_id = ?1 GROUP BY day ORDER BY day",
+        )?;
+        let rows = stmt.query_map(params![user, offset], |r| {
+            Ok(DayRead {
+                day: r.get(0)?,
+                date: r.get(1)?,
+                seconds: r.get(2)?,
+                pages: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn books_read(&self, user: i64, limit: usize) -> Result<Vec<(BookId, i64, i64)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT book_id, SUM(duration) AS seconds, COUNT(DISTINCT page)
+             FROM reading_session WHERE user_id = ?1
+             GROUP BY book_id ORDER BY seconds DESC, book_id LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![user, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn remove_finished(&self, user: i64, target: &str) -> Result<bool> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT remove_finished FROM send_target WHERE user_id = ?1 AND target = ?2",
+                params![user, target],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    pub fn set_remove_finished(&self, user: i64, target: &str, on: bool) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO send_target (user_id, target, remove_finished) VALUES (?1, ?2, ?3)
+             ON CONFLICT (user_id, target) DO UPDATE SET remove_finished = excluded.remove_finished",
+            params![user, target, on],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_inventory(&self, user: i64, target: &str, books: &[BookId]) -> Result<Vec<BookId>> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let there: HashSet<BookId> = books.iter().copied().collect();
+        let known: Vec<(BookId, bool)> = {
+            let mut stmt = tx.prepare(
+                "SELECT book_id, remove FROM device_book
+                 WHERE user_id = ?1 AND target = ?2 ORDER BY book_id",
+            )?;
+            let rows = stmt.query_map(params![user, target], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut remove = Vec::new();
+        for (book, asked) in known {
+            if there.contains(&book) {
+                if asked {
+                    remove.push(book);
+                }
+                continue;
+            }
+            tx.execute(
+                "DELETE FROM device_book WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                params![user, target, book],
+            )?;
+            if asked {
+                tx.execute(
+                    "DELETE FROM send_queue WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                    params![user, target, book],
+                )?;
+            }
+        }
+        for book in &there {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO device_book (user_id, target, book_id, seen)
+                     VALUES (?1, ?2, ?3, {NOW})"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.commit()?;
+        Ok(remove)
+    }
+
+    pub fn on_devices(&self, user: i64) -> Result<Vec<(String, BookId, bool)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT target, book_id, remove FROM device_book
+             WHERE user_id = ?1 ORDER BY target, book_id",
+        )?;
+        let rows = stmt.query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn ask_removal(&self, user: i64, target: &str, book: BookId, remove: bool) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            "UPDATE device_book SET remove = ?4
+             WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+            params![user, target, book, remove],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn enqueue(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for book in books {
+            tx.execute(
+                "UPDATE device_book SET remove = 0
+                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                params![user, target, book],
+            )?;
+            tx.execute(
+                &format!(
+                    "INSERT INTO send_queue (user_id, target, book_id, queued)
+                     VALUES (?1, ?2, ?3, {NOW})
+                     ON CONFLICT (user_id, target, book_id) DO UPDATE SET
+                       queued = excluded.queued, delivered = NULL, error = NULL"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn enqueue_new(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
+        let Some(newest) = books.iter().copied().max() else {
+            return Ok(());
+        };
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for book in books {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO send_queue (user_id, target, book_id, queued)
+                     VALUES (?1, ?2, ?3, {NOW})"
+                ),
+                params![user, target, book],
+            )?;
+        }
+        tx.execute(
+            "UPDATE send_target SET auto_after = MAX(auto_after, ?3)
+             WHERE user_id = ?1 AND target = ?2 AND auto_after IS NOT NULL",
+            params![user, target, newest],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn send_queue(&self, user: i64) -> Result<Vec<Queued>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT user_id, target, book_id, queued, delivered, error FROM send_queue
+             WHERE user_id = ?1 ORDER BY queued DESC, book_id DESC",
+        )?;
+        let rows = stmt.query_map([user], |r| {
+            Ok(Queued {
+                user: r.get(0)?,
+                target: r.get(1)?,
+                book_id: r.get(2)?,
+                queued: r.get(3)?,
+                delivered: r.get(4)?,
+                error: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn send_listed(&self, user: i64, target: &str) -> Result<Vec<BookId>> {
+        self.queued_books(user, target, "")
+    }
+
+    pub fn send_pending(&self, user: i64, target: &str) -> Result<Vec<BookId>> {
+        self.queued_books(user, target, "AND delivered IS NULL AND error IS NULL")
+    }
+
+    fn queued_books(&self, user: i64, target: &str, filter: &str) -> Result<Vec<BookId>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT book_id FROM send_queue WHERE user_id = ?1 AND target = ?2 {filter}
+             ORDER BY queued, book_id"
+        ))?;
+        let rows = stmt.query_map(params![user, target], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mark_sent(&self, user: i64, target: &str, book: BookId) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            &format!(
+                "UPDATE send_queue SET delivered = {NOW}, error = NULL
+                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3"
+            ),
+            params![user, target, book],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn mark_failed(&self, user: i64, target: &str, book: BookId, error: &str) -> Result<()> {
+        self.conn()?.execute(
+            "UPDATE send_queue SET error = ?4
+             WHERE user_id = ?1 AND target = ?2 AND book_id = ?3 AND delivered IS NULL",
+            params![user, target, book, error],
+        )?;
+        Ok(())
+    }
+
+    pub fn unqueue(&self, user: i64, target: &str, book: BookId) -> Result<()> {
+        self.conn()?.execute(
+            "DELETE FROM send_queue WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+            params![user, target, book],
+        )?;
+        Ok(())
+    }
+
     pub fn reassign(&self, from: i64, to: i64) -> Result<()> {
         if from == to {
             return Ok(());
         }
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in ["reading_state", "book_status", "discover_mark"] {
+        for table in [
+            "reading_state",
+            "book_status",
+            "discover_mark",
+            "send_target",
+            "send_queue",
+            "device_book",
+            "reading_session",
+        ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
                 params![from, to],
@@ -460,8 +930,54 @@ fn migrate(conn: &Connection) -> Result<()> {
            item    TEXT    NOT NULL,
            added   TEXT    NOT NULL,
            PRIMARY KEY (user_id, key)
-         );",
+         );
+         CREATE TABLE IF NOT EXISTS send_target (
+           user_id    INTEGER NOT NULL,
+           target     TEXT    NOT NULL,
+           address    TEXT,
+           auto_after INTEGER,
+           PRIMARY KEY (user_id, target)
+         );
+         CREATE TABLE IF NOT EXISTS send_queue (
+           user_id   INTEGER NOT NULL,
+           target    TEXT    NOT NULL,
+           book_id   INTEGER NOT NULL,
+           queued    TEXT    NOT NULL,
+           delivered TEXT,
+           error     TEXT,
+           PRIMARY KEY (user_id, target, book_id)
+         );
+         CREATE INDEX IF NOT EXISTS send_queue_book ON send_queue (book_id);
+         CREATE TABLE IF NOT EXISTS device_book (
+           user_id INTEGER NOT NULL,
+           target  TEXT    NOT NULL,
+           book_id INTEGER NOT NULL,
+           seen    TEXT    NOT NULL,
+           remove  INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (user_id, target, book_id)
+         );
+         CREATE INDEX IF NOT EXISTS device_book_book ON device_book (book_id);
+         CREATE TABLE IF NOT EXISTS reading_session (
+           user_id     INTEGER NOT NULL,
+           target      TEXT    NOT NULL,
+           book_id     INTEGER NOT NULL,
+           page        INTEGER NOT NULL,
+           start       INTEGER NOT NULL,
+           duration    INTEGER NOT NULL,
+           total_pages INTEGER NOT NULL,
+           PRIMARY KEY (user_id, target, book_id, page, start)
+         );
+         CREATE INDEX IF NOT EXISTS reading_session_start ON reading_session (user_id, start);
+         CREATE INDEX IF NOT EXISTS reading_session_book ON reading_session (book_id);",
     )?;
+    let has_column = conn
+        .prepare("SELECT 1 FROM pragma_table_info('send_target') WHERE name = 'remove_finished'")?
+        .exists([])?;
+    if !has_column {
+        conn.execute_batch(
+            "ALTER TABLE send_target ADD COLUMN remove_finished INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
     Ok(())
 }
 
@@ -508,6 +1024,176 @@ mod tests {
         let dir = tempdir::Dir::new();
         let store = ReadingStore::open(dir.path()).unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn a_device_position_is_kept_next_to_the_one_the_reader_opens() {
+        let (_dir, store) = store();
+        let at = store
+            .set_device_state(1, 7, 0.4, Some("/body/p[3]"), Some(("EPUB", "epubcfi(/6/4!/4)")))
+            .unwrap();
+        let state = store.state(1, 7).unwrap().unwrap();
+        assert_eq!(state.format, "EPUB");
+        assert_eq!(state.position.as_deref(), Some("epubcfi(/6/4!/4)"));
+        assert_eq!(state.progress, 0.4);
+        assert_eq!(state.updated, at);
+        assert_eq!(
+            store.device_position(1, 7, &at).unwrap().as_deref(),
+            Some("/body/p[3]")
+        );
+        assert_eq!(store.progress(1).unwrap()[&7], 0.4);
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let later = store.set_device_state(1, 7, 0.5, Some("12"), None).unwrap();
+        let state = store.state(1, 7).unwrap().unwrap();
+        assert!(later >= at);
+        assert_eq!(state.progress, 0.5);
+        assert_eq!(store.device_position(1, 7, &later).unwrap().as_deref(), Some("12"));
+
+        assert_eq!(store.state(2, 7).unwrap(), None);
+        assert_eq!(store.device_position(2, 7, &later).unwrap(), None);
+        store.set_device_state(2, 7, 0.9, Some("/x"), None).unwrap();
+        assert_eq!(store.state(1, 7).unwrap().unwrap().progress, 0.5);
+        assert_eq!(store.state(2, 7).unwrap().unwrap().progress, 0.9);
+    }
+
+    #[test]
+    fn an_inventory_is_kept_per_user_and_device_and_carries_removals() {
+        let (_dir, store) = store();
+        store.enqueue(1, "device:1", &[5, 6]).unwrap();
+        store.mark_sent(1, "device:1", 5).unwrap();
+        store.mark_sent(1, "device:1", 6).unwrap();
+        assert!(store.set_inventory(1, "device:1", &[5, 6]).unwrap().is_empty());
+        assert!(store.set_inventory(2, "device:2", &[5]).unwrap().is_empty());
+        assert!(!store.ask_removal(2, "device:1", 5, true).unwrap());
+        assert!(!store.ask_removal(1, "device:1", 9, true).unwrap());
+        assert!(store.ask_removal(1, "device:1", 5, true).unwrap());
+        assert_eq!(
+            store.on_devices(1).unwrap(),
+            [("device:1".to_string(), 5, true), ("device:1".to_string(), 6, false)]
+        );
+        assert_eq!(store.on_devices(2).unwrap(), [("device:2".to_string(), 5, false)]);
+
+        assert_eq!(store.set_inventory(1, "device:1", &[5, 6]).unwrap(), [5]);
+        assert!(store.set_inventory(1, "device:1", &[]).unwrap().is_empty());
+        assert!(store.on_devices(1).unwrap().is_empty());
+        assert_eq!(store.send_listed(1, "device:1").unwrap(), [6]);
+        assert_eq!(store.on_devices(2).unwrap().len(), 1);
+
+        store.set_inventory(1, "device:1", &[6]).unwrap();
+        store.ask_removal(1, "device:1", 6, true).unwrap();
+        store.enqueue(1, "device:1", &[6]).unwrap();
+        assert!(store.set_inventory(1, "device:1", &[6]).unwrap().is_empty());
+
+        assert!(!store.remove_finished(1, "device:1").unwrap());
+        store.set_remove_finished(1, "device:1", true).unwrap();
+        assert!(store.remove_finished(1, "device:1").unwrap());
+        assert!(!store.remove_finished(2, "device:2").unwrap());
+        store
+            .put_send_target(&SendTarget {
+                user: 1,
+                target: "device:1".into(),
+                address: None,
+                auto_after: Some(3),
+            })
+            .unwrap();
+        assert!(store.remove_finished(1, "device:1").unwrap());
+
+        store.delete_book(6).unwrap();
+        assert!(store.on_devices(1).unwrap().is_empty());
+        store.forget_user(2).unwrap();
+        assert!(store.on_devices(2).unwrap().is_empty());
+        store.set_inventory(1, "device:1", &[8]).unwrap();
+        store.reassign(1, 3).unwrap();
+        assert_eq!(store.on_devices(3).unwrap().len(), 1);
+        assert!(store.remove_finished(3, "device:1").unwrap());
+        store.remove_send_target(3, "device:1").unwrap();
+        assert!(store.on_devices(3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn imported_annotations_are_idempotent_and_never_cross_users() {
+        let (_dir, store) = store();
+        let note = |id: &str, text: &str| Annotation {
+            id: id.into(),
+            book_id: 4,
+            position: "epubcfi(/6/4!/4/2,/1:0,/1:5)".into(),
+            text: Some(text.into()),
+            ..Default::default()
+        };
+        let first = [(note("ko1-a", "one"), 1_800_000_000, 1_800_000_000)];
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 1);
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 0);
+        let mine = store.annotations(1, 4).unwrap();
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
+        assert_eq!(mine[0].updated, mine[0].created);
+
+        let edited = [(note("ko1-a", "one, edited"), 1_800_000_000, 1_800_000_060)];
+        assert_eq!(store.import_annotations(1, &edited).unwrap(), 1);
+        assert_eq!(store.import_annotations(1, &first).unwrap(), 0);
+        let mine = store.annotations(1, 4).unwrap();
+        assert_eq!(mine[0].text.as_deref(), Some("one, edited"));
+        assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
+
+        let mut here = mine[0].clone();
+        here.note = Some("added in the reader".into());
+        here.updated = "2027-06-01T00:00:00.000Z".into();
+        store.save_annotation(1, &here).unwrap();
+        assert_eq!(store.import_annotations(1, &edited).unwrap(), 0);
+        assert_eq!(
+            store.annotations(1, 4).unwrap()[0].note.as_deref(),
+            Some("added in the reader")
+        );
+
+        let theirs = [(note("ko1-a", "stolen"), 1_900_000_000, 1_900_000_000)];
+        assert_eq!(store.import_annotations(2, &theirs).unwrap(), 0);
+        assert!(store.annotations(2, 4).unwrap().is_empty());
+        assert_eq!(
+            store.annotations(1, 4).unwrap()[0].text.as_deref(),
+            Some("one, edited")
+        );
+        assert_eq!(store.random_highlight(1).unwrap().unwrap().0, 4);
+        assert_eq!(store.random_highlight(2).unwrap(), None);
+    }
+
+    #[test]
+    fn reading_sessions_add_up_per_user_and_repeat_without_doubling() {
+        let (_dir, store) = store();
+        let at = |book_id, page, start, duration| Session {
+            book_id,
+            page,
+            start,
+            duration,
+            total_pages: 300,
+        };
+        let day = 1_800_000_000 / 86400 * 86400;
+        let first = [at(4, 1, day + 60, 30), at(4, 2, day + 90, 40), at(5, 1, day + 86400, 20)];
+        assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 3);
+        assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 0);
+        assert_eq!(store.add_sessions(1, "device:1", &[at(4, 2, day + 90, 45)]).unwrap(), 1);
+        assert_eq!(store.add_sessions(2, "device:2", &[at(4, 1, day + 60, 500)]).unwrap(), 1);
+
+        let days = store.days_read(1, 0).unwrap();
+        assert_eq!(days.len(), 2);
+        assert_eq!((days[0].seconds, days[0].pages), (75, 2));
+        assert_eq!(days[0].date, "2027-01-15");
+        assert_eq!(days[1].day, days[0].day + 1);
+        assert_eq!(days[1].seconds, 20);
+        assert_eq!(store.days_read(1, -3600).unwrap()[0].date, "2027-01-14");
+        assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
+        assert_eq!(store.books_read(1, 10).unwrap(), [(4, 75, 2), (5, 20, 1)]);
+
+        store.delete_book(5).unwrap();
+        assert_eq!(store.days_read(1, 0).unwrap().len(), 1);
+        store.remove_send_target(1, "device:1").unwrap();
+        assert_eq!(store.days_read(1, 0).unwrap().len(), 1);
+        store.reassign(1, 3).unwrap();
+        assert!(store.days_read(1, 0).unwrap().is_empty());
+        assert_eq!(store.days_read(3, 0).unwrap()[0].seconds, 75);
+        store.forget_user(3).unwrap();
+        assert!(store.days_read(3, 0).unwrap().is_empty());
+        assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
     }
 
     mod tempdir {
@@ -563,6 +1249,123 @@ mod tests {
             created: created.into(),
             updated: created.into(),
         }
+    }
+
+    fn target(user: i64, name: &str, address: Option<&str>, auto: Option<BookId>) -> SendTarget {
+        SendTarget {
+            user,
+            target: name.into(),
+            address: address.map(str::to_string),
+            auto_after: auto,
+        }
+    }
+
+    #[test]
+    fn a_send_target_is_kept_per_user_and_replaced_when_set_again() {
+        let (_d, s) = store();
+        assert!(s.send_target(1, "email").unwrap().is_none());
+        s.put_send_target(&target(1, "email", Some("ann@kindle.com"), None))
+            .unwrap();
+        s.put_send_target(&target(2, "email", Some("bob@kindle.com"), Some(7)))
+            .unwrap();
+        s.put_send_target(&target(1, "device:3", None, Some(4)))
+            .unwrap();
+        s.put_send_target(&target(1, "email", Some("ann2@kindle.com"), Some(9)))
+            .unwrap();
+        let mine = s.send_targets(1).unwrap();
+        assert_eq!(mine.len(), 2);
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap(),
+            target(1, "email", Some("ann2@kindle.com"), Some(9))
+        );
+        let emails = s.send_targets_named("email").unwrap();
+        assert_eq!(emails.iter().map(|t| t.user).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn a_queued_book_is_pending_until_sent_or_failed_and_queueing_again_resends_it() {
+        let (_d, s) = store();
+        s.enqueue(1, "email", &[5, 6, 7]).unwrap();
+        s.enqueue(1, "device:3", &[5]).unwrap();
+        s.enqueue(2, "email", &[9]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [5, 6, 7]);
+        assert!(s.mark_sent(1, "email", 5).unwrap());
+        assert!(!s.mark_sent(1, "email", 99).unwrap());
+        s.mark_failed(1, "email", 6, "too large").unwrap();
+        s.mark_failed(1, "email", 5, "late").unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [7]);
+        assert_eq!(s.send_listed(1, "email").unwrap(), [5, 6, 7]);
+        assert_eq!(s.send_pending(1, "device:3").unwrap(), [5]);
+        let queue = s.send_queue(1).unwrap();
+        assert_eq!(queue.len(), 4);
+        let row = |book| {
+            queue
+                .iter()
+                .find(|q| q.target == "email" && q.book_id == book)
+                .unwrap()
+        };
+        assert!(row(5).delivered.is_some() && row(5).error.is_none());
+        assert_eq!(row(6).error.as_deref(), Some("too large"));
+        s.enqueue(1, "email", &[5, 6]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap().len(), 3);
+        s.unqueue(1, "email", 7).unwrap();
+        assert_eq!(s.send_listed(1, "email").unwrap().len(), 2);
+        assert_eq!(s.send_pending(2, "email").unwrap(), [9]);
+    }
+
+    #[test]
+    fn new_books_are_queued_once_and_move_the_mark_forward() {
+        let (_d, s) = store();
+        s.put_send_target(&target(1, "email", Some("ann@kindle.com"), Some(10)))
+            .unwrap();
+        s.put_send_target(&target(1, "device:3", None, None))
+            .unwrap();
+        s.enqueue(1, "email", &[11]).unwrap();
+        s.mark_sent(1, "email", 11).unwrap();
+        s.enqueue_new(1, "email", &[11, 12, 14]).unwrap();
+        assert_eq!(s.send_pending(1, "email").unwrap(), [12, 14]);
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap().auto_after,
+            Some(14)
+        );
+        s.enqueue_new(1, "email", &[13]).unwrap();
+        assert_eq!(
+            s.send_target(1, "email").unwrap().unwrap().auto_after,
+            Some(14)
+        );
+        s.enqueue_new(1, "email", &[]).unwrap();
+        s.enqueue_new(1, "device:3", &[20]).unwrap();
+        assert_eq!(
+            s.send_target(1, "device:3").unwrap().unwrap().auto_after,
+            None
+        );
+    }
+
+    #[test]
+    fn send_rows_go_with_their_target_user_and_book() {
+        let (_d, s) = store();
+        for user in [1, 2] {
+            s.put_send_target(&target(user, "email", Some("x@kindle.com"), None))
+                .unwrap();
+            s.put_send_target(&target(user, "device:3", None, Some(1)))
+                .unwrap();
+            s.enqueue(user, "email", &[5, 6]).unwrap();
+            s.enqueue(user, "device:3", &[5]).unwrap();
+        }
+        s.remove_send_target(1, "device:3").unwrap();
+        assert_eq!(s.send_targets(1).unwrap().len(), 1);
+        assert!(s.send_listed(1, "device:3").unwrap().is_empty());
+        assert_eq!(s.send_listed(2, "device:3").unwrap(), [5]);
+        s.delete_book(5).unwrap();
+        assert_eq!(s.send_listed(1, "email").unwrap(), [6]);
+        assert!(s.send_listed(2, "device:3").unwrap().is_empty());
+        s.forget_user(2).unwrap();
+        assert!(s.send_targets(2).unwrap().is_empty());
+        assert!(s.send_queue(2).unwrap().is_empty());
+        s.reassign(1, 4).unwrap();
+        assert!(s.send_queue(1).unwrap().is_empty());
+        assert_eq!(s.send_listed(4, "email").unwrap(), [6]);
+        assert_eq!(s.send_targets(4).unwrap().len(), 1);
     }
 
     #[test]
