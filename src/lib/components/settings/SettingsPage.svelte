@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Cloud from "@lucide/svelte/icons/cloud";
 	import Headphones from "@lucide/svelte/icons/headphones";
+	import KeyRound from "@lucide/svelte/icons/key-round";
 	import Mail from "@lucide/svelte/icons/mail";
 	import Palette from "@lucide/svelte/icons/palette";
 	import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -12,6 +13,7 @@
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
+	import AccessTokens from "./AccessTokens.svelte";
 	import AccountSettings from "./AccountSettings.svelte";
 	import AppearanceSettings from "./AppearanceSettings.svelte";
 	import AudibleSettings from "./AudibleSettings.svelte";
@@ -29,7 +31,12 @@
 					...(platform.caps.accounts && session.user ? [{ id: "account", label: "Account", icon: UserCog, count: 0 }] : []),
 					{ id: "appearance", label: "Appearance", icon: Palette, count: 0 },
 					{ id: "audible", label: "Audible", icon: Cloud, count: 0 },
-					...(platform.caps.kindle ? [{ id: "kindle", label: "Send to Kindle email", icon: Mail, count: 0 }] : [])
+					...(platform.caps.kindle
+						? [
+								{ id: "kindle", label: "Send to Kindle email", icon: Mail, count: 0 },
+								{ id: "tokens", label: "Access tokens", icon: KeyRound, count: 0 }
+							]
+						: [])
 				]
 			},
 			{
@@ -89,6 +96,8 @@
 					<AudibleSettings onaudiobooks={() => (lib.settingsSection = "audiobooks")} />
 				{:else if shown === "kindle"}
 					<KindleEmail />
+				{:else if shown === "tokens"}
+					<AccessTokens />
 				{:else if shown === "users"}
 					<UsersSettings />
 				{:else}

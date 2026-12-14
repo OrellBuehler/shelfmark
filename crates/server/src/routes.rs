@@ -36,6 +36,7 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 use crate::eink;
+use crate::mcp;
 use crate::opds;
 use crate::profiles;
 
@@ -108,6 +109,10 @@ impl Server {
 
     pub(crate) fn users(&self) -> &Arc<shelfmark_accounts::Accounts> {
         self.gate.users()
+    }
+
+    pub(crate) fn trusts(&self, headers: &HeaderMap) -> bool {
+        self.gate.trusts(headers)
     }
 
     async fn caller(&self, headers: &HeaderMap) -> Option<Authed> {
@@ -350,6 +355,13 @@ pub fn router(server: Server) -> Router {
             "/api/account/wallpapers/{id}",
             get(profiles::picture).delete(profiles::discard),
         )
+        .route(
+            "/api/account/tokens",
+            get(mcp::tokens)
+                .post(mcp::create_token)
+                .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/account/tokens/{id}", delete(mcp::remove_token))
         .route("/api/device/settings", get(profiles::device_settings))
         .route(
             "/api/device/settings/applied",
@@ -424,6 +436,11 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/books/{id}/file", get(device_file))
         .route("/kindle/books/{id}/{name}", get(eink::file))
         .merge(compressed)
+        .merge(
+            Router::new()
+                .route_service("/mcp", mcp::service(server.clone()))
+                .layer(middleware::from_fn_with_state(server.clone(), mcp::admit)),
+        )
         .layer(middleware::from_fn_with_state(server.clone(), guard))
         .layer(CatchPanicLayer::custom(|_: Box<dyn Any + Send>| {
             error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
