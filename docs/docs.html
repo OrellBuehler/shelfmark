@@ -299,7 +299,9 @@ nav.toc { margin: 0; display: block; }
 <ul>
 <li><a href="#kindle-email">Send to Kindle email</a></li>
 <li><a href="#kindle-sync">Sync client</a></li>
+<li><a href="#kindle-koreader">KOReader plugin</a></li>
 <li><a href="#kindle-opds">OPDS catalog</a></li>
+<li><a href="#kindle-browser">Page for the Kindle's browser</a></li>
 <li><a href="#kindle-tokens">Device tokens</a></li>
 </ul></li>
 <li><a href="#backups">Backups</a></li>
@@ -562,7 +564,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 
 <section id="kindle">
 <h2><a href="#kindle">Kindle over Wi-Fi</a></h2>
-<p>The server can get books onto a Kindle without a cable, in three ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
+<p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
 
 <h3 id="kindle-email"><a href="#kindle-email">Send to Kindle email</a></h3>
 <p>Works with any Kindle. The server mails the book to your <code>@kindle.com</code> address and Amazon delivers it.</p>
@@ -583,12 +585,33 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 </ol>
 <p>Books arrive in <code>documents/Shelfmark</code> as AZW3, AZW, MOBI or PDF; an EPUB is converted to AZW3 on the way without changing the library. The client's <code>config</code> file holds the server address and the token; set <code>INSECURE=1</code> there only if the Kindle does not trust the server's certificate, and read <code>sync.log</code> next to it when something does not arrive.</p>
 
+<h3 id="kindle-koreader"><a href="#kindle-koreader">KOReader plugin</a></h3>
+<p>For a jailbroken Kindle, or any other reader, running <a href="https://koreader.rocks">KOReader</a>.</p>
+<ol>
+<li>Under Settings, Kindle, add a device of the type "KOReader" and download the plugin.</li>
+<li>Unzip it into <code>koreader/plugins</code>, once, over USB, and restart KOReader.</li>
+<li>Open Tools, Shelfmark. It syncs from the menu and whenever Wi-Fi connects.</li>
+</ol>
+<p>Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder <code>Shelfmark</code> of KOReader's home folder. For the books it fetched, the plugin also:</p>
+<ul>
+<li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. When a book was read further elsewhere, KOReader offers to jump there on opening it.</li>
+<li>sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device.</li>
+<li>sends reading time and pages from KOReader's statistics, shown under Settings, Kindle as time read, pages per day and streaks.</li>
+<li>reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished.</li>
+<li>can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu).</li>
+<li>can replace old <code>.mobi</code>, <code>.azw</code>, <code>.azw3</code> and <code>.prc</code> files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over.</li>
+</ul>
+<p>All of this is kept per person: a device belongs to the account that added it.</p>
+
 <h3 id="kindle-opds"><a href="#kindle-opds">OPDS catalog</a></h3>
-<p>For <a href="https://koreader.rocks">KOReader</a>. Add a device of the type "KOReader (OPDS)", then add a catalog in KOReader with the address <code>https://your-server/opds</code>, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.</p>
+<p>For browsing the whole library from KOReader. On a device of the type "KOReader", add a catalog in KOReader with the address <code>https://your-server/opds</code>, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.</p>
+
+<h3 id="kindle-browser"><a href="#kindle-browser">Page for the Kindle's browser</a></h3>
+<p><code>https://your-server/kindle</code> has plain pages without scripts, made for an e-ink screen. Sign in once with a device's token, then search or page through the library. "Send to this device" puts a book on the device's list for its next sync, and a book the library holds as AZW3, MOBI, AZW or PDF can be downloaded right there.</p>
 
 <h3 id="kindle-tokens"><a href="#kindle-tokens">Device tokens</a></h3>
-<p>A device signs in with its own token, shown once when the device is added. The token only opens <code>/opds</code> and <code>/api/device/</code>: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it.</p>
-<p>A Kindle does not send the session cookie, so these two paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With <code>SHELFMARK_AUTH=proxy</code>, let the proxy pass <code>/opds</code> and <code>/api/device/</code> without its own sign-in (still adding <code>X-Shelfmark-Proxy-Secret</code> if you use one), since a Kindle cannot sign in there.</p>
+<p>A device signs in with its own token, shown once when the device is added. The token only opens <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code>: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it.</p>
+<p>A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With <code>SHELFMARK_AUTH=proxy</code>, let the proxy pass <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code> without its own sign-in (still adding <code>X-Shelfmark-Proxy-Secret</code> if you use one), since a Kindle cannot sign in there.</p>
 </section>
 
 <section id="backups">

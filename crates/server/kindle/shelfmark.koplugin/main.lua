@@ -23,6 +23,7 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local AUTO_EVERY = 15 * 60
+local OLD = { mobi = true, azw = true, azw3 = true, prc = true }
 
 local settings
 local config
@@ -538,6 +539,199 @@ function Shelfmark:toggleHighlight()
     settings:flush()
 end
 
+function Shelfmark:oldFiles()
+    local known = self:books()
+    local files = {}
+    util.findFiles(filemanagerutil.getHomeFolder(), function(path, name)
+        if OLD[util.getFileNameSuffix(name):lower()] and name:sub(1, 1) ~= "." and not known[path] then
+            table.insert(files, path)
+        end
+    end, true, 20000)
+    return files
+end
+
+function Shelfmark:matchOld(files)
+    local matches = {}
+    for from = 1, #files, 500 do
+        local asked = {}
+        for i = from, math.min(from + 499, #files) do
+            local path = files[i]
+            local title, authors
+            if self.ui.bookinfo then
+                local ok, props = pcall(self.ui.bookinfo.getDocProps, self.ui.bookinfo, path, nil, true)
+                if ok and type(props) == "table" then
+                    title = type(props.title) == "string" and props.title or nil
+                    authors = type(props.authors) == "string" and props.authors or nil
+                end
+            end
+            local _dir, name = util.splitFilePathName(path)
+            table.insert(asked, { key = i, title = title, authors = authors, name = name })
+        end
+        local ok, body = self:request("POST", "/api/device/match", JSON.encode({ files = asked }))
+        if not ok then
+            return nil, body
+        end
+        local answer = self:decode(body)
+        if answer and type(answer.matches) == "table" then
+            for _i, match in ipairs(answer.matches) do
+                local path = files[tonumber(match.key) or 0]
+                local id = tonumber(match.id)
+                if path and id and type(match.name) == "string" then
+                    table.insert(matches, { path = path, id = id, name = match.name })
+                end
+            end
+        end
+    end
+    return matches
+end
+
+function Shelfmark:replaceOne(match, done)
+    local old = match.path
+    if self:isOpen(old) or lfs.attributes(old, "mode") ~= "file" then
+        return "skipped"
+    end
+    for _i, other in ipairs(done) do
+        if other == match.id then
+            return "skipped"
+        end
+    end
+    local fraction, summary
+    if DocSettings:hasSidecarFile(old) then
+        local doc = DocSettings:open(old)
+        local notes = doc:readSetting("annotations")
+        if type(notes) == "table" and #notes > 0 then
+            return "kept"
+        end
+        fraction = doc:readSetting("percent_finished")
+        summary = doc:readSetting("summary")
+    end
+    local dir = self:dir()
+    local path
+    for known, id in pairs(self:books()) do
+        if id == match.id then
+            path = known
+        end
+    end
+    if not path then
+        local name = match.name
+        if name:find("/", 1, true) or name:sub(1, 1) == "." then
+            name = "book-" .. match.id .. ".epub"
+        end
+        path = dir .. "/" .. util.getSafeFilename(name, dir)
+        local part = dir .. "/.shelfmark-" .. match.id .. ".part"
+        local got = self:request("GET", "/api/device/books/" .. match.id .. "/file", nil, part)
+        if not got or (lfs.attributes(part, "size") or 0) == 0 or not os.rename(part, path) then
+            os.remove(part)
+            return "failed"
+        end
+        self:books()[path] = match.id
+    end
+    if type(fraction) == "number" and fraction > 0 and not DocSettings:hasSidecarFile(path) then
+        local doc = DocSettings:open(path)
+        doc:saveSetting("last_percent", fraction)
+        doc:saveSetting("percent_finished", fraction)
+        if type(summary) == "table" then
+            doc:saveSetting("summary", summary)
+        end
+        doc:flush()
+        if not DocSettings:hasSidecarFile(path) then
+            return "failed"
+        end
+    end
+    settings:flush()
+    self:request("POST", "/api/device/books/" .. match.id .. "/adopted")
+    if not FileManager:deleteFile(old, true) then
+        return "failed"
+    end
+    table.insert(done, match.id)
+    return "replaced"
+end
+
+function Shelfmark:replaceMatched(matches)
+    if syncing then
+        return
+    end
+    syncing = true
+    local dir = self:dir()
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        util.makePath(dir)
+    end
+    local counts = { replaced = 0, kept = 0, failed = 0, skipped = 0 }
+    local done = {}
+    local info
+    for i, match in ipairs(matches) do
+        if info then
+            UIManager:close(info)
+        end
+        info = InfoMessage:new{ text = T(_("Replacing old files: %1 of %2…"), i, #matches) }
+        UIManager:show(info)
+        UIManager:forceRePaint()
+        local ran, outcome = pcall(self.replaceOne, self, match, done)
+        if not ran then
+            logger.err("Shelfmark: could not replace", match.path, outcome)
+            outcome = "failed"
+        end
+        counts[outcome] = (counts[outcome] or 0) + 1
+        if outcome == "failed" and not NetworkMgr:isConnected() then
+            break
+        end
+    end
+    syncing = false
+    settings:flush()
+    if info then
+        UIManager:close(info)
+    end
+    if FileManager.instance then
+        FileManager.instance:onRefresh()
+    end
+    local lines = { T(_("%1 old files replaced with EPUBs."), counts.replaced) }
+    if counts.kept > 0 then
+        table.insert(lines, T(_("%1 kept because they have highlights."), counts.kept))
+    end
+    if counts.failed > 0 then
+        table.insert(lines, T(_("%1 failed and were left alone."), counts.failed))
+    end
+    if counts.skipped > 0 then
+        table.insert(lines, T(_("%1 skipped (open, or a second copy of the same book)."), counts.skipped))
+    end
+    UIManager:show(InfoMessage:new{ text = table.concat(lines, "\n") })
+end
+
+function Shelfmark:replaceOld()
+    local files = self:oldFiles()
+    if #files == 0 then
+        UIManager:show(InfoMessage:new{ text = _("No .mobi, .azw, .azw3 or .prc files in the home folder.") })
+        return
+    end
+    local info = InfoMessage:new{ text = T(_("Looking up %1 old files in Shelfmark…"), #files) }
+    UIManager:show(info)
+    UIManager:forceRePaint()
+    local ran, matches, err = pcall(self.matchOld, self, files)
+    UIManager:close(info)
+    if not ran or not matches then
+        if not ran then
+            logger.err("Shelfmark: could not look up old files:", matches)
+        end
+        UIManager:show(InfoMessage:new{ text = ran and err or _("Could not look up the old files; see the log.") })
+        return
+    end
+    if #matches == 0 then
+        UIManager:show(InfoMessage:new{
+            text = T(_("None of the %1 old files matches a book with an EPUB in Shelfmark."), #files),
+        })
+        return
+    end
+    UIManager:show(ConfirmBox:new{
+        text = T(_("%1 of %2 old files match a book with an EPUB in Shelfmark.\n\nFor each one the EPUB is downloaded, the position reached in KOReader is carried over as a percentage, and only then the old file is deleted. Files with highlights are kept. Positions from the Kindle's own reader cannot be read and are not carried over.\n\nThis can take a while."), #matches, #files),
+        ok_text = _("Replace"),
+        ok_callback = function()
+            UIManager:nextTick(function()
+                self:replaceMatched(matches)
+            end)
+        end,
+    })
+end
+
 function Shelfmark:finished(path)
     local at = self:position(path)
     return at ~= nil and (at.status == "complete" or at.fraction == 1)
@@ -784,6 +978,15 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     self:toggleHighlight()
+                end,
+            },
+            {
+                text = _("Replace old Kindle files with EPUBs…"),
+                keep_menu_open = true,
+                callback = function()
+                    NetworkMgr:runWhenOnline(function()
+                        self:replaceOld()
+                    end)
                 end,
             },
             {

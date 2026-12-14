@@ -6,3 +6,12 @@ restart KOReader. The menu is under Tools > Shelfmark.
 config.lua holds the server address and the token of this device. Both can
 be changed in the menu as well. Books are saved to the folder "Shelfmark"
 in KOReader's home folder.
+
+A sync sends the reading position, highlights and reading time of the books
+it fetched, removes the books you asked to remove, and fetches new ones.
+It runs from the menu and, unless switched off, when Wi-Fi connects.
+
+"Replace old Kindle files with EPUBs" looks for .mobi, .azw, .azw3 and .prc
+files in the home folder that match a book in Shelfmark, downloads the EPUB,
+carries over the position reached in KOReader and then deletes the old file.
+Files with highlights are kept.

@@ -986,6 +986,115 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
     }))
 }
 
+const MAX_MATCHED: usize = 1000;
+
+#[derive(Deserialize)]
+pub struct DeviceFiles {
+    files: Vec<OldFile>,
+}
+
+#[derive(Deserialize)]
+struct OldFile {
+    #[serde(deserialize_with = "whole")]
+    key: i64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    authors: Option<String>,
+    #[serde(default)]
+    name: String,
+}
+
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn device_match(state: &AppState, sent: DeviceFiles) -> R<Option<Value>> {
+    if sent.files.len() > MAX_MATCHED {
+        return Err(format!("At most {MAX_MATCHED} files at a time"));
+    }
+    let open = state.current()?;
+    let books: Vec<BookSummary> = open
+        .library
+        .list_books(&ListQuery::default())
+        .map_err(e)?
+        .into_iter()
+        .filter(|book| book.formats.iter().any(|f| f.eq_ignore_ascii_case("EPUB")))
+        .collect();
+    let mut by_title: HashMap<String, Vec<&BookSummary>> = HashMap::new();
+    let mut by_name: HashMap<String, Vec<&BookSummary>> = HashMap::new();
+    for book in &books {
+        let title = plain(&book.title);
+        if title.is_empty() {
+            continue;
+        }
+        if let Some(author) = book.authors.first().map(|a| plain(a)) {
+            by_name
+                .entry(format!("{title}{author}"))
+                .or_default()
+                .push(book);
+            by_name
+                .entry(format!("{author}{title}"))
+                .or_default()
+                .push(book);
+        }
+        by_title.entry(title).or_default().push(book);
+    }
+    let mut matches = Vec::new();
+    for file in sent.files {
+        let stem = file
+            .name
+            .rsplit_once('.')
+            .map_or(file.name.as_str(), |s| s.0);
+        let title = file.title.as_deref().map(plain).filter(|t| !t.is_empty());
+        let authors = file.authors.as_deref().map(plain).unwrap_or_default();
+        let wrote = |book: &&BookSummary| {
+            authors.is_empty()
+                || book.authors.is_empty()
+                || book
+                    .authors
+                    .iter()
+                    .map(|a| plain(a))
+                    .any(|a| !a.is_empty() && (authors.contains(&a) || a.contains(&authors)))
+        };
+        let found: Vec<&BookSummary> = match title.as_ref().and_then(|t| by_title.get(t)) {
+            Some(same) => same.iter().copied().filter(wrote).collect(),
+            None => {
+                let stem = plain(stem);
+                by_name
+                    .get(&stem)
+                    .or_else(|| by_title.get(&stem))
+                    .cloned()
+                    .unwrap_or_default()
+            }
+        };
+        if let [book] = found[..] {
+            let full = open.library.get_book(book.id).map_err(e)?;
+            matches.push(json!({
+                "key": file.key,
+                "id": book.id,
+                "title": book.title,
+                "name": file_name(&full, "EPUB"),
+            }));
+        }
+    }
+    Ok(Some(json!({ "matches": matches })))
+}
+
+fn device_adopted(state: &AppState, user: i64, device: i64, id: BookId) -> R<Option<Value>> {
+    let open = state.current()?;
+    if id <= 0 || !open.library.has_book(id).map_err(e)? {
+        return Ok(None);
+    }
+    let target = device_target(device);
+    open.reading.enqueue(user, &target, &[id]).map_err(e)?;
+    open.reading.mark_sent(user, &target, id).map_err(e)?;
+    Ok(Some(Value::Null))
+}
+
 fn device_highlight(state: &AppState, user: i64) -> R<Option<Value>> {
     let open = state.current()?;
     let Some((id, text)) = open.reading.random_highlight(user).map_err(e)? else {
@@ -1003,6 +1112,8 @@ fn device_highlight(state: &AppState, user: i64) -> R<Option<Value>> {
 
 pub enum DeviceCall {
     Highlight,
+    Match(DeviceFiles),
+    Adopted(BookId),
     Stats(DeviceStats),
     Annotations(BookId, DeviceAnnotations),
     SetProgress(BookId, DeviceProgress),
@@ -1014,6 +1125,8 @@ pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -
     match call {
         DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
         DeviceCall::Highlight => device_highlight(state, user),
+        DeviceCall::Match(sent) => device_match(state, sent),
+        DeviceCall::Adopted(id) => device_adopted(state, user, device, id),
         DeviceCall::Stats(sent) => device_stats(state, user, device, sent),
         DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),

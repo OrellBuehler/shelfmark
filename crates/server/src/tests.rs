@@ -4497,3 +4497,63 @@ async fn the_kindle_page_lists_searches_and_sends_without_scripts() {
     let out = send(&f.app, eink("POST", "/kindle/logout", Some(&mine), "")).await;
     assert!(out.header(header::SET_COOKIE).contains("Max-Age=0"));
 }
+
+#[tokio::test]
+async fn old_files_on_a_device_are_matched_to_books_with_an_epub() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (ann_id, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let files = json!({"files": [
+        {"key": 1, "title": "Dune: Messiah", "authors": "Frank Herbert", "name": "B00ABC.azw3"},
+        {"key": 2, "title": "DUNE - Messiah", "authors": "Somebody Else", "name": "x.mobi"},
+        {"key": 3, "name": "Dune Messiah - Frank Herbert.mobi"},
+        {"key": 4, "name": "Frank Herbert - Dune_ Messiah.azw"},
+        {"key": 5, "name": "Dune Messiah.prc"},
+        {"key": 6, "title": "Another Book", "name": "another.mobi"},
+        {"key": 7.0, "title": "dune messiah", "name": ""},
+    ]});
+    let reply = send(&f.app, device("POST", "/api/device/match", &anns, files)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    let matches = reply.json()["matches"].as_array().unwrap().clone();
+    let keys: Vec<i64> = matches.iter().map(|m| m["key"].as_i64().unwrap()).collect();
+    assert_eq!(keys, [1, 3, 4, 5, 7]);
+    assert_eq!(matches[0]["id"], book);
+    assert_eq!(matches[0]["title"], "Dune: Messiah");
+    assert!(
+        matches[0]["name"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("({book}).epub"))
+    );
+
+    let adopted = format!("/api/device/books/{book}/adopted");
+    assert_eq!(
+        send(&f.app, bearer("POST", &adopted, &anns)).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert!(pending(&f, &anns).await.is_empty());
+    let mine = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(mine["queue"][0]["target"], format!("device:{ann_id}"));
+    assert!(mine["queue"][0]["delivered"].is_string());
+    let hers = rpc(&f.app, &mia, "kindle_status", json!({})).await.json();
+    assert_eq!(hers["queue"], json!([]));
+    assert!(pending(&f, &mias).await.is_empty());
+    assert_eq!(
+        send(
+            &f.app,
+            bearer("POST", "/api/device/books/999/adopted", &anns)
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let file = send(
+        &f.app,
+        bearer("GET", &format!("/api/device/books/{book}/file"), &anns),
+    )
+    .await;
+    assert_eq!(file.header(header::CONTENT_TYPE), "application/epub+zip");
+}

@@ -330,6 +330,11 @@ pub fn router(server: Server) -> Router {
         )
         .route("/api/device/highlight", get(device_highlight))
         .route(
+            "/api/device/match",
+            post(device_match).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route("/api/device/books/{id}/adopted", post(device_adopted))
+        .route(
             "/api/device/stats",
             post(device_stats).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
@@ -1053,6 +1058,23 @@ async fn device_highlight(
     Extension(linked): Extension<DeviceAuthed>,
 ) -> Response {
     device_call(server, linked, DeviceCall::Highlight).await
+}
+
+async fn device_match(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let call = DeviceCall::Match(parse(&body)?);
+    Ok(device_call(server, linked, call).await)
+}
+
+async fn device_adopted(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<i64>,
+) -> Response {
+    device_call(server, linked, DeviceCall::Adopted(id)).await
 }
 
 async fn device_progress(
