@@ -15,6 +15,7 @@ use crate::state::OpenLibrary;
 pub const VERSION: &str = "2.39.0";
 const SECRET: &str = "abs_secret";
 const NEAR_END: f64 = 10.0;
+const SESSION_OPEN: i64 = 36 * 3_600_000;
 const RECENT: i64 = 60 * 86_400_000;
 const ITEM: u8 = 1;
 const BOOK: u8 = 2;
@@ -289,7 +290,7 @@ fn shelf(service: &Service, user: i64) -> A<Shelf> {
         .finished(user)
         .map_err(broken)?
         .into_iter()
-        .map(|(book, day)| (book, millis(&day) + 43_200_000))
+        .map(|(book, day)| (book, (millis(&day) + 43_200_000).min(now())))
         .collect();
     let pairs = open.library.audio_pairs(&open.audio.view(user)).map_err(broken)?;
     Ok(Shelf { open, secret, user, rows, heard, done, pairs })
@@ -323,7 +324,15 @@ impl Shelf {
     }
 
     fn finished(&self, id: AudiobookId) -> Option<i64> {
-        self.done.get(&self.status(id)).copied()
+        let done = self.done.get(&self.status(id)).copied()?;
+        let again = self.heard.get(&id).is_some_and(|h| {
+            let total = self.rows.iter().find(|r| r.id == id).map_or(0.0, |r| seconds(r.duration_ms));
+            date(h.updated) > date(done)
+                && h.progress < 1.0
+                && h.position_ms > 0.0
+                && total - h.position_ms / 1000.0 >= NEAR_END
+        });
+        (!again).then_some(done)
     }
 
     fn progress(&self, row: &AudiobookRow) -> Option<Value> {
@@ -1196,6 +1205,22 @@ pub fn file(service: &Service, who: &Listener, id: &str, ino: &str) -> A<PathBuf
     let row = shelf.item(id)?;
     let n: usize = ino.parse().ok().filter(|n| *n > 0).ok_or_else(missing)?;
     crate::audio::audiobook_file(service.state(), who.id, row.id, n - 1).map_err(|_| missing())
+}
+
+pub fn session_track(service: &Service, session: &str, index: &str) -> A<(i64, PathBuf)> {
+    if session.len() != 36 {
+        return Err(missing());
+    }
+    let open = service.state().current().map_err(broken)?;
+    let (user, audiobook) = open
+        .reading
+        .listen_session_owner(session, now() - SESSION_OPEN)
+        .map_err(broken)?
+        .ok_or_else(missing)?;
+    let row = shelf(service, user)?.book(audiobook)?.id;
+    let n: usize = index.parse().ok().filter(|n| *n > 0).ok_or_else(missing)?;
+    let path = crate::audio::audiobook_file(service.state(), user, row, n - 1).map_err(|_| missing())?;
+    Ok((user, path))
 }
 
 fn weekday(ms: i64) -> &'static str {

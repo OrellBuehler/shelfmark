@@ -373,6 +373,33 @@ async fn file(
     }
 }
 
+async fn track(
+    State(server): State<Server>,
+    Params((session, index)): Params<(String, String)>,
+    request: Request,
+) -> Response {
+    let gate = matches!(&**server.gate(), Gate::Accounts(_)) && server.trusts(request.headers());
+    if !gate {
+        return text(StatusCode::NOT_FOUND, "Not Found");
+    }
+    let (service, accounts) = (server.service.clone(), server.users().clone());
+    let found = blocking(move || {
+        let (user, path) = abs::session_track(&service, &session, &index)?;
+        match accounts.user(user) {
+            Ok(Some(user)) if !user.disabled => Ok(path),
+            _ => Err(Fail(404, "Not Found".into())),
+        }
+    })
+    .await;
+    match found {
+        Ok(path) => {
+            let mime = shelfmark_app::audio_mime(&path);
+            serve(request, path, mime).await
+        }
+        Err(fail) => failed(fail),
+    }
+}
+
 async fn play(
     State(server): State<Server>,
     Extension(player): Extension<Player>,
@@ -557,6 +584,7 @@ pub fn router(server: Server) -> Router<Server> {
         .route("/login", post(login))
         .route("/logout", post(logout))
         .route("/auth/refresh", post(refresh))
+        .route("/public/session/{id}/track/{index}", get(track))
         .route("/api/items/{id}/cover", get(cover))
         .route("/api/authors/{id}/image", get(nothing))
         .merge(private)
