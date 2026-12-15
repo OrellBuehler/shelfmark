@@ -188,6 +188,16 @@ All of this is kept per person: a device belongs to the account that added it.
 
 A device signs in with its own token, shown once when the device is added. The token only opens `/opds`, `/kindle` and `/api/device/`: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it. A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With `SHELFMARK_AUTH=proxy`, let the proxy pass `/opds`, `/kindle` and `/api/device/` without its own sign-in (still adding `X-Shelfmark-Proxy-Secret` if you use one), since a Kindle cannot sign in there.
 
+### Audiobook apps (Audiobookshelf API)
+
+The server answers the [Audiobookshelf](https://www.audiobookshelf.org) API, so an app made for Audiobookshelf can play the audiobooks in Shelfmark. In the app, add an Audiobookshelf server with the address `https://your-server` and sign in with your Shelfmark name and password. Built for [Prologue](https://prologue.audio) on iOS; other Audiobookshelf apps should work too.
+
+- **What the app gets:** the audiobooks as one library with covers, authors, series, narrators, genres and search, each book with its chapters, streamed or downloaded as the files are.
+- **What comes back:** the listening position, shared with the player in Shelfmark in both directions, finished books (they count on the Reading page), bookmarks and listening sessions. Each person has their own.
+- **Not there:** podcasts, collections and playlists, live updates over Socket.IO, and sign-in through OpenID. It needs the server signing people in itself (`SHELFMARK_AUTH=password`, the default), not through a proxy.
+
+A sign-in from an app shows under Settings, Access tokens as "Audiobook app", where it can be revoked; that signs the app out. Such a token only opens the audiobook routes. A reverse proxy needs nothing extra.
+
 ### AI assistants (MCP)
 
 The server speaks the [Model Context Protocol](https://modelcontextprotocol.io) at `https://your-server/mcp`, so an AI assistant can search the library, edit metadata, send books to a device and more. Each person makes access tokens under Settings, Access tokens and ticks what a token may do:

@@ -1582,6 +1582,8 @@ mod tests {
                     "UPDATE book_status SET updated = '2025-02-03T10:00:00.000Z';
                      ALTER TABLE book_status DROP COLUMN finished;
                      DROP TABLE reading_goal;
+                     DROP TABLE listen_state;
+                     DROP TABLE listen_session;
                      PRAGMA user_version = 2;",
                 )
                 .unwrap();
@@ -1589,6 +1591,8 @@ mod tests {
         let s = ReadingStore::open(dir.path()).unwrap();
         assert_eq!(s.finished(1).unwrap(), [(5, "2025-02-03".to_string())]);
         assert!(s.goals(1).unwrap().is_empty());
+        assert!(s.listen(1, 9, 60_000.0, 0.5, 1_000, false).unwrap());
+        assert_eq!(s.listening(1).unwrap().len(), 1);
         let old = Connection::open(dir.path().join("shelfmark.db.backup-reading-v2")).unwrap();
         let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, 2);

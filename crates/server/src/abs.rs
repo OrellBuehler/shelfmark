@@ -546,7 +546,7 @@ pub fn router(server: Server) -> Router<Server> {
         .route("/api/items/{id}/file/{ino}/download", get(file))
         .route("/api/session/local", post(session_local))
         .route("/api/session/local-all", post(sessions_local))
-        .route("/api/session/{id}", get(session_open))
+        .route("/api/session/{id}", get(session_open).delete(ok_handler))
         .route("/api/session/{id}/sync", post(session_sync))
         .route("/api/session/{id}/close", post(session_sync))
         .route_layer(middleware::from_fn_with_state(server, admit));

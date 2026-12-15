@@ -749,7 +749,8 @@ impl Shelf {
             let since = now() - RECENT;
             return (self.books().filter(|r| !recent || millis(&r.added) > since).collect(), None);
         };
-        let value = unbase64(&unescape(value)).unwrap_or_default();
+        let value = unescape(value);
+        let value = unbase64(&value).unwrap_or(value);
         (
             self.books().filter(|r| self.matches(r, group, &value)).collect(),
             Some(group.to_owned()),

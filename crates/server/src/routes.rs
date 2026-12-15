@@ -1669,6 +1669,9 @@ async fn upload(
 async fn static_files(State(server): State<Server>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     let path = parts.uri.path().to_string();
+    if path.starts_with("/api/") || path.starts_with("/socket.io/") {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     let response = match ServeDir::new(&server.static_dir)
         .oneshot(Request::from_parts(parts.clone(), body))
         .await
