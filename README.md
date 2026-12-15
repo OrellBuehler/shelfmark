@@ -41,12 +41,16 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/table-light.webp" alt="Table view"></td>
-    <td width="50%"><img src="docs/screenshots/edit-dark.webp" alt="Edit metadata dialog"></td>
+    <td width="50%"><img src="docs/screenshots/audiobooks-light.webp" alt="Audiobooks with the player"></td>
+    <td width="50%"><img src="docs/screenshots/discover-dark.webp" alt="Discover page"></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/reader-light.webp" alt="Reader"></td>
-    <td width="50%"><img src="docs/screenshots/devices-dark.webp" alt="Devices panel"></td>
+    <td width="50%"><img src="docs/screenshots/edit-dark.webp" alt="Edit metadata dialog"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/reading-light.webp" alt="Reading page with goals"></td>
+    <td width="50%"><img src="docs/screenshots/server-devices-dark.webp" alt="Devices page with reader settings"></td>
   </tr>
 </table>
 

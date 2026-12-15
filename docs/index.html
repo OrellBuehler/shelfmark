@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shelfmark · a fast, modern ebook library manager</title>
+<title>Shelfmark · a fast, modern library for ebooks and audiobooks</title>
 <meta name="description" content="Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, with a built-in reader, an audiobook player and USB sync for Kobo, Kindle, PocketBook and Tolino. Self-hosted, it syncs a Kindle over Wi-Fi and serves audiobook apps.">
 <meta property="og:title" content="Shelfmark">
-<meta property="og:description" content="A fast, modern ebook library manager that opens your calibre library in place.">
+<meta property="og:description" content="A fast, modern library for ebooks and audiobooks that opens your calibre library in place and syncs your e-reader.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://orellbuehler.github.io/shelfmark/">
 <meta property="og:image" content="https://orellbuehler.github.io/shelfmark/og.png">
@@ -128,6 +128,7 @@ p { margin: 0 0 16px; }
 }
 .feature li:nth-child(3n + 2)::before { background: var(--red); }
 .feature li:nth-child(3n)::before { background: var(--ink); }
+#server .feature:first-of-type { padding-top: 40px; }
 .num { font: italic 500 15px var(--serif); color: var(--amber-ink); margin-bottom: 10px; display: block; }
 code, kbd { font: 0.88em var(--mono); }
 code { background: color-mix(in srgb, var(--amber) 22%, transparent); padding: 2px 6px; border-radius: 5px; color: var(--ink); }
@@ -180,7 +181,9 @@ footer .sp { margin-left: auto; }
 		<nav>
 			<a href="#calibre">calibre</a>
 			<a href="#features">Features</a>
-			<a href="#build">Build</a>
+			<a href="#server">Server</a>
+			<a href="#self-host">Self-host</a>
+			<a class="keep" href="docs.html">Docs</a>
 			<a class="keep" href="https://github.com/OrellBuehler/shelfmark">GitHub</a>
 		</nav>
 	</div>
@@ -190,8 +193,8 @@ footer .sp { margin-left: auto; }
 <div class="hero">
 	<div class="wrap">
 		<span class="eyebrow">Open source · Rust + Tauri + Svelte</span>
-		<h1>Your ebook library, <em>without the wait</em></h1>
-		<p class="lede">Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, reads your books and sends them to your e-reader.</p>
+		<h1>Your whole library, <em>without the wait</em></h1>
+		<p class="lede">Shelfmark is a fast, modern home for your ebooks and audiobooks. It opens your calibre library in place, reads and plays your books, and keeps your e-reader in sync.</p>
 		<div class="cta">
 			<a class="btn primary" href="https://github.com/OrellBuehler/shelfmark/releases">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
@@ -202,7 +205,7 @@ footer .sp { margin-left: auto; }
 				View source
 			</a>
 		</div>
-		<p class="platforms">Windows · macOS · Linux · GPL-3.0</p>
+		<p class="platforms">Windows · macOS · Linux · Docker · GPL-3.0</p>
 	</div>
 	<div class="hero-shot-wrap">
 		<picture class="shot" style="display:block">
@@ -217,11 +220,11 @@ footer .sp { margin-left: auto; }
 		<div>
 			<h2>Nothing to import. Nothing to migrate.</h2>
 			<p class="sub">Shelfmark uses calibre's <code>metadata.db</code> and folder layout as its own library format. Point it at the folder you already have and keep using calibre next to it whenever you like.</p>
-			<p class="sub">Reading positions, highlights and notes go into a separate <code>shelfmark.db</code>, so your calibre data stays exactly as calibre expects it.</p>
+			<p class="sub">Reading positions, highlights, notes and your audiobook index go into a separate <code>shelfmark.db</code>, so your calibre data stays exactly as calibre expects it.</p>
 		</div>
 		<div class="tree"><b>Calibre Library/</b>
 ├─ <b>metadata.db</b>          <i>← read and written by both apps</i>
-├─ <b>shelfmark.db</b>         <i>← positions, highlights, notes</i>
+├─ <b>shelfmark.db</b>         <i>← positions, notes, audiobooks</i>
 ├─ Jane Austen/
 │  └─ Pride and Prejudice (12)/
 │     ├─ cover.jpg
@@ -238,40 +241,60 @@ footer .sp { margin-left: auto; }
 			<div class="copy">
 				<span class="num">No. 1 · Library</span>
 				<h2>Browse thousands of books at a glance</h2>
-				<p class="sub">A cover grid and a dense table over the same library, with a browser for authors, series, tags, publishers, languages and formats.</p>
+				<p class="sub">A cover grid and a dense table over the same library, with ebooks and audiobooks side by side and a browser for authors, series, narrators, tags and formats.</p>
 				<ul>
 					<li>calibre search syntax, such as <code>tags:fantasy and rating:&gt;=4</code></li>
+					<li>Mark books as want to read, reading or read</li>
 					<li>Saved searches and one-click filters</li>
 					<li>Keyboard first: <kbd>/</kbd> search, <kbd>E</kbd> edit, <kbd>Enter</kbd> read, <kbd>I</kbd> details</li>
-					<li>Drop files on the window to add them</li>
 				</ul>
 			</div>
 			<picture class="shot">
 				<source srcset="screenshots/table-dark.webp" media="(prefers-color-scheme: dark)">
-				<img loading="lazy" src="screenshots/table-light.webp" width="2400" height="1500" alt="Table view of the library">
+				<img loading="lazy" src="screenshots/table-light.webp" width="2400" height="1500" alt="Table view of the library with ebooks and audiobooks">
 			</picture>
 		</div>
 
 		<div class="feature">
 			<div class="copy">
-				<span class="num">No. 2 · Metadata</span>
-				<h2>Tidy metadata, one book or a hundred</h2>
-				<p class="sub">Edit titles, authors, series, tags, identifiers, covers and descriptions, for a single book or a whole selection at once.</p>
+				<span class="num">No. 2 · Audiobooks</span>
+				<h2>Your audiobooks, next to your ebooks</h2>
+				<p class="sub">Point Shelfmark at the folder your audiobooks are in. Nothing is moved, and each one is paired with the ebook of the same title.</p>
 				<ul>
-					<li>Download metadata and covers from Open Library and Google Books</li>
-					<li>Reads embedded metadata from EPUB and PDF files</li>
-					<li>Autocomplete from what is already in your library</li>
+					<li>Built-in player with chapters, playback speed and a sleep timer</li>
+					<li>Remembers where you stopped in every book</li>
+					<li>Lists your Audible library and downloads the titles you own as M4B</li>
+					<li>Reads M4B, MP3, chapter-split books and Libation folders</li>
 				</ul>
 			</div>
 			<picture class="shot">
-				<source srcset="screenshots/edit-dark.webp" media="(prefers-color-scheme: dark)">
-				<img loading="lazy" src="screenshots/edit-light.webp" width="2400" height="1500" alt="Edit metadata dialog">
+				<source srcset="screenshots/audiobooks-dark.webp" media="(prefers-color-scheme: dark)">
+				<img loading="lazy" src="screenshots/audiobooks-light.webp" width="2400" height="1500" alt="Audiobooks in the library with the player bar at the bottom">
 			</picture>
 		</div>
 
 		<div class="feature">
 			<div class="copy">
-				<span class="num">No. 3 · Reader</span>
+				<span class="num">No. 3 · Discover</span>
+				<h2>Find what to read next</h2>
+				<p class="sub">Suggestions that start from the books you already have, without showing you the ones you own.</p>
+				<ul>
+					<li>The next volume of your series and new books from your authors</li>
+					<li>Titles similar to the ones you liked</li>
+					<li>Charts for your country, award winners and what sells on Audible</li>
+					<li>Free classics from Project Gutenberg, added with one click</li>
+					<li>A wishlist for later</li>
+				</ul>
+			</div>
+			<picture class="shot">
+				<source srcset="screenshots/discover-dark.webp" media="(prefers-color-scheme: dark)">
+				<img loading="lazy" src="screenshots/discover-light.webp" width="2400" height="1500" alt="Discover page with the next books in your series and similar titles">
+			</picture>
+		</div>
+
+		<div class="feature">
+			<div class="copy">
+				<span class="num">No. 4 · Reader</span>
 				<h2>Open a book and just read</h2>
 				<p class="sub">A calm, paginated reader that remembers where you stopped. Highlight passages, add notes, set bookmarks and search inside the book.</p>
 				<ul>
@@ -288,7 +311,24 @@ footer .sp { margin-left: auto; }
 
 		<div class="feature">
 			<div class="copy">
-				<span class="num">No. 4 · Devices</span>
+				<span class="num">No. 5 · Metadata</span>
+				<h2>Tidy metadata, one book or a hundred</h2>
+				<p class="sub">Edit titles, authors, series, tags, identifiers, covers and descriptions, for a single book or a whole selection at once.</p>
+				<ul>
+					<li>Download metadata and covers from Open Library and Google Books</li>
+					<li>Reads embedded metadata from EPUB and PDF files</li>
+					<li>Autocomplete from what is already in your library</li>
+				</ul>
+			</div>
+			<picture class="shot">
+				<source srcset="screenshots/edit-dark.webp" media="(prefers-color-scheme: dark)">
+				<img loading="lazy" src="screenshots/edit-light.webp" width="2400" height="1500" alt="Edit metadata dialog">
+			</picture>
+		</div>
+
+		<div class="feature">
+			<div class="copy">
+				<span class="num">No. 6 · E-readers over USB</span>
 				<h2>Plug in your e-reader and send</h2>
 				<p class="sub">Shelfmark finds Kobo, Kindle, PocketBook and Tolino readers over USB and shows what is on them and how much room is left.</p>
 				<ul>
@@ -306,15 +346,90 @@ footer .sp { margin-left: auto; }
 	</div>
 </section>
 
+<section id="server" class="band">
+	<div class="wrap">
+		<span class="eyebrow">Shelfmark Server</span>
+		<h2>Put it on your NAS, share it at home</h2>
+		<p class="sub">The same interface, in any browser. Everyone gets an account with their own progress, highlights, ratings, goals and devices. Everything stays on your own machine.</p>
+		<div class="feature">
+			<div class="copy">
+				<span class="num">Wi-Fi sync</span>
+				<h2>Your e-reader, without the cable</h2>
+				<p class="sub">A plugin for <a href="https://koreader.rocks">KOReader</a> fetches the books you send and keeps the reader and the server in step. It works on a jailbroken Kindle, on Kobo and on anything else that runs KOReader.</p>
+				<ul>
+					<li>Positions, highlights, notes and reading time sync back and forth</li>
+					<li>New books can arrive by themselves, finished ones can leave</li>
+					<li>Choose sleep screens, library view and reading defaults on the server</li>
+					<li>Battery, storage and the books on each device at a glance</li>
+				</ul>
+			</div>
+			<picture class="shot">
+				<source srcset="screenshots/server-devices-dark.webp" media="(prefers-color-scheme: dark)">
+				<img loading="lazy" src="screenshots/server-devices-light.webp" width="2400" height="1500" alt="Devices page with a Paperwhite and a Kobo, and the reader settings they share">
+			</picture>
+		</div>
+
+		<div class="feature">
+			<div class="copy">
+				<span class="num">Reading goals</span>
+				<h2>See your reading add up</h2>
+				<p class="sub">The Reading page collects the time and pages from your devices and sets them against the goals you choose.</p>
+				<ul>
+					<li>Goals for books a year, time a month, time and pages a day, and days a week</li>
+					<li>Streaks, daily pages and a year of months</li>
+					<li>Goals stay the same on the server and on the device</li>
+				</ul>
+			</div>
+			<picture class="shot">
+				<source srcset="screenshots/reading-dark.webp" media="(prefers-color-scheme: dark)">
+				<img loading="lazy" src="screenshots/reading-light.webp" width="2400" height="1500" alt="Reading page with goals, streaks and charts of pages per day and time per month">
+			</picture>
+		</div>
+		<div class="grid">
+			<div class="card">
+				<h3>Audiobooks on your phone</h3>
+				<p>The server speaks the Audiobookshelf API. It is built for Prologue on iOS, which streams or downloads your audiobooks and keeps your place.</p>
+				<div class="chips"><span class="chip">PROLOGUE</span><span class="chip">AUDIOBOOKSHELF API</span></div>
+			</div>
+			<div class="card">
+				<h3>No plugin? No problem</h3>
+				<p>Browse the library over OPDS, send books to a Kindle by email, or open the page made for e-ink browsers.</p>
+				<div class="chips"><span class="chip">OPDS</span><span class="chip">EMAIL</span><span class="chip">E-INK PAGE</span></div>
+			</div>
+			<div class="card">
+				<h3>Works with AI assistants</h3>
+				<p>Let an assistant search and tidy the library over MCP, with a token that allows only what you tick.</p>
+				<div class="chips"><span class="chip">MCP</span></div>
+			</div>
+		</div>
+		<p class="sub" style="margin-top: 28px"><a href="docs.html#kindle">Kindle over Wi-Fi</a> · <a href="docs.html#audiobook-apps">Audiobook apps</a> · <a href="docs.html#mcp">AI assistants</a></p>
+	</div>
+</section>
+
+<section id="self-host">
+	<div class="wrap build">
+		<div>
+			<h2>Running in one command</h2>
+			<p class="sub">One Docker image for amd64 and arm64, with a one-time setup code for the first admin.</p>
+			<p class="sub"><a href="docs.html#self-hosting">Read the self-hosting guide</a></p>
+		</div>
+<pre><span class="p">$ </span>docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
+    -v /srv/books:/library -v shelfmark-data:/data \
+    -v /srv/audiobooks:/audiobooks \
+    ghcr.io/orellbuehler/shelfmark:latest
+<span class="p">$ </span>docker logs shelfmark  <span class="c"># setup code</span></pre>
+	</div>
+</section>
+
 <section class="band">
 	<div class="wrap">
 		<h2>Small, native and yours</h2>
-		<p class="sub">A Rust core in a Tauri shell with a Svelte interface. No account, no cloud, no telemetry. Your library is a folder on your disk.</p>
+		<p class="sub">A Rust core in a Tauri shell with a Svelte interface. No cloud, no telemetry, and no account needed on the desktop. Your library is a folder on your disk.</p>
 		<div class="grid">
 			<div class="card">
 				<h3>Reads what you own</h3>
-				<p>Six formats in the built-in reader, more in the library.</p>
-				<div class="chips"><span class="chip">EPUB</span><span class="chip">MOBI</span><span class="chip">AZW3</span><span class="chip">FB2</span><span class="chip">CBZ</span><span class="chip">PDF</span></div>
+				<p>Six ebook formats in the reader, M4B and MP3 in the player, more in the library.</p>
+				<div class="chips"><span class="chip">EPUB</span><span class="chip">MOBI</span><span class="chip">AZW3</span><span class="chip">FB2</span><span class="chip">CBZ</span><span class="chip">PDF</span><span class="chip">M4B</span><span class="chip">MP3</span></div>
 			</div>
 			<div class="card">
 				<h3>Talks to your reader</h3>
@@ -323,8 +438,8 @@ footer .sp { margin-left: auto; }
 			</div>
 			<div class="card">
 				<h3>Runs where you do</h3>
-				<p>Installers for all three desktops, plus a portable Windows build.</p>
-				<div class="chips"><span class="chip">WINDOWS</span><span class="chip">MACOS</span><span class="chip">LINUX</span></div>
+				<p>Installers for all three desktops, a portable Windows build and a Docker image.</p>
+				<div class="chips"><span class="chip">WINDOWS</span><span class="chip">MACOS</span><span class="chip">LINUX</span><span class="chip">DOCKER</span></div>
 			</div>
 		</div>
 	</div>
@@ -342,45 +457,6 @@ footer .sp { margin-left: auto; }
 <span class="p">$ </span>bun install
 <span class="p">$ </span>bun run tauri dev    <span class="c"># run the app</span>
 <span class="p">$ </span>bun run tauri build  <span class="c"># build installers</span></pre>
-	</div>
-</section>
-
-<section id="self-host" class="band">
-	<div class="wrap build">
-		<div>
-			<h2>Run it on your NAS</h2>
-			<p class="sub">The same interface runs as a small server with an account for each person. One Docker image for amd64 and arm64, with a one-time setup code for the first admin.</p>
-			<p class="sub"><a href="docs.html#self-hosting">Read the self-hosting guide</a></p>
-		</div>
-<pre><span class="p">$ </span>docker run -d --name shelfmark -p 127.0.0.1:8080:8080 \
-    -v /srv/books:/library -v shelfmark-data:/data \
-    ghcr.io/orellbuehler/shelfmark:latest
-<span class="p">$ </span>docker logs shelfmark  <span class="c"># setup code</span></pre>
-	</div>
-</section>
-
-<section>
-	<div class="wrap">
-		<h2>More when it runs as a server</h2>
-		<p class="sub">Everything stays on your own machine, with separate progress, highlights and devices for each person.</p>
-		<div class="grid">
-			<div class="card">
-				<h3>Kindle over Wi-Fi</h3>
-				<p>Send books without a cable. With KOReader, positions, highlights, reading time and even the reader's settings sync back and forth.</p>
-				<div class="chips"><span class="chip">KOREADER</span><span class="chip">OPDS</span><span class="chip">EMAIL</span></div>
-			</div>
-			<div class="card">
-				<h3>Audiobooks on your phone</h3>
-				<p>Apps made for Audiobookshelf, such as Prologue, play your audiobooks and keep your place in step with the player in Shelfmark.</p>
-				<div class="chips"><span class="chip">AUDIOBOOKSHELF API</span><span class="chip">PROLOGUE</span></div>
-			</div>
-			<div class="card">
-				<h3>Goals and assistants</h3>
-				<p>Set reading goals and follow them on the Reading page. Let an AI assistant search and tidy the library with a token that allows only what you tick.</p>
-				<div class="chips"><span class="chip">READING GOALS</span><span class="chip">MCP</span></div>
-			</div>
-		</div>
-		<p class="sub" style="margin-top: 28px"><a href="docs.html#kindle">Kindle over Wi-Fi</a> · <a href="docs.html#audiobook-apps">Audiobook apps</a> · <a href="docs.html#mcp">AI assistants</a></p>
 	</div>
 </section>
 </main>
