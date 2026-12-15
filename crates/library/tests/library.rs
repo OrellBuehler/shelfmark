@@ -1749,25 +1749,52 @@ fn delete_cascades_through_calibre_triggers_and_fts() {
 fn custom_columns_are_cleaned_on_delete() {
     let (_tmp, lib) = new_library();
     let id = lib.add_book(&meta("Cc", &["Au Thor"]), None, &[]).unwrap();
+    let other = lib
+        .add_book(&meta("Other", &["Au Thor"]), None, &[])
+        .unwrap();
     let conn = raw(&lib);
     conn.execute_batch(
         "INSERT INTO custom_columns(label, name, datatype, normalized) VALUES ('plain', 'Plain', 'text', 0), ('norm', 'Norm', 'text', 1);
          CREATE TABLE custom_column_1(id INTEGER PRIMARY KEY, book INTEGER, value TEXT);
          CREATE TABLE custom_column_2(id INTEGER PRIMARY KEY, value TEXT);
          CREATE TABLE books_custom_column_2_link(id INTEGER PRIMARY KEY, book INTEGER, value INTEGER);
-         INSERT INTO custom_column_1(book, value) VALUES (1, 'x');
-         INSERT INTO custom_column_2(value) VALUES ('y');
-         INSERT INTO books_custom_column_2_link(book, value) VALUES (1, 1);",
+         INSERT INTO custom_column_1(book, value) VALUES (1, 'x'), (2, 'x');
+         INSERT INTO custom_column_2(value) VALUES ('shared'), ('only first'), ('unused before');
+         INSERT INTO books_custom_column_2_link(book, value) VALUES (1, 1), (1, 2), (2, 1);",
     )
     .unwrap();
     drop(conn);
     lib.delete_books(&[id]).unwrap();
+    let conn = raw(&lib);
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) FROM custom_column_1 WHERE book=1"),
+        0
+    );
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) FROM custom_column_1 WHERE book=2"),
+        1
+    );
+    assert_eq!(
+        count(&conn, "SELECT COUNT(*) FROM books_custom_column_2_link"),
+        1
+    );
+    let values: Vec<String> = conn
+        .prepare("SELECT value FROM custom_column_2 ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(values, ["shared", "unused before"]);
+    drop(conn);
+    lib.delete_books(&[other]).unwrap();
     let conn = raw(&lib);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM custom_column_1"), 0);
     assert_eq!(
         count(&conn, "SELECT COUNT(*) FROM books_custom_column_2_link"),
         0
     );
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM custom_column_2"), 1);
 }
 
 #[test]

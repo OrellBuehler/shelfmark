@@ -970,9 +970,17 @@ fn delete_custom_column_rows(conn: &Connection, id: BookId) -> Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for c in cols {
+        let link = format!("books_custom_column_{c}_link");
+        let values: Vec<i64> = if db::has_table(conn, &link) {
+            conn.prepare(&format!("SELECT value FROM {link} WHERE book=?1"))?
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            Vec::new()
+        };
         for (table, col) in [
             (format!("custom_column_{c}"), "book"),
-            (format!("books_custom_column_{c}_link"), "book"),
+            (link.clone(), "book"),
         ] {
             if db::has_table(conn, &table) {
                 let has_book_col = conn
@@ -982,6 +990,14 @@ fn delete_custom_column_rows(conn: &Connection, id: BookId) -> Result<()> {
                     conn.execute(&format!("DELETE FROM {table} WHERE {col}=?1"), [id])?;
                 }
             }
+        }
+        for value in values {
+            conn.execute(
+                &format!(
+                    "DELETE FROM custom_column_{c} WHERE id=?1 AND id NOT IN (SELECT value FROM {link})"
+                ),
+                [value],
+            )?;
         }
     }
     Ok(())
