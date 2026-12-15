@@ -88,6 +88,10 @@ fn prefs(state: &AppState) -> R<&Arc<dyn PrefsStore>> {
 }
 
 impl Service {
+    pub(crate) fn state(&self) -> &AppState {
+        &self.state
+    }
+
     pub fn new(config_dir: &Path, cache_dir: &Path) -> Self {
         Service {
             state: Arc::new(AppState::load(config_dir, cache_dir)),

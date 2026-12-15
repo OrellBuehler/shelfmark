@@ -97,6 +97,15 @@ pub fn audiobook_cover(
     Some((shrink(thumb, clamp(width)), COVER_TYPE))
 }
 
+pub(crate) fn cover_of(
+    open: &crate::state::OpenLibrary,
+    id: AudiobookId,
+    width: Option<u32>,
+) -> Option<(Vec<u8>, &'static str)> {
+    let thumb = open.audio.cover(id).ok().flatten()?;
+    Some((shrink(thumb, clamp(width)), COVER_TYPE))
+}
+
 pub(crate) fn mime(format: &str) -> &'static str {
     match format.to_ascii_uppercase().as_str() {
         "EPUB" | "KEPUB" => "application/epub+zip",

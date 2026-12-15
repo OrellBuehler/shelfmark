@@ -1,3 +1,4 @@
+mod abs;
 mod auth;
 mod eink;
 mod mcp;

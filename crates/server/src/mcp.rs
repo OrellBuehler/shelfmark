@@ -89,7 +89,7 @@ pub async fn admit(State(server): State<Server>, mut request: Request, next: Nex
         }
         None => None,
     };
-    let Some((user, token)) = found else {
+    let Some((user, token)) = found.filter(|(_, token)| token.scopes.iter().any(|s| s != shelfmark_accounts::PLAYER)) else {
         let mut response = error(StatusCode::UNAUTHORIZED, "unauthorized");
         response
             .headers_mut()

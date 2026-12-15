@@ -111,6 +111,10 @@ impl Server {
         self.gate.users()
     }
 
+    pub(crate) fn gate(&self) -> &Arc<Gate> {
+        &self.gate
+    }
+
     pub(crate) fn trusts(&self, headers: &HeaderMap) -> bool {
         self.gate.trusts(headers)
     }
@@ -440,6 +444,7 @@ pub fn router(server: Server) -> Router {
         .route("/api/device/books/{id}/file", get(device_file))
         .route("/kindle/books/{id}/{name}", get(eink::file))
         .merge(compressed)
+        .merge(crate::abs::router(server.clone()))
         .merge(
             Router::new()
                 .route_service("/mcp", mcp::service(server.clone()))
@@ -480,6 +485,9 @@ async fn guard(State(server): State<Server>, mut request: Request, next: Next) -
     let path = request.uri().path();
     let opds = path == "/opds" || path.starts_with("/opds/");
     if !path.starts_with("/api/") && !opds {
+        return next.run(request).await;
+    }
+    if crate::abs::owns(path) {
         return next.run(request).await;
     }
     let device = opds || path.starts_with("/api/device/");

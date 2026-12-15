@@ -96,7 +96,7 @@
 	}
 
 	function label(id: string) {
-		return SCOPES.find((s) => s.id === id)?.label ?? id;
+		return id === "player" ? "Audiobook app" : (SCOPES.find((s) => s.id === id)?.label ?? id);
 	}
 </script>
 
