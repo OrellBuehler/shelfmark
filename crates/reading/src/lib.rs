@@ -844,6 +844,54 @@ pub fn is_network_path(_path: &Path) -> bool {
     false
 }
 
+const BACKUPS_KEPT: usize = 3;
+
+pub fn backup_before_upgrade(conn: &Connection, label: &str, from: i64) -> std::io::Result<()> {
+    let Some(db) = conn.path().filter(|p| !p.is_empty()).map(Path::new) else {
+        return Ok(());
+    };
+    let (Some(dir), Some(file)) = (db.parent(), db.file_name().and_then(|n| n.to_str())) else {
+        return Ok(());
+    };
+    let prefix = format!("{file}.backup-{label}");
+    let to = dir.join(format!("{prefix}{from}"));
+    if !to.exists() {
+        let partial = dir.join(format!("{prefix}{from}.part"));
+        let _ = std::fs::remove_file(&partial);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        drop(options.open(&partial)?);
+        let copied = conn
+            .execute("VACUUM INTO ?1", [partial.to_string_lossy()])
+            .map_err(std::io::Error::other)
+            .and_then(|_| std::fs::rename(&partial, &to));
+        if let Err(err) = copied {
+            let _ = std::fs::remove_file(&partial);
+            return Err(std::io::Error::other(format!(
+                "could not back up {} before upgrading it: {err}",
+                db.display()
+            )));
+        }
+    }
+    let mut kept: Vec<(i64, std::path::PathBuf)> = std::fs::read_dir(dir)?
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let version = path.file_name()?.to_str()?.strip_prefix(&prefix)?.parse().ok()?;
+            Some((version, path))
+        })
+        .collect();
+    kept.sort();
+    for (_, old) in kept.iter().rev().skip(BACKUPS_KEPT) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(())
+}
+
 pub fn set_journal_mode(conn: &Connection, library_dir: &Path) -> rusqlite::Result<()> {
     let wanted = if is_network_path(library_dir) {
         "DELETE"
@@ -861,6 +909,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if version > SCHEMA_VERSION {
         return Err(Error::SchemaVersion(version));
+    }
+    if version > 0 && version < SCHEMA_VERSION {
+        backup_before_upgrade(conn, "reading-v", version)?;
     }
     if version < 1 {
         conn.execute_batch(
@@ -1194,6 +1245,46 @@ mod tests {
         store.forget_user(3).unwrap();
         assert!(store.days_read(3, 0).unwrap().is_empty());
         assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
+    }
+
+    #[test]
+    fn a_backup_is_a_whole_copy_made_once_and_only_the_newest_three_are_kept() {
+        let dir = tempdir::Dir::new();
+        let db = dir.path().join("shelfmark.db");
+        let conn = Connection::open(&db).unwrap();
+        set_journal_mode(&conn, dir.path()).unwrap();
+        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);").unwrap();
+        backup_before_upgrade(&conn, "reading-v", 1).unwrap();
+        conn.execute_batch("INSERT INTO t VALUES (2);").unwrap();
+        backup_before_upgrade(&conn, "reading-v", 1).unwrap();
+        backup_before_upgrade(&conn, "audio-v", 1).unwrap();
+        let count = |name: &str| -> i64 {
+            Connection::open(dir.path().join(name))
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count("shelfmark.db.backup-reading-v1"), 1);
+        assert_eq!(count("shelfmark.db.backup-audio-v1"), 2);
+        for version in 2..=5 {
+            backup_before_upgrade(&conn, "reading-v", version).unwrap();
+        }
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("backup"))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "shelfmark.db.backup-audio-v1",
+                "shelfmark.db.backup-reading-v3",
+                "shelfmark.db.backup-reading-v4",
+                "shelfmark.db.backup-reading-v5",
+            ]
+        );
+        backup_before_upgrade(&Connection::open_in_memory().unwrap(), "reading-v", 1).unwrap();
     }
 
     mod tempdir {
