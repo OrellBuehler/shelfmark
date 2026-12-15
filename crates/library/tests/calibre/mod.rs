@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 
 use chrono::{DateTime, Datelike};
 use serde_json::Value;
@@ -43,9 +44,12 @@ db.close()
 print("JSON:" + json.dumps({"books": books, "trash": trash}))
 "#;
 
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 pub struct Calibre {
     bin: PathBuf,
     state: TempDir,
+    _turn: MutexGuard<'static, ()>,
 }
 
 impl Calibre {
@@ -67,7 +71,11 @@ impl Calibre {
         for d in ["home", "config", "cache", "tmp"] {
             std::fs::create_dir(state.path().join(d)).unwrap();
         }
-        let cal = Calibre { bin, state };
+        let cal = Calibre {
+            bin,
+            state,
+            _turn: ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner()),
+        };
         eprintln!(
             "testing against {}",
             cal.run("calibredb", &["--version"]).trim()
