@@ -76,7 +76,7 @@ fn done(result: Result<(), Fail>) -> Response {
 }
 
 fn body(bytes: &Bytes) -> Value {
-    serde_json::from_slice(bytes).unwrap_or(Value::Null)
+    crate::routes::parse(bytes).unwrap_or(Value::Null)
 }
 
 fn wrap(name: &str, id: i64, key: &str, kind: Option<&str>) -> String {
