@@ -23,6 +23,7 @@ pub struct AudioStore {
     conn: Mutex<Connection>,
     generation: AtomicU64,
     cache: Mutex<Listed>,
+    folders: Mutex<HashMap<String, String>>,
 }
 
 type Listed = HashMap<i64, (u64, Arc<Vec<AudiobookRow>>)>;
@@ -235,7 +236,12 @@ impl AudioStore {
             conn: Mutex::new(conn),
             generation: AtomicU64::new(1),
             cache: Mutex::new(HashMap::new()),
+            folders: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn set_folders(&self, folders: HashMap<String, String>) {
+        *self.folders.lock().unwrap_or_else(|e| e.into_inner()) = folders;
     }
 
     fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -254,7 +260,8 @@ impl AudioStore {
         if root.in_library {
             self.dir.join(&root.path)
         } else {
-            PathBuf::from(&root.path)
+            let folders = self.folders.lock().unwrap_or_else(|e| e.into_inner());
+            PathBuf::from(folders.get(&root.path).unwrap_or(&root.path))
         }
     }
 

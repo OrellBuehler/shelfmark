@@ -16,9 +16,17 @@ const LIBRARY_ROOT: &str = "Audiobooks";
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioStatus {
-    roots: Vec<AudioRoot>,
+    roots: Vec<RootInfo>,
     audiobooks: u32,
     issues: Vec<IssueInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootInfo {
+    #[serde(flatten)]
+    root: AudioRoot,
+    available: bool,
 }
 
 #[derive(Serialize)]
@@ -63,7 +71,12 @@ pub struct AudiobookInfo {
     candidates: Vec<Candidate>,
 }
 
-fn status(store: &AudioStore) -> R<AudioStatus> {
+pub fn available(state: &AppState, store: &AudioStore, root: &AudioRoot) -> bool {
+    let dir = store.root_dir(root);
+    (root.in_library || dir.is_absolute()) && usable(state, store, root).is_ok()
+}
+
+fn status(state: &AppState, store: &AudioStore) -> R<AudioStatus> {
     let roots = store.roots().map_err(e)?;
     Ok(AudioStatus {
         audiobooks: roots
@@ -71,7 +84,16 @@ fn status(store: &AudioStore) -> R<AudioStatus> {
             .filter(|r| r.enabled)
             .map(|r| r.audiobooks)
             .sum(),
-        roots,
+        roots: roots
+            .into_iter()
+            .map(|mut root| {
+                let available = available(state, store, &root);
+                if !root.in_library {
+                    root.path = store.root_dir(&root).to_string_lossy().into_owned();
+                }
+                RootInfo { root, available }
+            })
+            .collect(),
         issues: store
             .issues()
             .map_err(e)?
@@ -121,7 +143,7 @@ pub fn unavailable(state: &AppState) -> Vec<String> {
 }
 
 pub fn audio_status(state: &AppState) -> R<AudioStatus> {
-    status(&state.current()?.audio)
+    status(state, &state.current()?.audio)
 }
 
 pub fn audio_add_root(state: &AppState, path: Option<String>, in_library: bool) -> R<AudioRoot> {
@@ -141,12 +163,47 @@ pub fn audio_add_root(state: &AppState, path: Option<String>, in_library: bool) 
         if !PathBuf::from(&path).is_dir() {
             return Err(format!("Not a folder: {path}"));
         }
+        let taken = open.audio.roots().map_err(e)?.iter().any(|root| {
+            open.audio.root_dir(root) == PathBuf::from(&path)
+        });
+        if taken {
+            return Err(format!("location already added: {path}"));
+        }
+        state.set_audio_folder(&path, None)?;
         NewRoot {
             path,
             ..Default::default()
         }
     };
     open.audio.add_root(&new).map_err(e)
+}
+
+pub fn audio_locate_root(state: &AppState, id: i64, path: String) -> R<()> {
+    let open = state.current()?;
+    let root = open.audio.root(id).map_err(e)?;
+    if root.in_library {
+        return Err("This location is inside the library folder".into());
+    }
+    let dir = PathBuf::from(&path);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(format!("Not a folder: {path}"));
+    }
+    let taken = open
+        .audio
+        .roots()
+        .map_err(e)?
+        .iter()
+        .any(|other| other.id != id && open.audio.root_dir(other) == dir);
+    if taken {
+        return Err(format!("location already added: {path}"));
+    }
+    let files = open.audio.indexed_files(id).map_err(e)?;
+    if !files.is_empty() && !files.keys().any(|file| dir.join(file).is_file()) {
+        return Err(format!(
+            "None of this location's audiobooks are in {path}. Choose the folder that holds the same files."
+        ));
+    }
+    state.set_audio_folder(&root.path, Some(&path))
 }
 
 pub fn audio_update_root(state: &AppState, id: i64, patch: RootUpdate) -> R<AudioRoot> {

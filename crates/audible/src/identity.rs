@@ -14,6 +14,7 @@ pub const MAX_ACCOUNTS_FILE: u64 = 1 << 20;
 pub struct Account {
     pub key: String,
     pub name: String,
+    pub email: Option<String>,
     pub locale: String,
     pub domain: Option<&'static str>,
     pub problem: Option<String>,
@@ -22,6 +23,7 @@ pub struct Account {
     pub(crate) device_type: String,
     pub(crate) device_serial: String,
     pub(crate) amazon_account_id: String,
+    pub(crate) refresh_token: Option<String>,
 }
 
 impl fmt::Debug for Account {
@@ -179,6 +181,10 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
                 } else {
                     nickname.to_string()
                 },
+                email: [id, a["Email"].as_str().unwrap_or_default()]
+                    .into_iter()
+                    .find(|text| text.contains('@'))
+                    .map(str::to_string),
                 locale,
                 domain,
                 problem,
@@ -187,6 +193,7 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
                 device_type: plain("DeviceType"),
                 device_serial: plain("DeviceSerialNumber"),
                 amazon_account_id: plain("AmazonAccountId"),
+                refresh_token: secret(tokens, "RefreshToken").ok(),
             }
         })
         .collect())
@@ -206,6 +213,22 @@ pub fn remove_account(existing: &str, key: &str) -> Result<Option<String>> {
         return Ok(None);
     };
     list.remove(at);
+    Ok(Some(serde_json::to_string_pretty(&root)?))
+}
+
+pub fn set_email(existing: &str, key: &str, email: &str) -> Result<Option<String>> {
+    let mut root: Value = serde_json::from_str(existing.trim_start_matches('\u{feff}'))?;
+    let found = root["Accounts"].as_array_mut().and_then(|list| {
+        list.iter_mut().find(|a| {
+            let id = a["AccountId"].as_str().unwrap_or_default();
+            let locale = a["IdentityTokens"]["LocaleName"].as_str().unwrap_or_default();
+            stable_key(id, locale) == key
+        })
+    });
+    let Some(account) = found else {
+        return Ok(None);
+    };
+    account["Email"] = email.into();
     Ok(Some(serde_json::to_string_pretty(&root)?))
 }
 

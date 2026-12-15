@@ -8,15 +8,15 @@ use std::time::{Duration, Instant};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
 use shelfmark_audible::{
-    Account, MAX_ACCOUNTS_FILE, Pending, default_libation_path, fetch_cover, fetch_library,
-    load_libation, merge_accounts, parse_libation, read_libation, register, register_at,
-    remove_account,
+    Account, MAX_ACCOUNTS_FILE, Pending, default_libation_path, fetch_cover, fetch_email,
+    fetch_library, load_libation, merge_accounts, parse_libation, read_libation, register,
+    register_at, remove_account, set_email,
 };
 use shelfmark_audio::{AudioStore, RemoteBook};
 use shelfmark_model::AudiobookId;
 
 use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, block_on};
-use crate::audio::usable;
+use crate::audio::{available, usable};
 use crate::jobs::{Job, JobEvent};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e, lock};
@@ -55,6 +55,7 @@ pub struct LoginStart {
 pub struct AudibleAccount {
     key: String,
     name: String,
+    email: Option<String>,
     label: String,
     locale: String,
     problem: Option<String>,
@@ -108,6 +109,7 @@ fn describe(a: &Account) -> AudibleAccount {
     AudibleAccount {
         key: a.key.clone(),
         name: a.name.clone(),
+        email: a.email.clone(),
         label: a.label(),
         locale: a.locale.clone(),
         problem: a.problem.clone(),
@@ -293,7 +295,12 @@ async fn finish_login(
     if !matches!(registered, Err(shelfmark_audible::Error::Unavailable(_))) {
         lock(&state.logins).remove(id);
     }
-    let registered = registered.map_err(e)?;
+    let mut registered = registered.map_err(e)?;
+    let profile = match base {
+        Some(base) => base.to_string(),
+        None => pending.register_url(),
+    };
+    registered.add_email(&profile).await;
     store_login(state, &open.audio, user, &registered.entry).map_err(|reason| {
         format!(
             "Amazon registered Shelfmark, but saving the sign-in failed: {reason}. Start again; you can remove the extra device in your Amazon account's device list."
@@ -392,7 +399,18 @@ pub(crate) fn forget(open: &OpenLibrary, user: i64) -> R<()> {
     Ok(())
 }
 
-pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
+fn save_email(state: &AppState, user: i64, key: &str, email: &str) -> R<()> {
+    let _saving = lock(&state.saving);
+    let own = state.audible_file(user);
+    let text = read_libation(&own).map_err(e)?;
+    if let Some(updated) = set_email(&text, key, email).map_err(e)? {
+        write_private(&own, updated.as_bytes())?;
+        lock(&state.seen).remove(&own);
+    }
+    Ok(())
+}
+
+pub fn audible_sync(state: &Arc<AppState>, user: i64) -> R<Job> {
     let open: Arc<OpenLibrary> = state.current()?;
     let source = open
         .audio
@@ -400,6 +418,7 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
         .map_err(e)?
         .ok_or("Audible is not connected")?;
     let accounts = load_libation(&PathBuf::from(source)).map_err(e)?;
+    let state = state.clone();
     Ok(Box::new(move |reporter, cancel| {
         let mut summary = SyncSummary::default();
         let mut cancelled = false;
@@ -433,6 +452,11 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
                     continue;
                 }
             };
+            if account.email.is_none()
+                && let Ok(Some(email)) = block_on(async { Ok(fetch_email(account).await) })
+            {
+                let _ = save_email(&state, user, &account.key, &email);
+            }
             let covers: HashMap<&str, &str> = books
                 .iter()
                 .filter_map(|b| Some((b.asin.as_str(), b.cover_url.as_deref()?)))
@@ -515,13 +539,25 @@ pub fn audible_sync(state: &AppState, user: i64) -> R<Job> {
 }
 
 pub fn audible_download_target(state: &AppState) -> R<download::DownloadTarget> {
-    download::target(&state.current()?.audio)
+    let open = state.current()?;
+    checked(state, &open.audio, download::target(&open.audio)?)
 }
 
 pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download::DownloadTarget> {
     let open = state.current()?;
     usable(state, &open.audio, &open.audio.root(root_id).map_err(e)?)?;
-    download::set_target(&open.audio, root_id)
+    checked(state, &open.audio, download::set_target(&open.audio, root_id)?)
+}
+
+fn checked(
+    state: &AppState,
+    store: &AudioStore,
+    mut target: download::DownloadTarget,
+) -> R<download::DownloadTarget> {
+    for choice in &mut target.choices {
+        choice.available = available(state, store, &store.root(choice.root_id).map_err(e)?);
+    }
+    Ok(target)
 }
 
 pub fn audible_download(state: &Arc<AppState>, user: i64, ids: Vec<AudiobookId>) -> R<Job> {

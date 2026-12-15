@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -34,6 +34,7 @@ pub struct LibraryInfo {
 struct Config {
     recent: Vec<LibraryInfo>,
     folder_devices: Vec<String>,
+    audio_folders: BTreeMap<String, String>,
 }
 
 pub struct AppState {
@@ -171,6 +172,7 @@ impl AppState {
         };
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
+        audio.set_folders(lock(&self.config).audio_folders.clone().into_iter().collect());
         let info = info(&library);
         self.jobs.cancel_all();
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(OpenLibrary {
@@ -206,6 +208,21 @@ impl AppState {
             config.folder_devices.push(path.to_string());
             self.save(&config);
         }
+    }
+
+    pub fn set_audio_folder(&self, stored: &str, here: Option<&str>) -> R<()> {
+        let open = self.current()?;
+        let mut config = lock(&self.config);
+        let changed = match here.filter(|here| *here != stored) {
+            Some(here) => config.audio_folders.insert(stored.into(), here.into()).as_deref() != Some(here),
+            None => config.audio_folders.remove(stored).is_some(),
+        };
+        if changed {
+            open.audio
+                .set_folders(config.audio_folders.clone().into_iter().collect());
+            self.save(&config);
+        }
+        Ok(())
     }
 
     fn save(&self, config: &Config) {

@@ -70,6 +70,8 @@ Add an audiobook location in the settings. Shelfmark supports two ways of storin
 - **Separate folder**: point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are and never moved or renamed.
 - **Inside the library**: audiobooks live in an `Audiobooks` folder next to your ebooks. calibre ignores it, but its Check Library tool lists `Audiobooks` and `shelfmark.db` as unknown items; add both to "Names to ignore" there.
 
+If the desktop app and the server share one library folder, each keeps its own path to an audiobook location. A location added on Windows as `T:\`, for example, is marked as not usable on the server until you choose its folder there, such as `/audiobooks`.
+
 Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands `audio:true`, `ebook:false`, `narrators:"Name"`, `duration:>10` (hours) and `downloaded:false`.
 
 Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose **Play** in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed and a sleep timer. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Chapters come from the M4B file itself, from a Libation `.json` or from a `.cue` file; a book made of several files gets one chapter per file. To use another player instead, choose **Open in another player** on the desktop, or **Download audiobook** in the browser. Titles that are only on Audible must be downloaded before they play.

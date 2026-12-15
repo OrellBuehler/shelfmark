@@ -1168,6 +1168,7 @@ async fn device_state(
     body: Bytes,
 ) -> Reply {
     let state: DeviceState = parse(&body)?;
+    let switch = linked.kindle && state.plugin.is_some();
     let state = json!({
         "battery": whole(state.battery, 100.0),
         "charging": state.charging,
@@ -1181,8 +1182,13 @@ async fn device_state(
     });
     let accounts = server.gate.users().clone();
     let (user, device) = (linked.user.id, linked.device);
-    blocking(move || accounts.set_device_state(user, device, &state, now()))
-        .await
+    blocking(move || {
+        if switch {
+            accounts.set_device_kind(user, device, DeviceKind::KoReader)?;
+        }
+        accounts.set_device_state(user, device, &state, now())
+    })
+    .await
         .map_err(failure)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

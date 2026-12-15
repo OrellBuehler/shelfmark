@@ -194,7 +194,7 @@ impl Policy {
                     self.upload_arg(path, &mut staged)?;
                 }
             }
-            "audio_add_root" => {
+            "audio_add_root" | "audio_locate_root" => {
                 if let Some(path) = args.get_mut("path") {
                     self.folder_arg(path)?;
                 }

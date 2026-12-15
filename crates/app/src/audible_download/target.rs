@@ -14,6 +14,7 @@ pub struct Choice {
     pub root_id: i64,
     pub label: String,
     pub path: String,
+    pub available: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -45,6 +46,7 @@ fn choice(store: &AudioStore, root: &AudioRoot) -> Choice {
         root_id: root.id,
         label,
         path: dir.to_string_lossy().into_owned(),
+        available: true,
     }
 }
 

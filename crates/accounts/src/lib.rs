@@ -942,6 +942,14 @@ impl Accounts {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn set_device_kind(&self, user: i64, id: i64, kind: DeviceKind) -> Result<()> {
+        self.conn().execute(
+            "UPDATE devices SET kind = ?3 WHERE user_id = ?1 AND id = ?2",
+            params![user, id, kind.name()],
+        )?;
+        Ok(())
+    }
+
     pub fn remove_device(&self, user: i64, id: i64) -> Result<bool> {
         let removed = self.conn().execute(
             "DELETE FROM devices WHERE user_id = ?1 AND id = ?2",
