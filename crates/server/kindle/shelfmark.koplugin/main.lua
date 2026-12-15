@@ -578,7 +578,6 @@ function Shelfmark:sendStats()
         return true
     end
     local ids = {}
-    local any = false
     for path, id in pairs(self:books()) do
         local md5
         if DocSettings:hasSidecarFile(path) then
@@ -587,15 +586,11 @@ function Shelfmark:sendStats()
         md5 = md5 or util.partialMD5(path)
         if md5 then
             ids[md5] = id
-            any = true
         end
-    end
-    if not any then
-        return true
     end
     local SQ3 = require("lua-ljsqlite3/init")
     for _round = 1, 20 do
-        local since = settings:readSetting("stats_since") or 0
+        local since = settings:readSetting("stats_from") or 0
         local conn = SQ3.open(db, "ro")
         local stmt = conn:prepare([[
             SELECT book.md5, page, start_time, duration, total_pages
@@ -615,17 +610,14 @@ function Shelfmark:sendStats()
         local sessions = {}
         local newest = since
         for i = 1, count do
-            local id = ids[tostring(rows[1][i])]
             local start = tonumber(rows[3][i])
-            if id then
-                table.insert(sessions, {
-                    book = id,
-                    page = tonumber(rows[2][i]),
-                    start = start,
-                    duration = tonumber(rows[4][i]),
-                    pages = tonumber(rows[5][i]),
-                })
-            end
+            table.insert(sessions, {
+                book = ids[tostring(rows[1][i])] or 0,
+                page = tonumber(rows[2][i]),
+                start = start,
+                duration = tonumber(rows[4][i]),
+                pages = tonumber(rows[5][i]),
+            })
             if start > newest then
                 newest = start
             end
@@ -639,10 +631,123 @@ function Shelfmark:sendStats()
         if newest == since then
             return true
         end
-        settings:saveSetting("stats_since", newest)
+        settings:saveSetting("stats_from", newest)
         if count < 1000 then
             return true
         end
+    end
+    return true
+end
+
+local GOALS = {
+    { "booksYear", "simpleui_reading_goal", 12 },
+    { "secondsMonth", "simpleui_monthly_reading_goal_secs", 0 },
+    { "secondsDay", "simpleui_daily_reading_goal_secs", 0 },
+    { "pagesDay", "simpleui_daily_pages_goal", 0 },
+    { "daysWeek", "simpleui_weekly_days_goal", 0 },
+}
+
+function Shelfmark:goalStore()
+    local live = package.loaded["infra/sui_store"]
+    if type(live) == "table" and live.readSetting and live.saveSetting then
+        return live
+    end
+    local file = DataStorage:getSettingsDir() .. "/simpleui/sui_settings.lua"
+    if lfs.attributes(file, "mode") == "file" then
+        return LuaSettings:open(file)
+    end
+end
+
+function Shelfmark:finishedBooks()
+    local told = self:table("finished_sent")
+    local found = {}
+    for path, id in pairs(self:books()) do
+        if not told[tostring(id)] and self:finished(path) then
+            local date
+            if not self:isOpen(path) and DocSettings:hasSidecarFile(path) then
+                local summary = DocSettings:open(path):readSetting("summary")
+                date = type(summary) == "table" and summary.modified or nil
+            end
+            if type(date) ~= "string" or not date:match("^%d%d%d%d%-%d%d%-%d%d$") then
+                date = os.date("%Y-%m-%d")
+            end
+            table.insert(found, { book = id, date = date })
+        end
+    end
+    return found
+end
+
+function Shelfmark:syncReading()
+    local store = self:goalStore()
+    local agreed = settings:readSetting("goals")
+    local body = { finished = self:finishedBooks() }
+    local device = {}
+    if store then
+        local changed = {}
+        local any = false
+        for _i, goal in ipairs(GOALS) do
+            local value = math.floor(tonumber(store:readSetting(goal[2])) or goal[3])
+            device[goal[1]] = value
+            if type(agreed) ~= "table" or agreed[goal[1]] ~= value then
+                changed[goal[1]] = value
+                any = true
+            end
+        end
+        if type(agreed) ~= "table" then
+            body.goals = device
+            body.initial = true
+        elseif any then
+            body.goals = changed
+        end
+    end
+    if #body.finished == 0 then
+        body.finished = nil
+    end
+    local ok, answer, code = self:request("POST", "/api/device/reading", next(body) and JSON.encode(body) or "{}")
+    if not ok then
+        if not code or code == 401 then
+            return false, answer
+        end
+        return true
+    end
+    local told = self:table("finished_sent")
+    for _i, done in ipairs(body.finished or {}) do
+        told[tostring(done.book)] = true
+    end
+    local found = self:decode(answer)
+    if not store or not found or type(found.goals) ~= "table" then
+        return true
+    end
+    local next_agreed = {}
+    local wrote = false
+    for _i, goal in ipairs(GOALS) do
+        local value = tonumber(found.goals[goal[1]])
+        if value then
+            value = math.floor(value)
+            next_agreed[goal[1]] = value
+            if device[goal[1]] ~= value then
+                store:saveSetting(goal[2], value)
+                wrote = true
+            end
+        else
+            next_agreed[goal[1]] = device[goal[1]]
+        end
+    end
+    settings:saveSetting("goals", next_agreed)
+    if wrote then
+        if store.flush then
+            store:flush()
+        end
+        pcall(function()
+            local stats = package.loaded["infra/stats/sui_stats_provider"]
+            if stats then
+                stats.invalidate()
+            end
+            local screens = package.loaded["engines/sui_screen_engine"]
+            if screens then
+                screens.refreshAllLiveImmediate(false)
+            end
+        end)
     end
     return true
 end
@@ -1410,6 +1515,12 @@ function Shelfmark:run(result)
     ran, sent, err = pcall(self.sendStats, self)
     if not ran then
         logger.warn("Shelfmark: could not read the reading statistics:", sent)
+    elseif not sent then
+        return false, err
+    end
+    ran, sent, err = pcall(self.syncReading, self)
+    if not ran then
+        logger.warn("Shelfmark: could not sync the reading goals:", sent)
     elseif not sent then
         return false, err
     end
