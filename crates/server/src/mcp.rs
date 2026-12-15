@@ -212,7 +212,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "reading_overview",
             "Reading overview",
             "read",
-            "Reading time, pages and streaks from the reader's devices, and how far each started book was read.",
+            "Reading time, pages and streaks from the reader's devices, the reading goals with the progress towards them, finished books by date, and how far each started book was read.",
             object(
                 json!({"utcOffsetMinutes": {"type": "integer", "description": "The reader's time zone as minutes east of UTC, for counting days. Defaults to 0"}}),
                 &[],
@@ -296,6 +296,22 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
                     "rating": {"type": ["integer", "null"], "minimum": 1, "maximum": 10, "description": "Half stars: 10 is five stars"},
                 }),
                 &["id"],
+            ),
+        ),
+        spec(
+            "set_reading_goals",
+            "Set reading goals",
+            "edit",
+            "Sets the reader's reading goals, which their e-reader takes over at its next sync. Only the given goals change; 0 switches a goal off. reading_overview shows the goals and how far along the reader is.",
+            object(
+                json!({
+                    "booksYear": {"type": "integer", "minimum": 0, "maximum": 365, "description": "Books to finish in a year"},
+                    "secondsMonth": {"type": "integer", "minimum": 0, "maximum": 1260000, "description": "Reading time in a month, in seconds"},
+                    "secondsDay": {"type": "integer", "minimum": 0, "maximum": 43200, "description": "Reading time in a day, in seconds"},
+                    "pagesDay": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Pages in a day"},
+                    "daysWeek": {"type": "integer", "minimum": 0, "maximum": 7, "description": "Days with reading in a week"},
+                }),
+                &[],
             ),
         ),
         spec(
@@ -514,6 +530,7 @@ impl Mcp {
                 }
                 self.op(access, "set_book_status", next).await
             }
+            "set_reading_goals" => self.op(access, "set_reading_goals", json!({"goals": args})).await,
             "fetch_metadata" => self.op(access, "best_metadata", pick(&args, &["id"])).await,
             "send_to_device" => self.op(access, "kindle_send", pick(&args, &["ids", "target"])).await,
             "unsend_book" => self.op(access, "kindle_remove", pick(&args, &["target", "bookId"])).await,

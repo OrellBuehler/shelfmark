@@ -12,7 +12,7 @@ use shelfmark_model::{
 
 pub use error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 const DEVICE_FORMAT: &str = "KOREADER";
@@ -46,6 +46,13 @@ pub struct DayRead {
     pub date: String,
     pub seconds: i64,
     pub pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Goal {
+    pub kind: String,
+    pub value: i64,
+    pub since: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -337,9 +344,12 @@ impl ReadingStore {
         }
         conn.execute(
             &format!(
-                "INSERT INTO book_status (user_id, book_id, status, rating, updated)
-                 VALUES (?1, ?2, ?3, ?4, {NOW})
+                "INSERT INTO book_status (user_id, book_id, status, rating, updated, finished)
+                 VALUES (?1, ?2, ?3, ?4, {NOW}, CASE WHEN ?3 = 'read' THEN date('now') END)
                  ON CONFLICT(user_id, book_id) DO UPDATE SET
+                   finished = CASE WHEN excluded.status = 'read' THEN COALESCE(
+                     CASE WHEN book_status.status = 'read' THEN book_status.finished END,
+                     excluded.finished) END,
                    status = excluded.status,
                    rating = excluded.rating,
                    updated = excluded.updated"
@@ -347,6 +357,60 @@ impl ReadingStore {
             params![user, book, status.map(ReadStatus::as_str), rating],
         )?;
         Ok(())
+    }
+
+    pub fn finish(&self, user: i64, book: BookId, date: &str) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            &format!(
+                "INSERT INTO book_status (user_id, book_id, status, updated, finished)
+                 VALUES (?1, ?2, 'read', {NOW}, ?3)
+                 ON CONFLICT(user_id, book_id) DO UPDATE SET
+                   status = 'read', updated = excluded.updated, finished = excluded.finished
+                 WHERE book_status.status IS NOT 'read'"
+            ),
+            params![user, book, date],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn finished(&self, user: i64) -> Result<Vec<(BookId, String)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT book_id, finished FROM book_status
+             WHERE user_id = ?1 AND status = 'read' AND finished IS NOT NULL
+             ORDER BY finished DESC, book_id DESC",
+        )?;
+        let rows = stmt.query_map([user], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn goals(&self, user: i64) -> Result<Vec<Goal>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT kind, value, since FROM reading_goal WHERE user_id = ?1 ORDER BY since, rowid",
+        )?;
+        let rows = stmt.query_map([user], |r| {
+            Ok(Goal {
+                kind: r.get(0)?,
+                value: r.get(1)?,
+                since: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_goal(&self, user: i64, kind: &str, value: i64, now: i64) -> Result<bool> {
+        if value < 0 {
+            return Err(Error::Invalid("a goal cannot be negative".into()));
+        }
+        let changed = self.conn()?.execute(
+            "INSERT OR REPLACE INTO reading_goal (user_id, kind, value, since)
+             SELECT ?1, ?2, ?3, ?4
+             WHERE ?3 IS NOT (SELECT value FROM reading_goal
+                              WHERE user_id = ?1 AND kind = ?2 ORDER BY since DESC, rowid DESC LIMIT 1)",
+            params![user, kind, value, now],
+        )?;
+        Ok(changed > 0)
     }
 
     pub fn statuses(&self, user: i64) -> Result<HashMap<BookId, BookStatus>> {
@@ -449,6 +513,7 @@ impl ReadingStore {
                 "send_queue",
                 "device_book",
                 "reading_session",
+                "reading_goal",
             ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
@@ -803,6 +868,7 @@ impl ReadingStore {
             "send_queue",
             "device_book",
             "reading_session",
+            "reading_goal",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -970,6 +1036,22 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE INDEX book_status_book ON book_status (book_id);
              PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
+    if version < 3 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE book_status ADD COLUMN finished TEXT;
+             UPDATE book_status SET finished = substr(updated, 1, 10) WHERE status = 'read';
+             CREATE TABLE reading_goal (
+               user_id INTEGER NOT NULL,
+               kind    TEXT    NOT NULL,
+               value   INTEGER NOT NULL,
+               since   INTEGER NOT NULL,
+               PRIMARY KEY (user_id, kind, since)
+             );
+             PRAGMA user_version = 3;
              COMMIT;",
         )?;
     }
@@ -1245,6 +1327,62 @@ mod tests {
         store.forget_user(3).unwrap();
         assert!(store.days_read(3, 0).unwrap().is_empty());
         assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
+    }
+
+    #[test]
+    fn finishing_a_book_keeps_its_first_date_and_goals_keep_their_history() {
+        let dir = tempdir::Dir::new();
+        let s = ReadingStore::open(dir.path()).unwrap();
+        s.set_book_status(1, 5, Some(ReadStatus::Reading), None).unwrap();
+        assert!(s.finished(1).unwrap().is_empty());
+        assert!(s.finish(1, 5, "2026-03-04").unwrap());
+        assert!(!s.finish(1, 5, "2026-05-06").unwrap());
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8)).unwrap();
+        assert_eq!(s.finished(1).unwrap(), [(5, "2026-03-04".to_string())]);
+        s.set_book_status(1, 5, Some(ReadStatus::Want), Some(8)).unwrap();
+        assert!(s.finished(1).unwrap().is_empty());
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8)).unwrap();
+        let again = s.finished(1).unwrap();
+        assert_eq!(again.len(), 1);
+        assert_ne!(again[0].1, "2026-03-04");
+        assert!(s.finished(2).unwrap().is_empty());
+
+        assert!(s.set_goal(1, "seconds_day", 1800, 100).unwrap());
+        assert!(!s.set_goal(1, "seconds_day", 1800, 200).unwrap());
+        assert!(s.set_goal(1, "seconds_day", 3600, 300).unwrap());
+        assert!(s.set_goal(2, "seconds_day", 60, 300).unwrap());
+        assert!(s.set_goal(1, "seconds_day", -1, 400).is_err());
+        let history: Vec<(i64, i64)> = s.goals(1).unwrap().iter().map(|g| (g.value, g.since)).collect();
+        assert_eq!(history, [(1800, 100), (3600, 300)]);
+        s.reassign(2, 3).unwrap();
+        assert_eq!(s.goals(3).unwrap().len(), 1);
+        s.forget_user(1).unwrap();
+        assert!(s.goals(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_version_two_database_is_backed_up_and_gains_finish_dates() {
+        let dir = tempdir::Dir::new();
+        {
+            let s = ReadingStore::open(dir.path()).unwrap();
+            s.set_book_status(1, 5, Some(ReadStatus::Read), None).unwrap();
+            s.set_book_status(1, 6, Some(ReadStatus::Reading), None).unwrap();
+            s.conn()
+                .unwrap()
+                .execute_batch(
+                    "UPDATE book_status SET updated = '2025-02-03T10:00:00.000Z';
+                     ALTER TABLE book_status DROP COLUMN finished;
+                     DROP TABLE reading_goal;
+                     PRAGMA user_version = 2;",
+                )
+                .unwrap();
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        assert_eq!(s.finished(1).unwrap(), [(5, "2025-02-03".to_string())]);
+        assert!(s.goals(1).unwrap().is_empty());
+        let old = Connection::open(dir.path().join("shelfmark.db.backup-reading-v2")).unwrap();
+        let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 2);
     }
 
     #[test]

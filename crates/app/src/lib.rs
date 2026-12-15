@@ -11,6 +11,7 @@ mod media;
 mod net;
 mod policy;
 mod prefs;
+mod reading;
 mod service;
 mod state;
 

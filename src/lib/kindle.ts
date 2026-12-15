@@ -56,13 +56,26 @@ export interface DayRead {
 	pages: number;
 }
 
+export type GoalKind = "booksYear" | "secondsMonth" | "secondsDay" | "pagesDay" | "daysWeek";
+
 export interface ReadingStats {
 	seconds: number;
 	pages: number;
 	streak: number;
 	longestStreak: number;
+	goalStreak: number;
 	today: number;
-	days: DayRead[];
+	days: (DayRead & { met: boolean | null })[];
+	goals: Record<GoalKind, number>;
+	progress: {
+		today: { seconds: number; pages: number };
+		week: { days: number; seconds: number };
+		month: { seconds: number };
+		year: { seconds: number; books: number };
+	};
+	months: { month: string; seconds: number; pages: number; days: number }[];
+	years: { year: number; seconds: number; pages: number; days: number; books: number }[];
+	finished: { bookId: BookId; title: string | null; authors: string[] | null; date: string }[];
 	books: { bookId: BookId; title: string; seconds: number; pages: number }[];
 }
 
@@ -90,6 +103,7 @@ export function targets(status: KindleStatus): KindleTarget[] {
 export const kindle = {
 	status: () => platform.invoke<KindleStatus>("kindle_status"),
 	stats: () => platform.invoke<ReadingStats>("reading_stats", { offset: -new Date().getTimezoneOffset() }),
+	setGoals: (goals: Partial<Record<GoalKind, number>>) => platform.invoke<Record<GoalKind, number>>("set_reading_goals", { goals }),
 	setEmail: (address: string | null, auto: boolean) => platform.invoke<null>("kindle_set_email", { address, auto }),
 	testEmail: () => platform.invoke<null>("kindle_test_email"),
 	setAuto: (target: string, auto: boolean) => platform.invoke<null>("kindle_set_auto", { target, auto }),

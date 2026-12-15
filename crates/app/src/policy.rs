@@ -62,6 +62,7 @@ const MEMBER_OPS: &[&str] = &[
     "kindle_send",
     "kindle_remove",
     "reading_stats",
+    "set_reading_goals",
     "kindle_set_remove_finished",
     "kindle_remove_from_device",
 ];
