@@ -1,0 +1,65 @@
+# Differences between the real Audiobookshelf API and the one Shelfmark serves
+# that are known and accepted. scripts/abs-drift/abs_drift.py fails only on a
+# difference that is not listed here, and warns about lines that no longer match.
+#
+# Each line is: <METHOD> <route> <kind> <path>   # why
+#
+#   METHOD, route and path may contain * as a wildcard for any text.
+#   route is written as in the report, with ids as {library}, {item}, {series}, {author}, {session}.
+#   path is the JSON field, with [] for array items: media.audioFiles[].metaTags.tagTitle
+#
+#   kind    what differs
+#   missing upstream sends the field, Shelfmark does not (also: Shelfmark sends an empty list)
+#   type    both send the field, with different JSON types
+#   null    Shelfmark sends null where upstream sends a value
+#   status  other HTTP status; path is <upstream>/<shelfmark>, for example 200/404
+#   header  other response header; path is the header name
+#   body    other body size on the range request; path is length
+#
+# [deliberate] is for things Shelfmark leaves out on purpose.
+# [known mismatch] is for things that are not like upstream and that nobody has
+# decided to accept yet. Fix them in crates/app/src/abs.rs, then delete the line.
+
+[deliberate]
+
+# Shelfmark does not run Audiobookshelf's scanner, so there is no scan time to report.
+* *  missing  *lastScan
+
+# Raw file tags are not exposed; Shelfmark sends an empty object.
+* *  missing  *.metaTags.*
+
+
+[known mismatch]
+
+# Upstream sends an empty string, Shelfmark sends null.
+GET /status  null  authFormData.authLoginCustomMessage
+
+# Shelfmark adds collapsedSeries only for series with more than one book; upstream adds it for every series.
+GET /api/libraries/{library}/items  missing  results[].collapsedSeries
+
+# Shelfmark builds no recent-series and newest-authors shelves.
+GET /api/libraries/{library}/personalized  missing  recent-series
+GET /api/libraries/{library}/personalized  missing  newest-authors
+
+# Shelfmark sends null for these on every audio file; upstream names the cover codec and the stream language.
+* *  null  *[].embeddedCoverArt
+* *  null  *[].language
+
+# Shelfmark lists chapters only on the book, never on the individual audio file or track.
+* *  missing  *[].chapters[]
+
+# Shelfmark keeps only the client name of a playback session, not the rest of the device info.
+* *  missing  *deviceInfo.*
+
+# The series reference inside an author's series has no nameIgnorePrefix.
+GET /api/authors/{author}  missing  series[].items[].media.metadata.series.nameIgnorePrefix
+
+# Search lists the books of a series as short items with a single series object; upstream sends the full items with a list of series.
+GET /api/libraries/{library}/search  type     series[].books[].media.metadata.series
+GET /api/libraries/{library}/search  missing  series[].books[].*
+
+# Shelfmark does not rank anything in the library stats; these lists are always empty.
+GET /api/libraries/{library}/stats  missing  authorsWithCount[]
+GET /api/libraries/{library}/stats  missing  genresWithCount[]
+GET /api/libraries/{library}/stats  missing  largestItems[]
+GET /api/libraries/{library}/stats  missing  longestItems[]
