@@ -25,6 +25,8 @@ const SCHEMA_VERSION: i64 = 6;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
 pub const MAX_ACCESS_TOKENS: i64 = 20;
+pub const PLAYER: &str = "player";
+pub const MAX_PLAYERS: i64 = 5;
 pub const ACCESS_PREFIX: &str = "smk_";
 pub const SCOPES: [&str; 7] = ["read", "edit", "send", "devices", "audio", "delete", "admin"];
 pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
@@ -1153,7 +1155,7 @@ impl Accounts {
             ));
         }
         let owned: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM access_token WHERE user_id = ?1",
+            "SELECT COUNT(*) FROM access_token WHERE user_id = ?1 AND scopes <> 'player'",
             [user],
             |r| r.get(0),
         )?;
@@ -1178,6 +1180,57 @@ impl Accounts {
             expires,
         };
         Ok((made, token))
+    }
+
+    pub fn player_login(
+        &self,
+        name: &str,
+        password: &str,
+        label: &str,
+        now: i64,
+    ) -> Result<Option<(User, String)>> {
+        let found = {
+            let conn = self.conn();
+            conn.query_row(
+                &format!("SELECT {USER}, password_hash FROM users WHERE name = ?1"),
+                [name.trim()],
+                |r| Ok((user(r, 0)?, r.get::<_, Option<String>>(6)?)),
+            )
+            .optional()?
+        };
+        let stored = found
+            .as_ref()
+            .and_then(|(_, hash)| hash.as_deref())
+            .unwrap_or(&self.dummy);
+        let right = matches(password, stored);
+        let Some((user, Some(_))) = found.filter(|(user, _)| right && !user.disabled) else {
+            return Ok(None);
+        };
+        let label = clean(label).unwrap_or_else(|_| "Audiobook app".into());
+        let token = format!("{ACCESS_PREFIX}{}", hex(&random()?[..20]));
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM access_token WHERE user_id = ?1 AND scopes = ?2 AND id NOT IN (
+               SELECT id FROM access_token WHERE user_id = ?1 AND scopes = ?2
+               ORDER BY COALESCE(last_used, created) DESC, id DESC LIMIT ?3)",
+            params![user.id, PLAYER, MAX_PLAYERS - 1],
+        )?;
+        tx.execute(
+            "INSERT INTO access_token (user_id, name, token_hash, scopes, created)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![user.id, label, key(&token), PLAYER, now],
+        )?;
+        tx.commit()?;
+        Ok(Some((user, token)))
+    }
+
+    pub fn delete_access_token_by_secret(&self, token: &str) -> Result<()> {
+        self.conn().execute(
+            "DELETE FROM access_token WHERE token_hash = ?1 AND scopes = ?2",
+            params![key(token), PLAYER],
+        )?;
+        Ok(())
     }
 
     pub fn access_tokens(&self, user: i64) -> Result<Vec<AccessToken>> {

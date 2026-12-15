@@ -35,7 +35,9 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Discover** | Suggestions from your own library (the next volume of your series, titles similar to books you liked, more and new books from your authors, popular books in your tags), plus what is trending on Open Library, the Apple Books charts for your country, what sells on Audible, recent award winners and free classics from Project Gutenberg that are added with one click, without the titles you already own; search the catalogs, keep a wishlist and hide what does not interest you |
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, copy books from a device back into the library |
-| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B |
+| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
+| **Reading** | Reading time, pages, streaks and finished books on the Reading page, with goals for books a year, time a month, time and pages a day and days a week |
+| **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, browse over OPDS, and let AI assistants work with the library through MCP |
 
 <table>
   <tr>
@@ -187,6 +189,16 @@ All of this is kept per person: a device belongs to the account that added it.
 **The page for the Kindle's own browser** is `https://your-server/kindle`: plain pages without scripts, made for an e-ink screen. Sign in once with a device's token, then search or page through the library. "Send to this device" puts a book on the device's list for its next sync, and a book the library holds as AZW3, MOBI, AZW or PDF can be downloaded right there.
 
 A device signs in with its own token, shown once when the device is added. The token only opens `/opds`, `/kindle` and `/api/device/`: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it. A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With `SHELFMARK_AUTH=proxy`, let the proxy pass `/opds`, `/kindle` and `/api/device/` without its own sign-in (still adding `X-Shelfmark-Proxy-Secret` if you use one), since a Kindle cannot sign in there.
+
+### Audiobook apps (Audiobookshelf API)
+
+The server answers the [Audiobookshelf](https://www.audiobookshelf.org) API, so an app made for Audiobookshelf can play the audiobooks in Shelfmark. In the app, add an Audiobookshelf server with the address `https://your-server` and sign in with your Shelfmark name and password. Built for [Prologue](https://prologue.audio) on iOS; other Audiobookshelf apps should work too.
+
+- **What the app gets:** the audiobooks as one library with covers, authors, series, narrators, genres and search, each book with its chapters, streamed or downloaded as the files are.
+- **What comes back:** the listening position, shared with the player in Shelfmark in both directions, finished books (they count on the Reading page), bookmarks and listening sessions. Each person has their own.
+- **Not there:** podcasts, collections and playlists, live updates over Socket.IO, and sign-in through OpenID. It needs the server signing people in itself (`SHELFMARK_AUTH=password`, the default), not through a proxy.
+
+A sign-in from an app shows under Settings, Access tokens as "Audiobook app", where it can be revoked; that signs the app out. Such a token only opens the audiobook routes. A reverse proxy needs nothing extra.
 
 ### AI assistants (MCP)
 

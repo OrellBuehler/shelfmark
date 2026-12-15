@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shelfmark · a fast, modern ebook library manager</title>
-<meta name="description" content="Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, with a built-in reader and USB sync for Kobo, Kindle, PocketBook and Tolino.">
+<meta name="description" content="Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, with a built-in reader, an audiobook player and USB sync for Kobo, Kindle, PocketBook and Tolino. Self-hosted, it syncs a Kindle over Wi-Fi and serves audiobook apps.">
 <meta property="og:title" content="Shelfmark">
 <meta property="og:description" content="A fast, modern ebook library manager that opens your calibre library in place.">
 <meta property="og:type" content="website">
@@ -356,6 +356,31 @@ footer .sp { margin-left: auto; }
     -v /srv/books:/library -v shelfmark-data:/data \
     ghcr.io/orellbuehler/shelfmark:latest
 <span class="p">$ </span>docker logs shelfmark  <span class="c"># setup code</span></pre>
+	</div>
+</section>
+
+<section>
+	<div class="wrap">
+		<h2>More when it runs as a server</h2>
+		<p class="sub">Everything stays on your own machine, with separate progress, highlights and devices for each person.</p>
+		<div class="grid">
+			<div class="card">
+				<h3>Kindle over Wi-Fi</h3>
+				<p>Send books without a cable. With KOReader, positions, highlights, reading time and even the reader's settings sync back and forth.</p>
+				<div class="chips"><span class="chip">KOREADER</span><span class="chip">OPDS</span><span class="chip">EMAIL</span></div>
+			</div>
+			<div class="card">
+				<h3>Audiobooks on your phone</h3>
+				<p>Apps made for Audiobookshelf, such as Prologue, play your audiobooks and keep your place in step with the player in Shelfmark.</p>
+				<div class="chips"><span class="chip">AUDIOBOOKSHELF API</span><span class="chip">PROLOGUE</span></div>
+			</div>
+			<div class="card">
+				<h3>Goals and assistants</h3>
+				<p>Set reading goals and follow them on the Reading page. Let an AI assistant search and tidy the library with a token that allows only what you tick.</p>
+				<div class="chips"><span class="chip">READING GOALS</span><span class="chip">MCP</span></div>
+			</div>
+		</div>
+		<p class="sub" style="margin-top: 28px"><a href="docs.html#kindle">Kindle over Wi-Fi</a> · <a href="docs.html#audiobook-apps">Audiobook apps</a> · <a href="docs.html#mcp">AI assistants</a></p>
 	</div>
 </section>
 </main>

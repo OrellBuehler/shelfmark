@@ -20,6 +20,9 @@ use crate::auth::{self, Gate, PENALTY};
 use crate::routes::{Server, csp, router, snap};
 use crate::{Limits, bootstrap, config, serve};
 
+#[path = "../../audio/tests/common/audio_gen.rs"]
+mod audio_gen;
+
 const PASSWORD: &str = "correct horse";
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const ADMIN: &str = "admin";
@@ -5198,4 +5201,259 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
         send(&f.app, mcp(&token, hello)).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+async fn shelve(f: &Fixture, admin: &str, books: &[(&str, Vec<u8>)]) {
+    let folder = f.dir.path().join("media").join("audiobooks");
+    for (rel, bytes) in books {
+        let path = folder.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+    }
+    let root = rpc(&f.app, admin, "audio_add_root", json!({"path": folder, "inLibrary": false})).await;
+    assert_eq!(root.status, StatusCode::OK, "{:?}", root.json());
+    let started = send(&f.app, post("/api/jobs/audio_scan", Some(admin), "")).await;
+    assert_eq!(started.status, StatusCode::OK, "{:?}", started.json());
+    finished(f, admin, started.json()["id"].as_u64().unwrap()).await;
+}
+
+async fn player(f: &Fixture, name: &str) -> Value {
+    let request = Request::post("/login")
+        .header("x-return-tokens", "true")
+        .header(header::USER_AGENT, "Prologue/4.2 iOS")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"username": name, "password": PASSWORD}).to_string()))
+        .unwrap();
+    let reply = send(&f.app, request).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    reply.json()
+}
+
+fn plain(method: &str, uri: &str, token: &str, body: Value) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
+    use audio_gen::{M4b, jpeg};
+    let f = fixture(password, 1 << 20);
+    let admin = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let dune = M4b::new(60_000)
+        .text(b"\xa9nam", "Dune")
+        .text(b"\xa9ART", "Frank Herbert")
+        .text(b"\xa9wrt", "Scott Brick")
+        .cover(jpeg(300, 300))
+        .build();
+    let cue = "FILE \"Dune.m4b\" MP4\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Two\"\n    INDEX 01 00:20:00\n  TRACK 03 AUDIO\n    TITLE \"Three\"\n    INDEX 01 00:40:00\n";
+    let emma = M4b::new(40_000).text(b"\xa9nam", "Emma").text(b"\xa9ART", "Jane Austen").build();
+    shelve(&f, &admin, &[("Frank Herbert/Dune.m4b", dune), ("Frank Herbert/Dune.cue", cue.into()), ("Jane Austen/Emma.m4b", emma)]).await;
+
+    let status = send(&f.app, get("/status", None)).await.json();
+    assert_eq!(status["app"], "audiobookshelf");
+    assert_eq!(status["isInit"], true);
+    assert_eq!(send(&f.app, get("/ping", None)).await.json()["success"], true);
+
+    let with_cookie = Request::post("/login")
+        .body(Body::from(json!({"username": ADMIN, "password": PASSWORD}).to_string()))
+        .unwrap();
+    let with_cookie = send(&f.app, with_cookie).await;
+    assert_eq!(with_cookie.status, StatusCode::OK);
+    assert_eq!(with_cookie.json()["user"]["refreshToken"], Value::Null);
+    assert!(with_cookie.header(header::SET_COOKIE).starts_with("refresh_token="));
+
+    let signed = player(&f, ADMIN).await;
+    let token = signed["user"]["token"].as_str().unwrap().to_string();
+    assert_eq!(token.split('.').count(), 3);
+    assert!(signed["user"]["accessToken"].is_string());
+    assert!(signed["user"]["refreshToken"].is_string());
+    assert_eq!(signed["user"]["mediaProgress"], json!([]));
+    assert_eq!(signed["user"]["bookmarks"], json!([]));
+    assert_eq!(signed["user"]["permissions"]["download"], true);
+    let library = signed["userDefaultLibraryId"].as_str().unwrap().to_string();
+    let call = async |method: &str, uri: &str, body: Value| send(&f.app, plain(method, uri, &token, body)).await;
+
+    let refreshed = Request::post("/auth/refresh")
+        .header("x-refresh-token", signed["user"]["refreshToken"].as_str().unwrap())
+        .body(Body::empty())
+        .unwrap();
+    let refreshed = send(&f.app, refreshed).await;
+    assert_eq!(refreshed.status, StatusCode::OK);
+    assert!(refreshed.json()["user"]["accessToken"].is_string());
+    let again = call("POST", "/api/authorize", json!({})).await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(again.json()["user"]["username"], ADMIN);
+    assert!(again.json()["user"].get("accessToken").is_none());
+    assert!(again.json()["serverSettings"]["version"].is_string());
+
+    assert_eq!(send(&f.app, get("/api/libraries", None)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&f.app, get("/api/libraries", Some(&admin))).await.status, StatusCode::UNAUTHORIZED);
+    let (_, mcp_token) = access_token(&f, &admin, &["read", "audio"]).await;
+    assert_eq!(send(&f.app, bearer("GET", "/api/libraries", &mcp_token)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&f.app, bearer("GET", "/api/rpc/list_books", &token)).await.status, StatusCode::UNAUTHORIZED);
+
+    let libraries = call("GET", "/api/libraries", json!(null)).await.json();
+    assert_eq!(libraries["libraries"].as_array().unwrap().len(), 1);
+    assert_eq!(libraries["libraries"][0]["id"], library);
+    assert_eq!(libraries["libraries"][0]["mediaType"], "book");
+    let items = call("GET", &format!("/api/libraries/{library}/items?limit=10&page=0&sort=media.metadata.title"), json!(null)).await.json();
+    assert_eq!(items["total"], 2);
+    assert_eq!(items["results"][0]["media"]["metadata"]["title"], "Dune");
+    assert_eq!(items["results"][0]["media"]["metadata"]["authorName"], "Frank Herbert");
+    assert!(items["results"][0]["ino"].is_string());
+    let id = items["results"][0]["id"].as_str().unwrap().to_string();
+    let shelfmark_id: i64 = items["results"][0]["ino"].as_str().unwrap().parse().unwrap();
+    let author = items["results"][1]["media"]["metadata"]["authorName"].clone();
+    assert_eq!(author, "Jane Austen");
+    let authors = call("GET", &format!("/api/libraries/{library}/authors?limit=5&page=0"), json!(null)).await.json();
+    assert_eq!(authors["total"], 2);
+    let by = authors["results"][0]["id"].as_str().unwrap();
+    let filter = BASE64.encode(by);
+    let hers = call("GET", &format!("/api/libraries/{library}/items?filter=authors.{filter}"), json!(null)).await.json();
+    assert_eq!(hers["total"], 1);
+    let one = call("GET", &format!("/api/authors/{by}?include=items"), json!(null)).await.json();
+    assert_eq!(one["libraryItems"].as_array().unwrap().len(), 1);
+    let found = call("GET", &format!("/api/libraries/{library}/search?q=dun"), json!(null)).await.json();
+    assert_eq!(found["book"][0]["libraryItem"]["media"]["metadata"]["title"], "Dune");
+    let other = call("GET", "/api/libraries/00000000-0000-4000-8000-000000000000/items", json!(null)).await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND);
+
+    let item = call("GET", &format!("/api/items/{id}?expanded=1&include=progress"), json!(null)).await.json();
+    assert_eq!(item["media"]["chapters"].as_array().unwrap().len(), 3);
+    assert_eq!(item["media"]["chapters"][0]["id"], 0);
+    assert_eq!(item["media"]["chapters"][1]["start"], 20.0);
+    assert_eq!(item["media"]["chapters"][2]["end"], 60.0);
+    assert_eq!(item["media"]["metadata"]["authors"][0]["name"], "Frank Herbert");
+    assert_eq!(item["media"]["metadata"]["narrators"][0], "Scott Brick");
+    assert_eq!(item["userMediaProgress"], Value::Null);
+    let track = &item["media"]["tracks"][0];
+    assert_eq!(track["mimeType"], "audio/mp4");
+    assert_eq!(track["duration"], 60.0);
+    let url = track["contentUrl"].as_str().unwrap().to_string();
+    assert_eq!(url, format!("/api/items/{id}/file/1"));
+
+    let cover = send(&f.app, get(&format!("/api/items/{id}/cover"), None)).await;
+    assert_eq!(cover.status, StatusCode::OK);
+    assert_eq!(cover.header(header::CONTENT_TYPE), "image/jpeg");
+    let guessed = send(&f.app, get(&format!("/api/items/01000000-0000-4000-8000-{shelfmark_id:012x}/cover"), None)).await;
+    assert_eq!(guessed.status, StatusCode::NOT_FOUND);
+
+    assert_eq!(send(&f.app, get(&url, None)).await.status, StatusCode::UNAUTHORIZED);
+    let ranged = Request::get(&url)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::RANGE, "bytes=0-99")
+        .body(Body::empty())
+        .unwrap();
+    let ranged = send(&f.app, ranged).await;
+    assert_eq!(ranged.status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(ranged.body.len(), 100);
+    assert_eq!(ranged.header(header::CONTENT_TYPE), "audio/mp4");
+    let by_query = send(&f.app, get(&format!("{url}/download?token={token}"), None)).await;
+    assert_eq!(by_query.status, StatusCode::OK);
+
+    let playing = call("POST", &format!("/api/items/{id}/play"), json!({"deviceInfo": {"clientName": "Prologue"}, "supportedMimeTypes": ["audio/mp4"]})).await.json();
+    let session = playing["id"].as_str().unwrap().to_string();
+    assert_eq!(playing["audioTracks"][0]["contentUrl"], url);
+    assert_eq!(playing["chapters"].as_array().unwrap().len(), 3);
+    assert_eq!(playing["startTime"], 0.0);
+    assert_eq!(playing["playMethod"], 0);
+    assert_eq!(playing["libraryItem"]["id"], id);
+    let synced = call("POST", &format!("/api/session/{session}/sync"), json!({"currentTime": 30.5, "timeListened": 12, "duration": 60})).await;
+    assert_eq!((synced.status, synced.body.as_slice()), (StatusCode::OK, &b"OK"[..]));
+
+    let me = call("GET", "/api/me", json!(null)).await.json();
+    let heard = &me["mediaProgress"][0];
+    assert_eq!(heard["libraryItemId"], id);
+    assert_eq!(heard["currentTime"], 30.5);
+    assert_eq!(heard["isFinished"], false);
+    assert!(heard["lastUpdate"].is_i64() && heard["startedAt"].is_i64());
+    assert!((heard["progress"].as_f64().unwrap() - 30.5 / 60.0).abs() < 1e-9);
+    let web = rpc(&f.app, &admin, "reading_state", json!({"id": -shelfmark_id})).await.json();
+    assert_eq!(web["position"], "30500");
+    let shelves = call("GET", &format!("/api/libraries/{library}/personalized"), json!(null)).await.json();
+    assert_eq!(shelves[0]["id"], "continue-listening");
+    assert_eq!(shelves[0]["entities"][0]["id"], id);
+    let going = call("GET", "/api/me/items-in-progress", json!(null)).await.json();
+    assert_eq!(going["libraryItems"].as_array().unwrap().len(), 1);
+    let resumed = call("POST", &format!("/api/items/{id}/play"), json!({})).await.json();
+    assert_eq!(resumed["startTime"], 30.5);
+
+    let saved = rpc(&f.app, &admin, "set_reading_state", json!({"state": {"bookId": -shelfmark_id, "format": "AUDIO", "position": "42000", "progress": 0.7, "updated": ""}})).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    let one = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    assert_eq!(one["currentTime"], 42.0);
+
+    let stale = json!([{"libraryItemId": id, "currentTime": 10, "duration": 60, "progress": 0.1, "lastUpdate": 1000}]);
+    assert_eq!(call("PATCH", "/api/me/progress/batch/update", stale).await.status, StatusCode::OK);
+    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json()["currentTime"], 42.0);
+    let fresh = json!([{"libraryItemId": id, "currentTime": 45, "duration": 60, "progress": 0.75}]);
+    assert_eq!(call("PATCH", "/api/me/progress/batch/update", fresh).await.status, StatusCode::OK);
+    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json()["currentTime"], 45.0);
+
+    let mark = call("POST", &format!("/api/me/item/{id}/bookmark"), json!({"time": 12.5, "title": "Spice"})).await;
+    assert_eq!(mark.json()["title"], "Spice");
+    let marks = call("GET", "/api/me", json!(null)).await.json();
+    assert_eq!(marks["bookmarks"][0]["time"], 12.5);
+    assert_eq!(marks["bookmarks"][0]["libraryItemId"], id);
+    assert_eq!(call("DELETE", &format!("/api/me/item/{id}/bookmark/12.5"), json!(null)).await.status, StatusCode::OK);
+    assert_eq!(call("GET", "/api/me/bookmarks", json!(null)).await.json()["bookmarks"], json!([]));
+
+    let hers = player(&f, "mia").await;
+    let her_token = hers["user"]["token"].as_str().unwrap().to_string();
+    assert_eq!(hers["user"]["mediaProgress"], json!([]));
+    let foreign = send(&f.app, plain("POST", &format!("/api/session/{session}/sync"), &her_token, json!({"currentTime": 1}))).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    let own = send(&f.app, plain("POST", "/api/session/local", &her_token, json!({"id": "11111111-1111-4111-8111-111111111111", "libraryItemId": id, "currentTime": 5, "timeListening": 5, "updatedAt": 1_700_000_000_000i64, "startedAt": 1_700_000_000_000i64}))).await;
+    assert_eq!(own.status, StatusCode::OK);
+    let her_state = rpc(&f.app, &mia, "reading_state", json!({"id": -shelfmark_id})).await.json();
+    assert_eq!(her_state["position"], "5000");
+
+    let closed = call("POST", &format!("/api/session/{session}/close"), json!({"currentTime": 58, "timeListened": 3, "duration": 60})).await;
+    assert_eq!(closed.status, StatusCode::OK);
+    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    assert_eq!(done["isFinished"], true);
+    assert_eq!(done["progress"], 1.0);
+    assert!(done["finishedAt"].is_i64());
+    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id})).await.json();
+    assert_eq!(status["status"], "read");
+    let sessions = call("GET", "/api/me/listening-sessions", json!(null)).await.json();
+    assert_eq!(sessions["total"], 1);
+    assert_eq!(sessions["sessions"][0]["timeListening"], 15.0);
+    let stats = call("GET", "/api/me/listening-stats", json!(null)).await.json();
+    assert_eq!(stats["totalTime"], 15.0);
+    let again = call("GET", &format!("/api/libraries/{library}/personalized"), json!(null)).await.json();
+    assert!(again.as_array().unwrap().iter().any(|s| s["id"] == "listen-again"));
+
+    let pid = done["id"].as_str().unwrap();
+    assert_eq!(call("DELETE", &format!("/api/me/progress/{pid}"), json!(null)).await.status, StatusCode::OK);
+    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.status, StatusCode::NOT_FOUND);
+
+    let listed = send(&f.app, get("/api/account/tokens", Some(&admin))).await.json();
+    let mine: Vec<&Value> = listed.as_array().unwrap().iter().filter(|t| t["scopes"] == json!(["player"])).collect();
+    assert_eq!(mine.len(), 2);
+    assert_eq!(mine[0]["name"], "Audiobook app");
+    assert_eq!(mine[1]["name"], "Audiobook app (Prologue)");
+    for t in mine {
+        let gone = send(&f.app, api("DELETE", &format!("/api/account/tokens/{}", t["id"]), &admin, json!({}))).await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT, "{:?}", gone.body);
+    }
+    assert_eq!(call("GET", "/api/me", json!(null)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&f.app, plain("GET", "/api/me", &her_token, json!(null))).await.status, StatusCode::OK);
+    let wrong = Request::post("/login")
+        .body(Body::from(json!({"username": ADMIN, "password": "nope"}).to_string()))
+        .unwrap();
+    assert_eq!(send(&f.app, wrong).await.status, StatusCode::UNAUTHORIZED);
 }

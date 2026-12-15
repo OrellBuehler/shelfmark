@@ -317,7 +317,7 @@ pub fn audiobook(state: &AppState, user: i64, id: AudiobookId) -> R<AudiobookInf
     })
 }
 
-fn fill_chapters(state: &AppState, open: &OpenLibrary, detail: &mut AudiobookDetail) {
+pub(crate) fn fill_chapters(state: &AppState, open: &OpenLibrary, detail: &mut AudiobookDetail) {
     if !detail.chapters.is_empty() || detail.row.state != AudioState::Present {
         return;
     }

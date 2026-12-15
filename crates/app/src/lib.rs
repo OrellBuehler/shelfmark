@@ -4,6 +4,7 @@ mod audio;
 mod caller;
 mod devices;
 mod discover;
+pub mod abs;
 pub mod jobs;
 mod kindle;
 mod library;

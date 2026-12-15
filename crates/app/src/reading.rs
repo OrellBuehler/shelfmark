@@ -228,6 +228,11 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
         for book in open.library.list_books(&ListQuery::default()).map_err(e)? {
             titles.insert(book.id, (book.title, book.authors));
         }
+        if finished.iter().any(|(id, _)| *id < 0) {
+            for row in open.audio.list(user).map_err(e)?.iter() {
+                titles.insert(-row.id, (row.title.clone(), row.authors.clone()));
+            }
+        }
     }
     let recent: Vec<Value> = (0..12)
         .rev()

@@ -12,7 +12,7 @@ use shelfmark_model::{
 
 pub use error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 const DEVICE_FORMAT: &str = "KOREADER";
@@ -21,6 +21,43 @@ const MAX_MARK_KEY: usize = 200;
 
 pub struct ReadingStore {
     conn: Mutex<Connection>,
+}
+
+const MS: &str = "CAST(round((julianday(r.updated) - 2440587.5) * 86400000) AS INTEGER)";
+const ISO: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?5 / 1000.0, 'unixepoch')";
+const SESSION: &str = "id, audiobook_id, client, started, updated, seconds, position";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listening {
+    pub audiobook: BookId,
+    pub position_ms: f64,
+    pub progress: f64,
+    pub updated: i64,
+    pub started: i64,
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListenSession {
+    pub id: String,
+    pub audiobook: BookId,
+    pub client: String,
+    pub started: i64,
+    pub updated: i64,
+    pub seconds: f64,
+    pub position: f64,
+}
+
+fn listen_session(r: &Row) -> rusqlite::Result<ListenSession> {
+    Ok(ListenSession {
+        id: r.get(0)?,
+        audiobook: r.get(1)?,
+        client: r.get(2)?,
+        started: r.get(3)?,
+        updated: r.get(4)?,
+        seconds: r.get(5)?,
+        position: r.get(6)?,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -514,6 +551,8 @@ impl ReadingStore {
                 "device_book",
                 "reading_session",
                 "reading_goal",
+                "listen_state",
+                "listen_session",
             ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
@@ -541,8 +580,151 @@ impl ReadingStore {
                 tx.execute(&format!("DELETE FROM {table} WHERE book_id = ?1"), [id])?;
             }
         }
+        for table in ["listen_state", "listen_session"] {
+            let mut stmt = tx.prepare(&format!("SELECT DISTINCT audiobook_id FROM {table}"))?;
+            let ids = stmt
+                .query_map([], |r| r.get::<_, BookId>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(stmt);
+            for id in ids.into_iter().filter(|id| !alive.contains(id)) {
+                tx.execute(&format!("DELETE FROM {table} WHERE audiobook_id = ?1"), [id])?;
+            }
+        }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn listening(&self, user: i64) -> Result<Vec<Listening>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT -r.book_id, CAST(r.position AS REAL), r.progress, {MS}, s.started, COALESCE(s.hidden, 0)
+             FROM reading_state r
+             LEFT JOIN listen_state s ON s.user_id = r.user_id AND s.audiobook_id = -r.book_id
+             WHERE r.user_id = ?1 AND r.book_id < 0 AND r.format = 'AUDIO'"
+        ))?;
+        let rows = stmt.query_map([user], |r| {
+            let updated: i64 = r.get(3)?;
+            Ok(Listening {
+                audiobook: r.get(0)?,
+                position_ms: r.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                progress: r.get(2)?,
+                updated,
+                started: r.get::<_, Option<i64>>(4)?.unwrap_or(updated),
+                hidden: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn listen(
+        &self,
+        user: i64,
+        audiobook: BookId,
+        position_ms: f64,
+        progress: f64,
+        at: i64,
+        only_newer: bool,
+    ) -> Result<bool> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+        let position = format!("{}", position_ms.max(0.0).round() as i64);
+        let changed = tx.execute(
+            &format!(
+                "INSERT INTO reading_state (user_id, book_id, format, position, progress, updated)
+                 VALUES (?1, ?2, 'AUDIO', ?3, ?4, {ISO})
+                 ON CONFLICT(user_id, book_id, format) DO UPDATE SET
+                   position = excluded.position,
+                   progress = excluded.progress,
+                   updated = excluded.updated
+                 WHERE ?6 = 0 OR excluded.updated > reading_state.updated"
+            ),
+            params![user, -audiobook, position, progress, at, only_newer],
+        )?;
+        if changed > 0 {
+            tx.execute(
+                "INSERT INTO listen_state (user_id, audiobook_id, started) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(user_id, audiobook_id) DO UPDATE SET hidden = 0",
+                params![user, audiobook, at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed > 0)
+    }
+
+    pub fn listen_hide(&self, user: i64, audiobook: BookId, at: i64) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO listen_state (user_id, audiobook_id, started, hidden) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(user_id, audiobook_id) DO UPDATE SET hidden = 1",
+            params![user, audiobook, at],
+        )?;
+        Ok(())
+    }
+
+    pub fn listen_forget(&self, user: i64, audiobook: BookId) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM reading_state WHERE user_id = ?1 AND book_id = ?2 AND format = 'AUDIO'",
+            params![user, -audiobook],
+        )?;
+        tx.execute(
+            "DELETE FROM listen_state WHERE user_id = ?1 AND audiobook_id = ?2",
+            params![user, audiobook],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn listen_session(&self, user: i64, id: &str) -> Result<Option<ListenSession>> {
+        let conn = self.conn()?;
+        Ok(conn
+            .query_row(
+                &format!("SELECT {SESSION} FROM listen_session WHERE user_id = ?1 AND id = ?2"),
+                params![user, id],
+                listen_session,
+            )
+            .optional()?)
+    }
+
+    pub fn listen_session_taken(&self, user: i64, id: &str) -> Result<bool> {
+        Ok(self.conn()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM listen_session WHERE id = ?2 AND user_id <> ?1)",
+            params![user, id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn save_listen_session(&self, user: i64, s: &ListenSession) -> Result<()> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO listen_session (id, user_id, audiobook_id, client, started, updated, seconds, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               updated = excluded.updated, seconds = excluded.seconds, position = excluded.position
+             WHERE listen_session.user_id = excluded.user_id",
+            params![s.id, user, s.audiobook, s.client, s.started, s.updated, s.seconds, s.position],
+        )?;
+        conn.execute(
+            "DELETE FROM listen_session WHERE user_id = ?1 AND seconds <= 0 AND updated < ?2",
+            params![user, s.updated - 36 * 3_600_000],
+        )?;
+        Ok(())
+    }
+
+    pub fn listen_sessions(&self, user: i64, limit: i64, offset: i64) -> Result<(i64, Vec<ListenSession>)> {
+        let conn = self.conn()?;
+        let total = conn.query_row(
+            "SELECT COUNT(*) FROM listen_session WHERE user_id = ?1 AND seconds > 0",
+            [user],
+            |r| r.get(0),
+        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SESSION} FROM listen_session WHERE user_id = ?1 AND seconds > 0
+             ORDER BY updated DESC, id LIMIT ?2 OFFSET ?3"
+        ))?;
+        let rows = stmt.query_map(params![user, limit, offset], listen_session)?;
+        Ok((total, rows.collect::<rusqlite::Result<_>>()?))
     }
 
     pub fn send_targets(&self, user: i64) -> Result<Vec<SendTarget>> {
@@ -869,6 +1051,8 @@ impl ReadingStore {
             "device_book",
             "reading_session",
             "reading_goal",
+            "listen_state",
+            "listen_session",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -1052,6 +1236,31 @@ fn migrate(conn: &Connection) -> Result<()> {
                PRIMARY KEY (user_id, kind, since)
              );
              PRAGMA user_version = 3;
+             COMMIT;",
+        )?;
+    }
+    if version < 4 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE listen_state (
+               user_id      INTEGER NOT NULL,
+               audiobook_id INTEGER NOT NULL,
+               started      INTEGER NOT NULL,
+               hidden       INTEGER NOT NULL DEFAULT 0,
+               PRIMARY KEY (user_id, audiobook_id)
+             );
+             CREATE TABLE listen_session (
+               id           TEXT    PRIMARY KEY,
+               user_id      INTEGER NOT NULL,
+               audiobook_id INTEGER NOT NULL,
+               client       TEXT    NOT NULL DEFAULT '',
+               started      INTEGER NOT NULL,
+               updated      INTEGER NOT NULL,
+               seconds      REAL    NOT NULL DEFAULT 0,
+               position     REAL    NOT NULL DEFAULT 0
+             );
+             CREATE INDEX listen_session_user ON listen_session (user_id, updated);
+             PRAGMA user_version = 4;
              COMMIT;",
         )?;
     }
@@ -1373,6 +1582,8 @@ mod tests {
                     "UPDATE book_status SET updated = '2025-02-03T10:00:00.000Z';
                      ALTER TABLE book_status DROP COLUMN finished;
                      DROP TABLE reading_goal;
+                     DROP TABLE listen_state;
+                     DROP TABLE listen_session;
                      PRAGMA user_version = 2;",
                 )
                 .unwrap();
@@ -1380,6 +1591,8 @@ mod tests {
         let s = ReadingStore::open(dir.path()).unwrap();
         assert_eq!(s.finished(1).unwrap(), [(5, "2025-02-03".to_string())]);
         assert!(s.goals(1).unwrap().is_empty());
+        assert!(s.listen(1, 9, 60_000.0, 0.5, 1_000, false).unwrap());
+        assert_eq!(s.listening(1).unwrap().len(), 1);
         let old = Connection::open(dir.path().join("shelfmark.db.backup-reading-v2")).unwrap();
         let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, 2);
