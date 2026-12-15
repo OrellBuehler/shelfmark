@@ -35,7 +35,9 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Discover** | Suggestions from your own library (the next volume of your series, titles similar to books you liked, more and new books from your authors, popular books in your tags), plus what is trending on Open Library, the Apple Books charts for your country, what sells on Audible, recent award winners and free classics from Project Gutenberg that are added with one click, without the titles you already own; search the catalogs, keep a wishlist and hide what does not interest you |
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, copy books from a device back into the library |
-| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B |
+| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
+| **Reading** | Reading time, pages, streaks and finished books on the Reading page, with goals for books a year, time a month, time and pages a day and days a week |
+| **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, browse over OPDS, and let AI assistants work with the library through MCP |
 
 <table>
   <tr>

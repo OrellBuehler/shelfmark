@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Documentation · Shelfmark</title>
-<meta name="description" content="Documentation for Shelfmark: install the desktop app, use it with a calibre library, self-host it with Docker, configure accounts and proxy authentication, back up and build from source.">
+<meta name="description" content="Documentation for Shelfmark: install the desktop app, use it with a calibre library, self-host it with Docker, configure accounts and proxy authentication, sync a Kindle over Wi-Fi, connect audiobook apps and AI assistants, back up and build from source.">
 <meta property="og:title" content="Shelfmark documentation">
 <meta property="og:description" content="Install, self-host with Docker, configure and build Shelfmark.">
 <meta property="og:type" content="website">
@@ -304,6 +304,8 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#kindle-browser">Page for the Kindle's browser</a></li>
 <li><a href="#kindle-tokens">Device tokens</a></li>
 </ul></li>
+<li><a href="#audiobook-apps">Audiobook apps</a></li>
+<li><a href="#mcp">AI assistants (MCP)</a></li>
 <li><a href="#backups">Backups</a></li>
 <li><a href="#limits">Server limits</a></li>
 <li><a href="#building">Building from source</a></li>
@@ -340,6 +342,9 @@ nav.toc { margin: 0; display: block; }
 </ul></li>
 <li><a href="#proxy-auth">Proxy authentication</a></li>
 <li><a href="#password-recovery">Password recovery</a></li>
+<li><a href="#kindle">Kindle over Wi-Fi</a></li>
+<li><a href="#audiobook-apps">Audiobook apps</a></li>
+<li><a href="#mcp">AI assistants (MCP)</a></li>
 <li><a href="#backups">Backups</a></li>
 <li><a href="#limits">Server limits</a></li>
 <li><a href="#building">Building from source</a></li>
@@ -564,7 +569,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 
 <section id="kindle">
 <h2><a href="#kindle">Kindle over Wi-Fi</a></h2>
-<p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up under Settings, Kindle, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
+<p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up on the Devices page, or under Settings, Send to Kindle email for the mail way, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
 
 <h3 id="kindle-email"><a href="#kindle-email">Send to Kindle email</a></h3>
 <p>Works with any Kindle. The server mails the book to your <code>@kindle.com</code> address and Amazon delivers it.</p>
@@ -579,7 +584,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <h3 id="kindle-sync"><a href="#kindle-sync">Sync client</a></h3>
 <p>For a jailbroken Kindle with <a href="https://wiki.mobileread.com/wiki/KUAL">KUAL</a>. Nothing leaves your network.</p>
 <ol>
-<li>Under Settings, Kindle, add a device of the type "Kindle sync client" and download the client.</li>
+<li>On the Devices page, add a device of the type "Kindle sync client" and download the client.</li>
 <li>Unzip it into the Kindle's <code>extensions</code> folder, once, over USB.</li>
 <li>In KUAL open Shelfmark. "Sync now" fetches what you sent; "Start automatic sync" does so whenever Wi-Fi connects and every 30 minutes while the Kindle is awake, until the Kindle restarts.</li>
 </ol>
@@ -588,7 +593,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <h3 id="kindle-koreader"><a href="#kindle-koreader">KOReader plugin</a></h3>
 <p>For a jailbroken Kindle, or any other reader, running <a href="https://koreader.rocks">KOReader</a>.</p>
 <ol>
-<li>Under Settings, Kindle, add a device of the type "KOReader" and download the plugin.</li>
+<li>On the Devices page, add a device of the type "KOReader" and download the plugin.</li>
 <li>Unzip it into <code>koreader/plugins</code>, once, over USB, and restart KOReader.</li>
 <li>Open Tools, Shelfmark. It syncs from the menu and whenever Wi-Fi connects.</li>
 </ol>
@@ -596,11 +601,16 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <ul>
 <li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. When a book was read further elsewhere, KOReader offers to jump there on opening it.</li>
 <li>sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device.</li>
-<li>sends reading time and pages from KOReader's statistics, shown under Settings, Kindle as time read, pages per day and streaks.</li>
+<li>sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks.</li>
+<li>keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page.</li>
 <li>reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished.</li>
 <li>can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu).</li>
-<li>can replace old <code>.mobi</code>, <code>.azw</code>, <code>.azw3</code> and <code>.prc</code> files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over.</li>
+<li>can replace old <code>.mobi</code>, <code>.azw</code>, <code>.azw3</code> and <code>.prc</code> files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed; "Remove folders without books" in the menu does the same for the whole home folder after asking.</li>
+<li>reports its battery level, model, free space and versions at each sync, shown on the Devices page with the time it last connected.</li>
+<li>applies the reader settings you chose for the device on the Devices page: the sleep screen with your own wallpapers or a message, the file browser's layout and sorting or all books without folders, the default font, size, spacing and margins, night mode, the time until sleep, the front light and the language. A set of these can serve several devices, and whatever it leaves open stays as it is on the device. A Kindle with Special Offers keeps its ads as the sleep screen.</li>
+<li>updates itself from the server at the end of a sync and asks for a restart of KOReader ("Update the plugin automatically" in the menu, on by default).</li>
 </ul>
+<p>While a book is being fetched the device shows which one; a tap stops the transfer after asking, and what arrived so far is kept.</p>
 <p>All of this is kept per person: a device belongs to the account that added it.</p>
 
 <h3 id="kindle-opds"><a href="#kindle-opds">OPDS catalog</a></h3>
@@ -614,9 +624,40 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <p>A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With <code>SHELFMARK_AUTH=proxy</code>, let the proxy pass <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code> without its own sign-in (still adding <code>X-Shelfmark-Proxy-Secret</code> if you use one), since a Kindle cannot sign in there.</p>
 </section>
 
+<section id="audiobook-apps">
+<h2><a href="#audiobook-apps">Audiobook apps</a></h2>
+<p>The server answers the <a href="https://www.audiobookshelf.org">Audiobookshelf</a> API, so an app made for Audiobookshelf can play the audiobooks in Shelfmark. In the app, add an Audiobookshelf server with the address <code>https://your-server</code> and sign in with your Shelfmark name and password. Built for <a href="https://prologue.audio">Prologue</a> on iOS; other Audiobookshelf apps should work too.</p>
+<ul>
+<li><strong>What the app gets:</strong> the audiobooks as one library with covers, authors, series, narrators, genres and search, each book with its chapters, streamed or downloaded as the files are.</li>
+<li><strong>What comes back:</strong> the listening position, shared with the player in Shelfmark in both directions, finished books (they count on the Reading page), bookmarks and listening sessions. Each person has their own.</li>
+<li><strong>Not there:</strong> podcasts, collections and playlists, live updates over Socket.IO, and sign-in through OpenID. It needs the server signing people in itself (<code>SHELFMARK_AUTH=password</code>, the default), not through a proxy.</li>
+</ul>
+<p>A sign-in from an app shows under Settings, Access tokens as "Audiobook app", where it can be revoked; that signs the app out. Such a token only opens the audiobook routes. A reverse proxy needs nothing extra.</p>
+</section>
+
+<section id="mcp">
+<h2><a href="#mcp">AI assistants (MCP)</a></h2>
+<p>The server speaks the <a href="https://modelcontextprotocol.io">Model Context Protocol</a> at <code>https://your-server/mcp</code>, so an AI assistant can search the library, edit metadata, send books to a device and more. Each person makes access tokens under Settings, Access tokens and ticks what a token may do:</p>
+<table style="margin-bottom: 20px">
+<thead><tr><th>Permission</th><th>Allows</th></tr></thead>
+<tbody>
+<tr><td>Read</td><td>search and read books, highlights, reading progress and statistics, devices</td></tr>
+<tr><td>Edit</td><td>change metadata, tags and series, look up metadata online, set reading status and rating</td></tr>
+<tr><td>Send</td><td>send books to devices and to Kindle by email, or take them off the list</td></tr>
+<tr><td>Devices</td><td>remove books from devices, manage and assign reader settings</td></tr>
+<tr><td>Audiobooks</td><td>read audiobooks and link them to books</td></tr>
+<tr><td>Delete</td><td>delete books and single formats</td></tr>
+<tr><td>Admin</td><td>list the users (admins only)</td></tr>
+</tbody>
+</table>
+<p>A token acts as the person who made it and never does more than their account: a member's token cannot edit or delete books whatever is ticked. The assistant is only offered the tools its token allows. A token is shown once, can expire, and is revoked on the same page.</p>
+<p>An assistant takes the address and the header <code>Authorization: Bearer smk_…</code> as a custom connector or remote MCP server. One running in the cloud has to reach the server, so the address must be public for it. A reverse proxy needs nothing extra.</p>
+</section>
+
 <section id="backups">
 <h2><a href="#backups">Backups</a></h2>
 <p><code>accounts.db</code> in <code>SHELFMARK_DATA_DIR</code> holds the accounts, password hashes, sessions and interface settings. Back it up together with the library, which holds the reading data: <code>/data</code> and <code>/library</code> in the image.</p>
+<p>Before a new version changes the layout of <code>shelfmark.db</code> or <code>accounts.db</code>, the server first writes a copy next to it, named like <code>shelfmark.db.backup-reading-v2</code> after the layout it holds, and keeps the newest three.</p>
 <p>The session key and sign-out record of earlier versions, <code>session.key</code> and <code>session.revoked</code>, are no longer used and can be deleted.</p>
 </section>
 
