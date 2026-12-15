@@ -86,6 +86,7 @@ function params() {
 		empty: sp.has("empty"),
 		audio: sp.has("audio"),
 		nolibation: sp.has("nolibation"),
+		foreign: sp.has("foreign"),
 		throttle: sp.has("throttle") ? Number(sp.get("throttle")) || 0 : null,
 		count: Number(sp.get("n")) || 2000
 	};
@@ -325,8 +326,8 @@ function generateAudio(books: MockBook[], seed: number): MockAudio[] {
 const LIBATION_FILE = "/home/reader/.local/share/Libation/AccountsSettings.json";
 
 const AUDIBLE_ACCOUNTS: AudibleAccount[] = [
-	{ key: "k1", name: "Reader (personal)", label: "Reader (personal) · audible.de", locale: "germany", problem: null },
-	{ key: "k2", name: "Family account", label: "Family account · audible.com", locale: "us", problem: "Libation stores this sign-in encrypted" }
+	{ key: "k1", name: "Reader (personal)", email: "reader@example.com", label: "Reader (personal) · audible.de", locale: "germany", problem: null },
+	{ key: "k2", name: "Family account", email: null, label: "Family account · audible.com", locale: "us", problem: "Libation stores this sign-in encrypted" }
 ];
 
 function generateRemote(books: MockBook[], seed: number): MockAudio[] {
@@ -961,7 +962,7 @@ function foundItems(shelf: (typeof MOCK_SHELVES)[number]): DiscoverItem[] {
 
 function rootInfo(au: AudioMock, r: AudioRoot): AudioRoot {
 	const own = au.books.filter((a) => a.rootId === r.id);
-	return { ...r, audiobooks: own.length, missing: own.filter((a) => a.state === "missing").length };
+	return { ...r, available: r.inLibrary || !params().foreign, audiobooks: own.length, missing: own.filter((a) => a.state === "missing").length };
 }
 
 function audioStatus(s: State) {
@@ -1215,7 +1216,7 @@ function downloadTarget(s: State): DownloadTarget {
 	const au = s.audio;
 	const choices = au.roots
 		.filter((r) => r.managed && r.enabled)
-		.map((r) => ({ rootId: r.id, label: r.label ?? baseName(r.path), path: r.inLibrary ? `${s.library?.path}/${r.path}` : r.path }));
+		.map((r) => ({ rootId: r.id, label: r.label ?? baseName(r.path), path: r.inLibrary ? `${s.library?.path}/${r.path}` : r.path, available: rootInfo(au, r).available ?? true }));
 	const chosen = choices.find((c) => c.rootId === au.downloadRoot) ?? choices[0] ?? null;
 	return { rootId: chosen?.rootId ?? null, path: chosen?.path ?? null, choices };
 }
@@ -1669,6 +1670,12 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			if (p.label !== undefined) root.label = p.label.trim() || null;
 			if (p.enabled !== undefined) root.enabled = p.enabled;
 			return rootInfo(s.audio, root);
+		}
+		case "audio_locate_root": {
+			const root = s.audio.roots.find((r) => r.id === a.id);
+			if (!root) throw `location ${a.id} not found`;
+			root.path = a.path as string;
+			return null;
 		}
 		case "audio_forget_missing": {
 			const gone = new Set(s.audio.books.filter((x) => x.rootId === a.id && x.state === "missing").map((x) => x.id));

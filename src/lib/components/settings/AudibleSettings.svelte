@@ -120,6 +120,9 @@
 					<li class="rounded-md border px-3 py-2">
 						<div class="flex items-baseline gap-2">
 							<span class="min-w-0 truncate text-sm font-medium">{account.name}</span>
+							{#if account.email && account.email !== account.name}
+								<span class="min-w-0 truncate text-xs text-muted-foreground" title={account.email}>{account.email}</span>
+							{/if}
 							<span class="shrink-0 text-xs text-muted-foreground">{marketplace(account.locale)}</span>
 							<Button
 								class="ml-auto"
@@ -186,7 +189,15 @@
 			{:else}
 				<p class="text-[13px] text-muted-foreground">Downloads need a folder to go to. Ask an admin to set one up.</p>
 			{/if}
-			{#if downloads.targetKnown && selected}
+			{#if downloads.targetKnown && selected && !selected.available}
+				<p class="flex items-start gap-1.5 text-[13px] text-muted-foreground">
+					<TriangleAlert class="mt-0.5 size-3.5 shrink-0" />
+					{platform.caps.nativePickers ? "This computer" : "The server"} cannot use this folder, so downloads will fail. {session.isAdmin ? "Choose the right folder in the Audiobooks section." : "Ask an admin to choose the right folder."}
+				</p>
+				{#if session.isAdmin}
+					<Button size="xs" variant="outline" onclick={onaudiobooks}>Go to Audiobooks</Button>
+				{/if}
+			{:else if downloads.targetKnown && selected}
 				<p class="text-xs text-muted-foreground">Titles you download are saved here as M4B files.</p>
 			{/if}
 		</div>

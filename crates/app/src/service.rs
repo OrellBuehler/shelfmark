@@ -252,6 +252,7 @@ impl Service {
                 a.get("inLibrary")?,
             )),
             "audio_update_root" => out(audio::audio_update_root(s, a.get("id")?, a.get("patch")?)),
+            "audio_locate_root" => out(audio::audio_locate_root(s, a.get("id")?, a.get("path")?)),
             "audio_remove_root" => out(audio::audio_remove_root(s, a.get("id")?)),
             "audio_forget_missing" => out(audio::audio_forget_missing(s, a.get("id")?)),
             "audio_issue_copies" => out(audio::audio_issue_copies(

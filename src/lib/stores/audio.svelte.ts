@@ -87,6 +87,16 @@ class AudioState {
 		}
 	}
 
+	async locateRoot(id: number, path: string) {
+		try {
+			await api.audioLocateRoot(id, path);
+			await this.load();
+			this.onChanged?.();
+		} catch (e) {
+			this.fail("Could not use that folder", e);
+		}
+	}
+
 	async removeRoot(id: number) {
 		try {
 			await api.audioRemoveRoot(id);

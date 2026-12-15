@@ -297,6 +297,7 @@ export interface AudioRoot {
 	lastScanOk: boolean | null;
 	audiobooks: number;
 	missing: number;
+	available?: boolean;
 }
 
 export interface AudioIssue {
@@ -401,6 +402,7 @@ export interface TransferResult {
 export interface AudibleAccount {
 	key: string;
 	name: string;
+	email: string | null;
 	label: string;
 	locale: string;
 	problem: string | null;
@@ -448,6 +450,7 @@ export interface DownloadChoice {
 	rootId: number;
 	label: string;
 	path: string;
+	available: boolean;
 }
 
 export interface DownloadTarget {
@@ -628,6 +631,7 @@ export const api = {
 	audioAddRoot: (inLibrary: boolean, path?: string) =>
 		invoke<AudioRoot>("audio_add_root", { path: path ?? null, inLibrary }),
 	audioUpdateRoot: (id: number, patch: RootPatch) => invoke<AudioRoot>("audio_update_root", { id, patch }),
+	audioLocateRoot: (id: number, path: string) => invoke<void>("audio_locate_root", { id, path }),
 	audioRemoveRoot: (id: number) => invoke<void>("audio_remove_root", { id }),
 	audioForgetMissing: (id: number) => invoke<number>("audio_forget_missing", { id }),
 	audioScan: (rootIds: number[] | null, onProgress: (p: JobProgress) => void) =>

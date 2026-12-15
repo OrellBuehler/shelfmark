@@ -12,9 +12,10 @@ pub use client::{RemoteBook, fetch_cover, fetch_library, parse_library};
 pub use download::{cancellable, download};
 pub use identity::{
     Account, MAX_ACCOUNTS_FILE, default_libation_path, load_libation, parse_libation, read_libation, remove_account,
+    set_email,
 };
 pub use license::{Chapter, Drm, License, Quality, parse_license, request_license};
-pub use login::{Pending, Registration, merge_accounts, parse_registration, register, register_at};
+pub use login::{Pending, Registration, fetch_email, merge_accounts, parse_registration, register, register_at};
 pub use product::{Product, fetch_product, parse_product};
 pub use sign::{Signer, signature_headers};
 

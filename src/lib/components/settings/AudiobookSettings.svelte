@@ -15,6 +15,7 @@
 	import { Progress } from "#lib/components/ui/progress";
 	import { Switch } from "#lib/components/ui/switch";
 	import { baseName, formatDateTime, plural } from "#lib/format";
+	import { platform } from "#lib/platform";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib, pickFolder } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -43,6 +44,11 @@
 		adding = true;
 		await audio.addRoot(true);
 		adding = false;
+	}
+
+	async function locate(r: AudioRoot) {
+		const path = await pickFolder(`Choose the folder that holds ${r.label ?? r.path} here`);
+		if (path) await audio.locateRoot(r.id, path);
 	}
 
 	function fullPath(r: AudioRoot) {
@@ -203,7 +209,7 @@
 							<Button
 								variant="outline"
 								size="xs"
-								disabled={!!audio.job || !r.enabled}
+								disabled={!!audio.job || !r.enabled || r.available === false}
 								onclick={() => audio.scan([r.id])}
 							>
 								<RefreshCw />Rescan
@@ -219,6 +225,16 @@
 							</Button>
 						</div>
 					</div>
+
+					{#if r.available === false}
+						<div class="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-muted p-2.5 text-[13px]">
+							<TriangleAlert class="size-4 shrink-0 text-muted-foreground" />
+							<span class="min-w-0 flex-1">
+								{platform.caps.nativePickers ? "This computer" : "The server"} cannot use this folder. It may have been added on another computer. Choose where the same files are {platform.caps.nativePickers ? "here" : "on the server"}; other computers keep their own path.
+							</span>
+							<Button size="xs" disabled={!!audio.job} onclick={() => locate(r)}>Choose folder…</Button>
+						</div>
+					{/if}
 
 					<div class="mt-3 grid gap-2 border-t pt-3 sm:grid-cols-2">
 						<label class="flex items-center gap-2.5 text-[13px]">

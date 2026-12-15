@@ -415,6 +415,73 @@ fn deleting_a_duplicate_through_a_link_out_of_the_location_is_refused() {
 }
 
 #[test]
+fn a_location_saved_on_another_computer_gets_its_own_folder_on_the_server() {
+    let (dir, service) = hosted();
+    let library = dir.path().join("library");
+    let books = std::fs::canonicalize(dir.path().join("media").join("audiobooks")).unwrap();
+    let empty = books.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::write(books.join("one.mp3"), b"x").unwrap();
+    let store = shelfmark_audio::AudioStore::open(&library).unwrap();
+    let stored = store
+        .add_root(&shelfmark_audio::NewRoot {
+            path: "T:\\".into(),
+            managed: true,
+            ..Default::default()
+        })
+        .unwrap();
+    store
+        .upsert_books(
+            stored.id,
+            1,
+            &[shelfmark_audio::ScannedBook {
+                key: "one".into(),
+                title: "One".into(),
+                format: "MP3".into(),
+                meta_source: "tags".into(),
+                files: vec![shelfmark_audio::ScannedFile {
+                    rel_path: "one.mp3".into(),
+                    kind: "audio".into(),
+                    size: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+
+    let root = |service: &Service| {
+        let status = call(service, "audio_status", json!({})).unwrap();
+        let root = &status["roots"][0];
+        (root["path"].clone(), root["available"].clone())
+    };
+    assert_eq!(root(&service), (json!("T:\\"), json!(false)));
+    let target = call(&service, "audible_download_target", json!({})).unwrap();
+    assert_eq!(target["choices"][0]["available"], json!(false));
+
+    let locate = |path: &Path| call(&service, "audio_locate_root", json!({"id": stored.id, "path": path}));
+    assert!(locate(&empty).unwrap_err().contains("None of this location's audiobooks"));
+    assert!(locate(&dir.path().join("outside")).is_err());
+    locate(&books).unwrap();
+
+    assert_eq!(root(&service), (json!(books), json!(true)));
+    let target = call(&service, "audible_download_target", json!({})).unwrap();
+    assert_eq!(target["choices"][0]["available"], json!(true));
+    assert_eq!(target["path"], json!(books));
+    assert!(service.unavailable_locations().is_empty());
+    assert_eq!(store.root(stored.id).unwrap().path, "T:\\");
+    let twice = json!({"path": books, "inLibrary": false});
+    assert!(call(&service, "audio_add_root", twice).unwrap_err().contains("already added"));
+    let config = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path().join("config.json"))
+        .find(|p| p.is_file())
+        .unwrap();
+    assert!(std::fs::read_to_string(config).unwrap().contains("T:"));
+}
+
+#[test]
 fn a_server_keeps_stored_audio_locations_outside_its_folders_but_refuses_to_use_them() {
     let (dir, service) = hosted();
     let outside = dir.path().join("outside");

@@ -13,7 +13,7 @@ use ring::{digest, hmac, pbkdf2};
 use serde_json::{Value, json};
 
 use crate::client::echo;
-use crate::identity::ANDROID_DEVICE_TYPE;
+use crate::identity::{ANDROID_DEVICE_TYPE, Account};
 use crate::{Error, Result};
 
 const APP_NAME: &str = "com.audible.application";
@@ -25,6 +25,7 @@ const OS_VERSION_NUMBER: &str = "34";
 const FRC_DEVICE_NAME: &str = r"ranchu\/Google\/sdk_gphone64_x86_64";
 const DEVICE_NAME: &str = "%FIRST_NAME%%FIRST_NAME_POSSESSIVE_STRING%%DUPE_STRATEGY_1ST%Audible for Android";
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(30);
+const PROFILE_TIMEOUT: Duration = Duration::from_secs(10);
 const NO_CODE: &str = "That address doesn't contain a sign-in code. Copy the whole address of the page Amazon showed after signing in.";
 const WRONG_PAGE: &str = "That address is not the page Amazon shows after signing in. Copy the address of the page that opened after you signed in.";
 
@@ -384,6 +385,72 @@ pub async fn register_at(base: &str, pending: &Pending, code: &str) -> Result<Re
     parse_registration(pending, &body, Utc::now())
 }
 
+fn profile_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(PROFILE_TIMEOUT)
+        .build()?)
+}
+
+async fn profile_email(base: &str, access: &str) -> Option<String> {
+    let response = profile_client()
+        .ok()?
+        .get(format!("{base}/user/profile"))
+        .bearer_auth(access)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let profile: Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+    profile["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|email| email.contains('@') && email.len() <= 254)
+        .map(str::to_string)
+}
+
+async fn fresh_access(base: &str, refresh: &str) -> Option<String> {
+    let response = profile_client()
+        .ok()?
+        .post(format!("{base}/auth/token"))
+        .json(&json!({
+            "app_name": APP_NAME,
+            "app_version": APP_VERSION,
+            "source_token": refresh,
+            "source_token_type": "refresh_token",
+            "requested_token_type": "access_token",
+        }))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let answer: Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+    answer["access_token"].as_str().map(str::to_string)
+}
+
+impl Registration {
+    pub async fn add_email(&mut self, base: &str) {
+        let access = self.entry["IdentityTokens"]["ExistingAccessToken"]["TokenValue"]
+            .as_str()
+            .unwrap_or_default();
+        if let Some(email) = profile_email(base, access).await {
+            self.entry["Email"] = email.into();
+        }
+    }
+}
+
+pub async fn fetch_email(account: &Account) -> Option<String> {
+    let domain = account.domain?;
+    fetch_email_at(&format!("https://api.amazon.{domain}"), account).await
+}
+
+async fn fetch_email_at(base: &str, account: &Account) -> Option<String> {
+    let access = fresh_access(base, account.refresh_token.as_deref()?).await?;
+    profile_email(base, &access).await
+}
+
 pub fn merge_accounts(existing: &str, entry: &Value) -> Result<String> {
     let text = existing.trim_start_matches('\u{feff}');
     let mut root: Value = if text.trim().is_empty() {
@@ -612,6 +679,31 @@ mod tests {
 
     fn entry(id: &str, locale: &str, marker: &str) -> Value {
         json!({"AccountId": id, "AccountName": marker, "IdentityTokens": {"LocaleName": locale}})
+    }
+
+    #[tokio::test]
+    async fn the_email_comes_from_the_amazon_profile() {
+        let server = serve(|_, request, stream| match request.target.as_str() {
+            "/auth/token" => reply_json(stream, "200 OK", &json!({"access_token": "Atna|FRESH"})),
+            _ => reply_json(stream, "200 OK", &json!({"email": "reader@example.com"})),
+        });
+        let mut registered = parse_registration(&pending("us"), &success(), now()).unwrap();
+        let read = |entry: &Value| parse_libation(&merge_accounts("", entry).unwrap()).unwrap().remove(0);
+        let account = read(&registered.entry);
+        assert_eq!(account.email, None);
+        assert_eq!(fetch_email_at(&server.base, &account).await.as_deref(), Some("reader@example.com"));
+        assert_eq!(server.requests()[1].header("authorization"), Some("Bearer Atna|FRESH"));
+
+        registered.add_email(&server.base).await;
+        let named = read(&registered.entry);
+        assert_eq!(named.email.as_deref(), Some("reader@example.com"));
+        assert_eq!((named.key.as_str(), named.name.as_str()), (account.key.as_str(), "Test Reader"));
+        assert!(!format!("{named:?}").contains("reader@"));
+
+        let text = merge_accounts("", &json!({"AccountId": "a", "AccountName": "A", "IdentityTokens": {"LocaleName": "us"}})).unwrap();
+        let key = parse_libation(&text).unwrap()[0].key.clone();
+        let saved = crate::set_email(&text, &key, "reader@example.com").unwrap().unwrap();
+        assert_eq!(parse_libation(&saved).unwrap()[0].email.as_deref(), Some("reader@example.com"));
     }
 
     #[test]

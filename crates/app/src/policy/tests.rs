@@ -80,6 +80,7 @@ const ADMIN_ONLY: &[&str] = &[
     "delete_books",
     "audio_add_root",
     "audio_update_root",
+    "audio_locate_root",
     "audio_remove_root",
     "audio_forget_missing",
     "audio_issue_copies",
