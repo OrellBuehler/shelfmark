@@ -461,12 +461,23 @@ impl<'a> Writer<'a> {
             "UPDATE books SET title=?1 WHERE id=?2",
             params![title, book],
         )?;
-        self.conn.execute(
-            "UPDATE books SET sort=?1 WHERE id=?2",
-            params![text::title_sort(&title, None), book],
-        )?;
+        let sort = self.generated_title_sort(book, &title)?;
+        self.conn
+            .execute("UPDATE books SET sort=?1 WHERE id=?2", params![sort, book])?;
         self.dirtied.insert(book);
         Ok(())
+    }
+
+    fn generated_title_sort(&self, book: i64, title: &str) -> Result<String> {
+        let lang: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT g.lang_code FROM books_languages_link l JOIN languages g ON g.id=l.lang_code WHERE l.book=?1 ORDER BY l.id LIMIT 1",
+                [book],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(text::title_sort(title, lang.as_deref()))
     }
 
     pub fn set_comments(&mut self, book: i64, comments: &str) -> Result<()> {
@@ -523,6 +534,9 @@ impl<'a> Writer<'a> {
 
     pub fn apply_patch(&mut self, id: BookId, p: &BookPatch) -> Result<bool> {
         let mut path_changed = false;
+        if let Some(l) = &p.languages {
+            self.set_many(&LANGUAGES, id, &clean_languages(l), true)?;
+        }
         if let Some(t) = &p.title {
             self.set_title(id, t)?;
             path_changed = true;
@@ -562,16 +576,13 @@ impl<'a> Writer<'a> {
         if let Some(c) = &p.comments {
             self.set_comments(id, c)?;
         }
-        if let Some(l) = &p.languages {
-            self.set_many(&LANGUAGES, id, &clean_languages(l), true)?;
-        }
         if let Some(d) = &p.pubdate {
             self.set_pubdate(id, d)?;
         }
         if let Some(s) = &p.title_sort {
             let s = s.trim();
             let sort = if s.is_empty() {
-                text::title_sort(&self.current_title(id)?, None)
+                self.generated_title_sort(id, &self.current_title(id)?)?
             } else {
                 s.to_string()
             };

@@ -276,6 +276,60 @@ fn update_renames_folder_and_files() {
 }
 
 #[test]
+fn generated_title_sort_uses_the_books_language() {
+    let (_tmp, lib) = new_library();
+    let id = lib
+        .add_book(
+            &Metadata {
+                languages: vec!["deu".into()],
+                ..meta("Placeholder", &["Max Muster"])
+            },
+            None,
+            &[],
+        )
+        .unwrap();
+    let sort = |patch: BookPatch| lib.update_book(id, &patch).unwrap().summary.sort;
+    assert_eq!(
+        sort(BookPatch {
+            title: Some("Der Hund und die Katze".into()),
+            ..Default::default()
+        }),
+        "Hund und die Katze, Der"
+    );
+    assert_eq!(
+        sort(BookPatch {
+            title: Some("Les Misérables".into()),
+            languages: Some(vec!["fra".into()]),
+            ..Default::default()
+        }),
+        "Misérables, Les"
+    );
+    assert_eq!(
+        sort(BookPatch {
+            title: Some("Der Hund".into()),
+            languages: Some(vec![]),
+            ..Default::default()
+        }),
+        "Der Hund"
+    );
+    assert_eq!(
+        sort(BookPatch {
+            languages: Some(vec!["deu".into()]),
+            title_sort: Some("Custom".into()),
+            ..Default::default()
+        }),
+        "Custom"
+    );
+    assert_eq!(
+        sort(BookPatch {
+            title_sort: Some(String::new()),
+            ..Default::default()
+        }),
+        "Hund, Der"
+    );
+}
+
+#[test]
 fn update_only_title_keeps_author_dir() {
     let (tmp, lib) = new_library();
     let epub = write_file(&tmp.path().join("src"), "a.epub", b"1234");
