@@ -4351,6 +4351,118 @@ async fn reading_time_from_devices_counts_for_its_own_user_only() {
     assert_eq!(hers["longestStreak"], 1);
 }
 
+#[tokio::test]
+async fn reading_goals_and_finished_books_sync_per_user() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let reading = async |token: &str, body: Value| {
+        let reply = send(&f.app, device("POST", "/api/device/reading", token, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let stats = async |cookie: &String| {
+        let reply = rpc(&f.app, cookie, "reading_stats", json!({"offset": 0})).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+
+    let first = reading(
+        &anns,
+        json!({"initial": true, "goals": {"booksYear": 24, "secondsDay": 60.0, "pagesDay": 5000, "other": 1}}),
+    )
+    .await;
+    assert_eq!(first["goals"]["booksYear"], 24);
+    assert_eq!(first["goals"]["secondsDay"], 60);
+    assert_eq!(first["goals"]["pagesDay"], 1000);
+    assert_eq!(first["goals"]["daysWeek"], 0);
+
+    let kept = reading(&anns, json!({"initial": true, "goals": {"booksYear": 3}})).await;
+    assert_eq!(kept["goals"]["booksYear"], 24);
+    let changed = reading(&anns, json!({"goals": {"booksYear": 30}})).await;
+    assert_eq!(changed["goals"]["booksYear"], 30);
+    assert_eq!(changed["goals"]["secondsDay"], 60);
+
+    let set = rpc(
+        &f.app,
+        &ann,
+        "set_reading_goals",
+        json!({"goals": {"daysWeek": 5, "pagesDay": 0}}),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK, "{:?}", set.json());
+    assert_eq!(set.json()["daysWeek"], 5);
+    assert_eq!(set.json()["booksYear"], 30);
+    for wrong in [
+        json!({"daysWeek": 8}),
+        json!({"daysWeek": 1.5}),
+        json!({"daysWeek": "3"}),
+        json!({"other": 1}),
+    ] {
+        let reply = rpc(&f.app, &ann, "set_reading_goals", json!({"goals": wrong})).await;
+        assert_ne!(reply.status, StatusCode::OK);
+    }
+    assert_eq!(reading(&anns, json!({})).await["goals"]["daysWeek"], 5);
+    let hers = reading(&mias, json!({})).await;
+    assert_eq!(hers["goals"]["booksYear"], 0);
+    assert_eq!(hers["goals"]["daysWeek"], 0);
+
+    let done = reading(
+        &anns,
+        json!({"finished": [
+            {"book": book, "date": "2020-03-04"},
+            {"book": 999, "date": "2020-03-04"},
+            {"book": 0},
+        ]}),
+    )
+    .await;
+    assert_eq!(done["finished"], 1);
+    let again = reading(&anns, json!({"finished": [{"book": book, "date": "2021-01-01"}]})).await;
+    assert_eq!(again["finished"], 0);
+    let status = rpc(&f.app, &ann, "book_status", json!({"id": book})).await;
+    assert_eq!(status.json()["status"], "read", "{:?}", status.json());
+
+    let sessions = json!({"sessions": [
+        {"book": book, "start": now - 30, "duration": 40, "page": 1, "pages": 200},
+        {"book": 0, "start": now - 20, "duration": 30, "page": 2},
+    ]});
+    let sent = send(&f.app, device("POST", "/api/device/stats", &anns, sessions)).await;
+    assert_eq!(sent.json()["saved"], 2, "{:?}", sent.json());
+
+    let mine = stats(&ann).await;
+    assert_eq!(mine["goals"]["booksYear"], 30);
+    assert_eq!(mine["progress"]["today"]["seconds"], 70);
+    assert_eq!(mine["progress"]["today"]["pages"], 2);
+    assert_eq!(mine["progress"]["week"]["days"], 1);
+    assert_eq!(mine["progress"]["month"]["seconds"], 70);
+    assert_eq!(mine["progress"]["year"]["seconds"], 70);
+    assert_eq!(mine["progress"]["year"]["books"], 0);
+    assert_eq!(mine["goalStreak"], 1);
+    assert_eq!(mine["days"][0]["met"], true);
+    assert_eq!(mine["months"].as_array().unwrap().len(), 12);
+    assert_eq!(mine["months"][11]["seconds"], 70);
+    assert_eq!(mine["finished"][0]["date"], "2020-03-04");
+    assert_eq!(mine["finished"][0]["title"], "Dune: Messiah");
+    let years = mine["years"].as_array().unwrap();
+    assert_eq!(years.len(), 2);
+    assert_eq!(years[1]["year"], 2020);
+    assert_eq!(years[1]["books"], 1);
+    assert_eq!(mine["books"].as_array().unwrap().len(), 1);
+
+    let other = stats(&mia).await;
+    assert_eq!(other["seconds"], 0);
+    assert_eq!(other["goalStreak"], 0);
+    assert!(other["finished"].as_array().unwrap().is_empty());
+    assert_eq!(other["goals"]["booksYear"], 0);
+}
+
 fn eink(method: &str, uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
     let mut request = Request::builder()
         .method(method)

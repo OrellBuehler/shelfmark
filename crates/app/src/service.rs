@@ -329,7 +329,8 @@ impl Service {
             )),
             "kindle_test_email" => out(kindle::test_email(s, user)),
             "kindle_send" => out(kindle::send(s, user, a.get("ids")?, a.get("target")?)),
-            "reading_stats" => out(kindle::reading_stats(s, user, a.get("offset")?)),
+            "reading_stats" => out(crate::reading::reading_stats(s, user, a.get("offset")?)),
+            "set_reading_goals" => out(crate::reading::set_reading_goals(s, user, a.get("goals")?)),
             "kindle_set_remove_finished" => out(kindle::set_remove_finished(
                 s,
                 user,
