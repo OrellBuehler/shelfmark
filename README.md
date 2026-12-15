@@ -169,7 +169,8 @@ The server can get books onto a Kindle without a cable, in several ways. Each pe
 
 - sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place; when a book was read further elsewhere, KOReader offers to jump there on opening it;
 - sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device;
-- sends reading time and pages from KOReader's statistics, shown on the Devices page as time read, pages per day and streaks;
+- sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks;
+- keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page;
 - reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished;
 - can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu);
 - can replace old `.mobi`, `.azw`, `.azw3` and `.prc` files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed, together with leftover data folders of the deleted books; "Remove folders without books" in the menu does the same for the whole home folder after asking;

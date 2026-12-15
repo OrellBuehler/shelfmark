@@ -26,7 +26,6 @@
 	import { kindle, save, type DeviceState, type KindleDevice, type KindleStatus, type NewDevice, type ReaderKind } from "#lib/kindle";
 	import { cn } from "#lib/utils";
 	import ReaderSettings from "./ReaderSettings.svelte";
-	import ReadingStats from "./ReadingStats.svelte";
 
 	const KINDS: { value: ReaderKind; label: string }[] = [
 		{ value: "koreader", label: "KOReader" },
@@ -338,8 +337,6 @@
 			{#if devices.some((d) => d.kind === "koreader")}
 				<ReaderSettings {devices} />
 			{/if}
-
-			<ReadingStats />
 		{/if}
 	</div>
 </div>

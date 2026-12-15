@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ChartColumn from "@lucide/svelte/icons/chart-column";
 	import { mode, setMode } from "mode-watcher";
 	import CircleUser from "@lucide/svelte/icons/circle-user";
 	import Compass from "@lucide/svelte/icons/compass";
@@ -31,7 +32,12 @@
 	const pages = $derived<{ value: Page; label: string; icon: typeof Compass }[]>([
 		{ value: "library", label: "Library", icon: LibraryBig },
 		{ value: "discover", label: "Discover", icon: Compass },
-		...(platform.caps.kindle ? [{ value: "devices" as const, label: "Devices", icon: TabletSmartphone }] : [])
+		...(platform.caps.kindle
+			? [
+					{ value: "reading" as const, label: "Reading", icon: ChartColumn },
+					{ value: "devices" as const, label: "Devices", icon: TabletSmartphone }
+				]
+			: [])
 	]);
 	const inLibrary = $derived(lib.page === "library");
 </script>

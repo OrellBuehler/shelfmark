@@ -6,6 +6,7 @@
 	import BulkEditDialog from "#lib/components/edit/BulkEditDialog.svelte";
 	import EditMetadataDialog from "#lib/components/edit/EditMetadataDialog.svelte";
 	import DevicesPage from "#lib/components/devices/DevicesPage.svelte";
+	import ReadingPage from "#lib/components/reading/ReadingPage.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
@@ -145,6 +146,8 @@
 			<div class="min-h-0 flex-1"><DiscoverArea /></div>
 		{:else if lib.page === "settings"}
 			<div class="min-h-0 flex-1"><SettingsPage /></div>
+		{:else if lib.page === "reading" && platform.caps.kindle}
+			<div class="min-h-0 flex-1"><ReadingPage /></div>
 		{:else if lib.page === "devices" && platform.caps.kindle}
 			<div class="min-h-0 flex-1"><DevicesPage /></div>
 		{:else}

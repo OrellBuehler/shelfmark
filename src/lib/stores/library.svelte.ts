@@ -40,7 +40,7 @@ export interface Filter {
 }
 
 export type ViewMode = "grid" | "table";
-export type Page = "library" | "discover" | "devices" | "settings";
+export type Page = "library" | "discover" | "reading" | "devices" | "settings";
 
 function localCountry() {
 	try {
