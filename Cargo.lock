@@ -4404,11 +4404,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "shelfmark-formats",
  "shelfmark-model",
  "tempfile",
  "thiserror 2.0.21",
  "unicode-normalization",
  "uuid",
+ "zip",
 ]
 
 [[package]]

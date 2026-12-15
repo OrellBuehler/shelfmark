@@ -241,6 +241,8 @@ bun run tauri build
 
 `bun run dev` runs the interface in a browser against an in-memory mock library, no Rust build required. Add `?update` to the URL to preview the update dialog, or `?throttle` to see what happens when Audible limits downloads.
 
+`crates/library/tests/calibre_compat.rs` checks Shelfmark against the real calibre: calibre and Shelfmark edit the same library, and each has to read what the other wrote, with the same schema and the same folder and file names. It is skipped when `calibredb` is not found. To run it, put calibre's `calibredb`, `ebook-meta` and `calibre-debug` on `PATH` or point `CALIBRE_BIN` at their directory, and set `SHELFMARK_REQUIRE_CALIBRE=1` to fail instead of skip: `cargo test -p shelfmark-library --test calibre_compat -- --nocapture`. `.github/workflows/calibre-compat.yml` runs it against the latest calibre every week and on changes to `crates/library` and `crates/formats`. Tests marked as known gaps run with `-- --ignored`.
+
 Release builds are made by `.github/workflows/release.yml` when a GitHub release is published. It signs the update packages with the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`.
 
 ## Layout
