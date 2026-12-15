@@ -4731,6 +4731,24 @@ async fn a_device_reports_its_state_to_its_own_account() {
 }
 
 #[tokio::test]
+async fn a_kindle_device_becomes_koreader_once_the_plugin_reports() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let (_, token) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+    for (state, kind, plugin) in [
+        (json!({"battery": 50}), "kindle", StatusCode::NOT_FOUND),
+        (json!({"plugin": 4}), "koreader", StatusCode::OK),
+    ] {
+        let reply = send(&f.app, device("POST", "/api/device/state", &token, state)).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+        let status = rpc(&f.app, &cookie, "kindle_status", json!({})).await.json();
+        assert_eq!(status["devices"][0]["kind"], kind);
+        let reply = send(&f.app, bearer("GET", "/api/device/plugin", &token)).await;
+        assert_eq!(reply.status, plugin);
+    }
+}
+
+#[tokio::test]
 async fn a_koreader_device_can_fetch_the_current_plugin() {
     use ring::digest::{SHA256, digest};
     let f = fixture(password, 1 << 20);
