@@ -1,0 +1,65 @@
+name: calibre-compat
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/library/**
+      - crates/formats/**
+      - .github/workflows/calibre-compat.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calibre-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: install calibre dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libglx0 libopengl0 libxcb-cursor0 libxkbcommon0 libfontconfig1 tzdata xz-utils
+      - name: install the latest calibre
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$RUNNER_TEMP/linux-installer.sh" https://download.calibre-ebook.com/linux-installer.sh
+          sh "$RUNNER_TEMP/linux-installer.sh" install_dir="$RUNNER_TEMP/calibre-install" isolated=y
+          echo "CALIBRE_BIN=$RUNNER_TEMP/calibre-install/calibre" >> "$GITHUB_ENV"
+      - name: calibre version
+        run: '"$CALIBRE_BIN/calibredb" --version'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: compare shelfmark with calibre
+        env:
+          SHELFMARK_REQUIRE_CALIBRE: "1"
+        run: cargo test -p shelfmark-library --test calibre_compat --locked -- --nocapture
+
+  report:
+    needs: check
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: shelfmark and calibre no longer agree
+    steps:
+      - name: open or update the issue
+        run: |
+          number=$(gh issue list --state open --limit 100 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "The weekly calibre compatibility check failed again: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "The weekly calibre compatibility check failed: $RUN_URL
+
+          The log of the compare step names the field or file that differs and the calibre version that was tested. Close this issue once it is fixed."
+          fi
