@@ -1,0 +1,97 @@
+name: abs-drift
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Audiobookshelf image tag to compare with
+        default: latest
+  pull_request:
+    paths:
+      - crates/server/src/abs.rs
+      - crates/app/src/abs.rs
+      - scripts/abs-drift/**
+      - .github/workflows/abs-drift.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abs-drift-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ABS_IMAGE: ghcr.io/advplyr/audiobookshelf:${{ inputs.tag || 'latest' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      code: ${{ steps.drift.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - run: cargo build --locked -p shelfmark-server
+      - id: drift
+        run: |
+          code=0
+          python3 scripts/abs-drift/abs_drift.py --server target/debug/shelfmark-server --image "$ABS_IMAGE" --report "$RUNNER_TEMP/abs-drift.md" || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ -f "$RUNNER_TEMP/abs-drift.md" ]; then
+            cat "$RUNNER_TEMP/abs-drift.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"
+      - if: ${{ always() && steps.drift.outputs.code == '1' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: abs-drift-report
+          path: ${{ runner.temp }}/abs-drift.md
+          retention-days: 7
+
+  issue:
+    needs: check
+    if: ${{ always() && github.event_name == 'schedule' && (needs.check.outputs.code == '0' || needs.check.outputs.code == '1') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - if: ${{ needs.check.outputs.code == '1' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: abs-drift-report
+          path: ${{ runner.temp }}/report
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODE: ${{ needs.check.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number=$(gh issue list --state open --label abs-drift --json number --jq '.[0].number // empty')
+          if [ "$CODE" = 0 ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "The latest check no longer finds differences: $RUN_URL"
+            fi
+            exit 0
+          fi
+          {
+            echo "The weekly check found differences between the Audiobookshelf API and the one Shelfmark serves: $RUN_URL"
+            echo
+            echo "Fix them in crates/app/src/abs.rs, or accept them in scripts/abs-drift/allowlist.txt with a reason."
+            echo
+            head -c 60000 "$RUNNER_TEMP/report/abs-drift.md"
+          } > "$RUNNER_TEMP/issue.md"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh label create abs-drift --description "Shelfmark no longer matches the Audiobookshelf API" --force
+            gh issue create --title "Audiobookshelf API drift" --label abs-drift --body-file "$RUNNER_TEMP/issue.md"
+          fi

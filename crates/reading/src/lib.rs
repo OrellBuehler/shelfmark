@@ -687,6 +687,17 @@ impl ReadingStore {
             .optional()?)
     }
 
+    pub fn listen_session_owner(&self, id: &str, since: i64) -> Result<Option<(i64, i64)>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT user_id, audiobook_id FROM listen_session WHERE id = ?1 AND updated >= ?2",
+                params![id, since],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn listen_session_taken(&self, user: i64, id: &str) -> Result<bool> {
         Ok(self.conn()?.query_row(
             "SELECT EXISTS (SELECT 1 FROM listen_session WHERE id = ?2 AND user_id <> ?1)",

@@ -5389,6 +5389,21 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     assert_eq!(playing["startTime"], 0.0);
     assert_eq!(playing["playMethod"], 0);
     assert_eq!(playing["libraryItem"]["id"], id);
+    let direct = Request::get(format!("/public/session/{session}/track/1"))
+        .header(header::RANGE, "bytes=0-99")
+        .body(Body::empty())
+        .unwrap();
+    let direct = send(&f.app, direct).await;
+    assert_eq!((direct.status, direct.body.len()), (StatusCode::PARTIAL_CONTENT, 100));
+    assert_eq!(direct.header(header::CONTENT_TYPE), "audio/mp4");
+    for wrong in [
+        format!("/public/session/{session}/track/0"),
+        format!("/public/session/{session}/track/2"),
+        "/public/session/00000000-0000-4000-8000-000000000000/track/1".into(),
+        "/public/other".into(),
+    ] {
+        assert_eq!(send(&f.app, get(&wrong, None)).await.status, StatusCode::NOT_FOUND, "{wrong}");
+    }
     let synced = call("POST", &format!("/api/session/{session}/sync"), json!({"currentTime": 30.5, "timeListened": 12, "duration": 60})).await;
     assert_eq!((synced.status, synced.body.as_slice()), (StatusCode::OK, &b"OK"[..]));
 
@@ -5454,6 +5469,22 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     assert_eq!(stats["totalTime"], 15.0);
     let again = call("GET", &format!("/api/libraries/{library}/personalized"), json!(null)).await.json();
     assert!(again.as_array().unwrap().iter().any(|s| s["id"] == "listen-again"));
+
+    let unmarked = call("PATCH", &format!("/api/me/progress/{id}"), json!({"isFinished": false})).await;
+    assert_eq!(unmarked.status, StatusCode::OK);
+    let long_ago = json!({"isFinished": true, "finishedAt": 1_700_000_000_000i64});
+    assert_eq!(call("PATCH", &format!("/api/me/progress/{id}"), long_ago).await.status, StatusCode::OK);
+    let restarted = call("POST", &format!("/api/items/{id}/play"), json!({})).await.json();
+    assert_eq!(restarted["startTime"], 0.0);
+    let restarted = restarted["id"].as_str().unwrap();
+    call("POST", &format!("/api/session/{restarted}/sync"), json!({"currentTime": 20, "timeListened": 0, "duration": 60})).await;
+    let relisten = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    assert_eq!((&relisten["isFinished"], &relisten["currentTime"]), (&json!(false), &json!(20.0)));
+    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id})).await.json();
+    assert_eq!(status["status"], "read");
+    call("POST", &format!("/api/session/{restarted}/close"), json!({"currentTime": 58, "duration": 60})).await;
+    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    assert_eq!(done["isFinished"], true);
 
     let pid = done["id"].as_str().unwrap();
     assert_eq!(call("DELETE", &format!("/api/me/progress/{pid}"), json!(null)).await.status, StatusCode::OK);
