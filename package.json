@@ -1,6 +1,6 @@
 {
   "name": "shelfmark",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "A fast, modern ebook library manager",
   "type": "module",
   "scripts": {
