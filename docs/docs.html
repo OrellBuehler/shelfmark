@@ -297,9 +297,11 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#password-recovery">Password recovery</a></li>
 <li><a href="#kindle">Kindle over Wi-Fi</a>
 <ul>
+<li><a href="#kindle-auto">Automatic sending</a></li>
 <li><a href="#kindle-email">Send to Kindle email</a></li>
 <li><a href="#kindle-sync">Sync client</a></li>
 <li><a href="#kindle-koreader">KOReader plugin</a></li>
+<li><a href="#kindle-files">Files on the device</a></li>
 <li><a href="#kindle-opds">OPDS catalog</a></li>
 <li><a href="#kindle-browser">Page for the Kindle's browser</a></li>
 <li><a href="#kindle-tokens">Device tokens</a></li>
@@ -570,7 +572,16 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 
 <section id="kindle">
 <h2><a href="#kindle">Kindle over Wi-Fi</a></h2>
-<p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up on the Devices page, or under Settings, Send to Kindle email for the mail way, then uses "Send to Kindle" on a book or a selection. Every way can also send each newly added book automatically; that starts with the books added after it is switched on. Settings lists what was sent, where to and whether it arrived, and lets you send a book again.</p>
+<p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up on the Devices page, or under Settings, Send to Kindle email for the mail way, then uses "Send to Kindle" on a book or a selection. The Devices page lists what was sent to each device, and Send to Kindle email in Settings what was mailed; both show whether it arrived and let you send a book again. On the Devices page a device can also be renamed, given a new token or removed.</p>
+
+<h3 id="kindle-auto"><a href="#kindle-auto">Automatic sending</a></h3>
+<p>It is chosen with "Change", for each device on the Devices page and for the email address in Settings.</p>
+<ul>
+<li><strong>Every new book</strong> sends the books added to the library after it is switched on.</li>
+<li><strong>Chosen books</strong> takes series, authors or tags, and a book matching any of them counts. It too sends only books added from then on.</li>
+<li><strong>Keep the next N unread books on it</strong> (1 to 50), for a device, takes the chosen ones, or all books when none are chosen. Shelfmark then picks from the whole library, series you have started first and each series in order, and tops the device up as you finish or remove books. Unread books of the chosen ones that are already there or waiting count towards N, linked files included.</li>
+</ul>
+<p>A rule never sends the same book to the same device or address twice, also not after you removed it from the list or the device; "Send to Kindle" still sends it again.</p>
 
 <h3 id="kindle-email"><a href="#kindle-email">Send to Kindle email</a></h3>
 <p>Works with any Kindle. The server mails the book to your <code>@kindle.com</code> address and Amazon delivers it.</p>
@@ -589,7 +600,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <li>Unzip it into the Kindle's <code>extensions</code> folder, once, over USB.</li>
 <li>In KUAL open Shelfmark. "Sync now" fetches what you sent; "Start automatic sync" does so whenever Wi-Fi connects and every 30 minutes while the Kindle is awake, until the Kindle restarts.</li>
 </ol>
-<p>Books arrive in <code>documents/Shelfmark</code> as AZW3, AZW, MOBI or PDF; an EPUB is converted to AZW3 on the way without changing the library. The client's <code>config</code> file holds the server address and the token; set <code>INSECURE=1</code> there only if the Kindle does not trust the server's certificate, and read <code>sync.log</code> next to it when something does not arrive.</p>
+<p>Books arrive in <code>documents/Shelfmark</code> as AZW3, AZW, MOBI or PDF; an EPUB is converted to AZW3 on the way without changing the library. The client reports nothing back about its books, so with "Keep the next N unread books on it" a delivered book counts until it is marked as read in Shelfmark or removed from the list of sent books. The client's <code>config</code> file holds the server address and the token; set <code>INSECURE=1</code> there only if the Kindle does not trust the server's certificate, and read <code>sync.log</code> next to it when something does not arrive.</p>
 
 <h3 id="kindle-koreader"><a href="#kindle-koreader">KOReader plugin</a></h3>
 <p>For a jailbroken Kindle, or any other reader, running <a href="https://koreader.rocks">KOReader</a>.</p>
@@ -598,30 +609,38 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <li>Unzip it into <code>koreader/plugins</code>, once, over USB, and restart KOReader.</li>
 <li>Open Tools, Shelfmark. It syncs from the menu and whenever Wi-Fi connects.</li>
 </ol>
-<p>Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder <code>Shelfmark</code> of KOReader's home folder. For the books it fetched, the plugin also:</p>
+<p>Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder <code>Shelfmark</code> of KOReader's home folder. For the books it fetched, and for files already on the device that are linked to a library book (see <a href="#kindle-files">Files on the device</a>), the plugin also:</p>
 <ul>
 <li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. When a book was read further elsewhere, KOReader offers to jump there on opening it.</li>
 <li>sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device.</li>
-<li>sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks.</li>
+<li>sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks. Time spent in other books on the device is sent too, without saying which book it was.</li>
 <li>keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page.</li>
-<li>reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished.</li>
+<li>reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished or read to the end, but only for books the plugin fetched: your own files that were linked are never deleted by it.</li>
 <li>can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu).</li>
 <li>can replace old <code>.mobi</code>, <code>.azw</code>, <code>.azw3</code> and <code>.prc</code> files in the home folder with the EPUB from the library ("Replace old Kindle files with EPUBs" in the menu). Files are matched by title and author or by file name; the position reached in KOReader is carried over as a percentage and the old file is deleted only after the EPUB is in place. Files with highlights are kept, and positions from the Kindle's own reader cannot be carried over. A folder left without books by this is removed; "Remove folders without books" in the menu does the same for the whole home folder after asking.</li>
-<li>reports its battery level, model, free space and versions at each sync, shown on the Devices page with the time it last connected.</li>
-<li>applies the reader settings you chose for the device on the Devices page: the sleep screen with your own wallpapers or a message, the file browser's layout and sorting or all books without folders, the default font, size, spacing and margins, night mode, the time until sleep, the front light and the language. A set of these can serve several devices, and whatever it leaves open stays as it is on the device. A Kindle with Special Offers keeps its ads as the sleep screen.</li>
+<li>reports its battery level, model, free space and versions at each sync, shown on the Devices page with the time it last connected, and how the sync went: "Last sync" there unfolds to the last 30, with what arrived, what was removed and any error. A sync that could not reach the server is reported after a later one.</li>
+<li>applies the reader settings you chose for the device on the Devices page: the sleep screen with your own wallpapers or a message, the file browser's layout and sorting or all books without folders, the default font, size, spacing and margins, night mode, the time until sleep, the front light, the language, and <a href="#kindle-folders">folders and collections</a>. A set of these can serve several devices, and whatever it leaves open stays as it is on the device. A Kindle with Special Offers keeps its ads as the sleep screen.</li>
 <li>updates itself from the server at the end of a sync and asks for a restart of KOReader ("Update the plugin automatically" in the menu, on by default).</li>
 </ul>
 <p>While a book is being fetched the device shows which one; a tap stops the transfer after asking, and what arrived so far is kept.</p>
+<p><strong>Browse the library</strong> in the plugin's menu (also an action you can put on a gesture) shows the ebooks in the library: recently added, by author, series or tag, or all of them, and searches them as the library search does. A book can be fetched right away or put on the list for the next sync.</p>
+<p id="kindle-folders"><strong>Folders and collections</strong> belong to a set of reader settings. "By author", "By series" or "By author, then series" moves the books in the <code>Shelfmark</code> folder into such folders at a sync, with their reading data, and "No folders" moves them back; only books Shelfmark sent are moved, never your own files. Collections in KOReader for series, tags or both are made when at least two books on the device share one, with the books of a series in their order; linked files are included. Collections you made yourself are left alone, and "None" takes away only the ones the plugin made.</p>
+
+<h3 id="kindle-files"><a href="#kindle-files">Files on the device</a></h3>
+<p>At every sync the KOReader plugin lists the books in KOReader's home folder and the folders below it (EPUB, PDF, MOBI, AZW, AZW3, PRC, KFX, FB2, CBZ, CBR and DjVu files, at most 5000; hidden files and KOReader's and the system's own folders are left out), and the Devices page shows them under "On this device", with a search. Your server is sent the path, size and date of each file, and the title and author where KOReader already knows them, such as for books that have been opened. "List all books on the device" in the plugin's menu switches this off, and with it removing files from that list; the next sync then clears the list on the server.</p>
+<p>An EPUB or PDF file is linked to a book that has that format when title and author fit it and no other, taken from the file's details or from a file name holding both; a title alone is enough only when the file names no author and just one book has that title. A book is linked to one file at most. Linking does not overwrite a reading position Shelfmark already has; the file's own is sent once you read on in it. "Not this book" undoes a wrong link at the next sync; what had been sent to that book by then stays there.</p>
+<p>Files can be removed from the same list. They are deleted at the device's next sync, together with KOReader's own data for them (position, highlights and notes). For a linked file that data is sent to Shelfmark first; for any other file it is gone. This works for every file in the list, also ones Shelfmark never sent: a file that is not linked to a library book may have no other copy. Until then "Keep" takes the request back. An open file is deleted at a later sync, and a file that has changed since it was listed is kept.</p>
 <p>All of this is kept per person: a device belongs to the account that added it.</p>
 
 <h3 id="kindle-opds"><a href="#kindle-opds">OPDS catalog</a></h3>
-<p>For browsing the whole library from KOReader. On a device of the type "KOReader", add a catalog in KOReader with the address <code>https://your-server/opds</code>, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.</p>
+<p>Another way to browse the library from KOReader. On a device of the type "KOReader", add a catalog in KOReader with the address <code>https://your-server/opds</code>, any user name and the device's token as the password. The catalog has the books you sent to that device, the newest books, all books and a search, each in every format the library holds.</p>
 
 <h3 id="kindle-browser"><a href="#kindle-browser">Page for the Kindle's browser</a></h3>
 <p><code>https://your-server/kindle</code> has plain pages without scripts, made for an e-ink screen. Sign in once with a device's token, then search or page through the library. "Send to this device" puts a book on the device's list for its next sync, and a book the library holds as AZW3, MOBI, AZW or PDF can be downloaded right there.</p>
 
 <h3 id="kindle-tokens"><a href="#kindle-tokens">Device tokens</a></h3>
-<p>A device signs in with its own token, shown once when the device is added. The token only opens <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code>: it cannot change the library, read other people's data or sign in to the interface. Removing the device, or disabling its owner, ends it.</p>
+<p>A device signs in with its own token, shown once, when the device is added or given a new one. The token only opens <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code>: it cannot change the library, read other people's data or sign in to the interface.</p>
+<p>"New token" in a device's menu on the Devices page ends the old one at once and keeps the rest of the device: type the new one into the plugin under "Server and device token", or download the plugin or sync client again (the sync client also takes it in its <code>config</code> file); an OPDS catalog and the <code>/kindle</code> page need it too. Removing the device, or disabling its owner, ends its token; removing it also clears its lists of sent books, files and syncs on the server, while the books on the device stay there.</p>
 <p>A Kindle does not send the session cookie, so these paths work over plain HTTP too; on anything but your own network use HTTPS, because the token travels with every request. With <code>SHELFMARK_AUTH=proxy</code>, let the proxy pass <code>/opds</code>, <code>/kindle</code> and <code>/api/device/</code> without its own sign-in (still adding <code>X-Shelfmark-Proxy-Secret</code> if you use one), since a Kindle cannot sign in there.</p>
 </section>
 
@@ -642,10 +661,10 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <table style="margin-bottom: 20px">
 <thead><tr><th>Permission</th><th>Allows</th></tr></thead>
 <tbody>
-<tr><td>Read</td><td>search and read books, highlights, reading progress and statistics, devices</td></tr>
+<tr><td>Read</td><td>search and read books, highlights, reading progress and statistics, devices and the files on them</td></tr>
 <tr><td>Edit</td><td>change metadata, tags and series, look up metadata online, set reading status and rating</td></tr>
-<tr><td>Send</td><td>send books to devices and to Kindle by email, or take them off the list</td></tr>
-<tr><td>Devices</td><td>remove books from devices, manage and assign reader settings</td></tr>
+<tr><td>Send</td><td>send books to devices and to Kindle by email, take them off the list, set the rules of automatic sending</td></tr>
+<tr><td>Devices</td><td>remove books and other files from devices, manage and assign reader settings</td></tr>
 <tr><td>Audiobooks</td><td>read audiobooks and link them to books</td></tr>
 <tr><td>Delete</td><td>delete books and single formats</td></tr>
 <tr><td>Admin</td><td>list the users (admins only)</td></tr>
@@ -687,6 +706,10 @@ bun run tauri dev</code></pre>
 cargo test --workspace
 bun run tauri build</code></pre>
 <p><code>bun run dev</code> runs the interface in a browser against an in-memory mock library, no Rust build required. Add <code>?update</code> to the URL to preview the update dialog, or <code>?throttle</code> to see what happens when Audible limits downloads.</p>
+<p><code>scripts/koreader/check.py</code> runs the plugin in real KOReader against a Shelfmark server: syncing, the files on the device and removing them, automatic sending, browsing, folders and collections, updating from the previous version of the plugin, and a server that is older than the plugin. An error in KOReader's log fails it. It needs Docker, a built server and an unpacked KOReader for Linux x86_64; logs and screenshots go to <code>target/koreader-check</code>:</p>
+<pre><code>cargo build -p shelfmark-server
+python3 scripts/koreader/check.py --server target/debug/shelfmark-server --koreader &lt;folder&gt;</code></pre>
+<p><code>.github/workflows/koreader.yml</code> runs it with the latest KOReader release on pull requests that change <code>crates</code>, <code>Cargo.lock</code> or the check, and every week, when a failure opens an issue.</p>
 <p>Release builds are made by <code>.github/workflows/release.yml</code> when a GitHub release is published. It signs the update packages with the <code>TAURI_SIGNING_PRIVATE_KEY</code> repository secret; the matching public key is in <code>src-tauri/tauri.conf.json</code>.</p>
 <p>To build the self-hosted server without Docker, see <a href="#without-docker">Without Docker</a>.</p>
 <h3 id="layout"><a href="#layout">Repository layout</a></h3>
