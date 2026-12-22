@@ -25,8 +25,12 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use shelfmark_accounts::{DeviceKind, Error as AccountsError, MAX_WALLPAPER, Patch, User, now};
-use shelfmark_app::{DeviceCall, NEEDS_ADMIN, Role, Service};
+use shelfmark_accounts::{
+    Device, DeviceKind, Error as AccountsError, MAX_SYNCS, MAX_WALLPAPER, Patch, User, now,
+};
+use shelfmark_app::{
+    Browse, DeviceCall, DeviceReport, DeviceSync, Grouping, MetaRequest, NEEDS_ADMIN, Role, Service,
+};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -43,6 +47,7 @@ use crate::profiles;
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
 const DEVICE_LIMIT: usize = 1 << 20;
+const FILES_LIMIT: usize = 4 << 20;
 const QUICK: Duration = Duration::from_secs(30);
 const ADOPT_RETRY: Duration = Duration::from_secs(30);
 const MEMBER_UPLOAD: u64 = 1 << 20;
@@ -194,7 +199,7 @@ struct Client {
 }
 
 const PLUGIN: &str = "shelfmark.koplugin";
-const PLUGIN_FILES: [(&str, &str, u32); 3] = [
+const PLUGIN_FILES: [(&str, &str, u32); 6] = [
     (
         "_meta.lua",
         include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
@@ -203,6 +208,21 @@ const PLUGIN_FILES: [(&str, &str, u32); 3] = [
     (
         "main.lua",
         include_str!("../kindle/shelfmark.koplugin/main.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_files.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_files.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_shelves.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_shelves.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_browser.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_browser.lua"),
         0o644,
     ),
     (
@@ -245,6 +265,11 @@ const CLIENT_FILES: [(&str, &str, u32); 5] = [
 struct NewDevice {
     name: String,
     kind: Reader,
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -372,8 +397,23 @@ pub fn router(server: Server) -> Router {
             post(profiles::device_applied).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
         .route("/api/device/wallpapers/{id}", get(profiles::device_picture))
-        .route("/api/account/devices/{id}", delete(remove_device))
+        .route(
+            "/api/account/devices/{id}",
+            patch(rename_device)
+                .delete(remove_device)
+                .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/account/devices/{id}/token", post(renew_token))
+        .route("/api/account/devices/{id}/syncs", get(device_syncs))
         .route("/api/device/pending", get(device_pending))
+        .route("/api/device/library", get(device_library))
+        .route("/api/device/library/groups", get(device_groups))
+        .route("/api/device/library/{id}", get(device_book))
+        .route("/api/device/library/{id}/send", post(device_want))
+        .route(
+            "/api/device/books/meta",
+            post(device_meta).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
         .route("/api/device/books/{id}/thumbnail", get(device_thumbnail))
         .route("/api/device/books/{id}/done", post(device_done))
         .route(
@@ -397,6 +437,16 @@ pub fn router(server: Server) -> Router {
         .route(
             "/api/device/state",
             post(device_state).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/device/sync",
+            post(device_sync).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
+            "/api/device/files",
+            post(device_files)
+                .delete(device_forget_files)
+                .layer(DefaultBodyLimit::max(FILES_LIMIT)),
         )
         .route("/api/device/plugin", get(device_plugin))
         .route("/api/device/plugin/{name}", get(device_plugin_file))
@@ -886,13 +936,68 @@ async fn add_device(
     let (device, token) = blocking(move || accounts.add_device(user, &new.name, kind))
         .await
         .map_err(failure)?;
-    Ok(Json(json!({
+    Ok(issued(&device, &token))
+}
+
+fn issued(device: &Device, token: &str) -> Response {
+    Json(json!({
         "id": device.id,
         "name": device.name,
         "kind": device.kind.name(),
         "token": token,
     }))
-    .into_response())
+    .into_response()
+}
+
+async fn rename_device(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<i64>,
+    body: Bytes,
+) -> Reply {
+    let new: Rename = parse(&body)?;
+    let accounts = server.gate.users().clone();
+    let user = authed.user.id;
+    let found = blocking(move || accounts.rename_device(user, id, &new.name))
+        .await
+        .map_err(failure)?;
+    Ok(if found {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        not_found()
+    })
+}
+
+async fn renew_token(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<i64>,
+) -> Reply {
+    let accounts = server.gate.users().clone();
+    let user = authed.user.id;
+    let renewed = blocking(move || accounts.renew_device_token(user, id))
+        .await
+        .map_err(failure)?;
+    Ok(match renewed {
+        Some((device, token)) => issued(&device, &token),
+        None => not_found(),
+    })
+}
+
+async fn device_syncs(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(id): Params<i64>,
+) -> Reply {
+    let accounts = server.gate.users().clone();
+    let user = authed.user.id;
+    let syncs = blocking(move || accounts.syncs(user, id))
+        .await
+        .map_err(failure)?;
+    Ok(match syncs {
+        Some(syncs) => Json(json!({ "syncs": syncs })).into_response(),
+        None => not_found(),
+    })
 }
 
 fn client_zip(kind: Reader, server: &str, token: &str) -> zip::result::ZipResult<Vec<u8>> {
@@ -1096,6 +1201,91 @@ async fn device_set_progress(
     Ok(device_call(server, linked, call).await)
 }
 
+fn page_number(query: &HashMap<String, String>) -> usize {
+    query
+        .get("page")
+        .and_then(|page| page.parse().ok())
+        .unwrap_or(1)
+}
+
+async fn device_library(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Query(mut query): Query<HashMap<String, String>>,
+) -> Response {
+    let page = page_number(&query);
+    let browse = match query.remove("q").filter(|q| !q.trim().is_empty()) {
+        Some(text) => Browse::Search(text),
+        None => {
+            let value = query.remove("value").unwrap_or_default();
+            match query.get("view").map_or("all", String::as_str) {
+                "all" => Browse::All,
+                "new" => Browse::New,
+                "author" => Browse::Author(value),
+                "series" => Browse::Series(value),
+                "tag" => Browse::Tag(value),
+                _ => return error(StatusCode::BAD_REQUEST, "Unknown view"),
+            }
+        }
+    };
+    device_call(server, linked, DeviceCall::Books(browse, page)).await
+}
+
+async fn device_groups(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let by = match query.get("by").map(String::as_str) {
+        Some("author") => Grouping::Author,
+        Some("series") => Grouping::Series,
+        Some("tag") => Grouping::Tag,
+        _ => return error(StatusCode::BAD_REQUEST, "Unknown grouping"),
+    };
+    device_call(server, linked, DeviceCall::Groups(by, page_number(&query))).await
+}
+
+async fn device_book(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<String>,
+) -> Response {
+    let Ok(id) = id.parse() else {
+        return not_found();
+    };
+    device_call(server, linked, DeviceCall::Book(id)).await
+}
+
+async fn device_want(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    Params(id): Params<String>,
+) -> Response {
+    let Ok(id) = id.parse() else {
+        return not_found();
+    };
+    device_call(server, linked, DeviceCall::Want(id)).await
+}
+
+async fn device_meta(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let request: MetaRequest = parse(&body)?;
+    if let Some(message) = request.oversized() {
+        return Err(error(StatusCode::BAD_REQUEST, &message).into());
+    }
+    Ok(device_call(server, linked, DeviceCall::Meta(request)).await)
+}
+
+async fn device_forget_files(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+) -> Response {
+    device_call(server, linked, DeviceCall::ForgetFiles).await
+}
+
 async fn device_inventory(
     State(server): State<Server>,
     Extension(linked): Extension<DeviceAuthed>,
@@ -1150,6 +1340,67 @@ fn whole(value: Option<f64>, most: f64) -> Option<u64> {
     value
         .filter(|v| v.is_finite() && *v >= 0.0)
         .map(|v| v.min(most) as u64)
+}
+
+#[derive(Deserialize)]
+struct SentSyncs {
+    syncs: Vec<SentSync>,
+}
+
+#[derive(Deserialize)]
+struct SentSync {
+    at: f64,
+    ok: bool,
+    #[serde(default)]
+    manual: bool,
+    received: Option<f64>,
+    removed: Option<f64>,
+    failed: Option<f64>,
+    error: Option<String>,
+}
+
+async fn device_sync(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let sent: SentSyncs = parse(&body)?;
+    if sent.syncs.len() > MAX_SYNCS {
+        let message = format!("At most {MAX_SYNCS} syncs at a time");
+        return Err(error(StatusCode::BAD_REQUEST, &message).into());
+    }
+    let count = |value| whole(value, 1e9).unwrap_or(0) as i64;
+    let syncs: Vec<DeviceSync> = sent
+        .syncs
+        .into_iter()
+        .map(|sync| DeviceSync {
+            at: (sync.at * 1000.0) as i64,
+            ok: sync.ok,
+            manual: sync.manual,
+            received: count(sync.received),
+            removed: count(sync.removed),
+            failed: count(sync.failed),
+            error: sync.error,
+        })
+        .collect();
+    let accounts = server.gate.users().clone();
+    let (user, device) = (linked.user.id, linked.device);
+    blocking(move || accounts.add_syncs(user, device, &syncs, now()))
+        .await
+        .map_err(failure)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn device_files(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let report: DeviceReport = parse(&body)?;
+    if let Some(message) = report.oversized() {
+        return Err(error(StatusCode::BAD_REQUEST, &message).into());
+    }
+    Ok(device_call(server, linked, DeviceCall::Files(report)).await)
 }
 
 fn short(value: Option<String>) -> Option<String> {

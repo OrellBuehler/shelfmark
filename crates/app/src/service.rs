@@ -12,7 +12,10 @@ use crate::jobs::{JobEvent, JobSnapshot, Reporter};
 use crate::kindle::{self, DeviceCall, DeviceFile, DeviceStore, Pending, Smtp};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{Caller, PrefsStore, R, audible, audio, devices, discover, e, library, media};
+use crate::{
+    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, library, media,
+    send_rules,
+};
 
 #[derive(Clone)]
 pub struct Service {
@@ -326,6 +329,12 @@ impl Service {
             "set_prefs" => out(prefs(s)?.set(user, &a.get::<String>("key")?, a.get("value")?)),
             "kindle_status" => out(kindle::status(s, user)),
             "kindle_set_auto" => out(kindle::set_auto(s, user, a.get("target")?, a.get("auto")?)),
+            "kindle_set_rules" => out(send_rules::set(
+                s,
+                user,
+                a.get("target")?,
+                a.given("rules")?,
+            )),
             "kindle_set_email" => out(kindle::set_email(
                 s,
                 user,
@@ -349,6 +358,21 @@ impl Service {
                 a.get("bookId")?,
             )),
             "kindle_remove" => out(kindle::remove(s, user, a.get("target")?, a.get("bookId")?)),
+            "kindle_device_files" => out(device_files::list(s, user, a.get("target")?)),
+            "kindle_remove_files" => out(device_files::remove(
+                s,
+                user,
+                a.get("target")?,
+                a.get("paths")?,
+                a.get("remove")?,
+            )),
+            "kindle_link_file" => out(device_files::link(
+                s,
+                user,
+                a.get("target")?,
+                a.get("path")?,
+                a.get("link")?,
+            )),
             "browse_dirs" => match &s.hosted {
                 Some(policy) => out(policy.browse(a.get("path")?)),
                 None => return Err(unknown(op)),

@@ -781,6 +781,93 @@ pub fn write_elem(e: &Elem, out: &mut Vec<u8>, expand: &dyn Fn(&Elem) -> bool) {
     write_end_tag(e, out);
 }
 
+const BLOCKS: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "caption",
+    "center",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tr",
+    "ul",
+];
+
+fn flatten(e: &Elem, out: &mut String) {
+    for node in &e.children {
+        match node {
+            Node::Text(text) => out.extend(
+                text.chars()
+                    .map(|c| if c.is_whitespace() { ' ' } else { c }),
+            ),
+            Node::Elem(child) => {
+                let name = child.lname();
+                match name.as_str() {
+                    "head" | "script" | "style" => {}
+                    "br" => out.push('\n'),
+                    _ => {
+                        let edge = if BLOCKS.contains(&name.as_str()) {
+                            "\n\n"
+                        } else {
+                            ""
+                        };
+                        out.push_str(edge);
+                        flatten(child, out);
+                        out.push_str(edge);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn plain_text(html: &str) -> String {
+    let text = if html.contains('<') {
+        let mut text = String::new();
+        flatten(&parse(format!("<div>{html}</div>").as_bytes()), &mut text);
+        text
+    } else {
+        decode_entities(html)
+    };
+    let mut paragraphs: Vec<Vec<String>> = vec![Vec::new()];
+    for line in text.split('\n') {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() {
+            paragraphs.push(Vec::new());
+        } else if let Some(paragraph) = paragraphs.last_mut() {
+            paragraph.push(line);
+        }
+    }
+    paragraphs
+        .iter()
+        .filter(|lines| !lines.is_empty())
+        .map(|lines| lines.join("\n"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -812,6 +899,26 @@ mod tests {
             ser(&e),
             "<html><body><p>one</p><p>two<br/><img src=\"a.png\"/></p><ul><li>a</li><li>b</li></ul></body></html>"
         );
+    }
+
+    #[test]
+    fn html_becomes_plain_paragraphs() {
+        assert_eq!(
+            plain_text(
+                "<div><p>One <b>bold</b>\n  <i>word</i>&nbsp;&amp; more.</p>\n<p>Two<br/>lines</p>\
+                 <style>p { x: y }</style><script>alert(1)</script><ul><li>a<li>b</ul></div>"
+            ),
+            "One bold word & more.\n\nTwo\nlines\n\na\n\nb"
+        );
+        assert_eq!(
+            plain_text("<b>a</b> <i>b</i></div> tail <p>open"),
+            "a b\n\ntail\n\nopen"
+        );
+        assert_eq!(
+            plain_text("First &lt;one&gt;.\r\n\r\nSecond\nline."),
+            "First <one>.\n\nSecond\nline."
+        );
+        assert_eq!(plain_text(" <p> </p> "), "");
     }
 
     #[test]

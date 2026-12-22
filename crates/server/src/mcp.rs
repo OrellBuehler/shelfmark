@@ -162,6 +162,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
     let ids = json!({"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "Book ids"});
     let target = json!({"type": "string", "description": "A device's target from list_devices, or \"email\" for Send to Kindle by email"});
     let words = json!({"type": "array", "items": {"type": "string"}});
+    let device = json!({"type": "string", "description": "A device's target from list_devices"});
     vec![
         spec(
             "search_books",
@@ -336,11 +337,66 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             object(json!({"target": target, "bookId": id}), &["target", "bookId"]),
         ),
         spec(
+            "set_send_rules",
+            "Set automatic sending rules",
+            "send",
+            "Narrows what automatic sending queues for a device or for Send to Kindle by email. Rules have no effect while automatic sending is off, so give auto to switch it on or off too; left out, the switch stays as it is. Give rules, auto or both: without rules the stored rules stay as they are, and rules null removes them. Returns the target's switch and rules as they are afterwards. A book is sent when any entry of match fits it, and every book when match is empty. keep, for devices only, instead holds that many unfinished matching books on the device and brings the next one when a book is finished. Without rules every new book is sent.",
+            object(
+                json!({
+                    "target": target,
+                    "rules": {
+                        "type": ["object", "null"],
+                        "description": "The new rules, or null for none",
+                        "properties": {
+                            "match": {
+                                "type": "array",
+                                "maxItems": 50,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "field": {"type": "string", "enum": ["series", "author", "tag"]},
+                                        "value": {"type": "string", "minLength": 1, "maxLength": 200},
+                                    },
+                                    "required": ["field", "value"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "keep": {"type": ["integer", "null"], "minimum": 1, "maximum": 50},
+                        },
+                        "additionalProperties": false,
+                    },
+                    "auto": {"type": "boolean", "description": "Switches automatic sending: on after the rules are stored, off before"},
+                }),
+                &["target"],
+            ),
+        ),
+        spec(
             "remove_from_device",
             "Remove a book from a device",
             "devices",
             "Has a KOReader device delete its copy of a book at its next sync.",
             object(json!({"target": target, "bookId": id}), &["target", "bookId"]),
+        ),
+        spec(
+            "list_device_files",
+            "List the files on a device",
+            "read",
+            "Every book file a KOReader device listed at its last sync, with its path, size, title, the library book it is linked to and whether it is waiting to be removed.",
+            object(json!({"target": device}), &["target"]),
+        ),
+        spec(
+            "remove_device_files",
+            "Remove files from a device",
+            "devices",
+            "Has a KOReader device delete these files at its next sync, also ones Shelfmark did not put there. With remove false the request is taken back. Paths are those of list_device_files.",
+            object(
+                json!({
+                    "target": device,
+                    "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "File paths from list_device_files"},
+                    "remove": {"type": "boolean", "description": "Defaults to true"},
+                }),
+                &["target", "paths"],
+            ),
         ),
         spec(
             "list_reader_settings",
@@ -353,7 +409,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "save_reader_settings",
             "Save reader settings",
             "devices",
-            "Creates a set of KOReader settings, or replaces one when its id is given. Devices using it apply it at their next sync. Groups: sleep {show: cover|wallpaper|wallpapers|progress|status|keep, wallpaper: id, message: none|text|highlight, text, background: black|white|none, fit: fit|stretch}, library {flat, sort, reverse, hidden, unsupported, view: classic|mosaic_image|list_image_meta|list_only_meta|list_image_filename}, reading {font, size 12-44, spacing 70-200, margin 0-100, night, clock12}, device {suspend minutes, light 0-100, warmth 0-100, language}. Whatever is left out stays as it is on the device.",
+            "Creates a set of KOReader settings, or replaces one when its id is given. Devices using it apply it at their next sync. Groups: sleep {show: cover|wallpaper|wallpapers|progress|status|keep, wallpaper: id, message: none|text|highlight, text, background: black|white|none, fit: fit|stretch}, library {flat, sort, reverse, hidden, unsupported, view: classic|mosaic_image|list_image_meta|list_only_meta|list_image_filename}, reading {font, size 12-44, spacing 70-200, margin 0-100, night, clock12}, device {suspend minutes, light 0-100, warmth 0-100, language}, files {folders: none|author|series|author_series, collections: none|series|tags|both}. Whatever is left out stays as it is on the device.",
             object(
                 json!({
                     "id": {"type": "integer", "description": "The set to replace"},
@@ -533,9 +589,50 @@ impl Mcp {
             "set_reading_goals" => self.op(access, "set_reading_goals", json!({"goals": args})).await,
             "fetch_metadata" => self.op(access, "best_metadata", pick(&args, &["id"])).await,
             "send_to_device" => self.op(access, "kindle_send", pick(&args, &["ids", "target"])).await,
+            "set_send_rules" => {
+                let auto = match args.get("auto") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Bool(on)) => Some(*on),
+                    Some(_) => return Err("auto is true or false".to_owned()),
+                };
+                let rules = args.get("rules").is_some();
+                if !rules && auto.is_none() {
+                    return Err("Give rules, auto or both".to_owned());
+                }
+                let target = args.get("target").cloned().unwrap_or(Value::Null);
+                let switch = json!({"target": target, "auto": auto});
+                if auto == Some(false) {
+                    self.op(access, "kindle_set_auto", switch.clone()).await?;
+                }
+                if rules {
+                    self.op(access, "kindle_set_rules", pick(&args, &["target", "rules"])).await?;
+                }
+                if auto == Some(true) {
+                    self.op(access, "kindle_set_auto", switch).await?;
+                }
+                let status = self.op(access, "kindle_status", json!({})).await?;
+                let status: Value = serde_json::from_str(&status).map_err(|e| e.to_string())?;
+                let found = if target == "email" {
+                    &status["email"]
+                } else {
+                    status["devices"]
+                        .as_array()
+                        .and_then(|devices| devices.iter().find(|d| d["target"] == target))
+                        .unwrap_or(&Value::Null)
+                };
+                Ok(json!({"target": target, "auto": found["auto"], "rules": found["rules"]}).to_string())
+            }
             "unsend_book" => self.op(access, "kindle_remove", pick(&args, &["target", "bookId"])).await,
             "remove_from_device" => {
                 self.op(access, "kindle_remove_from_device", pick(&args, &["target", "bookId"])).await
+            }
+            "list_device_files" => self.op(access, "kindle_device_files", pick(&args, &["target"])).await,
+            "remove_device_files" => {
+                let mut asked = pick(&args, &["target", "paths", "remove"]);
+                if asked.get("remove").is_none() {
+                    asked["remove"] = true.into();
+                }
+                self.op(access, "kindle_remove_files", asked).await
             }
             "list_reader_settings" => profiles::overview(&self.server, user)
                 .await

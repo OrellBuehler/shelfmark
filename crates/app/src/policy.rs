@@ -57,6 +57,7 @@ const MEMBER_OPS: &[&str] = &[
     "set_prefs",
     "kindle_status",
     "kindle_set_auto",
+    "kindle_set_rules",
     "kindle_set_email",
     "kindle_test_email",
     "kindle_send",
@@ -65,6 +66,9 @@ const MEMBER_OPS: &[&str] = &[
     "set_reading_goals",
     "kindle_set_remove_finished",
     "kindle_remove_from_device",
+    "kindle_device_files",
+    "kindle_remove_files",
+    "kindle_link_file",
 ];
 pub const NEEDS_ADMIN: &str = "This needs an admin account";
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);

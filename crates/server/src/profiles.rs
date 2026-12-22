@@ -71,6 +71,33 @@ enum View {
     ListImageFilename,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Folders {
+    None,
+    Author,
+    Series,
+    AuthorSeries,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Collections {
+    None,
+    Series,
+    Tags,
+    Both,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+struct Files {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folders: Option<Folders>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collections: Option<Collections>,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 struct Sleep {
@@ -146,6 +173,8 @@ pub(crate) struct Settings {
     reading: Option<Reading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     device: Option<Behaviour>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Files>,
 }
 
 fn plain(text: &str, most: usize) -> bool {

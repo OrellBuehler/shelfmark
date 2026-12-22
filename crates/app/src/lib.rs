@@ -2,6 +2,8 @@ mod audible;
 mod audible_download;
 mod audio;
 mod caller;
+mod device_files;
+mod device_library;
 mod devices;
 mod discover;
 pub mod abs;
@@ -13,13 +15,18 @@ mod net;
 mod policy;
 mod prefs;
 mod reading;
+mod send_rules;
 mod service;
 mod state;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use caller::{Caller, Role};
-pub use kindle::{DeviceCall, DeviceProgress, DeviceStore, LinkedDevice, Pending, Security, Smtp};
+pub use device_files::DeviceReport;
+pub use device_library::{Browse, Grouping, MetaRequest};
+pub use kindle::{
+    DeviceCall, DeviceProgress, DeviceStore, DeviceSync, LinkedDevice, Pending, Security, Smtp,
+};
 pub use media::audio_mime;
 pub use policy::{Hosted, NEEDS_ADMIN};
 pub use prefs::PrefsStore;

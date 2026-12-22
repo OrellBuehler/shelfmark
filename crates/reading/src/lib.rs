@@ -92,6 +92,36 @@ pub struct Goal {
     pub since: i64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnDeviceFile {
+    pub path: String,
+    pub size: i64,
+    pub modified: i64,
+    pub title: Option<String>,
+    pub authors: Option<String>,
+    pub book_id: Option<BookId>,
+    pub matched: bool,
+    pub unlinked: bool,
+    pub remove: bool,
+}
+
+const ON_DEVICE_FILE: &str =
+    "path, size, modified, title, authors, book_id, matched, unlinked, remove";
+
+fn on_device_file(r: &Row) -> rusqlite::Result<OnDeviceFile> {
+    Ok(OnDeviceFile {
+        path: r.get(0)?,
+        size: r.get(1)?,
+        modified: r.get(2)?,
+        title: r.get(3)?,
+        authors: r.get(4)?,
+        book_id: r.get(5)?,
+        matched: r.get(6)?,
+        unlinked: r.get(7)?,
+        remove: r.get(8)?,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Queued {
     pub user: i64,
@@ -534,7 +564,12 @@ impl ReadingStore {
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM device_book WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM send_seen WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM reading_session WHERE book_id = ?1", [book])?;
+        tx.execute(
+            "UPDATE device_file SET book_id = NULL, matched = 0 WHERE book_id = ?1",
+            [book],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -549,6 +584,8 @@ impl ReadingStore {
                 "send_target",
                 "send_queue",
                 "device_book",
+                "device_file",
+                "send_seen",
                 "reading_session",
                 "reading_goal",
                 "listen_state",
@@ -789,7 +826,7 @@ impl ReadingStore {
     pub fn remove_send_target(&self, user: i64, target: &str) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in ["send_target", "send_queue", "device_book"] {
+        for table in ["send_target", "send_queue", "device_book", "device_file", "send_seen"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE user_id = ?1 AND target = ?2"),
                 params![user, target],
@@ -903,6 +940,14 @@ impl ReadingStore {
                 )?;
             }
         }
+        let unlinked: HashSet<BookId> = {
+            let mut stmt = tx.prepare(
+                "SELECT book_id FROM device_file
+                 WHERE user_id = ?1 AND target = ?2 AND unlinked = 1 AND book_id IS NOT NULL",
+            )?;
+            let rows = stmt.query_map(params![user, target], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         for book in &there {
             tx.execute(
                 &format!(
@@ -911,6 +956,9 @@ impl ReadingStore {
                 ),
                 params![user, target, book],
             )?;
+            if !unlinked.contains(book) {
+                see(&tx, user, target, *book)?;
+            }
         }
         tx.commit()?;
         Ok(remove)
@@ -935,15 +983,263 @@ impl ReadingStore {
         Ok(changed > 0)
     }
 
+    pub fn report_files(
+        &self,
+        user: i64,
+        target: &str,
+        mut files: Vec<OnDeviceFile>,
+        more: bool,
+        at: i64,
+        link: impl FnOnce(&mut [OnDeviceFile], &HashSet<BookId>),
+    ) -> Result<Vec<OnDeviceFile>> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let known: HashMap<String, OnDeviceFile> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT {ON_DEVICE_FILE} FROM device_file WHERE user_id = ?1 AND target = ?2"
+            ))?;
+            let rows = stmt.query_map(params![user, target], on_device_file)?;
+            rows.map(|row| row.map(|file| (file.path.clone(), file)))
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut removing: HashSet<BookId> = known
+            .values()
+            .filter(|old| old.remove)
+            .filter_map(|old| old.book_id)
+            .collect();
+        for file in &mut files {
+            let Some(old) = known.get(&file.path) else {
+                file.unlinked = false;
+                file.remove = false;
+                continue;
+            };
+            file.unlinked = old.unlinked;
+            if file.unlinked && file.matched {
+                file.book_id = None;
+                file.matched = false;
+            }
+            file.remove = old.remove && old.size == file.size && old.modified == file.modified;
+            if let Some(book) = old.book_id
+                && old.remove
+                && !old.matched
+                && !file.remove
+            {
+                keep_on_device(&tx, user, target, book)?;
+            }
+        }
+        {
+            let mut stmt = tx.prepare(
+                "SELECT book_id FROM device_book
+                 WHERE user_id = ?1 AND target = ?2 AND remove = 1",
+            )?;
+            for book in stmt.query_map(params![user, target], |r| r.get(0))? {
+                removing.insert(book?);
+            }
+        }
+        link(&mut files, &removing);
+        tx.execute(
+            "DELETE FROM device_file WHERE user_id = ?1 AND target = ?2",
+            params![user, target],
+        )?;
+        {
+            let mut stmt = tx.prepare(&format!(
+                "INSERT INTO device_file (user_id, target, {ON_DEVICE_FILE})
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+            ))?;
+            for file in &files {
+                stmt.execute(params![
+                    user,
+                    target,
+                    file.path,
+                    file.size,
+                    file.modified,
+                    file.title,
+                    file.authors,
+                    file.book_id,
+                    file.matched,
+                    file.unlinked,
+                    file.remove
+                ])?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO send_target (user_id, target, files_at, files_more) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (user_id, target) DO UPDATE SET
+               files_at = excluded.files_at, files_more = excluded.files_more",
+            params![user, target, at, more],
+        )?;
+        tx.commit()?;
+        Ok(files)
+    }
+
+    pub fn files_reported(&self, user: i64, target: &str) -> Result<Option<(i64, bool)>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT files_at, files_more FROM send_target
+                 WHERE user_id = ?1 AND target = ?2 AND files_at IS NOT NULL",
+                params![user, target],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn forget_files(&self, user: i64, target: &str) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM device_file WHERE user_id = ?1 AND target = ?2",
+            params![user, target],
+        )?;
+        tx.execute(
+            "UPDATE send_target SET files_at = NULL, files_more = 0
+             WHERE user_id = ?1 AND target = ?2",
+            params![user, target],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn file_counts(&self, user: i64) -> Result<HashMap<String, (usize, i64)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT t.target, COUNT(f.path), t.files_at FROM send_target t
+             LEFT JOIN device_file f ON f.user_id = t.user_id AND f.target = t.target
+             WHERE t.user_id = ?1 AND t.files_at IS NOT NULL
+             GROUP BY t.target, t.files_at",
+        )?;
+        let rows = stmt.query_map([user], |r| {
+            Ok((r.get(0)?, (r.get::<_, i64>(1)? as usize, r.get(2)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn device_files(&self, user: i64, target: &str) -> Result<Vec<OnDeviceFile>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {ON_DEVICE_FILE} FROM device_file WHERE user_id = ?1 AND target = ?2
+             ORDER BY path"
+        ))?;
+        let rows = stmt.query_map(params![user, target], on_device_file)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn device_file(&self, user: i64, target: &str, path: &str) -> Result<Option<OnDeviceFile>> {
+        Ok(self
+            .conn()?
+            .query_row(
+                &format!(
+                    "SELECT {ON_DEVICE_FILE} FROM device_file
+                     WHERE user_id = ?1 AND target = ?2 AND path = ?3"
+                ),
+                params![user, target, path],
+                on_device_file,
+            )
+            .optional()?)
+    }
+
+    pub fn ask_file_removal(
+        &self,
+        user: i64,
+        target: &str,
+        paths: &[String],
+        remove: bool,
+    ) -> Result<Option<usize>> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let mut asked = HashSet::new();
+        let mut found = Vec::new();
+        for path in paths {
+            if !asked.insert(path) {
+                continue;
+            }
+            let file = tx
+                .query_row(
+                    "SELECT f.remove OR COALESCE(b.remove, 0), f.book_id, f.matched
+                     FROM device_file f LEFT JOIN device_book b
+                       ON b.user_id = f.user_id AND b.target = f.target AND b.book_id = f.book_id
+                     WHERE f.user_id = ?1 AND f.target = ?2 AND f.path = ?3",
+                    params![user, target, path],
+                    |r| {
+                        Ok((
+                            r.get::<_, bool>(0)?,
+                            r.get::<_, Option<BookId>>(1)?,
+                            r.get::<_, bool>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let Some(file) = file else {
+                return Ok(None);
+            };
+            found.push((path, file));
+        }
+        let mut changed = 0;
+        for (path, (removing, book, matched)) in found {
+            changed += usize::from(removing != remove);
+            tx.execute(
+                "UPDATE device_file SET remove = ?4
+                 WHERE user_id = ?1 AND target = ?2 AND path = ?3",
+                params![user, target, path, remove],
+            )?;
+            match book {
+                Some(book) if !remove => keep_on_device(&tx, user, target, book)?,
+                Some(book) if !matched => {
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO device_book (user_id, target, book_id, seen, remove)
+                             VALUES (?1, ?2, ?3, {NOW}, 1)
+                             ON CONFLICT (user_id, target, book_id) DO UPDATE SET remove = 1"
+                        ),
+                        params![user, target, book],
+                    )?;
+                }
+                _ => {}
+            }
+        }
+        tx.commit()?;
+        Ok(Some(changed))
+    }
+
+    pub fn set_file_unlinked(
+        &self,
+        user: i64,
+        target: &str,
+        path: &str,
+        unlinked: bool,
+    ) -> Result<bool> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE device_file SET unlinked = ?4
+             WHERE user_id = ?1 AND target = ?2 AND path = ?3",
+            params![user, target, path, unlinked],
+        )?;
+        if unlinked {
+            tx.execute(
+                "DELETE FROM send_seen
+                 WHERE user_id = ?1 AND target = ?2 AND queued = 0 AND book_id = (
+                   SELECT book_id FROM device_file
+                   WHERE user_id = ?1 AND target = ?2 AND path = ?3 AND matched = 1)",
+                params![user, target, path],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed > 0)
+    }
+
     pub fn enqueue(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
         for book in books {
+            keep_on_device(&tx, user, target, *book)?;
             tx.execute(
-                "UPDATE device_book SET remove = 0
-                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+                "UPDATE device_file SET remove = 0
+                 WHERE user_id = ?1 AND target = ?2 AND book_id = ?3 AND matched = 0",
                 params![user, target, book],
             )?;
+            see(&tx, user, target, *book)?;
+            mark_queued(&tx, user, target, *book)?;
             tx.execute(
                 &format!(
                     "INSERT INTO send_queue (user_id, target, book_id, queued)
@@ -958,28 +1254,99 @@ impl ReadingStore {
         Ok(())
     }
 
-    pub fn enqueue_new(&self, user: i64, target: &str, books: &[BookId]) -> Result<()> {
-        let Some(newest) = books.iter().copied().max() else {
-            return Ok(());
-        };
+    pub fn enqueue_new(
+        &self,
+        user: i64,
+        target: &str,
+        books: &[BookId],
+        upto: BookId,
+    ) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
         for book in books {
-            tx.execute(
-                &format!(
-                    "INSERT OR IGNORE INTO send_queue (user_id, target, book_id, queued)
-                     VALUES (?1, ?2, ?3, {NOW})"
-                ),
-                params![user, target, book],
-            )?;
+            if see(&tx, user, target, *book)? {
+                mark_queued(&tx, user, target, *book)?;
+                tx.execute(
+                    &format!(
+                        "INSERT OR IGNORE INTO send_queue (user_id, target, book_id, queued)
+                         VALUES (?1, ?2, ?3, {NOW})"
+                    ),
+                    params![user, target, book],
+                )?;
+            }
         }
         tx.execute(
-            "UPDATE send_target SET auto_after = MAX(auto_after, ?3)
-             WHERE user_id = ?1 AND target = ?2 AND auto_after IS NOT NULL",
+            "UPDATE send_target SET auto_after = ?3
+             WHERE user_id = ?1 AND target = ?2 AND auto_after < ?3",
+            params![user, target, upto],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn send_rules(&self, user: i64) -> Result<HashMap<String, String>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT target, rules FROM send_target WHERE user_id = ?1 AND rules IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([user], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_send_rules(
+        &self,
+        user: i64,
+        target: &str,
+        rules: Option<&str>,
+        newest: BookId,
+    ) -> Result<()> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO send_target (user_id, target, rules) VALUES (?1, ?2, ?3)
+             ON CONFLICT (user_id, target) DO UPDATE SET rules = excluded.rules",
+            params![user, target, rules],
+        )?;
+        tx.execute(
+            "UPDATE send_target SET auto_after = ?3
+             WHERE user_id = ?1 AND target = ?2 AND auto_after < ?3",
             params![user, target, newest],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn held_books(&self, user: i64, target: &str, delivered: bool) -> Result<HashSet<BookId>> {
+        let there = if delivered {
+            "SELECT book_id FROM send_queue
+             WHERE user_id = ?1 AND target = ?2 AND delivered IS NOT NULL"
+        } else {
+            "SELECT book_id FROM device_book WHERE user_id = ?1 AND target = ?2 AND remove = 0"
+        };
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT book_id FROM send_queue
+             WHERE user_id = ?1 AND target = ?2 AND delivered IS NULL AND error IS NULL
+             UNION {there}
+             UNION SELECT book_id FROM device_file
+             WHERE user_id = ?1 AND target = ?2 AND book_id IS NOT NULL
+               AND unlinked = 0 AND remove = 0 AND book_id NOT IN (
+                 SELECT book_id FROM device_book
+                 WHERE user_id = ?1 AND target = ?2 AND remove = 1)"
+        ))?;
+        let rows = stmt.query_map(params![user, target], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn seen_books(&self, user: i64, target: &str) -> Result<HashSet<BookId>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT book_id FROM send_seen WHERE user_id = ?1 AND target = ?2
+             UNION SELECT book_id FROM device_file
+             WHERE user_id = ?1 AND target = ?2 AND book_id IS NOT NULL AND unlinked = 0",
+        )?;
+        let rows = stmt.query_map(params![user, target], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn send_queue(&self, user: i64) -> Result<Vec<Queued>> {
@@ -1060,6 +1427,8 @@ impl ReadingStore {
             "send_target",
             "send_queue",
             "device_book",
+            "device_file",
+            "send_seen",
             "reading_session",
             "reading_goal",
             "listen_state",
@@ -1310,6 +1679,21 @@ fn migrate(conn: &Connection) -> Result<()> {
            PRIMARY KEY (user_id, target, book_id)
          );
          CREATE INDEX IF NOT EXISTS device_book_book ON device_book (book_id);
+         CREATE TABLE IF NOT EXISTS device_file (
+           user_id  INTEGER NOT NULL,
+           target   TEXT    NOT NULL,
+           path     TEXT    NOT NULL,
+           size     INTEGER NOT NULL,
+           modified INTEGER NOT NULL,
+           title    TEXT,
+           authors  TEXT,
+           book_id  INTEGER,
+           matched  INTEGER NOT NULL DEFAULT 0,
+           unlinked INTEGER NOT NULL DEFAULT 0,
+           remove   INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (user_id, target, path)
+         );
+         CREATE INDEX IF NOT EXISTS device_file_book ON device_file (book_id);
          CREATE TABLE IF NOT EXISTS reading_session (
            user_id     INTEGER NOT NULL,
            target      TEXT    NOT NULL,
@@ -1323,14 +1707,64 @@ fn migrate(conn: &Connection) -> Result<()> {
          CREATE INDEX IF NOT EXISTS reading_session_start ON reading_session (user_id, start);
          CREATE INDEX IF NOT EXISTS reading_session_book ON reading_session (book_id);",
     )?;
-    let has_column = conn
-        .prepare("SELECT 1 FROM pragma_table_info('send_target') WHERE name = 'remove_finished'")?
+    for (name, kind) in [
+        ("remove_finished", "INTEGER NOT NULL DEFAULT 0"),
+        ("files_at", "INTEGER"),
+        ("files_more", "INTEGER NOT NULL DEFAULT 0"),
+        ("rules", "TEXT"),
+    ] {
+        let has_column = conn
+            .prepare("SELECT 1 FROM pragma_table_info('send_target') WHERE name = ?1")?
+            .exists([name])?;
+        if !has_column {
+            conn.execute_batch(&format!("ALTER TABLE send_target ADD COLUMN {name} {kind}"))?;
+        }
+    }
+    let seeded = conn
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'send_seen'")?
         .exists([])?;
-    if !has_column {
+    if !seeded {
         conn.execute_batch(
-            "ALTER TABLE send_target ADD COLUMN remove_finished INTEGER NOT NULL DEFAULT 0",
+            "BEGIN IMMEDIATE;
+             CREATE TABLE IF NOT EXISTS send_seen (
+               user_id INTEGER NOT NULL,
+               target  TEXT    NOT NULL,
+               book_id INTEGER NOT NULL,
+               queued  INTEGER NOT NULL DEFAULT 0,
+               PRIMARY KEY (user_id, target, book_id)
+             );
+             CREATE INDEX IF NOT EXISTS send_seen_book ON send_seen (book_id);
+             INSERT OR IGNORE INTO send_seen SELECT user_id, target, book_id, 1 FROM send_queue;
+             INSERT OR IGNORE INTO send_seen SELECT user_id, target, book_id, 0 FROM device_book;
+             COMMIT;",
         )?;
     }
+    Ok(())
+}
+
+fn see(conn: &Connection, user: i64, target: &str, book: BookId) -> Result<bool> {
+    let fresh = conn.execute(
+        "INSERT OR IGNORE INTO send_seen (user_id, target, book_id) VALUES (?1, ?2, ?3)",
+        params![user, target, book],
+    )?;
+    Ok(fresh > 0)
+}
+
+fn mark_queued(conn: &Connection, user: i64, target: &str, book: BookId) -> Result<()> {
+    conn.execute(
+        "UPDATE send_seen SET queued = 1
+         WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+        params![user, target, book],
+    )?;
+    Ok(())
+}
+
+fn keep_on_device(conn: &Connection, user: i64, target: &str, book: BookId) -> Result<()> {
+    conn.execute(
+        "UPDATE device_book SET remove = 0
+         WHERE user_id = ?1 AND target = ?2 AND book_id = ?3",
+        params![user, target, book],
+    )?;
     Ok(())
 }
 
@@ -1462,6 +1896,197 @@ mod tests {
         assert!(store.remove_finished(3, "device:1").unwrap());
         store.remove_send_target(3, "device:1").unwrap();
         assert!(store.on_devices(3).unwrap().is_empty());
+    }
+
+    fn listed(path: &str, size: i64, book: Option<BookId>) -> OnDeviceFile {
+        OnDeviceFile {
+            path: path.into(),
+            size,
+            modified: 100,
+            book_id: book,
+            ..Default::default()
+        }
+    }
+
+    fn report(s: &ReadingStore, user: i64, target: &str, files: Vec<OnDeviceFile>) -> Vec<OnDeviceFile> {
+        s.report_files(user, target, files, false, 1_000, |_, _| {}).unwrap()
+    }
+
+    fn paths(files: &[OnDeviceFile]) -> Vec<&str> {
+        files.iter().map(|f| f.path.as_str()).collect()
+    }
+
+    #[test]
+    fn a_new_report_replaces_the_list_and_keeps_the_flags_of_paths_still_there() {
+        let (_dir, s) = store();
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), None);
+        let first = vec![
+            listed("a.epub", 1, None),
+            listed("b.epub", 2, Some(7)),
+            listed("c.epub", 3, None),
+            listed("d.epub", 4, None),
+        ];
+        report(&s, 1, "device:1", first.clone());
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), Some((1_000, false)));
+        let all: Vec<String> = first.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(s.ask_file_removal(1, "device:1", &all, true).unwrap(), Some(4));
+        assert_eq!(s.ask_file_removal(1, "device:1", &all, true).unwrap(), Some(0));
+        assert!(s.set_file_unlinked(1, "device:1", "b.epub", true).unwrap());
+        assert!(!s.set_file_unlinked(1, "device:1", "x.epub", true).unwrap());
+
+        let mut touched = listed("c.epub", 3, None);
+        touched.modified = 101;
+        let seen = s
+            .report_files(
+                1,
+                "device:1",
+                vec![listed("a.epub", 1, None), listed("b.epub", 20, Some(7)), touched],
+                true,
+                2_000,
+                |files, _| {
+                    assert!(files[0].remove && !files[0].unlinked);
+                    assert!(!files[1].remove && files[1].unlinked);
+                    assert!(!files[2].remove);
+                },
+            )
+            .unwrap();
+        assert_eq!(seen, s.device_files(1, "device:1").unwrap());
+        assert_eq!(paths(&seen), ["a.epub", "b.epub", "c.epub"]);
+        assert_eq!(
+            seen.iter().map(|f| (f.remove, f.unlinked)).collect::<Vec<_>>(),
+            [(true, false), (false, true), (false, false)]
+        );
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), Some((2_000, true)));
+        assert_eq!(s.file_counts(1).unwrap()["device:1"], (3, 2_000));
+
+        let back = report(&s, 1, "device:1", vec![listed("d.epub", 4, None)]);
+        assert!(!back[0].remove);
+        report(&s, 1, "device:1", Vec::new());
+        assert_eq!(s.file_counts(1).unwrap()["device:1"], (0, 1_000));
+        assert!(s.device_files(1, "device:1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_removal_is_asked_for_known_paths_only_and_can_be_taken_back() {
+        let (_dir, s) = store();
+        report(&s, 1, "device:1", vec![listed("a.epub", 1, None), listed("b.epub", 2, None)]);
+        let ask = |paths: &[&str], remove: bool| {
+            let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+            s.ask_file_removal(1, "device:1", &paths, remove).unwrap()
+        };
+        assert_eq!(ask(&["a.epub", "nothing.epub"], true), None);
+        assert!(s.device_files(1, "device:1").unwrap().iter().all(|f| !f.remove));
+        assert_eq!(ask(&["a.epub", "a.epub"], true), Some(1));
+        assert!(s.device_file(1, "device:1", "a.epub").unwrap().unwrap().remove);
+        assert_eq!(ask(&["a.epub", "b.epub"], false), Some(1));
+        assert_eq!(ask(&[], true), Some(0));
+    }
+
+    #[test]
+    fn device_files_stay_with_their_user_and_target_and_follow_purges() {
+        let (_dir, s) = store();
+        let mut linked = listed("a.epub", 1, Some(5));
+        linked.matched = true;
+        report(&s, 1, "device:1", vec![linked.clone()]);
+        report(&s, 1, "device:2", vec![listed("two.epub", 1, None)]);
+        report(&s, 2, "device:1", vec![linked]);
+        let none = vec!["a.epub".to_string()];
+        assert_eq!(s.ask_file_removal(2, "device:2", &none, true).unwrap(), None);
+        assert_eq!(s.ask_file_removal(1, "device:1", &none, true).unwrap(), Some(1));
+        assert!(!s.device_file(2, "device:1", "a.epub").unwrap().unwrap().remove);
+        assert_eq!(s.device_file(2, "device:2", "a.epub").unwrap(), None);
+        assert!(!s.set_file_unlinked(2, "device:2", "a.epub", true).unwrap());
+
+        s.delete_book(5).unwrap();
+        for user in [1, 2] {
+            let file = s.device_file(user, "device:1", "a.epub").unwrap().unwrap();
+            assert_eq!((file.book_id, file.matched), (None, false));
+        }
+        assert!(s.device_file(1, "device:1", "a.epub").unwrap().unwrap().remove);
+
+        s.remove_send_target(1, "device:2").unwrap();
+        assert!(s.device_files(1, "device:2").unwrap().is_empty());
+        assert_eq!(s.files_reported(1, "device:2").unwrap(), None);
+        s.reassign(1, 3).unwrap();
+        assert!(s.device_files(1, "device:1").unwrap().is_empty());
+        assert_eq!(s.device_files(3, "device:1").unwrap().len(), 1);
+        assert_eq!(s.files_reported(3, "device:1").unwrap(), Some((1_000, false)));
+        s.forget_user(2).unwrap();
+        assert!(s.device_files(2, "device:1").unwrap().is_empty());
+        assert!(s.file_counts(2).unwrap().is_empty());
+        assert_eq!(s.device_files(3, "device:1").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn what_was_sent_before_is_remembered_once_the_table_appears() {
+        let dir = tempdir::Dir::new();
+        {
+            let s = ReadingStore::open(dir.path()).unwrap();
+            s.enqueue(1, "email", &[1]).unwrap();
+            s.set_inventory(1, "device:2", &[3]).unwrap();
+            s.enqueue(2, "email", &[4]).unwrap();
+            s.conn()
+                .unwrap()
+                .execute_batch("DROP TABLE send_seen;")
+                .unwrap();
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        assert_eq!(s.seen_books(1, "email").unwrap(), HashSet::from([1]));
+        assert_eq!(s.seen_books(1, "device:2").unwrap(), HashSet::from([3]));
+        assert_eq!(s.seen_books(2, "email").unwrap(), HashSet::from([4]));
+        s.unqueue(1, "email", 1).unwrap();
+        drop(s);
+        let s = ReadingStore::open(dir.path()).unwrap();
+        assert_eq!(s.seen_books(1, "email").unwrap(), HashSet::from([1]));
+    }
+
+    #[test]
+    fn a_book_is_queued_automatically_only_once_and_forgotten_with_its_owner() {
+        let (_dir, store) = store();
+        store.enqueue_new(1, "email", &[11, 12], 12).unwrap();
+        store.unqueue(1, "email", 11).unwrap();
+        store.enqueue_new(1, "email", &[11, 13], 13).unwrap();
+        let waiting = |user, target: &str| {
+            let mut books = store.send_pending(user, target).unwrap();
+            books.sort_unstable();
+            books
+        };
+        assert_eq!(waiting(1, "email"), [12, 13]);
+        store.enqueue(1, "email", &[11]).unwrap();
+        assert_eq!(waiting(1, "email"), [11, 12, 13]);
+
+        store.enqueue_new(1, "device:1", &[11, 12], 12).unwrap();
+        store.enqueue_new(2, "email", &[12], 12).unwrap();
+        store.delete_book(12).unwrap();
+        assert_eq!(store.seen_books(1, "email").unwrap(), HashSet::from([11, 13]));
+        store.remove_send_target(1, "device:1").unwrap();
+        assert!(store.seen_books(1, "device:1").unwrap().is_empty());
+        store.reassign(1, 3).unwrap();
+        assert_eq!(store.seen_books(3, "email").unwrap(), HashSet::from([11, 13]));
+        store.forget_user(3).unwrap();
+        assert!(store.seen_books(3, "email").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_send_target_from_before_device_files_gains_the_new_columns() {
+        let dir = tempdir::Dir::new();
+        {
+            let s = ReadingStore::open(dir.path()).unwrap();
+            s.set_remove_finished(1, "device:1", true).unwrap();
+            s.conn()
+                .unwrap()
+                .execute_batch(
+                    "ALTER TABLE send_target DROP COLUMN files_at;
+                     ALTER TABLE send_target DROP COLUMN files_more;
+                     DROP TABLE device_file;",
+                )
+                .unwrap();
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        assert!(s.remove_finished(1, "device:1").unwrap());
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), None);
+        report(&s, 1, "device:1", vec![listed("a.epub", 1, None)]);
+        assert!(s.remove_finished(1, "device:1").unwrap());
     }
 
     #[test]
@@ -1775,19 +2400,19 @@ mod tests {
             .unwrap();
         s.enqueue(1, "email", &[11]).unwrap();
         s.mark_sent(1, "email", 11).unwrap();
-        s.enqueue_new(1, "email", &[11, 12, 14]).unwrap();
+        s.enqueue_new(1, "email", &[11, 12, 14], 14).unwrap();
         assert_eq!(s.send_pending(1, "email").unwrap(), [12, 14]);
         assert_eq!(
             s.send_target(1, "email").unwrap().unwrap().auto_after,
             Some(14)
         );
-        s.enqueue_new(1, "email", &[13]).unwrap();
+        s.enqueue_new(1, "email", &[13], 13).unwrap();
         assert_eq!(
             s.send_target(1, "email").unwrap().unwrap().auto_after,
             Some(14)
         );
-        s.enqueue_new(1, "email", &[]).unwrap();
-        s.enqueue_new(1, "device:3", &[20]).unwrap();
+        s.enqueue_new(1, "email", &[], 0).unwrap();
+        s.enqueue_new(1, "device:3", &[20], 20).unwrap();
         assert_eq!(
             s.send_target(1, "device:3").unwrap().unwrap().auto_after,
             None

@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use shelfmark_model::*;
 use shelfmark_reading::SendTarget;
 
+use crate::device_files::{self, DeviceReport, Matcher};
+use crate::device_library::{self, Browse, Grouping, MetaRequest};
+use crate::send_rules::{self, SendRules};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e, lock};
 
@@ -37,6 +40,18 @@ pub struct LinkedDevice {
     pub last_seen: Option<i64>,
     pub state: Option<Value>,
     pub state_at: Option<i64>,
+    pub last_sync: Option<DeviceSync>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceSync {
+    pub at: i64,
+    pub ok: bool,
+    pub manual: bool,
+    pub received: i64,
+    pub removed: i64,
+    pub failed: i64,
+    pub error: Option<String>,
 }
 
 pub trait DeviceStore: Send + Sync {
@@ -83,6 +98,7 @@ pub struct Status {
 struct EmailTarget {
     address: String,
     auto: bool,
+    rules: Option<SendRules>,
 }
 
 #[derive(Serialize)]
@@ -96,8 +112,12 @@ struct DeviceTarget {
     state: Option<Value>,
     state_at: Option<i64>,
     auto: bool,
+    rules: Option<SendRules>,
     remove_finished: bool,
     books: usize,
+    files: Option<usize>,
+    files_at: Option<i64>,
+    last_sync: Option<DeviceSync>,
 }
 
 #[derive(Serialize)]
@@ -124,14 +144,14 @@ pub fn device_target(id: i64) -> String {
     format!("device:{id}")
 }
 
-fn owned(state: &AppState, user: i64) -> R<Vec<LinkedDevice>> {
+pub(crate) fn owned(state: &AppState, user: i64) -> R<Vec<LinkedDevice>> {
     match state.kindle.devices.get() {
         Some(store) => store.devices(user),
         None => Err(SERVER_ONLY.into()),
     }
 }
 
-fn check_target(state: &AppState, open: &OpenLibrary, user: i64, target: &str) -> R<()> {
+pub(crate) fn check_target(state: &AppState, open: &OpenLibrary, user: i64, target: &str) -> R<()> {
     let devices = owned(state, user)?;
     if target == EMAIL {
         let set = open
@@ -271,23 +291,11 @@ fn converted(state: &AppState, open: &OpenLibrary, book: &Book, source: &str) ->
     made.map(|()| out)
 }
 
-fn auto_enqueue(open: &OpenLibrary, user: i64, target: &str) -> R<()> {
-    let after = open
-        .reading
-        .send_target(user, target)
-        .map_err(e)?
-        .and_then(|t| t.auto_after);
-    if let Some(after) = after {
-        let new = open.library.book_ids_after(after).map_err(e)?;
-        open.reading.enqueue_new(user, target, &new).map_err(e)?;
-    }
-    Ok(())
-}
-
 pub fn status(state: &AppState, user: i64) -> R<Status> {
     let devices = owned(state, user)?;
     let open = state.current()?;
     let targets = open.reading.send_targets(user).map_err(e)?;
+    let mut rules = send_rules::stored(&open, user)?;
     let auto = |name: &str| {
         targets
             .iter()
@@ -300,17 +308,21 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
         .map(|address| EmailTarget {
             address,
             auto: auto(EMAIL),
+            rules: rules.remove(EMAIL),
         });
     let there = open.reading.on_devices(user).map_err(e)?;
+    let reported = open.reading.file_counts(user).map_err(e)?;
     let mut devices_out = Vec::new();
     for d in devices {
         let target = device_target(d.id);
+        let files = reported.get(&target).copied();
         devices_out.push(DeviceTarget {
             remove_finished: open.reading.remove_finished(user, &target).map_err(e)?,
             books: there.iter().filter(|(t, _, _)| *t == target).count(),
             ..DeviceTarget {
                 id: d.id,
                 auto: auto(&target),
+                rules: rules.remove(&target),
                 target: target.clone(),
                 name: d.name,
                 kind: if d.kindle { "kindle" } else { "koreader" },
@@ -319,6 +331,9 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
                 state_at: d.state_at,
                 remove_finished: false,
                 books: 0,
+                files: files.map(|(count, _)| count),
+                files_at: files.map(|(_, at)| at),
+                last_sync: d.last_sync,
             }
         });
     }
@@ -529,7 +544,7 @@ pub fn sweep(state: &AppState) -> R<()> {
             continue;
         };
         let user = target.user;
-        auto_enqueue(&open, user, EMAIL)?;
+        send_rules::auto_enqueue(state, &open, user, EMAIL)?;
         for id in open.reading.send_pending(user, EMAIL).map_err(e)? {
             let mail = match book_message(&open, from, address, id) {
                 Ok(mail) => mail,
@@ -581,13 +596,12 @@ pub fn remove(state: &AppState, user: i64, target: String, book: BookId) -> R<()
         .map_err(e)
 }
 
-enum Choice {
+pub(crate) enum Choice {
     Have(String),
     Convert(&'static str),
 }
 
-fn choose(book: &Book, kindle: bool) -> Option<Choice> {
-    let formats = &book.summary.formats;
+pub(crate) fn choose(formats: &[String], kindle: bool) -> Option<Choice> {
     if kindle {
         return match (native(formats), convertible(formats)) {
             (Some(format), _) => Some(Choice::Have(format.to_string())),
@@ -606,13 +620,13 @@ fn choose(book: &Book, kindle: bool) -> Option<Choice> {
 pub fn device_pending(state: &AppState, user: i64, device: i64, kindle: bool) -> R<Vec<Pending>> {
     let open = state.current()?;
     let target = device_target(device);
-    auto_enqueue(&open, user, &target)?;
+    send_rules::auto_enqueue(state, &open, user, &target)?;
     let mut pending = Vec::new();
     for id in open.reading.send_pending(user, &target).map_err(e)? {
         let Ok(book) = open.library.get_book(id) else {
             continue;
         };
-        let (format, uuid) = match choose(&book, kindle) {
+        let (format, uuid) = match choose(&book.summary.formats, kindle) {
             Some(Choice::Have(format)) => (format, None),
             Some(Choice::Convert(_)) => ("AZW3".to_string(), Some(book.uuid.clone())),
             None => {
@@ -634,7 +648,7 @@ pub fn device_pending(state: &AppState, user: i64, device: i64, kindle: bool) ->
 pub fn device_queue(state: &AppState, user: i64, device: i64) -> R<Vec<BookId>> {
     let open = state.current()?;
     let target = device_target(device);
-    auto_enqueue(&open, user, &target)?;
+    send_rules::auto_enqueue(state, &open, user, &target)?;
     open.reading.send_listed(user, &target).map_err(e)
 }
 
@@ -660,7 +674,7 @@ pub fn device_file(state: &AppState, id: BookId, kindle: bool) -> R<Option<Devic
     let Ok(book) = open.library.get_book(id) else {
         return Ok(None);
     };
-    let (path, format) = match choose(&book, kindle) {
+    let (path, format) = match choose(&book.summary.formats, kindle) {
         Some(Choice::Have(format)) => (open.library.format_path(id, &format).map_err(e)?, format),
         Some(Choice::Convert(source)) => {
             (converted(state, &open, &book, source)?, "AZW3".to_string())
@@ -745,15 +759,17 @@ pub fn remove_from_device(state: &AppState, user: i64, target: String, book: Boo
     }
 }
 
-fn whole<'de, D: serde::Deserializer<'de>>(from: D) -> Result<i64, D::Error> {
+pub(crate) fn whole<'de, D: serde::Deserializer<'de>>(from: D) -> Result<i64, D::Error> {
     Ok(f64::deserialize(from)? as i64)
 }
 
-fn whole_or_none<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<i64>, D::Error> {
+pub(crate) fn whole_or_none<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> Result<Option<i64>, D::Error> {
     Ok(Option::<f64>::deserialize(from)?.map(|n| n as i64))
 }
 
-fn wholes<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<i64>, D::Error> {
+pub(crate) fn wholes<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<i64>, D::Error> {
     Ok(Vec::<f64>::deserialize(from)?
         .into_iter()
         .map(|n| n as i64)
@@ -969,72 +985,21 @@ struct OldFile {
     name: String,
 }
 
-fn plain(text: &str) -> String {
-    text.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 fn device_match(state: &AppState, sent: DeviceFiles) -> R<Option<Value>> {
     if sent.files.len() > MAX_MATCHED {
         return Err(format!("At most {MAX_MATCHED} files at a time"));
     }
     let open = state.current()?;
-    let books: Vec<BookSummary> = open
-        .library
-        .list_books(&ListQuery::default())
-        .map_err(e)?
-        .into_iter()
-        .filter(|book| book.formats.iter().any(|f| f.eq_ignore_ascii_case("EPUB")))
-        .collect();
-    let mut by_title: HashMap<String, Vec<&BookSummary>> = HashMap::new();
-    let mut by_name: HashMap<String, Vec<&BookSummary>> = HashMap::new();
-    for book in &books {
-        let title = plain(&book.title);
-        if title.is_empty() {
-            continue;
-        }
-        if let Some(author) = book.authors.first().map(|a| plain(a)) {
-            by_name
-                .entry(format!("{title}{author}"))
-                .or_default()
-                .push(book);
-            by_name
-                .entry(format!("{author}{title}"))
-                .or_default()
-                .push(book);
-        }
-        by_title.entry(title).or_default().push(book);
-    }
+    let books = open.library.list_books(&ListQuery::default()).map_err(e)?;
+    let matcher = Matcher::new(&books, "EPUB");
     let mut matches = Vec::new();
     for file in sent.files {
-        let stem = file
-            .name
-            .rsplit_once('.')
-            .map_or(file.name.as_str(), |s| s.0);
-        let title = file.title.as_deref().map(plain).filter(|t| !t.is_empty());
-        let authors = file.authors.as_deref().map(plain).unwrap_or_default();
-        let wrote = |book: &&BookSummary| {
-            authors.is_empty()
-                || book.authors.is_empty()
-                || book
-                    .authors
-                    .iter()
-                    .map(|a| plain(a))
-                    .any(|a| !a.is_empty() && (authors.contains(&a) || a.contains(&authors)))
-        };
-        let found: Vec<&BookSummary> = match title.as_ref().and_then(|t| by_title.get(t)) {
-            Some(same) => same.iter().copied().filter(wrote).collect(),
-            None => {
-                let stem = plain(stem);
-                by_name
-                    .get(&stem)
-                    .or_else(|| by_title.get(&stem))
-                    .cloned()
-                    .unwrap_or_default()
-            }
-        };
+        let (found, _) = matcher.find(
+            file.title.as_deref(),
+            file.authors.as_deref(),
+            &file.name,
+            false,
+        );
         if let [book] = found[..] {
             let full = open.library.get_book(book.id).map_err(e)?;
             matches.push(json!({
@@ -1084,11 +1049,25 @@ pub enum DeviceCall {
     SetProgress(BookId, DeviceProgress),
     Progress(BookId),
     Inventory(Inventory),
+    Files(DeviceReport),
+    ForgetFiles,
+    Books(Browse, usize),
+    Groups(Grouping, usize),
+    Book(BookId),
+    Want(BookId),
+    Meta(MetaRequest),
 }
 
 pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -> R<Option<Value>> {
     match call {
         DeviceCall::Inventory(has) => device_inventory(state, user, device, has),
+        DeviceCall::Files(sent) => device_files::report(state, user, device, sent),
+        DeviceCall::ForgetFiles => device_files::forget(state, user, device),
+        DeviceCall::Books(browse, page) => device_library::books(state, user, device, browse, page),
+        DeviceCall::Groups(by, page) => device_library::groups(state, by, page),
+        DeviceCall::Book(id) => device_library::book(state, user, device, id),
+        DeviceCall::Want(id) => device_library::want(state, user, device, id),
+        DeviceCall::Meta(request) => device_library::meta(state, request),
         DeviceCall::Highlight => device_highlight(state, user),
         DeviceCall::Match(sent) => device_match(state, sent),
         DeviceCall::Adopted(id) => device_adopted(state, user, device, id),
@@ -1118,7 +1097,10 @@ fn device_set_progress(
         return Err(format!("A position has at most {MAX_POSITION} characters"));
     }
     let book = open.library.get_book(id).map_err(e)?;
-    let epub = matches!(choose(&book, false), Some(Choice::Have(format)) if format == "EPUB");
+    let epub = matches!(
+        choose(&book.summary.formats, false),
+        Some(Choice::Have(format)) if format == "EPUB"
+    );
     let also = at
         .cfi
         .as_deref()

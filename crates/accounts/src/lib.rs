@@ -9,7 +9,7 @@ use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::{Map, Value};
-use shelfmark_app::{DeviceStore, LinkedDevice, PrefsStore, Role};
+use shelfmark_app::{DeviceStore, DeviceSync, LinkedDevice, PrefsStore, Role};
 use thiserror::Error;
 
 pub const MIN_PASSWORD: usize = 12;
@@ -21,7 +21,7 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
 pub const MAX_ACCESS_TOKENS: i64 = 20;
@@ -32,6 +32,9 @@ pub const SCOPES: [&str; 7] = ["read", "edit", "send", "devices", "audio", "dele
 pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
 const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
+pub const MAX_SYNCS: usize = 30;
+const MAX_SYNC_ERROR: usize = 300;
+const OLDEST_SYNC: i64 = 1_577_836_800_000;
 const TOKEN_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TOKEN_LENGTH: usize = 25;
 const USER: &str = "id, name, role, disabled, created, password_hash IS NOT NULL";
@@ -270,6 +273,66 @@ fn device(r: &Row, at: usize) -> rusqlite::Result<Device> {
 
 const DEVICE: &str = "d.id, d.user_id, d.name, d.kind, d.created, d.last_seen, d.state, d.state_at,
      d.profile_id, d.profile_applied";
+
+fn device_sync(r: &Row) -> rusqlite::Result<DeviceSync> {
+    Ok(DeviceSync {
+        at: r.get(0)?,
+        ok: r.get(1)?,
+        manual: r.get(2)?,
+        received: r.get(3)?,
+        removed: r.get(4)?,
+        failed: r.get(5)?,
+        error: r.get(6)?,
+    })
+}
+
+fn sync_error(text: &str) -> Option<String> {
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let text: String = text.trim().chars().take(MAX_SYNC_ERROR).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+fn newest_syncs(conn: &Connection, device: i64, limit: usize) -> Result<Vec<DeviceSync>> {
+    let mut stmt = conn.prepare(
+        "SELECT at, ok, manual, received, removed, failed, error FROM device_sync
+         WHERE device_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![device, limit as i64], device_sync)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn add_sync(conn: &Connection, device: i64, sync: &DeviceSync, at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO device_sync
+           (device_id, at, ok, manual, received, removed, failed, error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            device,
+            at,
+            sync.ok,
+            sync.manual,
+            sync.received,
+            sync.removed,
+            sync.failed,
+            sync.error.as_deref().and_then(sync_error)
+        ],
+    )?;
+    Ok(())
+}
+
+fn owns(conn: &Connection, user: i64, device: i64) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM devices WHERE user_id = ?1 AND id = ?2",
+            params![user, device],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
 
 fn profile(r: &Row) -> rusqlite::Result<Profile> {
     Ok(Profile {
@@ -515,6 +578,25 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE INDEX access_token_user ON access_token (user_id);
              PRAGMA user_version = 6;
+             COMMIT;",
+        )?;
+    }
+    if version < 7 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE device_sync (
+               id        INTEGER PRIMARY KEY AUTOINCREMENT,
+               device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+               at        INTEGER NOT NULL,
+               ok        INTEGER NOT NULL,
+               manual    INTEGER NOT NULL,
+               received  INTEGER NOT NULL,
+               removed   INTEGER NOT NULL,
+               failed    INTEGER NOT NULL,
+               error     TEXT
+             );
+             CREATE UNIQUE INDEX device_sync_device ON device_sync (device_id, at);
+             PRAGMA user_version = 7;
              COMMIT;",
         )?;
     }
@@ -940,6 +1022,88 @@ impl Accounts {
         )?;
         let rows = stmt.query_map([user], |r| device(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn rename_device(&self, user: i64, id: i64, name: &str) -> Result<bool> {
+        let name = clean(name)?;
+        let changed = self.conn().execute(
+            "UPDATE devices SET name = ?3 WHERE user_id = ?1 AND id = ?2",
+            params![user, id, name],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn renew_device_token(&self, user: i64, id: i64) -> Result<Option<(Device, String)>> {
+        let token = device_token()?;
+        let hash = key(&squeeze(&token).expect("a fresh token is well formed"));
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE devices SET token_hash = ?3 WHERE user_id = ?1 AND id = ?2",
+            params![user, id, hash],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        let renewed = tx.query_row(
+            &format!("SELECT {DEVICE} FROM devices d WHERE d.id = ?1"),
+            [id],
+            |r| device(r, 0),
+        )?;
+        tx.commit()?;
+        Ok(Some((renewed, token)))
+    }
+
+    pub fn add_syncs(&self, user: i64, id: i64, syncs: &[DeviceSync], now: i64) -> Result<bool> {
+        if syncs.len() > MAX_SYNCS {
+            return Err(Error::Invalid(format!(
+                "At most {MAX_SYNCS} syncs at a time"
+            )));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !owns(&tx, user, id)? {
+            return Ok(false);
+        }
+        let wrong = |sync: &DeviceSync| sync.at > now || sync.at < OLDEST_SYNC;
+        for sync in syncs.iter().filter(|sync| !wrong(sync)) {
+            add_sync(&tx, id, sync, sync.at)?;
+        }
+        let mut free = now;
+        for sync in syncs.iter().rev() {
+            if !wrong(sync) {
+                free = free.min(sync.at - 1);
+                continue;
+            }
+            while tx
+                .query_row(
+                    "SELECT 1 FROM device_sync WHERE device_id = ?1 AND at = ?2",
+                    params![id, free],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some()
+            {
+                free -= 1;
+            }
+            add_sync(&tx, id, sync, free)?;
+            free -= 1;
+        }
+        tx.execute(
+            "DELETE FROM device_sync WHERE device_id = ?1 AND id NOT IN (
+               SELECT id FROM device_sync WHERE device_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2)",
+            params![id, MAX_SYNCS as i64],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn syncs(&self, user: i64, id: i64) -> Result<Option<Vec<DeviceSync>>> {
+        let conn = self.conn();
+        if !owns(&conn, user, id)? {
+            return Ok(None);
+        }
+        Ok(Some(newest_syncs(&conn, id, MAX_SYNCS)?))
     }
 
     pub fn set_device_kind(&self, user: i64, id: i64, kind: DeviceKind) -> Result<()> {
@@ -1426,17 +1590,22 @@ impl PrefsStore for Accounts {
 impl DeviceStore for Accounts {
     fn devices(&self, user: i64) -> std::result::Result<Vec<LinkedDevice>, String> {
         let devices = Accounts::devices(self, user).map_err(|err| err.to_string())?;
-        Ok(devices
+        let conn = self.conn();
+        devices
             .into_iter()
-            .map(|d| LinkedDevice {
-                id: d.id,
-                name: d.name,
-                kindle: d.kind == DeviceKind::Kindle,
-                last_seen: d.last_seen,
-                state: d.state.and_then(|state| serde_json::from_str(&state).ok()),
-                state_at: d.state_at,
+            .map(|d| {
+                let last = newest_syncs(&conn, d.id, 1).map_err(|err| err.to_string())?;
+                Ok(LinkedDevice {
+                    id: d.id,
+                    name: d.name,
+                    kindle: d.kind == DeviceKind::Kindle,
+                    last_seen: d.last_seen,
+                    state: d.state.and_then(|state| serde_json::from_str(&state).ok()),
+                    state_at: d.state_at,
+                    last_sync: last.into_iter().next(),
+                })
             })
-            .collect())
+            .collect()
     }
 }
 

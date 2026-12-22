@@ -27,6 +27,7 @@ use std::path::Path;
 
 use shelfmark_model::Metadata;
 
+pub use dom::plain_text;
 pub use error::{Error, Result};
 
 pub fn can_convert(from: &str, to: &str) -> bool {
