@@ -16,6 +16,47 @@ export interface DeviceState {
 	books: number | null;
 }
 
+export interface DeviceSync {
+	at: number;
+	ok: boolean;
+	manual: boolean;
+	received: number;
+	removed: number;
+	failed: number;
+	error: string | null;
+}
+
+export interface DeviceFile {
+	path: string;
+	size: number;
+	modified: number;
+	title: string | null;
+	authors: string | null;
+	bookId: BookId | null;
+	bookTitle: string | null;
+	source: "sent" | "matched" | null;
+	unlinked: boolean;
+	removing: boolean;
+}
+
+export interface DeviceFiles {
+	reported: number | null;
+	more: boolean;
+	files: DeviceFile[];
+}
+
+export type RuleField = "series" | "author" | "tag";
+
+export interface RuleMatch {
+	field: RuleField;
+	value: string;
+}
+
+export interface SendRules {
+	match: RuleMatch[];
+	keep: number | null;
+}
+
 export interface KindleDevice {
 	id: number;
 	target: string;
@@ -27,6 +68,10 @@ export interface KindleDevice {
 	auto: boolean;
 	removeFinished: boolean;
 	books: number;
+	files?: number | null;
+	filesAt?: number | null;
+	lastSync?: DeviceSync | null;
+	rules?: SendRules | null;
 }
 
 export interface KindleQueued {
@@ -44,7 +89,7 @@ export interface KindleQueued {
 export interface KindleStatus {
 	smtp: boolean;
 	sender: string | null;
-	email: { address: string; auto: boolean } | null;
+	email: { address: string; auto: boolean; rules?: SendRules | null } | null;
 	devices: KindleDevice[];
 	queue: KindleQueued[];
 }
@@ -111,9 +156,16 @@ export const kindle = {
 	remove: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove", { target, bookId }),
 	setRemoveFinished: (target: string, on: boolean) => platform.invoke<null>("kindle_set_remove_finished", { target, on }),
 	removeFromDevice: (target: string, bookId: BookId) => platform.invoke<null>("kindle_remove_from_device", { target, bookId }),
+	setRules: (target: string, rules: SendRules | null) => platform.invoke<null>("kindle_set_rules", { target, rules }),
+	deviceFiles: (target: string) => platform.invoke<DeviceFiles>("kindle_device_files", { target }),
+	removeFiles: (target: string, paths: string[], remove: boolean) => platform.invoke<number>("kindle_remove_files", { target, paths, remove }),
+	linkFile: (target: string, path: string, link: boolean) => platform.invoke<null>("kindle_link_file", { target, path, link }),
 	plugin: () => http<{ version: number }>("GET", "/api/account/devices/plugin"),
 	addDevice: (name: string, kind: ReaderKind) => http<NewDevice>("POST", "/api/account/devices", { name, kind }),
 	removeDevice: (id: number) => http<null>("DELETE", `/api/account/devices/${id}`),
+	renameDevice: (id: number, name: string) => http<null>("PATCH", `/api/account/devices/${id}`, { name }),
+	newToken: (id: number) => http<NewDevice>("POST", `/api/account/devices/${id}/token`),
+	syncs: (id: number) => http<{ syncs: DeviceSync[] }>("GET", `/api/account/devices/${id}/syncs`),
 	client: (token: string, kind: ReaderKind) => httpBlob("/api/account/devices/client", { server: location.origin, token, kind })
 };
 

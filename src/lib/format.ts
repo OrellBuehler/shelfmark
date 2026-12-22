@@ -64,6 +64,10 @@ export function formatDateTime(iso: string | null | undefined): string {
 	return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+export function formatTimestamp(ms: number): string {
+	return formatDateTime(new Date(ms).toISOString());
+}
+
 export function plural(n: number, one: string, many = one + "s"): string {
 	return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }

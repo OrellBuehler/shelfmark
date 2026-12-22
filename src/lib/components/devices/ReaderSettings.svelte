@@ -148,6 +148,35 @@
 				{ key: "warmth", label: "Warmth", type: "number", min: 0, max: 100, unit: "0 to 100 %" },
 				{ key: "language", label: "Language", type: "text", placeholder: "en", hint: "KOReader's code, such as en, de or fr." }
 			]
+		},
+		{
+			id: "files",
+			title: "Folders and collections",
+			note: "Folders apply to books Shelfmark sent. Collections are made when at least two books on the device share a series or tag; your own collections are left alone.",
+			fields: [
+				{
+					key: "folders",
+					label: "Folders",
+					type: "choice",
+					options: [
+						["none", "No folders"],
+						["author", "By author"],
+						["series", "By series"],
+						["author_series", "By author, then series"]
+					]
+				},
+				{
+					key: "collections",
+					label: "Collections",
+					type: "choice",
+					options: [
+						["none", "None"],
+						["series", "For series"],
+						["tags", "For tags"],
+						["both", "For series and tags"]
+					]
+				}
+			]
 		}
 	];
 

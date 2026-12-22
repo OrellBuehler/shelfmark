@@ -2,10 +2,10 @@
 	import Mail from "@lucide/svelte/icons/mail";
 	import { onMount } from "svelte";
 	import { toast } from "svelte-sonner";
+	import AutoSend from "#lib/components/devices/AutoSend.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import { Input } from "#lib/components/ui/input";
 	import { Label } from "#lib/components/ui/label";
-	import { Switch } from "#lib/components/ui/switch";
 	import { errorMessage } from "#lib/format";
 	import { EMAIL, kindle, type KindleStatus } from "#lib/kindle";
 	import { lib } from "#lib/stores/library.svelte";
@@ -70,34 +70,35 @@
 	{#if loadError}
 		<p class="text-[13px] text-destructive" role="alert">{loadError}</p>
 		<Button size="sm" variant="outline" onclick={load}>Try again</Button>
-	{:else if !status}
-		<div class="h-16 animate-pulse rounded-lg bg-muted"></div>
+	{/if}
+
+	{#if !status}
+		{#if !loadError}<div class="h-16 animate-pulse rounded-lg bg-muted"></div>{/if}
 	{:else if !status.smtp}
 		<p class="rounded-lg border bg-card p-3.5 text-[13px] text-muted-foreground">
 			This server has no mail server set up. An admin sets <code>SHELFMARK_SMTP_HOST</code> and <code>SHELFMARK_SMTP_FROM</code> to turn this on.
 		</p>
 	{:else}
-		<form class="space-y-3 rounded-lg border bg-card p-3.5" onsubmit={saveEmail} aria-label="Send to Kindle email">
-			<div class="grid gap-2">
-				<Label for="kindle-address">Your Kindle address</Label>
-				<div class="flex flex-wrap items-center gap-2">
-					<Input id="kindle-address" class="min-w-0 flex-1" type="email" autocomplete="off" placeholder="name@kindle.com" bind:value={address} />
-					<Button size="sm" type="submit" disabled={busy || address.trim() === (status.email?.address ?? "")}>Save</Button>
-					{#if status.email}
-						<Button size="sm" type="button" variant="outline" disabled={busy} onclick={() => run(() => kindle.testEmail(), "Test document sent")}>Send a test</Button>
-					{/if}
+		<div class="space-y-3 rounded-lg border bg-card p-3.5">
+			<form class="space-y-3" onsubmit={saveEmail} aria-label="Send to Kindle email">
+				<div class="grid gap-2">
+					<Label for="kindle-address">Your Kindle address</Label>
+					<div class="flex flex-wrap items-center gap-2">
+						<Input id="kindle-address" class="min-w-0 flex-1" type="email" autocomplete="off" placeholder="name@kindle.com" bind:value={address} />
+						<Button size="sm" type="submit" disabled={busy || address.trim() === (status.email?.address ?? "")}>Save</Button>
+						{#if status.email}
+							<Button size="sm" type="button" variant="outline" disabled={busy} onclick={() => run(() => kindle.testEmail(), "Test document sent")}>Send a test</Button>
+						{/if}
+					</div>
 				</div>
-			</div>
-			<p class="text-xs text-muted-foreground">
-				Amazon only accepts mail from approved senders: add <code class="select-all">{status.sender}</code> under Preferences, Personal Document Settings in your Amazon account. Books are sent as EPUB or PDF, up to 50 MB, and pass through Amazon.
-			</p>
+				<p class="text-xs text-muted-foreground">
+					Amazon only accepts mail from approved senders: add <code class="select-all">{status.sender}</code> under Preferences, Personal Document Settings in your Amazon account. Books are sent as EPUB or PDF, up to 50 MB, and pass through Amazon.
+				</p>
+			</form>
 			{#if status.email}
-				<label class="flex items-center gap-2 text-[13px]">
-					<Switch checked={status.email.auto} disabled={busy} onCheckedChange={(on) => run(() => kindle.setAuto(EMAIL, on))} />
-					Email every new book automatically
-				</label>
+				<AutoSend target={EMAIL} name="email" label="Emails automatically" auto={status.email.auto} rules={status.email.rules} {busy} onchange={load} />
 			{/if}
-		</form>
+		</div>
 
 		{#if sent.length}
 			<div class="space-y-2 rounded-lg border bg-card p-3.5">

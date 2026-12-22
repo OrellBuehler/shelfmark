@@ -31,6 +31,10 @@ export interface ReaderSettings {
 		warmth?: number;
 		language?: string;
 	};
+	files?: {
+		folders?: string;
+		collections?: string;
+	};
 }
 
 export interface Profile {
