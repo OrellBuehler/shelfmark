@@ -1,0 +1,62 @@
+return function()
+    send({ 1, 2 })
+    sync()
+    synced()
+    eq(plugin():setting("last").text, "2 new", "the sync reports two new books")
+    eq(count_books(), 2, "two books fetched")
+    for id = 1, 2 do
+        eq(book(id), BOOKS[id].fetched, "book " .. id .. " is in the Shelfmark folder")
+        check(is_file(book(id)) and read_file(book(id)) == read_file(BOOKS[id].source), "book " .. id .. " arrived whole")
+    end
+    eq(device().books, 2, "the server knows both are on the device")
+    shot("after-sync")
+    closeAll()
+
+    sync()
+    eq(plugin():setting("last").text, "0 new", "a second sync fetches nothing")
+    eq(count_books(), 2, "and keeps both")
+
+    must("kindle_remove_from_device", { target = TARGET, bookId = 2 })
+    local moby = book(2)
+    sync()
+    eq(plugin():setting("last").text, "0 new, 1 removed", "the sync reports the removal")
+    check(not is_file(moby), "a book removed on the server is deleted")
+    eq(book(2), nil, "and forgotten")
+
+    must("kindle_set_remove_finished", { target = TARGET, on = true })
+    local alice = book(1)
+    finish(alice)
+    sync()
+    check(not is_file(alice), "a finished book is removed when the server asks for that")
+    eq(device().books, 0, "the server knows the device is empty")
+
+    send({ 2 })
+    sync()
+    check(is_file(book(2)), "a book sent again is fetched again")
+    open(book(2))
+    check(reader().document ~= nil, "and opens in the reader")
+    shot("reading")
+    close_book()
+
+    plugin():showStatus()
+    paint()
+    check(top().text:find("Books from Shelfmark: 1", 1, true), "the status counts the books")
+    check(top().text:find("Plugin version: ", 1, true), "and names the version")
+    shot("status")
+    closeAll()
+
+    local function files_answer(code, text)
+        intercept("POST /api/device/files", function()
+            return false, text, code
+        end)
+        sync()
+        intercept("POST /api/device/files", nil)
+        return plugin():setting("last")
+    end
+    local last = files_answer(nil, "connection closed")
+    check(last.ok, "a connection closed while the file list is sent does not fail the sync: " .. tostring(last.text))
+    last = files_answer(401, "The server answered 401")
+    check(not last.ok, "a rejected token does: " .. tostring(last.text))
+    sync()
+    synced()
+end
