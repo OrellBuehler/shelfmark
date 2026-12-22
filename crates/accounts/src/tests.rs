@@ -815,8 +815,9 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
-        conn.execute_batch("DROP TABLE meta; DROP TABLE devices; DROP TABLE device_profile;
-             DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 1;")
+        conn.execute_batch("DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
+             DROP TABLE device_profile; DROP TABLE device_wallpaper; DROP TABLE access_token;
+             PRAGMA user_version = 1;")
             .unwrap();
     }
     let accounts = Accounts::open(dir.path()).unwrap();
@@ -835,8 +836,8 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         let ann = add(&accounts, "ann", Role::Admin);
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
-        conn.execute_batch("DROP TABLE devices; DROP TABLE device_profile; DROP TABLE device_wallpaper;
-             DROP TABLE access_token; PRAGMA user_version = 2;")
+        conn.execute_batch("DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
+             DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;")
             .unwrap();
         ann
     };
@@ -1250,4 +1251,198 @@ fn access_tokens_open_only_their_own_account_until_they_expire_or_are_revoked() 
     accounts.delete(mia.id).unwrap();
     assert!(accounts.resolve_access_token(&short, T0 + 10).unwrap().is_none());
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM access_token"), 1);
+}
+
+fn synced(at: i64) -> DeviceSync {
+    DeviceSync {
+        at,
+        ok: true,
+        manual: false,
+        received: 1,
+        removed: 0,
+        failed: 0,
+        error: None,
+    }
+}
+
+#[test]
+fn a_device_is_renamed_by_its_owner_only_and_keeps_the_name_rules() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (device, _) = accounts
+        .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    assert!(!accounts.rename_device(mia.id, device.id, "Mine").unwrap());
+    assert!(!accounts.rename_device(ann.id, device.id + 1, "Mine").unwrap());
+    for bad in ["", "  ", "a\u{202e}b"] {
+        assert!(matches!(
+            accounts.rename_device(ann.id, device.id, bad),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert!(accounts.rename_device(ann.id, device.id, " Bedside ").unwrap());
+    assert_eq!(accounts.devices(ann.id).unwrap()[0].name, "Bedside");
+}
+
+#[test]
+fn a_new_token_replaces_the_old_one_and_nothing_else() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (device, old) = accounts
+        .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    let profile = accounts
+        .save_profile(ann.id, None, "Evening", &json!({}), T0)
+        .unwrap();
+    assert!(accounts.assign_profile(ann.id, device.id, Some(profile.id)).unwrap());
+    accounts.set_device_state(ann.id, device.id, &json!({"battery": 5}), T0).unwrap();
+    accounts.add_syncs(ann.id, device.id, &[synced(T0)], T0).unwrap();
+    accounts.resolve_device(&old, T0).unwrap();
+    let before = accounts.devices(ann.id).unwrap();
+
+    assert!(accounts.renew_device_token(mia.id, device.id).unwrap().is_none());
+    assert!(accounts.resolve_device(&old, T0).unwrap().is_some());
+    let (renewed, token) = accounts.renew_device_token(ann.id, device.id).unwrap().unwrap();
+    assert_eq!(renewed, before[0]);
+    assert_ne!(token, old);
+    assert_eq!(token.len(), 29);
+    assert!(accounts.resolve_device(&old, T0).unwrap().is_none());
+    assert_eq!(
+        accounts.resolve_device(&token, T0).unwrap().unwrap().device.id,
+        device.id
+    );
+    assert_eq!(accounts.devices(ann.id).unwrap(), before);
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap().unwrap().len(), 1);
+}
+
+#[test]
+fn sync_reports_are_cleaned_clamped_and_only_the_newest_thirty_are_kept() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (device, _) = accounts
+        .add_device(ann.id, "One", DeviceKind::KoReader)
+        .unwrap();
+    let (other, _) = accounts
+        .add_device(ann.id, "Two", DeviceKind::KoReader)
+        .unwrap();
+    assert!(!accounts.add_syncs(mia.id, device.id, &[synced(T0)], T0).unwrap());
+    assert!(accounts.syncs(mia.id, device.id).unwrap().is_none());
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap(), Some(Vec::new()));
+    assert!(accounts.add_syncs(ann.id, device.id, &vec![synced(T0); 31], T0).is_err());
+
+    let mut broken = synced(T0 - MINUTE);
+    broken.ok = false;
+    broken.manual = true;
+    broken.error = Some(format!(" no\nnetwork {}", "é".repeat(400)));
+    let mut silent = synced(T0 - 2 * MINUTE);
+    silent.error = Some(" \n ".into());
+    let sent = [
+        broken,
+        silent,
+        synced(T0 + MINUTE),
+        synced(1_500_000_000_000),
+        synced(-5),
+    ];
+    assert!(accounts.add_syncs(ann.id, device.id, &sent, T0).unwrap());
+    let kept = accounts.syncs(ann.id, device.id).unwrap().unwrap();
+    assert_eq!(
+        kept.iter().map(|s| s.at).collect::<Vec<_>>(),
+        [T0, T0 - 1, T0 - 2, T0 - MINUTE, T0 - 2 * MINUTE]
+    );
+    let error = kept[3].error.as_deref().unwrap();
+    assert!(error.starts_with("no network é"), "{error}");
+    assert_eq!(error.chars().count(), 300);
+    assert!(!kept[3].ok && kept[3].manual);
+    assert_eq!(kept[4].error, None);
+    let resent = [synced(T0 - MINUTE), synced(T0 - 2 * MINUTE)];
+    assert!(accounts.add_syncs(ann.id, device.id, &resent, T0 + MINUTE).unwrap());
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap(), Some(kept.clone()));
+    let linked = DeviceStore::devices(&accounts, ann.id).unwrap();
+    assert_eq!(linked[0].last_sync, Some(kept[0].clone()));
+    assert_eq!(linked[1].last_sync, None);
+
+    let many: Vec<DeviceSync> = (0..30).map(|n| synced(T0 - 60 * MINUTE + n)).collect();
+    accounts.add_syncs(ann.id, other.id, &many, T0).unwrap();
+    accounts.add_syncs(ann.id, other.id, &[synced(T0)], T0).unwrap();
+    let kept = accounts.syncs(ann.id, other.id).unwrap().unwrap();
+    assert_eq!(kept.len(), 30);
+    assert_eq!(kept[0].at, T0);
+    assert_eq!(kept[29].at, T0 - 60 * MINUTE + 1);
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap().unwrap().len(), 5);
+
+    assert!(accounts.remove_device(ann.id, other.id).unwrap());
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_sync"), 5);
+}
+
+#[test]
+fn a_wrong_clock_keeps_every_report_in_its_order() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let device = |name: &str| {
+        accounts
+            .add_device(ann.id, name, DeviceKind::KoReader)
+            .unwrap()
+            .0
+            .id
+    };
+    let told = |at: i64, received: i64| {
+        let mut sync = synced(at);
+        sync.received = received;
+        sync
+    };
+    let kept = |id: i64| -> Vec<(i64, i64)> {
+        accounts
+            .syncs(ann.id, id)
+            .unwrap()
+            .unwrap()
+            .iter()
+            .map(|s| (s.at, s.received))
+            .collect()
+    };
+
+    let ahead = device("Ahead");
+    accounts
+        .add_syncs(ann.id, ahead, &[told(T0, 1)], T0)
+        .unwrap();
+    accounts
+        .add_syncs(ann.id, ahead, &[told(T0 + MINUTE, 2), told(0, 3)], T0)
+        .unwrap();
+    assert_eq!(kept(ahead), [(T0, 1), (T0 - 1, 3), (T0 - 2, 2)]);
+
+    let set = device("Set since");
+    let sent = [told(0, 1), told(T0 - MINUTE, 2), told(0, 3)];
+    accounts.add_syncs(ann.id, set, &sent, T0).unwrap();
+    assert_eq!(
+        kept(set),
+        [(T0, 3), (T0 - MINUTE, 2), (T0 - MINUTE - 1, 1)]
+    );
+}
+
+#[test]
+fn a_version_six_database_gains_sync_reports_without_losing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, token) = {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let ann = add(&accounts, "ann", Role::Admin);
+        let (_, token) = accounts
+            .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+            .unwrap();
+        accounts
+            .conn()
+            .execute_batch("DROP TABLE device_sync; PRAGMA user_version = 6;")
+            .unwrap();
+        (ann, token)
+    };
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), 7);
+    let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
+    assert_eq!(device.name, "Paperwhite");
+    assert!(accounts.add_syncs(ann.id, device.id, &[synced(T0)], T0).unwrap());
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap().unwrap().len(), 1);
+    let old = Connection::open(dir.path().join("accounts.db.backup-v6")).unwrap();
+    let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 6);
 }

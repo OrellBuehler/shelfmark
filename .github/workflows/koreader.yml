@@ -1,0 +1,133 @@
+name: koreader
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: KOReader release tag to check with, for example v2026.07.1
+        default: latest
+  pull_request:
+    paths:
+      - crates/**
+      - Cargo.lock
+      - scripts/koreader/**
+      - .github/workflows/koreader.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: koreader-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p shelfmark-server
+      - name: download koreader
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || 'latest' }}
+        run: |
+          if [ "$VERSION" = latest ]; then
+            release=releases/latest
+          elif [[ "$VERSION" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+            release=releases/tags/$VERSION
+          else
+            echo "the version must be a KOReader release tag like v2026.07.1"
+            exit 1
+          fi
+          gh api "repos/koreader/koreader/$release" \
+            --jq '.assets[] | select(.name | test("^koreader-linux-x86_64-v[0-9.]+\\.tar\\.xz$")) | [.id, .name, .digest] | @tsv' \
+            > "$RUNNER_TEMP/asset.tsv"
+          IFS=$'\t' read -r id name digest < "$RUNNER_TEMP/asset.tsv"
+          if [[ "$digest" != sha256:* ]]; then
+            echo "the release names no SHA-256 digest for $name"
+            exit 1
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/koreader/koreader/releases/assets/$id" > "$RUNNER_TEMP/$name"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$name" | sha256sum --check
+          mkdir "$RUNNER_TEMP/koreader"
+          tar -xJf "$RUNNER_TEMP/$name" -C "$RUNNER_TEMP/koreader"
+      - name: check the plugin in koreader
+        timeout-minutes: 20
+        run: |
+          python3 scripts/koreader/check.py \
+            --server target/debug/shelfmark-server \
+            --koreader "$RUNNER_TEMP/koreader" \
+            --out "$RUNNER_TEMP/koreader-check" \
+            --report "$RUNNER_TEMP/koreader.md"
+      - name: summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/koreader.md" ]; then
+            cat "$RUNNER_TEMP/koreader.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: koreader-logs
+          path: |
+            ${{ runner.temp }}/koreader-check/*/*.log
+            ${{ runner.temp }}/koreader-check/*/server.err
+            ${{ runner.temp }}/koreader-check/*/out-*.txt
+            ${{ runner.temp }}/koreader-check/*/shots/*.png
+          retention-days: 7
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: koreader-report
+          path: ${{ runner.temp }}/koreader.md
+          retention-days: 7
+
+  issue:
+    needs: check
+    if: ${{ always() && github.event_name == 'schedule' && (needs.check.result == 'success' || needs.check.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - if: ${{ needs.check.result == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: koreader-report
+          path: ${{ runner.temp }}/report
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.check.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          number=$(gh issue list --state open --label koreader-check --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "The latest check passes again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          {
+            echo "The weekly check of the KOReader plugin with the latest KOReader release failed: $RUN_URL"
+            echo
+            echo "The run keeps KOReader's logs and screenshots for a week. scripts/koreader/check.py runs the same check locally."
+            echo
+            if [ -f "$RUNNER_TEMP/report/koreader.md" ]; then
+              head -c 60000 "$RUNNER_TEMP/report/koreader.md"
+            fi
+          } > "$RUNNER_TEMP/issue.md"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh label create koreader-check --description "The KOReader plugin no longer passes its check" --force
+            gh issue create --title "KOReader plugin check fails" --label koreader-check --body-file "$RUNNER_TEMP/issue.md"
+          fi
