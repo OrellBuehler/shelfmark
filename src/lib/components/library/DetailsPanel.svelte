@@ -21,6 +21,7 @@
 	import AudiobookDetails from "./AudiobookDetails.svelte";
 	import AudiobookSection from "./AudiobookSection.svelte";
 	import Cover from "./Cover.svelte";
+	import DetailsCover from "./DetailsCover.svelte";
 	import MyRating from "./MyRating.svelte";
 	import Stars from "./Stars.svelte";
 	import StatusToggle from "./StatusToggle.svelte";
@@ -50,6 +51,7 @@
 		return () => clearTimeout(timer);
 	});
 
+	const progress = $derived(summary ? (lib.progress[summary.id] ?? 0) : 0);
 	const book = $derived(summary && detail && detail.id === summary.id ? detail : null);
 	const html = $derived(book?.comments ? sanitizeHtml(book.comments) : "");
 	const ids = $derived(book ? identifierLinks(book.identifiers) : []);
@@ -71,15 +73,10 @@
 			<AudiobookDetails entry={summary} />
 		{/key}
 	{:else if summary}
-		<div class="flex flex-col gap-5 p-4 select-text">
-			<div class="flex justify-center rounded-xl bg-muted/50 px-6 py-5 phone:bg-transparent phone:py-0">
-				<div class="w-full max-w-[200px] shadow-lg shadow-black/20 phone:max-w-[150px]">
-					<Cover book={summary} width={600} eager />
-				</div>
-			</div>
-
+		<DetailsCover book={summary} />
+		<div class="flex flex-col gap-5 p-5 select-text">
 			<div>
-				<h2 class="text-lg leading-snug font-semibold text-balance">{summary.title}</h2>
+				<h2 class="text-[22px] leading-tight font-bold tracking-tight text-balance">{summary.title}</h2>
 				<p class="mt-1 text-[13px] text-muted-foreground">
 					{#each summary.authors as a, i (a)}
 						{#if i > 0}<span class="mr-1">,</span>{/if}<button
@@ -107,18 +104,29 @@
 				</div>
 			</div>
 
+			{#if progress > 0}
+				<div class="flex items-center gap-3 text-[13px] font-medium tabular-nums">
+					<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/15">
+						<div class="h-full rounded-full bg-ribbon" style="width:{Math.round(progress * 100)}%"></div>
+					</div>
+					{Math.round(progress * 100)}% read
+				</div>
+			{/if}
+
 			<div class="flex gap-2">
-				<Button class="flex-1" onclick={() => lib.readBook(summary)}><BookOpen />Read</Button>
+				<Button class="h-11 flex-1 rounded-xl text-[15px]" onclick={() => lib.readBook(summary)}>
+					<BookOpen />{progress > 0 && progress < 0.99 ? "Continue" : "Read"}
+				</Button>
 				{#if session.isAdmin}
-					<Button variant="outline" onclick={() => lib.editSelected()}><Pencil />Edit</Button>
+					<Button variant="secondary" class="size-11 rounded-xl" aria-label="Edit" title="Edit metadata" onclick={() => lib.editSelected()}><Pencil /></Button>
 				{/if}
 				{#if platform.caps.devices}
-					<Button variant="outline" size="icon" aria-label="Send to device" title="Send to device" onclick={() => lib.sendSelected()}>
+					<Button variant="secondary" class="size-11 rounded-xl" aria-label="Send to device" title="Send to device" onclick={() => lib.sendSelected()}>
 						<Send />
 					</Button>
 				{/if}
 				{#if platform.caps.kindle}
-					<Button variant="outline" size="icon" aria-label="Send to Kindle" title="Send to Kindle" onclick={() => lib.sendToKindle()}>
+					<Button variant="secondary" class="size-11 rounded-xl" aria-label="Send to Kindle" title="Send to Kindle" onclick={() => lib.sendToKindle()}>
 						<Send />
 					</Button>
 				{/if}
@@ -181,7 +189,7 @@
 
 			{#if ids.length}
 				<section>
-					<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Identifiers</h3>
+					<h3 class="mb-2 text-sm font-semibold">Identifiers</h3>
 					<ul class="space-y-2 text-[13px]">
 						{#each ids as id (id.label + id.value)}
 							<li>
@@ -209,7 +217,7 @@
 			{/if}
 
 			<section>
-				<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Formats</h3>
+				<h3 class="mb-2 text-sm font-semibold">Formats</h3>
 				<ul class="space-y-1">
 					{#each summary.formats as f (f)}
 						<li class="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5">

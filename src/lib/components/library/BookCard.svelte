@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { isAudioEntry, type BookSummary } from "#lib/api";
-	import { formatDuration } from "#lib/format";
+	import type { BookSummary } from "#lib/api";
 	import { phone } from "#lib/phone";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -16,8 +15,6 @@
 
 	const selected = $derived(lib.selected.has(book.id));
 	const progress = $derived(lib.progress[book.id] ?? 0);
-	const shown = $derived(book.formats.slice(0, 3));
-	const audioEntry = $derived(isAudioEntry(book));
 
 	function onclick(e: MouseEvent) {
 		if (phone.current) lib.showDetails(index);
@@ -31,60 +28,35 @@
 	data-book-id={book.id}
 	role="option"
 	aria-selected={selected}
-	class={cn(
-		"group/card flex w-full flex-col rounded-lg p-1.5 text-left outline-none transition-colors",
-		selected ? "bg-soft" : "hover:bg-accent/70"
-	)}
+	class="group/card flex w-full flex-col p-1.5 text-left outline-none"
 	{onclick}
 	ondblclick={() => lib.openEntry(book)}
 >
 	<div
 		class={cn(
-			"relative rounded-[4px] shadow-sm transition-shadow duration-150 group-hover/card:shadow-md",
-			selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
+			"relative w-full rounded-lg shadow-md transition-shadow duration-150 group-hover/card:shadow-lg",
+			selected && "ring-3 ring-primary ring-offset-3 ring-offset-background"
 		)}
 	>
-		<Cover {book} width={Math.ceil(width * 2)} />
+		<Cover {book} width={Math.ceil(width * 2)} class="rounded-lg" />
 		{#if showIndex && book.series}
-			<span
-				class="absolute top-1.5 left-1.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-white tabular-nums backdrop-blur-sm"
-			>
+			<span class="absolute top-2 left-2 rounded-md bg-black/65 px-1.5 py-1 text-[11px] leading-none font-semibold text-white tabular-nums backdrop-blur-sm">
 				#{book.seriesIndex}
 			</span>
 		{/if}
-		{#if book.audio}
-			<AudioBadge {book} overlay class="pointer-events-none absolute top-1.5 right-1.5 size-6 [&>svg]:size-3.5" />
-		{/if}
-		<div class="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex flex-wrap gap-1">
-			{#each shown as f (f)}
-				<span
-					class="rounded bg-black/60 px-1 py-px text-[9px] leading-tight font-semibold tracking-wide text-white/95 uppercase backdrop-blur-sm"
-					>{f}</span
-				>
-			{/each}
-			{#if book.formats.length > shown.length}
-				<span class="rounded bg-black/60 px-1 py-px text-[9px] leading-tight font-semibold text-white/95 backdrop-blur-sm"
-					>+{book.formats.length - shown.length}</span
-				>
-			{/if}
-			{#if audioEntry && book.audio}
-				<span
-					class="rounded bg-black/60 px-1 py-px text-[9px] leading-tight font-semibold tracking-wide text-white/95 uppercase backdrop-blur-sm"
-					>{book.audio.format}</span
-				>
-				<span class="rounded bg-black/60 px-1 py-px text-[9px] leading-tight font-semibold text-white/95 backdrop-blur-sm"
-					>{formatDuration(book.audio.durationMs)}</span
-				>
-			{/if}
-		</div>
-		{#if progress > 0}
-			<div class="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-b-[3px] bg-black/30">
-				<div class="h-full bg-ribbon" style="width:{Math.round(progress * 100)}%"></div>
+		{#if book.audio || progress > 0}
+			<div class="pointer-events-none absolute inset-x-2 bottom-2 flex items-center gap-2">
+				{#if progress > 0}
+					<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-black/60">
+						<div class="h-full rounded-full bg-white" style="width:{Math.round(progress * 100)}%"></div>
+					</div>
+				{/if}
+				<AudioBadge {book} overlay class="ml-auto size-7 [&>svg]:size-4" />
 			</div>
 		{/if}
 	</div>
-	<div class="mt-2 min-w-0 px-0.5">
-		<div class="truncate text-[13px] leading-tight font-medium" title={book.title}>{book.title}</div>
-		<div class="mt-0.5 truncate text-xs text-muted-foreground">{book.authors.join(", ") || "Unknown"}</div>
+	<div class="mt-2.5 w-full min-w-0">
+		<div class="truncate text-sm leading-tight font-semibold" title={book.title}>{book.title}</div>
+		<div class="mt-0.5 truncate text-[13px] text-muted-foreground">{book.authors.join(", ") || "Unknown"}</div>
 	</div>
 </button>
