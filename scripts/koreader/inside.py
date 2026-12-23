@@ -186,10 +186,17 @@ class Web(SimpleHTTPRequestHandler):
         with open(RUN / "web.log", "a") as log:
             log.write(f"{self.command} {self.path} {'token' if ours else 'plain'}\n")
 
+    def served(self, prefix):
+        if not self.path.startswith(prefix):
+            return None
+        name = self.path[len(prefix):]
+        return next((file for file in Path(self.directory).iterdir() if file.name == name), None)
+
     def unsized(self, body):
-        if not self.path.startswith("/unsized/"):
+        file = self.served("/unsized/")
+        if not file:
             return False
-        data = (Path(self.directory) / self.path[len("/unsized/"):]).read_bytes()
+        data = file.read_bytes()
         self.send_response(200)
         self.send_header("Connection", "close")
         self.end_headers()
@@ -199,10 +206,11 @@ class Web(SimpleHTTPRequestHandler):
         return True
 
     def moved(self):
-        if not self.path.startswith("/moved/"):
+        file = self.served("/moved/")
+        if not file:
             return False
         self.send_response(302)
-        self.send_header("Location", "/" + self.path[len("/moved/"):])
+        self.send_header("Location", "/" + file.name)
         self.send_header("Content-Length", "0")
         self.end_headers()
         return True
