@@ -35,6 +35,10 @@ export interface ReaderSettings {
 		folders?: string;
 		collections?: string;
 	};
+	dictionaries?: {
+		use?: { name: string; catalogue?: { from: string; to: string } }[];
+		fuzzy?: boolean;
+	};
 }
 
 export interface Profile {

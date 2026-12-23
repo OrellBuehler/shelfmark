@@ -26,12 +26,16 @@
 	import { Switch } from "#lib/components/ui/switch";
 	import { errorMessage, formatSize, formatTimestamp, plural } from "#lib/format";
 	import { kindle, save, type DeviceState, type KindleDevice, type KindleStatus, type NewDevice, type ReaderKind } from "#lib/kindle";
+	import { look, type DeviceLook } from "#lib/look";
+	import type { Profiles } from "#lib/profiles";
 	import { cn } from "#lib/utils";
 	import AutoSend from "./AutoSend.svelte";
 	import DeviceFiles from "./DeviceFiles.svelte";
 	import DeviceName from "./DeviceName.svelte";
+	import DeviceView from "./DeviceView.svelte";
 	import LastSync from "./LastSync.svelte";
 	import ReaderSettings from "./ReaderSettings.svelte";
+	import ScreenThumb from "./ScreenThumb.svelte";
 	import TokenNotice from "./TokenNotice.svelte";
 
 	const KINDS: { value: ReaderKind; label: string }[] = [
@@ -53,9 +57,13 @@
 	let asking = $state<{ id: number; what: "token" | "remove" } | null>(null);
 	let open = $state<number | null>(null);
 	let browsing = $state<number | null>(null);
+	let previewing = $state<number | null>(null);
+	let looks = $state.raw<Record<number, DeviceLook | null>>({});
+	let sets = $state.raw<Profiles | null>(null);
 
 	const devices = $derived(status?.devices ?? []);
 	const browsed = $derived(devices.find((d) => d.id === browsing));
+	const previewed = $derived(devices.find((d) => d.id === previewing));
 
 	onMount(() => {
 		void load();
@@ -73,11 +81,26 @@
 		loading = true;
 		try {
 			status = await kindle.status();
+			for (const d of status.devices) if (d.kind === "koreader") void glance(d.id);
 		} catch (e) {
 			loadError = errorMessage(e);
 		} finally {
 			loading = false;
 		}
+	}
+
+	async function glance(id: number) {
+		try {
+			const found = await look.get(id);
+			looks = { ...looks, [id]: found };
+		} catch {
+			looks = { ...looks, [id]: looks[id] ?? null };
+		}
+	}
+
+	function assignedSettings(id: number) {
+		const profile = sets?.devices.find((d) => d.id === id)?.profile;
+		return sets?.profiles.find((p) => p.id === profile)?.settings ?? {};
 	}
 
 	async function run(work: () => Promise<unknown>, done?: string) {
@@ -269,47 +292,62 @@
 								</div>
 							{/if}
 
-							{#if s}
-								{@const full = used(s)}
-								<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-									{#if s.model}
-										<dt class="text-muted-foreground">Model</dt>
-										<dd class="truncate">{s.model}</dd>
-									{/if}
-									{#if s.koreader}
-										<dt class="text-muted-foreground">KOReader</dt>
-										<dd class="truncate">{s.koreader}</dd>
-									{/if}
-									{#if s.plugin !== null}
-										<dt class="text-muted-foreground">Plugin</dt>
-										<dd>
-											Version {s.plugin}
-											{#if latest > s.plugin}<span class="text-muted-foreground">· updates to {latest} at its next sync</span>{/if}
-										</dd>
-									{/if}
-									{#if s.wifi}
-										<dt class="text-muted-foreground">Wi-Fi</dt>
-										<dd class="truncate">{s.wifi}</dd>
-									{/if}
-									{#if s.free !== null}
-										<dt class="text-muted-foreground">Storage</dt>
-										<dd>
-											{formatSize(s.free)} free{#if s.total}{" "}of {formatSize(s.total)}{/if}
-											{#if full !== null}<Progress value={full} class="mt-1.5 h-1.5" aria-label="Storage used" />{/if}
-										</dd>
-									{/if}
-									<dt class="text-muted-foreground">Books</dt>
-									<dd>{plural(d.books, "book")} from your library on it</dd>
-								</dl>
-							{:else}
-								<p class="text-[13px] text-muted-foreground">
-									{#if d.kind === "kindle"}
-										The sync client does not report battery or storage. {plural(d.books, "book")} delivered.
+							<div class="flex items-start gap-3">
+								<div class="min-w-0 flex-1">
+									{#if s}
+										{@const full = used(s)}
+										<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+											{#if s.model}
+												<dt class="text-muted-foreground">Model</dt>
+												<dd class="truncate">{s.model}</dd>
+											{/if}
+											{#if s.koreader}
+												<dt class="text-muted-foreground">KOReader</dt>
+												<dd class="truncate">{s.koreader}</dd>
+											{/if}
+											{#if s.plugin !== null}
+												<dt class="text-muted-foreground">Plugin</dt>
+												<dd>
+													Version {s.plugin}
+													{#if latest > s.plugin}<span class="text-muted-foreground">· updates to {latest} at its next sync</span>{/if}
+												</dd>
+											{/if}
+											{#if s.wifi}
+												<dt class="text-muted-foreground">Wi-Fi</dt>
+												<dd class="truncate">{s.wifi}</dd>
+											{/if}
+											{#if s.free !== null}
+												<dt class="text-muted-foreground">Storage</dt>
+												<dd>
+													{formatSize(s.free)} free{#if s.total}{" "}of {formatSize(s.total)}{/if}
+													{#if full !== null}<Progress value={full} class="mt-1.5 h-1.5" aria-label="Storage used" />{/if}
+												</dd>
+											{/if}
+											<dt class="text-muted-foreground">Books</dt>
+											<dd>{plural(d.books, "book")} from your library on it</dd>
+										</dl>
 									{:else}
-										Battery, storage and versions show here after the device's next sync.
+										<p class="text-[13px] text-muted-foreground">
+											{#if d.kind === "kindle"}
+												The sync client does not report battery or storage. {plural(d.books, "book")} delivered.
+											{:else}
+												Battery, storage and versions show here after the device's next sync.
+											{/if}
+										</p>
 									{/if}
-								</p>
-							{/if}
+								</div>
+								{#if d.kind === "koreader"}
+									<ScreenThumb
+										class="w-20 shrink-0 sm:w-24"
+										device={d.id}
+										name={d.name}
+										data={looks[d.id]}
+										settings={assignedSettings(d.id)}
+										wallpapers={sets?.wallpapers ?? []}
+										onopen={() => (previewing = d.id)}
+									/>
+								{/if}
+							</div>
 
 							<div class="space-y-2 border-t pt-3">
 								<AutoSend target={d.target} name={d.name} auto={d.auto} rules={d.rules} allowKeep {busy} onchange={load} />
@@ -363,7 +401,7 @@
 			{/if}
 
 			{#if devices.some((d) => d.kind === "koreader")}
-				<ReaderSettings {devices} />
+				<ReaderSettings {devices} {looks} bind:data={sets} />
 			{/if}
 		{/if}
 	</div>
@@ -371,4 +409,8 @@
 
 {#if browsed}
 	<DeviceFiles device={browsed} onclose={() => (browsing = null)} onchange={load} />
+{/if}
+
+{#if previewed}
+	<DeviceView device={previewed} onclose={() => (previewing = null)} />
 {/if}
