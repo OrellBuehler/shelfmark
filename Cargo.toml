@@ -29,12 +29,10 @@ thiserror = "2"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
 
 [profile.server]
 inherits = "release"
-panic = "unwind"
 
 [profile.dev.package.argon2]
 opt-level = 3
