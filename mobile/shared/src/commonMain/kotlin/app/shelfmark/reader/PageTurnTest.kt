@@ -1,0 +1,133 @@
+package app.shelfmark.reader
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+
+class FrameMeter {
+    private var last: Double? = null
+    var frames = 0
+        private set
+    var missed = 0
+        private set
+    var longest = 0.0
+        private set
+
+    fun reset() {
+        last = null
+        frames = 0
+        missed = 0
+        longest = 0.0
+    }
+
+    fun frame(
+        at: Double,
+        interval: Double,
+    ) {
+        val before = last
+        last = at
+        if (before == null || interval <= 0) return
+        val gap = at - before
+        frames++
+        missed += ((gap / interval).roundToInt() - 1).coerceAtLeast(0)
+        longest = maxOf(longest, gap)
+    }
+}
+
+data class PageTurnReport(
+    val turns: Int,
+    val lostTaps: Int,
+    val turnMilliseconds: Int,
+    val frames: Int,
+    val missedFrames: Int,
+    val longestFrameMilliseconds: Int,
+)
+
+class PageTurnTest internal constructor(
+    private val engine: ReaderEngine,
+    private val meter: FrameMeter,
+    private val time: TimeSource,
+) {
+    constructor(engine: ReaderEngine, meter: FrameMeter) : this(engine, meter, TimeSource.Monotonic)
+
+    fun start(done: (PageTurnReport?) -> Unit): Job = CoroutineScope(Dispatchers.Main).launch { done(run()) }
+
+    suspend fun run(): PageTurnReport? {
+        val start = engine.place ?: return null
+        val stops = mutableListOf(start)
+        var waited = 0L
+        meter.reset()
+        while (stops.size <= TURNS) {
+            val took = turnAndWait() ?: break
+            waited += took
+            stops += engine.place ?: return null
+        }
+        val done = stops.size - 1
+        if (done == 0) return null
+        val frames = meter.frames
+        val missed = meter.missed
+        val longest = meter.longest
+
+        engine.goTo(start)
+        settle()
+        repeat(done) {
+            engine.turn(forward = true)
+            delay(GAP)
+        }
+        settle()
+        val end = engine.place ?: return null
+        val reached = stops.indices.minBy { distance(stops[it], end) }
+        engine.goTo(start)
+        return PageTurnReport(
+            turns = done,
+            lostTaps = done - reached,
+            turnMilliseconds = (waited / done).toInt(),
+            frames = frames,
+            missedFrames = missed,
+            longestFrameMilliseconds = (longest * 1000).roundToInt(),
+        )
+    }
+
+    private suspend fun turnAndWait(): Long? {
+        val before = engine.place
+        val mark = time.markNow()
+        engine.turn(forward = true)
+        while (engine.place == before) {
+            if (mark.elapsedNow() > TIMEOUT) return null
+            delay(POLL)
+        }
+        val took = mark.elapsedNow().inWholeMilliseconds
+        settle()
+        return took
+    }
+
+    private suspend fun settle() {
+        var seen = engine.place
+        var still = 0L
+        while (still < STILL) {
+            delay(POLL)
+            val now = engine.place
+            still = if (now == seen) still + POLL else 0
+            seen = now
+        }
+    }
+
+    private fun distance(
+        a: Place,
+        b: Place,
+    ) = if (a.href == b.href) abs(a.progression - b.progression) else 1 + abs(a.totalProgression - b.totalProgression)
+
+    private companion object {
+        const val TURNS = 20
+        const val GAP = 150L
+        const val POLL = 8L
+        const val STILL = 400L
+        val TIMEOUT = 3000.milliseconds
+    }
+}

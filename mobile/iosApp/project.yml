@@ -1,0 +1,82 @@
+name: Shelfmark
+options:
+  bundleIdPrefix: app.shelfmark
+  deploymentTarget:
+    iOS: '18.0'
+
+packages:
+  Readium:
+    url: https://github.com/readium/swift-toolkit.git
+    exactVersion: 3.11.1
+
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: '1'
+
+targets:
+  Shelfmark:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shelfmark
+      - path: ../sample
+        buildPhase: resources
+        type: group
+    dependencies:
+      - package: Readium
+        product: ReadiumShared
+      - package: Readium
+        product: ReadiumStreamer
+      - package: Readium
+        product: ReadiumNavigator
+    preBuildScripts:
+      - name: Build the shared Kotlin code
+        script: cd "$SRCROOT/.." && ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.shelfmark.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: 'NO'
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -framework
+          - Shared
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Shelfmark
+        CFBundleShortVersionString: 0.1.0
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  ShelfmarkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ShelfmarkUITests
+    dependencies:
+      - target: Shelfmark
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.shelfmark.ios.uitests
+        GENERATE_INFOPLIST_FILE: 'YES'
+
+schemes:
+  Shelfmark:
+    build:
+      targets:
+        Shelfmark: all
+        ShelfmarkUITests: [test]
+    test:
+      targets:
+        - ShelfmarkUITests
