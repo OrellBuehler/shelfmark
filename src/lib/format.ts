@@ -81,6 +81,13 @@ export function formatDuration(ms: number): string {
 	return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+export function formatSeconds(ms: number): string {
+	const seconds = ms / 1000;
+	if (seconds < 59.95) return `${seconds.toFixed(1)} s`;
+	const total = Math.round(seconds);
+	return `${Math.floor(total / 60)} min ${total % 60} s`;
+}
+
 export function formatClock(ms: number): string {
 	const total = Math.floor(ms / 1000);
 	const h = Math.floor(total / 3600);

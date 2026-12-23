@@ -41,6 +41,7 @@ pub struct LinkedDevice {
     pub state: Option<Value>,
     pub state_at: Option<i64>,
     pub last_sync: Option<DeviceSync>,
+    pub last_crash: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -52,6 +53,8 @@ pub struct DeviceSync {
     pub removed: i64,
     pub failed: i64,
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
 }
 
 pub trait DeviceStore: Send + Sync {
@@ -118,6 +121,7 @@ struct DeviceTarget {
     files: Option<usize>,
     files_at: Option<i64>,
     last_sync: Option<DeviceSync>,
+    last_crash: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -334,6 +338,7 @@ pub fn status(state: &AppState, user: i64) -> R<Status> {
                 files: files.map(|(count, _)| count),
                 files_at: files.map(|(_, at)| at),
                 last_sync: d.last_sync,
+                last_crash: d.last_crash,
             }
         });
     }

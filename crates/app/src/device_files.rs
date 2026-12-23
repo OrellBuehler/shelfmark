@@ -362,6 +362,64 @@ fn source(file: &OnDeviceFile) -> Option<&'static str> {
         .map(|_| if file.matched { "matched" } else { "sent" })
 }
 
+fn by_path(open: &OpenLibrary, user: i64, target: &str) -> R<Vec<OnDeviceFile>> {
+    let mut files = open.reading.device_files(user, target).map_err(e)?;
+    files.sort_by_cached_key(|f| (f.path.to_lowercase(), f.path.clone()));
+    Ok(files)
+}
+
+pub(crate) fn shelf(state: &AppState, user: i64, device: i64) -> R<Value> {
+    let open = state.current()?;
+    let target = device_target(device);
+    let report = open.reading.files_reported(user, &target).map_err(e)?;
+    let files = by_path(&open, user, &target)?;
+    let mut books = HashMap::new();
+    let mut progress = HashMap::new();
+    let mut statuses = HashMap::new();
+    if files.iter().any(|f| f.book_id.is_some()) {
+        for book in open.library.list_books(&ListQuery::default()).map_err(e)? {
+            books.insert(book.id, book);
+        }
+        progress = open.reading.progress(user).map_err(e)?;
+        statuses = open.reading.statuses(user).map_err(e)?;
+    }
+    let files: Vec<Value> = files
+        .into_iter()
+        .map(|file| {
+            let book = file.book_id.and_then(|id| books.get(&id));
+            let id = book.map(|b| b.id);
+            let title = book.map(|b| b.title.clone()).or(file.title);
+            let authors = match book {
+                Some(book) => Some(book.authors.join(", ")),
+                None => file.authors.map(|a| a.replace('\n', ", ")),
+            };
+            let series = book.and_then(|b| b.series.as_deref());
+            let status = id
+                .and_then(|id| statuses.get(&id))
+                .and_then(|s| match s.status? {
+                    ReadStatus::Reading => Some("reading"),
+                    ReadStatus::Read => Some("complete"),
+                    ReadStatus::Want => None,
+                });
+            json!({
+                "path": file.path,
+                "size": file.size,
+                "modified": file.modified,
+                "title": title,
+                "authors": authors.filter(|a| !a.is_empty()),
+                "series": series,
+                "seriesIndex": book.filter(|_| series.is_some()).map(|b| b.series_index),
+                "tags": book.map_or(&[][..], |b| &b.tags),
+                "bookId": id,
+                "sent": id.is_some() && !file.matched,
+                "fraction": id.and_then(|id| progress.get(&id)),
+                "status": status,
+            })
+        })
+        .collect();
+    Ok(json!({ "files": files, "more": report.is_some_and(|(_, more)| more) }))
+}
+
 pub(crate) fn list(state: &AppState, user: i64, target: String) -> R<Listing> {
     let open = state.current()?;
     check_device(state, &open, user, &target)?;
@@ -374,8 +432,7 @@ pub(crate) fn list(state: &AppState, user: i64, target: String) -> R<Listing> {
         .filter(|(on, _, remove)| *remove && *on == target)
         .map(|(_, book, _)| book)
         .collect();
-    let mut files = open.reading.device_files(user, &target).map_err(e)?;
-    files.sort_by_cached_key(|f| (f.path.to_lowercase(), f.path.clone()));
+    let files = by_path(&open, user, &target)?;
     let mut titles = HashMap::new();
     if files.iter().any(|f| f.book_id.is_some()) {
         for book in open.library.list_books(&ListQuery::default()).map_err(e)? {

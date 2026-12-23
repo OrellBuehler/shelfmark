@@ -4,7 +4,8 @@ local Files = require("shelfmark_files")
 local JSON = require("json")
 local ffiUtil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
-local logger = require("logger")
+local Log = require("shelfmark_log")
+local logger = Log.logger
 local util = require("util")
 
 local NAME_BYTES = 80
@@ -347,6 +348,7 @@ function Shelves.move(plugin, from, to)
         return false, "stuck"
     end
     settle(plugin, from, to, real)
+    Log.book("moved", to, parent:match("[^/]*$"))
     plugin:remember("moving", nil)
     plugin:save()
     if not lfs.attributes(DocSettings:getSidecarDir(from, "doc"), "mode") then

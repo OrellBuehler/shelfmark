@@ -26,7 +26,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shelfmark_accounts::{
-    Device, DeviceKind, Error as AccountsError, MAX_SYNCS, MAX_WALLPAPER, Patch, User, now,
+    Device, DeviceKind, Error as AccountsError, MAX_SCREEN, MAX_SYNCS, MAX_WALLPAPER, Patch, User,
+    now,
 };
 use shelfmark_app::{
     Browse, DeviceCall, DeviceReport, DeviceSync, Grouping, MetaRequest, NEEDS_ADMIN, Role, Service,
@@ -40,6 +41,8 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 use crate::eink;
+use crate::log;
+use crate::look;
 use crate::mcp;
 use crate::opds;
 use crate::profiles;
@@ -56,7 +59,7 @@ const SANDBOX: &str = "sandbox; default-src 'none'";
 const EINK: &str =
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
-const PRIVATE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
+pub(crate) const PRIVATE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
 const PRIVATE_REVALIDATE: &str = "private, no-cache";
 
 #[derive(Clone)]
@@ -199,7 +202,7 @@ struct Client {
 }
 
 const PLUGIN: &str = "shelfmark.koplugin";
-const PLUGIN_FILES: [(&str, &str, u32); 6] = [
+const PLUGIN_FILES: [(&str, &str, u32); 9] = [
     (
         "_meta.lua",
         include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
@@ -223,6 +226,21 @@ const PLUGIN_FILES: [(&str, &str, u32); 6] = [
     (
         "shelfmark_browser.lua",
         include_str!("../kindle/shelfmark.koplugin/shelfmark_browser.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_log.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_log.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_screens.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_screens.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_dictionaries.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_dictionaries.lua"),
         0o644,
     ),
     (
@@ -405,6 +423,33 @@ pub fn router(server: Server) -> Router {
         )
         .route("/api/account/devices/{id}/token", post(renew_token))
         .route("/api/account/devices/{id}/syncs", get(device_syncs))
+        .route("/api/account/devices/{id}/log", get(log::show))
+        .route(
+            "/api/device/log",
+            post(log::report)
+                .delete(log::forget)
+                .layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route("/api/account/devices/{id}/look", get(look::show))
+        .route(
+            "/api/account/devices/{id}/screens/{kind}",
+            get(look::picture),
+        )
+        .route("/api/account/devices/{id}/shelf", get(look::shelf))
+        .route("/api/account/devices/{id}/catalogue", get(look::catalogue))
+        .route(
+            "/api/device/look",
+            post(look::report).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route("/api/device/screens", delete(look::forget))
+        .route(
+            "/api/device/screens/{kind}",
+            put(look::capture).layer(DefaultBodyLimit::max(MAX_SCREEN)),
+        )
+        .route(
+            "/api/device/catalogue",
+            post(look::catalogue_report).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/library", get(device_library))
         .route("/api/device/library/groups", get(device_groups))
@@ -1334,9 +1379,14 @@ struct DeviceState {
     total: Option<f64>,
     wifi: Option<String>,
     books: Option<f64>,
+    firmware: Option<String>,
+    memory: Option<f64>,
+    available: Option<f64>,
+    used: Option<f64>,
+    started: Option<f64>,
 }
 
-fn whole(value: Option<f64>, most: f64) -> Option<u64> {
+pub(crate) fn whole(value: Option<f64>, most: f64) -> Option<u64> {
     value
         .filter(|v| v.is_finite() && *v >= 0.0)
         .map(|v| v.min(most) as u64)
@@ -1357,6 +1407,8 @@ struct SentSync {
     removed: Option<f64>,
     failed: Option<f64>,
     error: Option<String>,
+    #[serde(default)]
+    detail: Value,
 }
 
 async fn device_sync(
@@ -1381,6 +1433,7 @@ async fn device_sync(
             removed: count(sync.removed),
             failed: count(sync.failed),
             error: sync.error,
+            detail: log::detail(&sync.detail),
         })
         .collect();
     let accounts = server.gate.users().clone();
@@ -1403,7 +1456,7 @@ async fn device_files(
     Ok(device_call(server, linked, DeviceCall::Files(report)).await)
 }
 
-fn short(value: Option<String>) -> Option<String> {
+pub(crate) fn short(value: Option<String>) -> Option<String> {
     let text: String = value?
         .chars()
         .filter(|c| !c.is_control())
@@ -1430,6 +1483,11 @@ async fn device_state(
         "total": whole(state.total, 1e18),
         "wifi": short(state.wifi),
         "books": whole(state.books, 1e9),
+        "firmware": short(state.firmware),
+        "memory": whole(state.memory, 1e18),
+        "available": whole(state.available, 1e18),
+        "used": whole(state.used, 1e18),
+        "started": whole(state.started, 1e12).map(|at| at * 1000),
     });
     let accounts = server.gate.users().clone();
     let (user, device) = (linked.user.id, linked.device);

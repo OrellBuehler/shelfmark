@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 import argparse
 import contextlib
+import functools
 import http.client
 import io
 import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -23,10 +26,14 @@ KOREADER = Path("/koreader")
 SERVER = "/server-bin"
 PORT = 18411
 OLD_PORT = 18412
+WEB_PORT = 18413
+SCREENS = {"screens_large": {"EMULATE_READER_W": "1236", "EMULATE_READER_H": "1648",
+                             "EMULATE_READER_DPI": "300", "EMULATE_BB_TYPE": "BB8"}}
 URL = f"http://127.0.0.1:{PORT}"
 PASSWORD = "test password 1"
 PHASE_SECONDS = 240
-NEW_ROUTES = ("/api/device/files", "/api/device/sync", "/api/device/library", "/api/device/books/meta")
+NEW_ROUTES = ("/api/device/files", "/api/device/sync", "/api/device/library", "/api/device/books/meta",
+              "/api/device/look", "/api/device/screens", "/api/device/catalogue")
 BOOKS = [
     ("Alice's Adventures in Wonderland", "Lewis Carroll", "Test Series", 2, ["Classic", "Fantasy"]),
     ("Moby Dick", "Herman Melville", None, None, ["Classic", "Sea"]),
@@ -89,6 +96,137 @@ def epub(title, author, series=None, index=None, tags=(), chapters=6):
         for name, text in pages.items():
             archive.writestr(name, text, compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
+
+
+def stardict(stem, bookname, entries):
+    data, index = io.BytesIO(), io.BytesIO()
+    for word in sorted(entries, key=lambda w: (w.lower(), w)):
+        text = entries[word].encode()
+        index.write(word.encode() + b"\0" + struct.pack(">II", data.tell(), len(text)))
+        data.write(text)
+    ifo = ["StarDict's dict ifo file", "version=2.4.2", f"bookname={bookname}", f"wordcount={len(entries)}",
+           f"idxfilesize={len(index.getvalue())}", "sametypesequence=m"]
+    return {
+        f"{stem}/{stem}.ifo": ("\n".join(ifo) + "\n").encode(),
+        f"{stem}/{stem}.idx": index.getvalue(),
+        f"{stem}/{stem}.dict": data.getvalue(),
+    }
+
+
+def tarball(files, links=()):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        for name, kind, target in links:
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            info.linkname = target
+            archive.addfile(info)
+    return out.getvalue()
+
+
+def dictionaries(web, heavy):
+    web.mkdir(exist_ok=True)
+
+    def plain(stem, bookname):
+        return stardict(stem, bookname, {"river": f"{stem} river", "quiet": f"{stem} quiet"})
+
+    swedish = io.BytesIO()
+    with zipfile.ZipFile(swedish, "w") as archive:
+        for name, data in plain("twin-sv", "Twin Lexicon").items():
+            archive.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+    made = {
+        "alpha.tar.gz": tarball(plain("alpha", "Alpha Dictionary")),
+        "en-sv.tar.gz": tarball(plain("twin-en", "Twin Lexicon")),
+        "sv-en.zip": swedish.getvalue(),
+        "gamma.tar.gz": tarball(plain("gamma", "Gamma Dictionary")),
+        "delta.tar.gz": tarball(plain("delta", "Delta Dictionary")),
+        "broken.tar.gz": tarball(plain("broken", "Broken Dictionary"))[:120],
+        "up.tar.gz": tarball({**plain("up", "Upward Dictionary"), "../escaped.txt": b"x"}),
+        "root.tar.gz": tarball({**plain("root", "Rooted Dictionary"), "/tmp/escaped.txt": b"x"}),
+        "symlink.tar.gz": tarball(plain("symlink", "Linked Dictionary"), [("symlink/out", tarfile.SYMTYPE, "/tmp")]),
+        "hardlink.tar.gz": tarball(plain("hardlink", "Hardlinked Dictionary"),
+                                   [("hardlink/again", tarfile.LNKTYPE, "hardlink/hardlink.dict")]),
+        "empty.tar.gz": tarball({"empty/readme.txt": b"nothing here"}),
+        "page.tar.gz": b"<html><body>Not found</body></html>",
+    }
+    script = b'io.open("/run-dir/script-ran", "w"):close()\nreturn function(text) return text end\n'
+    made["script.tar.gz"] = tarball({
+        **plain("lex", "Scripted Dictionary"),
+        "lex/lex.lua": script,
+        "lex/other.LUA": script,
+        "lex/trail.lua.": script,
+    })
+    made["noise.tar.gz"] = b"x" * 100000
+    if heavy:
+        made["huge.tar.gz"] = tarball({**plain("huge", "Huge Dictionary"), "huge/huge.pad": bytes(30 << 20)})
+        made["many.tar.gz"] = tarball({**plain("many", "Crowded Dictionary"),
+                                       **{f"many/{number:05d}": b"" for number in range(20001)}})
+    for name, data in made.items():
+        (web / name).write_bytes(data)
+
+
+def installed_dictionaries(root):
+    for folder, stem, bookname, extra in (
+        ("local1", "local1", "Local One", b""),
+        ("local2", "local2", "Local Two", b"lang=en-de\n"),
+        ("Gamma Dictionary", "gamma", "Gamma Dictionary", b""),
+    ):
+        (root / folder).mkdir(parents=True)
+        for name, data in stardict(stem, bookname, {"river": f"{stem} river", "quiet": f"{stem} quiet"}).items():
+            (root / folder / Path(name).name).write_bytes(data + extra if name.endswith(".ifo") else data)
+
+
+class Web(SimpleHTTPRequestHandler):
+    def note(self):
+        ours = any(self.headers.get(name) for name in ("authorization", "x-shelfmark"))
+        with open(RUN / "web.log", "a") as log:
+            log.write(f"{self.command} {self.path} {'token' if ours else 'plain'}\n")
+
+    def served(self, prefix):
+        if not self.path.startswith(prefix):
+            return None
+        name = self.path[len(prefix):]
+        return next((file for file in Path(self.directory).iterdir() if file.name == name), None)
+
+    def unsized(self, body):
+        file = self.served("/unsized/")
+        if not file:
+            return False
+        data = file.read_bytes()
+        self.send_response(200)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if body:
+            self.wfile.write(data)
+        self.close_connection = True
+        return True
+
+    def moved(self):
+        file = self.served("/moved/")
+        if not file:
+            return False
+        self.send_response(302)
+        self.send_header("Location", "/" + file.name)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
+    def do_GET(self):
+        self.note()
+        if not self.moved() and not self.unsized(True):
+            super().do_GET()
+
+    def do_HEAD(self):
+        self.note()
+        if not self.moved() and not self.unsized(False):
+            super().do_HEAD()
+
+    def log_message(self, *args):
+        pass
 
 
 def send(method, path, body=None, cookie=None):
@@ -242,8 +380,11 @@ def lua_string(value):
     return json.dumps(value)
 
 
-def prepare(plugin):
+def prepare(plugin, scenario):
+    dictionaries(RUN / "web", scenario.startswith("dictionaries"))
     ko = RUN / "ko"
+    if scenario.startswith(("dictionaries", "update")):
+        installed_dictionaries(ko / "data/dict")
     plugins = ko / "plugins"
     shutil.copytree(plugin, plugins / "shelfmark.koplugin", copy_function=shutil.copyfile)
     shutil.copytree(CHECK / "driver.koplugin", plugins / "driver.koplugin", copy_function=shutil.copyfile)
@@ -281,7 +422,9 @@ def koreader(scenario, phase):
         DRIVER_LIB=str(CHECK / "scenarios/lib.lua"),
         DRIVER_SCENARIO=str(CHECK / f"scenarios/{scenario}.lua"),
     )
-    command = ["xvfb-run", "-a", "-s", "-screen 0 700x900x24", "./reader.lua"]
+    env.update(SCREENS.get(scenario, {}))
+    width, height = int(env["EMULATE_READER_W"]) + 100, int(env["EMULATE_READER_H"]) + 100
+    command = ["xvfb-run", "-a", "-s", f"-screen 0 {width}x{height}x24", "./reader.lua"]
     with open(RUN / f"ko-{phase}.log", "wb") as log:
         process = subprocess.Popen(
             command, cwd=KOREADER, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
@@ -295,11 +438,13 @@ def koreader(scenario, phase):
 
 
 def run(args):
-    prepare(Path(args.plugin))
+    prepare(Path(args.plugin), args.scenario)
     codes = []
     state = {}
     proxy = Quiet(("127.0.0.1", OLD_PORT), OlderServer)
-    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    web = Quiet(("127.0.0.1", WEB_PORT), functools.partial(Web, directory=str(RUN / "web")))
+    for listener in (proxy, web):
+        threading.Thread(target=listener.serve_forever, daemon=True).start()
     try:
         with server(state):
             phase, count = 1, 1
@@ -315,6 +460,7 @@ def run(args):
                 phase += 1
     finally:
         proxy.shutdown()
+        web.shutdown()
         state["codes"] = codes
         (RUN / "result.json").write_text(json.dumps(state))
 

@@ -17,6 +17,7 @@ SHELF = HOME .. "/Shelfmark"
 PLUGIN = RUN .. "/ko/plugins/shelfmark.koplugin"
 TARGET = "device:1"
 OLDER_SERVER = "http://127.0.0.1:18412"
+WEB = "http://127.0.0.1:18413"
 BOOKS = {
     { title = "Alice's Adventures in Wonderland", author = "Lewis Carroll" },
     { title = "Moby Dick", author = "Herman Melville" },
@@ -339,13 +340,14 @@ function intercept(key, hook)
     patched = true
     local class = getmetatable(plugin())
     local original = class.request
-    class.request = function(self, method, path, body, quick)
+    class.request = function(self, method, path, body, ...)
         local found = hooks[method .. " " .. path]
         if not found then
-            return original(self, method, path, body, quick)
+            return original(self, method, path, body, ...)
         end
+        local rest, count = { ... }, select("#", ...)
         return found(body, function()
-            return original(self, method, path, body, quick)
+            return original(self, method, path, body, unpack(rest, 1, count))
         end)
     end
 end
@@ -393,4 +395,291 @@ end
 function in_collection(name, path)
     local coll = require("readcollection").coll[name]
     return coll ~= nil and coll[path] ~= nil
+end
+
+SENT = {}
+
+function record()
+    local class = getmetatable(plugin())
+    local original = class.request
+    class.request = function(self, method, path, body, ...)
+        local ok, answer, code = original(self, method, path, body, ...)
+        table.insert(SENT, { method = method, path = path, body = body, code = code })
+        return ok, answer, code
+    end
+end
+
+function asked(pattern)
+    local found = {}
+    for _, request in ipairs(SENT) do
+        if (request.method .. " " .. request.path):find(pattern) then
+            table.insert(found, request)
+        end
+    end
+    return found
+end
+
+function look()
+    return must("GET /api/account/devices/1/look")
+end
+
+function sha256(data)
+    return require("ffi/sha2").sha256(data)
+end
+
+function screen_jpeg()
+    local Blitbuffer = require("ffi/blitbuffer")
+    local screen = require("device").screen
+    local width, height = screen:getWidth(), screen:getHeight()
+    local shown = screen.night_mode and screen.bb:copy():invert() or screen.bb
+    local bb = Blitbuffer.new(width, height, screen.bb:getType())
+    for y = 0, height - 1 do
+        for x = 0, width - 1 do
+            bb:setPixel(x, y, shown:getPixel(x, y))
+        end
+    end
+    local path = RUN .. "/screen.jpg"
+    bb:writeToFile(path, "jpg", 90)
+    bb:free()
+    if shown ~= screen.bb then
+        shown:free()
+    end
+    return read_file(path)
+end
+
+function fall_asleep()
+    local Screensaver = require("ui/screensaver")
+    Screensaver:setup()
+    Screensaver:show()
+    paint(0.5)
+end
+
+function wake_up()
+    require("ui/screensaver"):close()
+    paint(0.5)
+end
+
+function settle()
+    closeAll()
+    UIManager:setDirty("all", "full")
+    paint(0.5)
+end
+
+function hide_footer()
+    reader().view.footer_visible = false
+    settle()
+end
+
+local invert
+
+function hardware_night(on)
+    local device = require("device")
+    if on then
+        invert = { device.canHWInvert, device.screen.setHWNightmode }
+        device.canHWInvert = function()
+            return true
+        end
+        device.screen.setHWNightmode = function() end
+    end
+    UIManager:broadcastEvent(Event:new("SetNightMode", on))
+    settle()
+    if not on then
+        device.canHWInvert, device.screen.setHWNightmode = invert[1], invert[2]
+    end
+end
+
+DICTS = require("datastorage"):getDataDir() .. "/data/dict"
+
+function offer(name, from, to, path)
+    table.insert(require("ui/data/dictionaries"), {
+        name = name, lang_in = from, lang_out = to, entries = 2, license = "CC0", url = WEB .. "/" .. path,
+    })
+end
+
+function wanted(name, from, to)
+    return { name = name, catalogue = from and { from = from, to = to } or nil }
+end
+
+local words_profile
+
+function assign_words(on)
+    must("PUT /api/account/devices/1/profile", on and { profile = tonumber(words_profile) } or '{"profile":null}')
+end
+
+function store_words(settings)
+    local profile = { name = "Words", settings = settings }
+    if words_profile then
+        must("PUT /api/account/profiles/" .. words_profile, profile)
+    else
+        words_profile = string.format("%d", must("POST /api/account/profiles", profile).id)
+        assign_words(true)
+    end
+end
+
+function choose_dictionaries(use, fuzzy, automatic, settings)
+    wait(1.1)
+    settings = settings or {}
+    settings.dictionaries = { use = use, fuzzy = fuzzy }
+    store_words(settings)
+    sync(not automatic)
+    synced()
+    closeAll()
+end
+
+function menu_entry(text)
+    local menu = {}
+    plugin():addToMainMenu(menu)
+    for _, item in ipairs(menu.shelfmark.sub_item_table) do
+        if item.text == text then
+            return item
+        end
+    end
+end
+
+WARNINGS = {}
+
+function catch_warnings()
+    local logger = require("logger")
+    local warn = logger.warn
+    logger.warn = function(...)
+        local parts = { ... }
+        for i = 1, select("#", ...) do
+            parts[i] = tostring(parts[i])
+        end
+        table.insert(WARNINGS, table.concat(parts, " "))
+        return warn(...)
+    end
+end
+
+function warned(text)
+    for _, line in ipairs(WARNINGS) do
+        if line:find(text, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+function enabled_dictionaries()
+    return table.concat(ui().dictionary.enabled_dict_names, " | ")
+end
+
+function dictionary_folders()
+    local found = {}
+    for name in lfs.dir(DICTS) do
+        if name ~= "." and name ~= ".." then
+            table.insert(found, (name:gsub("%-%x%x%x%x%x%x%x%x$", "")))
+        end
+    end
+    table.sort(found)
+    return table.concat(found, " | ")
+end
+
+function fetched(pattern)
+    local found, handle = 0, io.open(RUN .. "/web.log")
+    if handle then
+        for line in handle:lines() do
+            if line:find(pattern or "") then
+                found = found + 1
+            end
+        end
+        handle:close()
+    end
+    return found
+end
+
+function matches(kind, what)
+    local jpeg = screen_jpeg()
+    local found = look().screens[kind]
+    if not check(found and found.sha256 == sha256(jpeg), what) then
+        local name = what:gsub("%W+", "-")
+        write(os.getenv("DRIVER_SHOTS") .. "/" .. name .. "-screen.jpg", jpeg)
+        for _, request in ipairs(asked("^PUT /api/device/screens/" .. kind .. "%?")) do
+            if request.body then
+                write(os.getenv("DRIVER_SHOTS") .. "/" .. name .. "-sent.jpg", request.body)
+            end
+        end
+    end
+end
+
+function art(path, width, height, seed)
+    local Blitbuffer = require("ffi/blitbuffer")
+    util.makePath(path:match("^(.*)/"))
+    local bb = Blitbuffer.new(width, height, Blitbuffer.TYPE_BBRGB32)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    for i = 0, 9 do
+        bb:paintRect(math.floor(i * width / 10), math.floor(i * height / 10), math.floor(width / 3),
+            math.floor(height / 10), Blitbuffer.Color8((i * 23 + seed * 41) % 230))
+    end
+    bb:writePNG(path)
+    bb:free()
+end
+
+function sleep_screen(kind, extra)
+    local reset = {
+        screensaver_show_message = false,
+        screensaver_message = "“It is not down on any map.”\n%T, %A",
+        screensaver_message_container = "box",
+        screensaver_message_vertical_position = 50,
+        screensaver_message_alpha = 100,
+        screensaver_img_background = "black",
+        screensaver_msg_background = "none",
+        screensaver_stretch_images = false,
+    }
+    for name, value in pairs(extra or {}) do
+        reset[name] = value
+    end
+    reset.screensaver_type = kind
+    for name, value in pairs(reset) do
+        G_reader_settings:saveSetting(name, value)
+    end
+end
+
+CAPTURE_OPENS = {}
+
+function count_opens()
+    local Screens = package.loaded["shelfmark_screens"]
+    local registry = require("document/documentregistry")
+    local send_screens = Screens.sync
+    Screens.sync = function(...)
+        local open_document = registry.openDocument
+        registry.openDocument = function(self, file, ...)
+            table.insert(CAPTURE_OPENS, file)
+            return open_document(self, file, ...)
+        end
+        local ok, err = pcall(send_screens, ...)
+        registry.openDocument = open_document
+        if not ok then
+            error(err, 0)
+        end
+    end
+end
+
+function sleep_case(kind, extra, what, plain)
+    sleep_screen(kind, extra)
+    SENT = {}
+    settle()
+    sync(false)
+    local puts = asked("^PUT /api/device/screens/sleep%?")
+    check(#puts > 0 and puts[#puts].code == 204, what .. " is sent")
+    settle()
+    fall_asleep()
+    matches("sleep", what .. " is what the device shows")
+    if kind ~= "disable" and not plain then
+        local screens = look().screens
+        local under = screens[reader() and "page" or "browser"]
+        check(screens.sleep and under and screens.sleep.sha256 ~= under.sha256,
+            what .. " is not just what was on the screen")
+    end
+    shot((what:gsub("%W+", "-")))
+    wake_up()
+    settle()
+end
+
+function sleep_skipped(kind, extra, what)
+    sleep_screen(kind, extra)
+    SENT = {}
+    settle()
+    sync(false)
+    eq(#asked("^PUT /api/device/screens/sleep%?"), 0, what .. " is not pictured, the book would have to be opened")
 end

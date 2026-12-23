@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PLUGIN = ROOT / "crates/server/kindle/shelfmark.koplugin"
-PREVIOUS = {"update"}
+PREVIOUS = {"update": None, "update_from_4": 5}
 MARKER = ".koreader-check"
 SEED_SECONDS = 180
 SCENARIO_SECONDS = 600
@@ -85,9 +85,9 @@ def plugin_version(meta):
     return int(found.group(1))
 
 
-def previous_plugin(plugin, target):
+def previous_plugin(plugin, target, below):
     folder = PLUGIN.relative_to(ROOT).as_posix()
-    current = plugin_version((plugin / "_meta.lua").read_bytes())
+    current = below or plugin_version((plugin / "_meta.lua").read_bytes())
     introduced = None
     for commit in git("log", "--first-parent", "--format=%H", "--", f"{folder}/_meta.lua").decode().split():
         if plugin_version(git("show", f"{commit}:{folder}/_meta.lua")) < current:
@@ -101,7 +101,7 @@ def previous_plugin(plugin, target):
         raise Setup(f"no earlier plugin in the git history; a full clone is needed (fetch-depth: 0). {err}")
     if version >= current:
         raise Setup(f"the plugin at {revision} is not older than version {current}")
-    target.mkdir()
+    target.mkdir(parents=True)
     for name in names:
         (target / Path(name).name).write_bytes(git("show", f"{revision}:{name}"))
     return version
@@ -116,8 +116,7 @@ class Containers:
             (server, "/server-bin"),
             (plugin, "/plugin"),
         ]
-        if previous:
-            self.mounts.append((previous, "/previous"))
+        self.previous = previous
         self.running = set()
 
     def run(self, label, directory, args, limit):
@@ -132,7 +131,10 @@ class Containers:
             "--pids-limit", "512",
             "--volume", f"{directory}:/run-dir",
         ]
-        for source, target in self.mounts:
+        mounts = self.mounts
+        if label in self.previous:
+            mounts = mounts + [(self.previous[label], "/previous")]
+        for source, target in mounts:
             command += ["--volume", f"{source}:{target}:ro"]
         command += [self.image, "python3", "-I", "/check/inside.py", *args]
         self.running.add(name)
@@ -264,10 +266,11 @@ def check(args):
     prepare_output(out)
     for stale in ("seed", "previous"):
         shutil.rmtree(out / stale, ignore_errors=True)
-    previous = None
-    if PREVIOUS & set(names):
-        previous = out / "previous"
-        print(f"previous plugin: version {previous_plugin(plugin, previous)}", flush=True)
+    previous = {}
+    for name, below in PREVIOUS.items():
+        if name in names:
+            previous[name] = out / "previous" / name
+            print(f"previous plugin for {name}: version {previous_plugin(plugin, previous[name], below)}", flush=True)
     revision = koreader / "git-rev"
     version = revision.read_text().strip() if revision.is_file() else "unknown"
     image = build_image(args.ubuntu or host_ubuntu())

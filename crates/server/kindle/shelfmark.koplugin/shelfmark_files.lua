@@ -5,7 +5,8 @@ local ReadHistory = require("readhistory")
 local ffiUtil = require("ffi/util")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local lfs = require("libs/libkoreader-lfs")
-local logger = require("logger")
+local Log = require("shelfmark_log")
+local logger = Log.logger
 local util = require("util")
 
 local MAX_FILES = 5000
@@ -264,6 +265,7 @@ local function link(plugin, result, sent, list)
                 result.linked = result.linked or {}
                 result.linked[entry.key] = true
                 plugin:unsent(id)
+                Log.book("linked", entry.key)
                 plugin:holdBack(entry.key, id)
             end
         end
