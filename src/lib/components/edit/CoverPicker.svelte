@@ -76,7 +76,7 @@
 		{/if}
 		{#if pendingUrl}
 			<div
-				class="bg-brand text-brand-foreground absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2 py-1.5 text-xs font-medium"
+				class="bg-primary text-primary-foreground absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-2 py-1.5 text-xs font-medium"
 			>
 				<span>New cover, applied on save</span>
 				<button

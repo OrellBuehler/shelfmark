@@ -180,7 +180,7 @@
 	}
 	.rich :global(a) {
 		text-decoration: underline;
-		text-decoration-color: var(--brand);
+		text-decoration-color: var(--primary);
 		text-decoration-thickness: 2px;
 		text-underline-offset: 2px;
 	}

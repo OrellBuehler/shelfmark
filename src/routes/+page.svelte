@@ -214,8 +214,8 @@
 
 	{#if lib.dragging}
 		<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
-			<div class="m-6 flex size-full max-h-[calc(100%-3rem)] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-brand">
-				<Upload class="size-8 text-brand" />
+			<div class="m-6 flex size-full max-h-[calc(100%-3rem)] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
+				<Upload class="size-8 text-primary" />
 				<p class="text-lg font-semibold">Drop e-books to add them</p>
 			</div>
 		</div>

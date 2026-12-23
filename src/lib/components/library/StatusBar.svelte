@@ -66,7 +66,7 @@
 					onclick={() => updater.check(true)}
 				>
 					{#if updater.available}
-						<span class="size-1.5 rounded-full bg-brand"></span>
+						<span class="size-1.5 rounded-full bg-ribbon"></span>
 						<span class="text-foreground">Update available</span>
 					{:else}
 						v{updater.current}

@@ -55,7 +55,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center gap-2">
-		<Mail class="size-4 text-brand" />
+		<Mail class="size-4 text-primary" />
 		<h2 class="text-sm font-semibold">Send to Kindle email</h2>
 	</div>
 	<p class="text-[13px] text-muted-foreground">

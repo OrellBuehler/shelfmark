@@ -95,7 +95,7 @@
 				{#if !lib.filters.length}Clear search{:else if lib.appliedText.trim()}Clear search and filters{:else}Clear filters{/if}
 			</Button>
 		{:else if lib.scope === "audiobooks"}
-			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><Headphones class="size-5 text-brand-foreground dark:text-brand" /></div>
+			<div class="flex size-12 items-center justify-center rounded-full bg-soft"><Headphones class="size-5 text-soft-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">No audiobooks yet</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -104,7 +104,7 @@
 			</div>
 			<Button size="sm" onclick={() => lib.openSettings(session.isAdmin ? "audiobooks" : "audible")}><Settings />Open settings</Button>
 		{:else}
-			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><BookPlus class="size-5 text-brand-foreground dark:text-brand" /></div>
+			<div class="flex size-12 items-center justify-center rounded-full bg-soft"><BookPlus class="size-5 text-soft-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">This library is empty</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">

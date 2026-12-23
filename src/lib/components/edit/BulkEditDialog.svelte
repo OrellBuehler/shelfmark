@@ -314,7 +314,7 @@
 
 			<aside class="bg-muted/30 flex min-h-0 flex-col border-l phone:hidden">
 				<div class="flex items-center gap-3 border-b px-5 py-4">
-					<div class="bg-brand/20 grid size-9 place-items-center rounded-lg">
+					<div class="bg-soft text-soft-foreground grid size-9 place-items-center rounded-lg">
 						<BooksIcon class="size-4.5" />
 					</div>
 					<div>
@@ -338,7 +338,7 @@
 											<span class="text-destructive block">{change.problem}</span>
 										</span>
 									{:else}
-										<CheckIcon class="text-brand mt-px size-3.5 shrink-0" />
+										<CheckIcon class="text-primary mt-px size-3.5 shrink-0" />
 										<span class="break-words">{change.text}</span>
 									{/if}
 								</li>

@@ -67,7 +67,7 @@
 				<p class="mt-0.5 text-[13px] text-muted-foreground">Narrated by {item.narrators.join(", ")}</p>
 			{/if}
 			{#if item.series}
-				<p class="mt-1 text-[13px] font-medium text-brand-foreground dark:text-brand">
+				<p class="mt-1 text-[13px] font-medium text-primary">
 					{item.series}{#if item.seriesIndex !== null}&nbsp;<span class="tabular-nums">#{item.seriesIndex}</span>{/if}
 				</p>
 			{/if}
@@ -84,7 +84,7 @@
 		</div>
 
 		{#if item.owned !== null}
-			<p class="flex items-center gap-2 rounded-lg bg-emerald-600/10 px-3 py-2 text-[13px] text-emerald-800 dark:text-emerald-300">
+			<p class="flex items-center gap-2 rounded-lg bg-soft px-3 py-2 text-[13px] text-soft-foreground">
 				<Check class="size-4 shrink-0" />This book is in your library.
 			</p>
 		{/if}

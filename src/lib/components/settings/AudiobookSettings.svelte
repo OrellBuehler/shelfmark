@@ -75,7 +75,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center gap-2">
-		<Headphones class="size-4 text-brand" />
+		<Headphones class="size-4 text-primary" />
 		<h2 class="text-sm font-semibold">Audiobooks</h2>
 	</div>
 
@@ -86,11 +86,11 @@
 		<div class="grid gap-3 sm:grid-cols-2">
 			<button
 				type="button"
-				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-brand hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 				disabled={adding}
 				onclick={addExisting}
 			>
-				<span class="flex size-9 items-center justify-center rounded-lg bg-brand/20"><FolderSearch class="size-4.5" /></span>
+				<span class="flex size-9 items-center justify-center rounded-lg bg-soft text-soft-foreground"><FolderSearch class="size-4.5" /></span>
 				<span class="text-sm font-semibold">Use an existing folder</span>
 				<span class="text-xs text-muted-foreground">
 					Index the audiobooks where they are. Your files stay in place and are never changed.
@@ -98,11 +98,11 @@
 			</button>
 			<button
 				type="button"
-				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-brand hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 				disabled={adding}
 				onclick={addInLibrary}
 			>
-				<span class="flex size-9 items-center justify-center rounded-lg bg-brand/20"><LibraryBig class="size-4.5" /></span>
+				<span class="flex size-9 items-center justify-center rounded-lg bg-soft text-soft-foreground"><LibraryBig class="size-4.5" /></span>
 				<span class="text-sm font-semibold">Store audiobooks inside this library</span>
 				<span class="text-xs text-muted-foreground">
 					Creates an Audiobooks folder in your library folder. Shelfmark may add files there.
@@ -169,7 +169,7 @@
 			{#each roots as r (r.id)}
 				<li class={cn("rounded-lg border bg-card p-3.5", !r.enabled && "opacity-80")}>
 					<div class="flex items-start gap-3">
-						<FolderOpen class="mt-0.5 size-4 shrink-0 text-brand" />
+						<FolderOpen class="mt-0.5 size-4 shrink-0 text-primary" />
 						<div class="min-w-0 flex-1">
 							<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 								<span class="truncate text-sm font-medium">{r.label ?? baseName(r.path)}</span>

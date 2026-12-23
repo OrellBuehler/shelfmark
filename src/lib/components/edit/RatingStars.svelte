@@ -46,7 +46,7 @@
 			<div class="relative size-7">
 				<StarIcon class="text-muted-foreground/40 absolute inset-1 size-5" />
 				<div class="absolute inset-0 overflow-hidden" style="width: {fill * 50}%">
-					<StarIcon class="text-brand fill-brand absolute inset-1 size-5" />
+					<StarIcon class="text-ribbon fill-ribbon absolute inset-1 size-5" />
 				</div>
 				{#if !disabled}
 					<button

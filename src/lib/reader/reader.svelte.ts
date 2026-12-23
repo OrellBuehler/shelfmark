@@ -11,7 +11,7 @@ import type {
 import * as data from "./data";
 import { lockBook } from "./lockdown";
 import { prefs, type Prefs, type ThemeName } from "./prefs.svelte";
-import { buildCss, colorValue, palettes } from "./themes";
+import { buildCss, colorValue, palettes, type Palette } from "./themes";
 
 export type PanelTab = "toc" | "search" | "notes";
 export type ErrorKind = "missing" | "unsupported" | "failed";
@@ -114,6 +114,7 @@ export class Reader {
 	#host: HTMLElement | null = null;
 	#prefs: Prefs | null = null;
 	#theme: ThemeName = "light";
+	#palette: Palette = palettes.light;
 	#ready = false;
 	#destroyed = false;
 	#loadedPosition: string | null = null;
@@ -303,9 +304,10 @@ export class Reader {
 		this.view?.history.back();
 	}
 
-	applyPrefs(p: Prefs, theme: ThemeName) {
+	applyPrefs(p: Prefs, theme: ThemeName, palette: Palette) {
 		this.#prefs = p;
 		this.#theme = theme;
+		this.#palette = palette;
 		this.#apply();
 	}
 
@@ -314,7 +316,7 @@ export class Reader {
 		const p = this.#prefs;
 		if (!view || !p) return;
 		const r = view.renderer;
-		const c = palettes[this.#theme];
+		const c = this.#palette;
 		view.style.setProperty("--overlayer-highlight-opacity", c.highlightOpacity);
 		view.style.setProperty("--overlayer-highlight-blend-mode", c.highlightBlend);
 		if (this.fixed) {
@@ -322,7 +324,7 @@ export class Reader {
 			r.setAttribute("zoom", p.zoom);
 			return;
 		}
-		r.setStyles?.(buildCss(p, this.#theme));
+		r.setStyles?.(buildCss(p, this.#theme, c));
 		r.setAttribute("flow", p.flow);
 		r.setAttribute("gap", `${p.margin}%`);
 		r.setAttribute("max-inline-size", `${p.lineWidth}px`);
@@ -801,7 +803,7 @@ export class Reader {
 			for await (const r of view.search({
 				query,
 				draw: this.#Overlayer!.highlight as never,
-				drawOptions: { color: "#f59e0b" }
+				drawOptions: { color: getComputedStyle(document.documentElement).getPropertyValue("--ribbon") }
 			})) {
 				if (run !== this.#searchRun) return;
 				if (r === "done") break;

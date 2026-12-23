@@ -57,7 +57,7 @@
 									style:background={colorValue(a.color)}
 								></span>
 							{:else}
-								<Bookmark class="size-4 shrink-0 fill-amber-500 text-amber-500" />
+								<Bookmark class="size-4 shrink-0 fill-ribbon text-ribbon" />
 							{/if}
 						</span>
 						<span class="min-w-0 flex-1 pl-1">

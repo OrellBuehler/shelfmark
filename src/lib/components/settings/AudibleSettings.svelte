@@ -64,7 +64,7 @@
 
 <section class="space-y-3 rounded-lg border bg-card p-3.5" aria-label="Audible">
 	<div class="flex items-center gap-2">
-		<Cloud class="size-4 text-sky-600 dark:text-sky-400" />
+		<Cloud class="size-4 text-primary" />
 		<h3 class="text-sm font-semibold">Audible</h3>
 		{#if audible.connected}
 			<span class="ml-auto text-xs text-muted-foreground tabular-nums">

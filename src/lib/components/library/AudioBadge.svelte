@@ -35,16 +35,16 @@
 	const tone = $derived(
 		remote
 			? overlay
-				? "bg-sky-500/90 text-white shadow-sm"
-				: "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+				? "bg-soft text-soft-foreground shadow-sm"
+				: "bg-soft text-soft-foreground"
 			: missing
 				? overlay
 					? "bg-black/45 text-white/55"
 					: "bg-muted text-muted-foreground"
 				: only
-					? "bg-brand text-brand-foreground"
+					? "bg-primary text-primary-foreground"
 					: overlay
-						? "bg-white/90 text-neutral-900 shadow-sm"
+						? "bg-background text-foreground shadow-sm"
 						: "bg-secondary text-secondary-foreground"
 	);
 </script>

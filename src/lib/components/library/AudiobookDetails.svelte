@@ -219,8 +219,8 @@
 		{#if download?.state === "failed"}
 			<DownloadStatus {id} part="note" />
 		{:else if !downloading}
-			<p class="flex items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[13px]">
-				<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
+			<p class="flex items-center gap-2 rounded-md bg-soft text-soft-foreground px-3 py-2 text-[13px]">
+				<Cloud class="size-4 shrink-0" />In your Audible library, not downloaded
 			</p>
 		{/if}
 	{/if}

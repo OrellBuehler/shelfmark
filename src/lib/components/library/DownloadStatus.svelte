@@ -50,7 +50,7 @@
 	</div>
 {:else if part === "action" && item?.state === "done"}
 	<div class={cn("flex min-w-0 items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-[13px]", className)} role="status">
-		<CircleCheck class="size-3.5 shrink-0 text-brand" />
+		<CircleCheck class="size-3.5 shrink-0 text-primary" />
 		<span class="min-w-0 truncate font-medium">Downloaded</span>
 	</div>
 {:else if part === "note" && item?.state === "failed"}

@@ -94,7 +94,7 @@
 
 <div class="space-y-6">
 	<div class="flex items-center gap-2">
-		<UserCog class="size-4 text-brand" />
+		<UserCog class="size-4 text-primary" />
 		<h2 class="text-sm font-semibold">Account</h2>
 	</div>
 	{#if session.user}

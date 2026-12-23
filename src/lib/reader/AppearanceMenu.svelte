@@ -25,7 +25,7 @@
 	const fonts: { id: FontChoice; label: string; family: string }[] = [
 		{ id: "publisher", label: "Original", family: "inherit" },
 		{ id: "serif", label: "Serif", family: "Georgia, 'Noto Serif', serif" },
-		{ id: "sans", label: "Sans", family: "'Inter Variable', system-ui, sans-serif" },
+		{ id: "sans", label: "Sans", family: "Inter, system-ui, sans-serif" },
 		{ id: "dyslexic", label: "Dyslexia-friendly", family: "Verdana, 'Trebuchet MS', sans-serif" }
 	];
 
