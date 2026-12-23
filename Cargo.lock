@@ -4235,6 +4235,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "image",
+ "png",
  "roxmltree",
  "shelfmark-model",
  "tempfile",

@@ -743,6 +743,18 @@ function Shelfmark:sendProgress(result)
     return true
 end
 
+function Shelfmark:reaches(position)
+    local document = self.ui.document
+    if type(position) ~= "string" or position:sub(1, 1) ~= "/" or not self.ui.rolling then
+        return false
+    end
+    if not document.isXPointerInDocument then
+        return true
+    end
+    local ok, found = pcall(document.isXPointerInDocument, document, position)
+    return not ok or found
+end
+
 function Shelfmark:offerProgress(file, id)
     if not self:isOpen(file) then
         return
@@ -771,7 +783,7 @@ function Shelfmark:offerProgress(file, id)
             if not self:isOpen(file) then
                 return
             end
-            if self.ui.rolling and type(remote.position) == "string" and remote.position:sub(1, 1) == "/" then
+            if self:reaches(remote.position) then
                 self.ui:handleEvent(Event:new("GotoXPointer", remote.position))
             else
                 self.ui:handleEvent(Event:new("GotoPercent", remote.fraction * 100))

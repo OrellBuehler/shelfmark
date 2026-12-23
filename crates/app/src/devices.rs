@@ -181,7 +181,7 @@ pub fn send_to_device(
                         format
                     }
                 };
-                let path = lib.format_path(id, &format).map_err(e)?;
+                let path = crate::kindle::file_to_send(state, &open, &book, &format)?;
                 let meta = lib.metadata(id).map_err(e)?;
                 let sent =
                     shelfmark_devices::send_book(&device, &path, &meta, &format).map_err(e)?;
