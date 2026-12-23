@@ -40,9 +40,13 @@ return {
         eq(count, #source(), "and no other file")
 
         local config = digest(PLUGIN .. "/config.lua")
+        store_words({ device = { suspend = 20 },
+            dictionaries = { use = { wanted("Local Two"), wanted("Local One") }, fuzzy = false } })
         send({ 1 })
         sync()
         eq(count_books(), 1, "the previous plugin still syncs with this server")
+        eq(G_reader_settings:readSetting("auto_suspend_timeout_seconds"), 1200, "and takes the set chosen for it")
+        eq(next(G_reader_settings:readSetting("dicts_order", {})), nil, "without knowing about its dictionaries")
         paint()
         shot("updated")
         for _, name in ipairs(source()) do
@@ -63,8 +67,13 @@ return {
                 check(package.loaded[module], "the new main.lua loaded " .. module)
             end
         end
+        G_reader_settings:saveSetting("auto_suspend_timeout_seconds", 600)
         sync()
         synced()
+        closeAll()
+        eq(enabled_dictionaries(), "Local Two | Local One", "the new plugin takes the dictionaries of that set")
+        eq(G_reader_settings:isTrue("disable_fuzzy_search"), true, "with its search")
+        eq(G_reader_settings:readSetting("auto_suspend_timeout_seconds"), 600, "and does not apply the rest again")
         eq(count_books(), 1, "what the old plugin fetched is still known")
         check(is_file(book(1)), "and on the device")
         send({ 2 })

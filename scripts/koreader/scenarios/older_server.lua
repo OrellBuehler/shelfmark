@@ -1,11 +1,20 @@
 local TOO_OLD = "This server is too old for browsing. Update Shelfmark first."
 
 return function()
+    record()
+    local Screensaver = require("ui/screensaver")
+    local show, drawn = Screensaver.show, 0
+    Screensaver.show = function(...)
+        drawn = drawn + 1
+        return show(...)
+    end
     plugin():remember("server", OLDER_SERVER)
     plugin():save()
     send({ 1, 2 })
     sync()
     synced()
+    eq(#asked("^POST /api/device/look"), 1, "the device's look is offered once")
+    eq(#asked("/api/device/screens") + #asked("/api/device/catalogue"), 0, "and no picture or list follows")
     eq(count_books(), 2, "books are fetched from a server without the new endpoints")
     eq(#(plugin():setting("reports") or {}), 1, "the report waits for a server that takes it")
     check(plugin():setting("config_token") ~= nil, "the config is remembered")
@@ -16,6 +25,9 @@ return function()
     sync()
     synced()
     eq(#plugin():setting("reports"), 2, "two reports are waiting")
+    eq(#asked("/api/device/screens") + #asked("/api/device/catalogue"), 0, "nor with a book that was open")
+    eq(drawn, 0, "no sleep screen is drawn for a server that would not take it")
+    Screensaver.show = show
     local state = must("reading_state", { id = 1 })
     check(state and math.abs(state.progress - read) < 0.01, "the reading position still reaches the older server")
 
