@@ -26,6 +26,13 @@
 		});
 	});
 
+	let seen = lib.info;
+	$effect(() => {
+		if (lib.info === seen) return;
+		seen = lib.info;
+		untrack(() => void discover.refreshMarks());
+	});
+
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === "Escape" && discover.selected && !document.querySelector('[role="dialog"],[role="menu"]')) discover.select(null);
 	}
@@ -170,7 +177,7 @@
 					<div class="mx-auto flex max-w-sm flex-col items-center gap-2 px-6 py-16 text-center">
 						<Bookmark class="size-8 text-muted-foreground/60" />
 						<p class="text-base font-semibold">Your wishlist is empty</p>
-						<p class="text-sm text-muted-foreground">Pick a book on the other tabs and choose "Want to read" to keep it here.</p>
+						<p class="text-sm text-muted-foreground">Pick a book on the other tabs and choose "Want to read" to keep it here until it is in your library.</p>
 					</div>
 				{/if}
 				{#if discover.hidden.length}

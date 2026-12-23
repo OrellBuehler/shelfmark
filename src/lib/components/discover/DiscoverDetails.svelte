@@ -95,18 +95,20 @@
 			</div>
 		{/if}
 
-		<div class="flex gap-2">
-			{#if item.mark === "hidden"}
-				<Button class="flex-1" variant="outline" onclick={() => discover.setMark(item, null)}><Undo2 />Suggest again</Button>
-			{:else}
-				{#if item.mark === "want"}
-					<Button class="flex-1" variant="secondary" onclick={() => discover.setMark(item, null)}><BookmarkCheck />On your wishlist</Button>
+		{#if item.mark === "hidden" || item.owned === null}
+			<div class="flex gap-2">
+				{#if item.mark === "hidden"}
+					<Button class="flex-1" variant="outline" onclick={() => discover.setMark(item, null)}><Undo2 />Suggest again</Button>
 				{:else}
-					<Button class="flex-1" onclick={() => discover.setMark(item, "want")}><Bookmark />Want to read</Button>
+					{#if item.mark === "want"}
+						<Button class="flex-1" variant="secondary" onclick={() => discover.setMark(item, null)}><BookmarkCheck />On your wishlist</Button>
+					{:else}
+						<Button class="flex-1" onclick={() => discover.setMark(item, "want")}><Bookmark />Want to read</Button>
+					{/if}
+					<Button variant="outline" onclick={() => discover.setMark(item, "hidden")}><EyeOff />Not interested</Button>
 				{/if}
-				<Button variant="outline" onclick={() => discover.setMark(item, "hidden")}><EyeOff />Not interested</Button>
-			{/if}
-		</div>
+			</div>
+		{/if}
 
 		{#if item.subjects.length}
 			<div class="flex flex-wrap gap-1.5">
