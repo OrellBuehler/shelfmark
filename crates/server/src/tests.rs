@@ -3898,6 +3898,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_browser.lua",
             "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
+            "shelfmark.koplugin/shelfmark_log.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
         ]
@@ -4696,6 +4697,8 @@ async fn a_device_reports_its_state_to_its_own_account() {
                 "battery": 87.0, "charging": true, "model": "KindlePaperWhite5",
                 "koreader": "v2026.07", "plugin": 2, "free": 25242394624.0,
                 "total": 29315391488.0, "wifi": "home\u{7}net", "books": 12,
+                "firmware": "5.16.2", "memory": 1048576.0, "available": 524288, "used": 4096,
+                "started": 1_700_000_000,
                 "unknown": "ignored",
             }),
         ),
@@ -4711,6 +4714,11 @@ async fn a_device_reports_its_state_to_its_own_account() {
     assert_eq!(state["free"], 25242394624u64);
     assert_eq!(state["wifi"], "homenet");
     assert_eq!(state["books"], 12);
+    assert_eq!(state["firmware"], "5.16.2");
+    assert_eq!(state["memory"], 1048576);
+    assert_eq!(state["available"], 524288);
+    assert_eq!(state["used"], 4096);
+    assert_eq!(state["started"], 1_700_000_000_000i64);
     assert!(state.get("unknown").is_none());
     assert!(status["devices"][0]["stateAt"].is_i64());
 
@@ -4776,6 +4784,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_files.lua",
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
+            "shelfmark_log.lua",
             "shelfmark_screens.lua",
             "shelfmark_dictionaries.lua",
             "README.txt"
@@ -7684,4 +7693,124 @@ async fn an_unchanged_picture_is_confirmed_by_its_hash_and_cached_only_under_it(
     assert_eq!(confirm(&token, "sleep", &hash).await, StatusCode::NOT_FOUND);
     let foreign = send(&f.app, get(&format!("{uri}?v={hash}"), Some(&mia))).await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_sync_report_carries_its_steps_and_junk_in_them_is_dropped() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let steps: Vec<Value> = (0..60).map(|n| json!({"name": format!("s{n}")})).collect();
+    let syncs = json!({"syncs": [
+        {"at": 1_700_000_300, "ok": true, "detail": {
+            "ms": 61_500.7, "plugin": 7, "battery": 250, "extra": "x",
+            "steps": [
+                {"name": "receive", "ms": 60_000, "requests": 3, "sent": 10, "received": 4096.0,
+                 "problems": ["GET /x\u{7} answered 504", 5]},
+                {"ms": 4},
+                "junk",
+            ],
+            "books": [
+                {"what": "received", "title": "Dune", "note": null},
+                {"what": "progress", "title": "Moby Dick", "note": "40 %"},
+                {"what": "eaten", "title": "Dune"},
+                {"what": "moved"},
+            ],
+        }},
+        {"at": 1_700_000_200, "ok": true, "detail": "none"},
+        {"at": 1_700_000_100, "ok": true, "detail": {"steps": steps}},
+    ]});
+    let sent = send(&f.app, device("POST", "/api/device/sync", &token, syncs)).await;
+    assert_eq!(sent.status, StatusCode::NO_CONTENT);
+    let uri = format!("/api/account/devices/{id}/syncs");
+    let kept = send(&f.app, get(&uri, Some(&ann))).await.json()["syncs"].clone();
+    assert_eq!(
+        kept[0]["detail"],
+        json!({
+            "ms": 61_500, "plugin": 7, "battery": 100,
+            "steps": [{"name": "receive", "ms": 60_000, "requests": 3, "sent": 10,
+                       "received": 4096, "problems": ["GET /x answered 504"]}],
+            "books": [{"what": "received", "title": "Dune", "note": null},
+                      {"what": "progress", "title": "Moby Dick", "note": "40 %"}],
+        })
+    );
+    assert!(kept[1].get("detail").is_none());
+    assert_eq!(kept[2]["detail"]["steps"].as_array().unwrap().len(), 40);
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(status["devices"][0]["lastSync"]["at"], 1_700_000_300_000i64);
+    assert!(status["devices"][0]["lastSync"].get("detail").is_none());
+}
+
+#[tokio::test]
+async fn device_logs_are_shown_to_their_owner_until_the_device_takes_them_back() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "kindle").await;
+    let uri = format!("/api/account/devices/{id}/log");
+    let shown = async || {
+        let reply = send(&f.app, get(&uri, Some(&ann))).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+        reply.json()
+    };
+    let report = async |body: Value| {
+        send(&f.app, device("POST", "/api/device/log", &token, body))
+            .await
+            .status
+    };
+    let empty = json!({"koreader": null, "plugin": null, "at": null, "crashes": []});
+    assert_eq!(shown().await, empty);
+
+    let first = json!({
+        "koreader": "one\ntwo\u{1b}[0m\u{0}",
+        "plugin": "Sync: files",
+        "crashes": [{"at": 1_700_000_000, "started": 1_699_999_000, "step": "Sync:\n files", "log": "bad\n"}],
+    });
+    assert_eq!(report(first).await, StatusCode::NO_CONTENT);
+    let long = format!("{}é{}", "a".repeat(100), "x".repeat(shelfmark_accounts::MAX_LOG - 1));
+    assert_eq!(report(json!({"plugin": long})).await, StatusCode::NO_CONTENT);
+    let kept = shown().await;
+    assert_eq!(kept["koreader"], "one\ntwo[0m");
+    assert_eq!(
+        kept["plugin"].as_str().unwrap(),
+        "x".repeat(shelfmark_accounts::MAX_LOG - 1)
+    );
+    assert!(kept["at"].is_i64());
+    assert_eq!(
+        kept["crashes"],
+        json!([{"at": 1_700_000_000_000i64, "started": 1_699_999_000_000i64,
+                "step": "Sync: files", "log": "bad\n"}])
+    );
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert_eq!(status["devices"][0]["lastCrash"], 1_700_000_000_000i64);
+    assert_eq!(report(json!({"koreader": 5})).await, StatusCode::BAD_REQUEST);
+
+    assert_eq!(
+        send(&f.app, get(&uri, Some(&mia))).await.status,
+        StatusCode::NOT_FOUND
+    );
+    for request in [
+        get(&uri, None),
+        bearer("GET", &uri, &token),
+        api("POST", "/api/device/log", &ann, json!({})),
+    ] {
+        assert_eq!(send(&f.app, request).await.status, StatusCode::UNAUTHORIZED);
+    }
+    for request in [
+        device("POST", "/api/device/log", &kindle, json!({})),
+        bearer("DELETE", "/api/device/log", &kindle),
+    ] {
+        assert_eq!(send(&f.app, request).await.status, StatusCode::NOT_FOUND);
+    }
+    let forgotten = send(&f.app, bearer("DELETE", "/api/device/log", &mias)).await;
+    assert_eq!(forgotten.status, StatusCode::NO_CONTENT);
+    assert_eq!(shown().await["koreader"], "one\ntwo[0m");
+    let forgotten = send(&f.app, bearer("DELETE", "/api/device/log", &token)).await;
+    assert_eq!(forgotten.status, StatusCode::NO_CONTENT);
+    assert_eq!(shown().await, empty);
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    assert!(status["devices"][0]["lastCrash"].is_null());
 }

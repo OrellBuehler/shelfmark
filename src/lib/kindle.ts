@@ -14,6 +14,34 @@ export interface DeviceState {
 	total: number | null;
 	wifi: string | null;
 	books: number | null;
+	firmware?: string | null;
+	memory?: number | null;
+	available?: number | null;
+	used?: number | null;
+	started?: number | null;
+}
+
+export interface SyncStep {
+	name: string;
+	ms: number;
+	requests: number;
+	sent: number;
+	received: number;
+	problems: string[];
+}
+
+export interface SyncBook {
+	what: "received" | "failed" | "removed" | "progress" | "highlights" | "finished" | "moved" | "linked";
+	title: string;
+	note: string | null;
+}
+
+export interface SyncDetail {
+	ms: number | null;
+	plugin: number | null;
+	battery: number | null;
+	steps: SyncStep[];
+	books: SyncBook[];
 }
 
 export interface DeviceSync {
@@ -24,6 +52,14 @@ export interface DeviceSync {
 	removed: number;
 	failed: number;
 	error: string | null;
+	detail?: SyncDetail;
+}
+
+export interface DeviceLog {
+	koreader: string | null;
+	plugin: string | null;
+	at: number | null;
+	crashes: { at: number; started: number | null; step: string | null; log: string | null }[];
 }
 
 export interface DeviceFile {
@@ -71,6 +107,7 @@ export interface KindleDevice {
 	files?: number | null;
 	filesAt?: number | null;
 	lastSync?: DeviceSync | null;
+	lastCrash?: number | null;
 	rules?: SendRules | null;
 }
 
@@ -166,6 +203,7 @@ export const kindle = {
 	renameDevice: (id: number, name: string) => http<null>("PATCH", `/api/account/devices/${id}`, { name }),
 	newToken: (id: number) => http<NewDevice>("POST", `/api/account/devices/${id}/token`),
 	syncs: (id: number) => http<{ syncs: DeviceSync[] }>("GET", `/api/account/devices/${id}/syncs`),
+	log: (id: number) => http<DeviceLog>("GET", `/api/account/devices/${id}/log`),
 	client: (token: string, kind: ReaderKind) => httpBlob("/api/account/devices/client", { server: location.origin, token, kind })
 };
 

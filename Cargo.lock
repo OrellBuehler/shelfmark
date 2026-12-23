@@ -4155,6 +4155,7 @@ dependencies = [
  "regex",
  "ring",
  "rusqlite",
+ "serde",
  "serde_json",
  "shelfmark-app",
  "shelfmark-reading",

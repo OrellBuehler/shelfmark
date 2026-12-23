@@ -30,6 +30,7 @@
 	import type { Profiles } from "#lib/profiles";
 	import { cn } from "#lib/utils";
 	import AutoSend from "./AutoSend.svelte";
+	import DeviceActivity, { type Tab } from "./DeviceActivity.svelte";
 	import DeviceFiles from "./DeviceFiles.svelte";
 	import DeviceName from "./DeviceName.svelte";
 	import DeviceView from "./DeviceView.svelte";
@@ -58,12 +59,14 @@
 	let open = $state<number | null>(null);
 	let browsing = $state<number | null>(null);
 	let previewing = $state<number | null>(null);
+	let watching = $state<{ id: number; tab: Tab } | null>(null);
 	let looks = $state.raw<Record<number, DeviceLook | null>>({});
 	let sets = $state.raw<Profiles | null>(null);
 
 	const devices = $derived(status?.devices ?? []);
 	const browsed = $derived(devices.find((d) => d.id === browsing));
 	const previewed = $derived(devices.find((d) => d.id === previewing));
+	const watched = $derived(devices.find((d) => d.id === watching?.id));
 
 	onMount(() => {
 		void load();
@@ -301,9 +304,18 @@
 												<dt class="text-muted-foreground">Model</dt>
 												<dd class="truncate">{s.model}</dd>
 											{/if}
+											{#if s.firmware}
+												<dt class="text-muted-foreground">Firmware</dt>
+												<dd class="truncate">{s.firmware}</dd>
+											{/if}
 											{#if s.koreader}
 												<dt class="text-muted-foreground">KOReader</dt>
-												<dd class="truncate">{s.koreader}</dd>
+												<dd>
+													{s.koreader}
+													{#if s.started && d.stateAt && s.started < d.stateAt}
+														<span class="text-muted-foreground">· running since {formatTimestamp(s.started)}</span>
+													{/if}
+												</dd>
 											{/if}
 											{#if s.plugin !== null}
 												<dt class="text-muted-foreground">Plugin</dt>
@@ -321,6 +333,13 @@
 												<dd>
 													{formatSize(s.free)} free{#if s.total}{" "}of {formatSize(s.total)}{/if}
 													{#if full !== null}<Progress value={full} class="mt-1.5 h-1.5" aria-label="Storage used" />{/if}
+												</dd>
+											{/if}
+											{#if s.memory}
+												<dt class="text-muted-foreground">Memory</dt>
+												<dd>
+													{s.available != null ? `${formatSize(s.available)} free of ${formatSize(s.memory)}` : formatSize(s.memory)}
+													{#if s.used}<span class="text-muted-foreground">· KOReader uses {formatSize(s.used)}</span>{/if}
 												</dd>
 											{/if}
 											<dt class="text-muted-foreground">Books</dt>
@@ -360,7 +379,7 @@
 							</div>
 
 							{#if d.lastSync}
-								<LastSync id={d.id} last={d.lastSync} />
+								<LastSync last={d.lastSync} crash={d.lastCrash} onopen={(tab) => (watching = { id: d.id, tab })} />
 							{/if}
 
 							{#if d.kind === "koreader" && d.files != null}
@@ -409,6 +428,10 @@
 
 {#if browsed}
 	<DeviceFiles device={browsed} onclose={() => (browsing = null)} onchange={load} />
+{/if}
+
+{#if watched && watching}
+	<DeviceActivity device={watched} tab={watching.tab} onclose={() => (watching = null)} />
 {/if}
 
 {#if previewed}

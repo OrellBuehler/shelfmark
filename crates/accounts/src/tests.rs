@@ -8,8 +8,9 @@ use super::*;
 const PASSWORD: &str = "correct horse battery";
 const T0: i64 = 1_800_000_000_000;
 const MINUTE: i64 = 60 * 1000;
-const NO_LOOKS: &str =
-    "DROP TABLE device_look; DROP TABLE device_screen; DROP TABLE device_catalogue;";
+const BACK_TO_7: &str = "DROP TABLE device_log; DROP TABLE device_crash;
+     ALTER TABLE device_sync DROP COLUMN detail;
+     DROP TABLE device_look; DROP TABLE device_screen; DROP TABLE device_catalogue;";
 
 fn open() -> (TempDir, Accounts) {
     let dir = tempfile::tempdir().unwrap();
@@ -817,7 +818,7 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
-        conn.execute_batch(NO_LOOKS).unwrap();
+        conn.execute_batch(BACK_TO_7).unwrap();
         conn.execute_batch("DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
              DROP TABLE device_profile; DROP TABLE device_wallpaper; DROP TABLE access_token;
              PRAGMA user_version = 1;")
@@ -839,7 +840,7 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         let ann = add(&accounts, "ann", Role::Admin);
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
-        conn.execute_batch(NO_LOOKS).unwrap();
+        conn.execute_batch(BACK_TO_7).unwrap();
         conn.execute_batch("DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
              DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;")
             .unwrap();
@@ -1266,6 +1267,7 @@ fn synced(at: i64) -> DeviceSync {
         removed: 0,
         failed: 0,
         error: None,
+        detail: None,
     }
 }
 
@@ -1434,7 +1436,7 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
         let (_, token) = accounts
             .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
             .unwrap();
-        accounts.conn().execute_batch(NO_LOOKS).unwrap();
+        accounts.conn().execute_batch(BACK_TO_7).unwrap();
         accounts
             .conn()
             .execute_batch("DROP TABLE device_sync; PRAGMA user_version = 6;")
@@ -1685,7 +1687,7 @@ fn a_version_seven_database_gains_device_looks_without_losing_anything() {
         accounts
             .add_wallpaper(ann.id, "Lake", "image/png", b"picture", T0)
             .unwrap();
-        accounts.conn().execute_batch(NO_LOOKS).unwrap();
+        accounts.conn().execute_batch(BACK_TO_7).unwrap();
         accounts
             .conn()
             .execute_batch("PRAGMA user_version = 7;")
@@ -1693,7 +1695,7 @@ fn a_version_seven_database_gains_device_looks_without_losing_anything() {
         (ann, token, profile)
     };
     let accounts = Accounts::open(dir.path()).unwrap();
-    assert_eq!(rows(&accounts, "PRAGMA user_version"), 8);
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
     let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
     assert_eq!(device.name, "Paperwhite");
     assert_eq!(device.profile, Some(profile.id));
@@ -1707,4 +1709,132 @@ fn a_version_seven_database_gains_device_looks_without_losing_anything() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 7);
+}
+
+fn crash(at: i64) -> Crash {
+    Crash {
+        at,
+        started: Some(at - MINUTE),
+        step: Some("Sync: files".into()),
+        log: Some("segfault".into()),
+    }
+}
+
+#[test]
+fn a_version_eight_database_gains_logs_and_keeps_its_syncs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, token) = {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let ann = add(&accounts, "ann", Role::Admin);
+        let (device, token) = accounts
+            .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+            .unwrap();
+        accounts
+            .add_syncs(ann.id, device.id, &[synced(T0)], T0)
+            .unwrap();
+        filled(&accounts, ann.id, device.id);
+        accounts
+            .conn()
+            .execute_batch(
+                "DROP TABLE device_log; DROP TABLE device_crash;
+                 ALTER TABLE device_sync DROP COLUMN detail; PRAGMA user_version = 8;",
+            )
+            .unwrap();
+        (ann, token)
+    };
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
+    let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
+    assert_eq!(
+        accounts.syncs(ann.id, device.id).unwrap(),
+        Some(vec![synced(T0)])
+    );
+    assert_eq!(kept(&accounts), [1, 1, 1]);
+    assert_eq!(
+        accounts.device_log(ann.id, device.id).unwrap(),
+        Some(DeviceLog::default())
+    );
+    assert!(dir.path().join("accounts.db.backup-v8").is_file());
+}
+
+#[test]
+fn sync_details_are_kept_unless_they_are_huge_and_stay_out_of_the_status() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let (device, _) = accounts
+        .add_device(ann.id, "Reader", DeviceKind::KoReader)
+        .unwrap();
+    let mut told = synced(T0);
+    told.detail = Some(serde_json::json!({"ms": 1200, "steps": []}));
+    let mut huge = synced(T0 - MINUTE);
+    huge.detail = Some(serde_json::json!({"ms": "x".repeat(MAX_SYNC_DETAIL)}));
+    accounts
+        .add_syncs(ann.id, device.id, &[told.clone(), huge], T0)
+        .unwrap();
+    assert_eq!(
+        accounts.syncs(ann.id, device.id).unwrap(),
+        Some(vec![told, synced(T0 - MINUTE)])
+    );
+    let linked = DeviceStore::devices(&accounts, ann.id).unwrap();
+    assert_eq!(linked[0].last_sync, Some(synced(T0)));
+}
+
+#[test]
+fn device_logs_keep_what_is_not_sent_again_and_the_newest_crashes() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Member);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (device, _) = accounts
+        .add_device(ann.id, "Reader", DeviceKind::KoReader)
+        .unwrap();
+    let last_crash =
+        || DeviceStore::devices(&accounts, ann.id).unwrap()[0].last_crash;
+    let add = |user: &User, koreader, plugin, crashes: &[Crash], now| {
+        accounts.add_device_log(user.id, device.id, koreader, plugin, crashes, now)
+    };
+    let shown = || accounts.device_log(ann.id, device.id).unwrap().unwrap();
+
+    assert_eq!(shown(), DeviceLog::default());
+    assert_eq!(last_crash(), None);
+    assert!(add(&ann, Some("core"), Some("steps"), &[], T0).unwrap());
+    assert!(add(&ann, None, Some("more steps"), &[crash(T0), crash(T0)], T0 + 1).unwrap());
+    assert_eq!(
+        shown(),
+        DeviceLog {
+            koreader: Some("core".into()),
+            plugin: Some("more steps".into()),
+            at: Some(T0 + 1),
+            crashes: vec![crash(T0)],
+        }
+    );
+    assert_eq!(last_crash(), Some(T0));
+
+    let many: Vec<Crash> = (1..=12).map(|n| crash(T0 + n * MINUTE)).collect();
+    assert!(add(&ann, None, None, &many, T0 + 60 * MINUTE).unwrap());
+    let kept = shown().crashes;
+    assert_eq!(kept.len(), MAX_CRASHES);
+    assert_eq!(kept[0].at, T0 + 12 * MINUTE);
+    assert_eq!(kept[9].at, T0 + 3 * MINUTE);
+    assert!(add(&ann, None, None, &[crash(T0 + 900 * MINUTE)], T0 + 90 * MINUTE).unwrap());
+    assert_eq!(last_crash(), Some(T0 + 90 * MINUTE));
+
+    let long = "x".repeat(MAX_LOG + 1);
+    let mut long_crash = crash(T0);
+    long_crash.log = Some(long.clone());
+    assert!(add(&ann, Some(&long), None, &[], T0).is_err());
+    assert!(add(&ann, None, Some(&long), &[], T0).is_err());
+    assert!(add(&ann, None, None, &[long_crash], T0).is_err());
+
+    assert!(!add(&mia, Some("mine"), None, &[], T0).unwrap());
+    assert_eq!(accounts.device_log(mia.id, device.id).unwrap(), None);
+    assert!(!accounts.forget_device_log(mia.id, device.id).unwrap());
+    assert_eq!(shown().koreader.as_deref(), Some("core"));
+
+    assert!(accounts.forget_device_log(ann.id, device.id).unwrap());
+    assert_eq!(shown(), DeviceLog::default());
+    assert_eq!(last_crash(), None);
+    add(&ann, Some("core"), None, &[crash(T0)], T0).unwrap();
+    assert!(accounts.remove_device(ann.id, device.id).unwrap());
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_log"), 0);
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_crash"), 0);
 }

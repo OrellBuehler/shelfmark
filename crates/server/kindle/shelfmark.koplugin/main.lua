@@ -17,7 +17,6 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local http = require("socket.http")
 local lfs = require("libs/libkoreader-lfs")
-local logger = require("logger")
 local ltn12 = require("ltn12")
 local socket = require("socket")
 local socketutil = require("socketutil")
@@ -28,14 +27,18 @@ local T = ffiUtil.template
 local Browser = require("shelfmark_browser")
 local Dictionaries = require("shelfmark_dictionaries")
 local Files = require("shelfmark_files")
+local Log = require("shelfmark_log")
 local Screens = require("shelfmark_screens")
 local Shelves = require("shelfmark_shelves")
+
+local logger = Log.logger
 
 local AUTO_EVERY = 15 * 60
 local FILE_TOTAL = 10 * 60
 local OLD = { mobi = true, azw = true, azw3 = true, prc = true }
 local TEXT_CHARS = 20000
 local ANNOTATION_BYTES = 512 * 1024
+local DETAILS = 5
 
 local settings
 local config
@@ -112,6 +115,13 @@ function Shelfmark:init()
         local ok, meta = pcall(dofile, (self.path or ".") .. "/_meta.lua")
         version = ok and type(meta) == "table" and tonumber(meta.version) or 0
     end
+    local logged, trouble = pcall(function()
+        Log.begin(self, version)
+        Log.opening(self.ui)
+    end)
+    if not logged then
+        logger.warn("Shelfmark: could not write the log:", trouble)
+    end
     if not syncing and settings:isTrue("awake") then
         self:awake(false)
     end
@@ -123,6 +133,22 @@ function Shelfmark:init()
     end
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
+end
+
+function Shelfmark:onSuspend()
+    Log.write("Going to sleep")
+end
+
+function Shelfmark:onResume()
+    Log.write("Woke up")
+end
+
+function Shelfmark:onPowerOff()
+    Log.finish()
+end
+
+function Shelfmark:onReboot()
+    Log.finish()
 end
 
 function Shelfmark:adoptConfig()
@@ -270,6 +296,8 @@ function Shelfmark:request(method, path, body, quick, mime)
         source = source,
     })
     socketutil:reset_timeout()
+    local answer = table.concat(chunks)
+    Log.count(#(body or ""), #answer)
     if response_headers == nil then
         logger.warn("Shelfmark:", method, path, "failed:", status or code)
         return false, T(_("Could not reach %1"), server)
@@ -281,7 +309,7 @@ function Shelfmark:request(method, path, body, quick, mime)
         end
         return false, T(_("The server answered %1"), tostring(code)), code
     end
-    return true, table.concat(chunks), code
+    return true, answer, code
 end
 
 function Shelfmark:fetch(path, part, text)
@@ -310,6 +338,7 @@ function Shelfmark:fetch(path, part, text)
         end
         return tostring(code)
     end, text, true)
+    Log.count(0, lfs.attributes(part, "size") or 0)
     if not completed then
         os.remove(part)
         return false, true
@@ -548,9 +577,11 @@ function Shelfmark:receive(result)
                 logger.warn("Shelfmark: could not confirm book", id)
             end
             result.received = result.received + 1
+            Log.book("received", path)
         else
             os.remove(part)
             result.failed = result.failed + 1
+            Log.book("failed", path)
         end
     end
     return true
@@ -566,6 +597,7 @@ function Shelfmark:get(id, name, text)
         return nil
     end
     syncing = true
+    Log.write("Fetching " .. tostring(name))
     local ran, path, stopped = pcall(self.bring, self, id, name, text)
     self:awake(false)
     syncing = false
@@ -693,6 +725,7 @@ function Shelfmark:sendProgress(result)
                         return false, body
                     end
                     if ok then
+                        Log.book("progress", path, math.floor(at.fraction * 100 + 0.5) .. " %")
                         sent[tostring(id)] = key
                         local answer = self:decode(body)
                         if answer and type(answer.updated) == "string" then
@@ -834,6 +867,7 @@ function Shelfmark:sendAnnotations(result)
                 local since = marks[tostring(id)] or 0
                 local newest = since
                 local bodies, parts, size = {}, {}, 0
+                local count = 0
                 local function close()
                     if #parts > 0 then
                         table.insert(bodies, '{"annotations":[' .. table.concat(parts, ",") .. "]}")
@@ -862,6 +896,7 @@ function Shelfmark:sendAnnotations(result)
                         end
                         table.insert(parts, encoded)
                         size = size + #encoded + 1
+                        count = count + 1
                         if updated > newest then
                             newest = updated
                         end
@@ -876,6 +911,9 @@ function Shelfmark:sendAnnotations(result)
                     told = told and (ok or code == 404)
                 end
                 if told then
+                    if count > 0 then
+                        Log.book("highlights", path, tostring(count))
+                    end
                     marks[tostring(id)] = newest
                 else
                     result.held[id] = true
@@ -994,7 +1032,7 @@ function Shelfmark:finishedBooks()
             if type(date) ~= "string" or not date:match("^%d%d%d%d%-%d%d%-%d%d$") then
                 date = os.date("%Y-%m-%d")
             end
-            table.insert(found, { book = id, date = date })
+            table.insert(found, { book = id, date = date, path = path })
         end
     end
     return found
@@ -1004,6 +1042,10 @@ function Shelfmark:syncReading(result)
     local store = self:goalStore()
     local agreed = settings:readSetting("goals")
     result.finishing = self:finishedBooks()
+    local paths = {}
+    for _i, done in ipairs(result.finishing) do
+        paths[done.book], done.path = done.path, nil
+    end
     local body = { finished = result.finishing }
     local device = {}
     if store then
@@ -1042,6 +1084,7 @@ function Shelfmark:syncReading(result)
     local told = self:table("finished_sent")
     for _i, done in ipairs(body.finished or {}) do
         told[tostring(done.book)] = true
+        Log.book("finished", paths[done.book], done.date)
     end
     local found = self:decode(answer)
     if not store or not found or type(found.goals) ~= "table" then
@@ -1382,6 +1425,7 @@ function Shelfmark:delete(path, id)
         end
     end
     self:drop(path, real)
+    Log.book("removed", path)
     if id then
         self:unsent(id)
     end
@@ -1456,6 +1500,9 @@ function Shelfmark:sendState()
         count = count + 1
     end
     state.books = count
+    for key, value in pairs(Log.facts()) do
+        state[key] = value
+    end
     self:request("POST", "/api/device/state", JSON.encode(state))
 end
 
@@ -1873,36 +1920,43 @@ function Shelfmark:listFiles(result)
 end
 
 function Shelfmark:run(result)
+    Log.step("prepare")
     local recovered, trouble = pcall(Shelves.recover, self)
     if not recovered then
         logger.warn("Shelfmark: could not finish moving a book:", trouble)
     end
     self:forget()
     self:sweep()
+    Log.step("state")
     local told, why = pcall(self.sendState, self)
     if not told then
         logger.warn("Shelfmark: could not report the device state:", why)
     end
+    Log.step("files")
     local ok, err = self:listFiles(result)
     if not ok then
         return false, err
     end
     result.held = {}
+    Log.step("progress")
     ok, err = self:sendProgress(result)
     if not ok then
         return false, err
     end
+    Log.step("highlights")
     ok, err = self:sendAnnotations(result)
     if not ok then
         return false, err
     end
     local ran, sent
+    Log.step("statistics")
     ran, sent, err = pcall(self.sendStats, self)
     if not ran then
         logger.warn("Shelfmark: could not read the reading statistics:", sent)
     elseif not sent then
         return false, err
     end
+    Log.step("reading")
     ran, sent, err = pcall(self.syncReading, self, result)
     if not ran then
         logger.warn("Shelfmark: could not sync the reading goals:", sent)
@@ -1912,24 +1966,29 @@ function Shelfmark:run(result)
     elseif not sent then
         return false, err
     end
+    Log.step("remove")
     local removed, why = pcall(Files.remove, self, result)
     if not removed then
         logger.warn("Shelfmark: could not remove the files asked for:", why)
     end
+    Log.step("inventory")
     ok, err = self:inventory(result, true)
     if not ok then
         return false, err
     end
+    Log.step("receive")
     ok, err = self:receive(result)
     if not ok then
         return false, err
     end
     if result.removed > 0 or result.received > 0 or result.linked then
+        Log.step("inventory")
         ok, err = self:inventory(result, false)
         if not ok then
             return false, err
         end
     end
+    Log.step("settings")
     local applied, changed, restart = pcall(self.applySettings, self)
     if not applied then
         logger.warn("Shelfmark: could not apply the reader settings:", changed)
@@ -1937,25 +1996,31 @@ function Shelfmark:run(result)
         result.settings = true
         result.restart = restart
     end
+    Log.step("dictionaries")
     local asked, problem = pcall(Dictionaries.run, self, result)
     if not asked then
         logger.warn("Shelfmark: could not set up the dictionaries:", problem)
     end
+    Log.step("shelves")
     local shelved, failure = pcall(Shelves.run, self, result)
     if not shelved then
         logger.warn("Shelfmark: could not order the books:", failure)
     end
     if result.removed > 0 or result.received > 0 or result.moved then
+        Log.step("files")
         ok, err = self:listFiles(result)
         if not ok then
             return false, err
         end
     end
+    Log.step("quote")
     self:showHighlight()
+    Log.step("screens")
     local shown, reason = pcall(Screens.sync, self)
     if not shown then
         logger.warn("Shelfmark: could not send the screen:", reason)
     end
+    Log.step("update")
     local ran, updated = pcall(self.update, self)
     if not ran then
         logger.warn("Shelfmark: could not update the plugin:", updated)
@@ -1995,7 +2060,7 @@ function Shelfmark:hush()
     end
 end
 
-function Shelfmark:report(result, manual)
+function Shelfmark:report(result, manual, detail)
     local reports = self:table("reports")
     table.insert(reports, {
         at = os.time(),
@@ -2005,7 +2070,11 @@ function Shelfmark:report(result, manual)
         removed = result.removed,
         failed = result.failed,
         error = result.error and util.fixUtf8(tostring(result.error):sub(1, 300), "") or nil,
+        detail = detail,
     })
+    if #reports > DETAILS then
+        reports[#reports - DETAILS].detail = nil
+    end
     while #reports > 30 do
         table.remove(reports, 1)
     end
@@ -2024,6 +2093,8 @@ function Shelfmark:work(manual)
         UIManager:forceRePaint()
     end
     local result = { received = 0, failed = 0, removed = 0, manual = manual }
+    local running = version
+    Log.open(manual)
     local ran, ok, err = pcall(self.run, self, result)
     if not ran then
         logger.err("Shelfmark: sync stopped:", ok)
@@ -2034,11 +2105,19 @@ function Shelfmark:work(manual)
     self:awake(false)
     syncing = false
     local text = self:summary(result)
+    local detail = Log.close(text)
+    local power = Device:getPowerDevice()
+    detail.plugin = running
+    detail.battery = power and power:getCapacity() or nil
     settings:saveSetting("last", { time = os.time(), text = text, ok = result.error == nil })
     settings:flush()
-    local reported, trouble = pcall(self.report, self, result, manual)
+    local reported, trouble = pcall(self.report, self, result, manual, detail)
     if not reported then
         logger.warn("Shelfmark: could not report the sync:", trouble)
+    end
+    local logged, reason = pcall(Log.send, self)
+    if not logged then
+        logger.warn("Shelfmark: could not send the log:", reason)
     end
     pcall(Files.save)
     self:hush()
@@ -2048,7 +2127,7 @@ function Shelfmark:work(manual)
     local why = result.updated
         and _("The Shelfmark plugin was updated. The new version is used after KOReader restarts.")
         or result.restart and _("Some of the new reader settings are used after KOReader restarts.")
-    if why and manual and UIManager.askForRestart then
+    if why and UIManager.askForRestart then
         UIManager:askForRestart(T(_("Shelfmark: %1\n\n%2"), text, why))
     elseif why then
         UIManager:show(InfoMessage:new{ text = why })
@@ -2217,6 +2296,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     settings:saveSetting("screens", not Screens.shown(self))
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Send logs to Shelfmark"),
+                checked_func = function()
+                    return Log.shown(self)
+                end,
+                callback = function()
+                    settings:saveSetting("log", not Log.shown(self))
                     settings:flush()
                 end,
             },

@@ -8,6 +8,7 @@ use regex::Regex;
 use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use shelfmark_app::{DeviceStore, DeviceSync, LinkedDevice, PrefsStore, Role};
 use thiserror::Error;
@@ -21,7 +22,7 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
 pub const MAX_ACCESS_TOKENS: i64 = 20;
@@ -36,6 +37,9 @@ const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
 pub const MAX_SYNCS: usize = 30;
 const MAX_SYNC_ERROR: usize = 300;
+const MAX_SYNC_DETAIL: usize = 128 * 1024;
+pub const MAX_LOG: usize = 256 * 1024;
+pub const MAX_CRASHES: usize = 10;
 const OLDEST_SYNC: i64 = 1_577_836_800_000;
 const TOKEN_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TOKEN_LENGTH: usize = 25;
@@ -151,6 +155,22 @@ pub struct Screen {
     pub width: u32,
     pub height: u32,
     pub at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Crash {
+    pub at: i64,
+    pub started: Option<i64>,
+    pub step: Option<String>,
+    pub log: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct DeviceLog {
+    pub koreader: Option<String>,
+    pub plugin: Option<String>,
+    pub at: Option<i64>,
+    pub crashes: Vec<Crash>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -304,6 +324,9 @@ fn device_sync(r: &Row) -> rusqlite::Result<DeviceSync> {
         removed: r.get(4)?,
         failed: r.get(5)?,
         error: r.get(6)?,
+        detail: r
+            .get::<_, Option<String>>(7)?
+            .and_then(|detail| serde_json::from_str(&detail).ok()),
     })
 }
 
@@ -318,7 +341,7 @@ fn sync_error(text: &str) -> Option<String> {
 
 fn newest_syncs(conn: &Connection, device: i64, limit: usize) -> Result<Vec<DeviceSync>> {
     let mut stmt = conn.prepare(
-        "SELECT at, ok, manual, received, removed, failed, error FROM device_sync
+        "SELECT at, ok, manual, received, removed, failed, error, detail FROM device_sync
          WHERE device_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
     )?;
     let rows = stmt.query_map(params![device, limit as i64], device_sync)?;
@@ -328,8 +351,8 @@ fn newest_syncs(conn: &Connection, device: i64, limit: usize) -> Result<Vec<Devi
 fn add_sync(conn: &Connection, device: i64, sync: &DeviceSync, at: i64) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO device_sync
-           (device_id, at, ok, manual, received, removed, failed, error)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+           (device_id, at, ok, manual, received, removed, failed, error, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             device,
             at,
@@ -338,7 +361,11 @@ fn add_sync(conn: &Connection, device: i64, sync: &DeviceSync, at: i64) -> Resul
             sync.received,
             sync.removed,
             sync.failed,
-            sync.error.as_deref().and_then(sync_error)
+            sync.error.as_deref().and_then(sync_error),
+            sync.detail
+                .as_ref()
+                .map(Value::to_string)
+                .filter(|detail| detail.len() <= MAX_SYNC_DETAIL)
         ],
     )?;
     Ok(())
@@ -660,6 +687,29 @@ fn migrate(conn: &Connection) -> Result<()> {
                at        INTEGER NOT NULL
              );
              PRAGMA user_version = 8;
+             COMMIT;",
+        )?;
+    }
+    if version < 9 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE device_sync ADD COLUMN detail TEXT;
+             CREATE TABLE device_log (
+               device_id INTEGER PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+               koreader  TEXT,
+               plugin    TEXT,
+               at        INTEGER NOT NULL
+             );
+             CREATE TABLE device_crash (
+               id        INTEGER PRIMARY KEY AUTOINCREMENT,
+               device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+               at        INTEGER NOT NULL,
+               started   INTEGER,
+               step      TEXT,
+               log       TEXT
+             );
+             CREATE UNIQUE INDEX device_crash_device ON device_crash (device_id, at);
+             PRAGMA user_version = 9;
              COMMIT;",
         )?;
     }
@@ -1229,6 +1279,104 @@ impl Accounts {
             params![user, id, state, now],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn add_device_log(
+        &self,
+        user: i64,
+        id: i64,
+        koreader: Option<&str>,
+        plugin: Option<&str>,
+        crashes: &[Crash],
+        now: i64,
+    ) -> Result<bool> {
+        let long = |text: Option<&str>| text.is_some_and(|text| text.len() > MAX_LOG);
+        if long(koreader)
+            || long(plugin)
+            || crashes.iter().any(|crash| long(crash.log.as_deref()))
+        {
+            return Err(Error::Invalid("The log is too long".into()));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !owns(&tx, user, id)? {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO device_log (device_id, koreader, plugin, at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (device_id) DO UPDATE SET
+               koreader = COALESCE(excluded.koreader, koreader),
+               plugin = COALESCE(excluded.plugin, plugin), at = excluded.at",
+            params![id, koreader, plugin, now],
+        )?;
+        for crash in crashes {
+            tx.execute(
+                "INSERT OR IGNORE INTO device_crash (device_id, at, started, step, log)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    id,
+                    crash.at.clamp(0, now),
+                    crash.started,
+                    crash.step,
+                    crash.log
+                ],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM device_crash WHERE device_id = ?1 AND id NOT IN (
+               SELECT id FROM device_crash WHERE device_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2)",
+            params![id, MAX_CRASHES as i64],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn device_log(&self, user: i64, id: i64) -> Result<Option<DeviceLog>> {
+        let conn = self.conn();
+        if !owns(&conn, user, id)? {
+            return Ok(None);
+        }
+        let mut found = conn
+            .query_row(
+                "SELECT koreader, plugin, at FROM device_log WHERE device_id = ?1",
+                [id],
+                |r| {
+                    Ok(DeviceLog {
+                        koreader: r.get(0)?,
+                        plugin: r.get(1)?,
+                        at: r.get(2)?,
+                        crashes: Vec::new(),
+                    })
+                },
+            )
+            .optional()?
+            .unwrap_or_default();
+        let mut stmt = conn.prepare(
+            "SELECT at, started, step, log FROM device_crash WHERE device_id = ?1
+             ORDER BY at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([id], |r| {
+            Ok(Crash {
+                at: r.get(0)?,
+                started: r.get(1)?,
+                step: r.get(2)?,
+                log: r.get(3)?,
+            })
+        })?;
+        found.crashes = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(Some(found))
+    }
+
+    pub fn forget_device_log(&self, user: i64, id: i64) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !owns(&tx, user, id)? {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM device_log WHERE device_id = ?1", [id])?;
+        tx.execute("DELETE FROM device_crash WHERE device_id = ?1", [id])?;
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn owns_device(&self, user: i64, id: i64) -> Result<bool> {
@@ -1812,6 +1960,13 @@ impl DeviceStore for Accounts {
             .into_iter()
             .map(|d| {
                 let last = newest_syncs(&conn, d.id, 1).map_err(|err| err.to_string())?;
+                let last_crash = conn
+                    .query_row(
+                        "SELECT MAX(at) FROM device_crash WHERE device_id = ?1",
+                        [d.id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|err| err.to_string())?;
                 Ok(LinkedDevice {
                     id: d.id,
                     name: d.name,
@@ -1819,7 +1974,11 @@ impl DeviceStore for Accounts {
                     last_seen: d.last_seen,
                     state: d.state.and_then(|state| serde_json::from_str(&state).ok()),
                     state_at: d.state_at,
-                    last_sync: last.into_iter().next(),
+                    last_sync: last.into_iter().next().map(|sync| DeviceSync {
+                        detail: None,
+                        ..sync
+                    }),
+                    last_crash,
                 })
             })
             .collect()

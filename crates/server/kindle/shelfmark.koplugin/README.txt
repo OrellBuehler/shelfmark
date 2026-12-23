@@ -11,7 +11,17 @@ home folder.
 A sync sends the reading position and highlights of the books it fetched or
 matched, removes the books you asked to remove, and fetches new ones. It runs
 from the menu and, unless switched off, when Wi-Fi connects. How each sync
-went is sent to the server, later if the server could not be reached.
+went is sent to the server, later if the server could not be reached: its
+steps with their time, requests and problems, and the books it changed.
+
+The plugin writes down what it does in koreader/settings/shelfmark.log, which
+can be read over USB as well. When KOReader stopped without closing, because
+it crashed, hung or the battery ran out, the plugin notices at the next start.
+After each sync the end of that file, the end of KOReader's own crash.log and
+these unexpected ends are sent to the server's Devices page. The device token
+and the address of the server are taken out; titles of books and the name of
+the Wi-Fi can be in them. "Send logs to Shelfmark" in the menu switches this
+off; the next sync then removes them from the server.
 
 "Browse the library" in the menu shows the books on the server by author,
 series, tag or newest, and searches them. A book can be fetched from there.
