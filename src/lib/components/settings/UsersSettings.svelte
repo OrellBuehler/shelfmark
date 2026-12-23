@@ -201,7 +201,7 @@
 				{@const self = u.id === session.user?.id}
 				<li class={cn("rounded-lg border bg-card p-3.5", u.disabled && "opacity-80")}>
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-						<div class="min-w-0 flex-1">
+						<div class="min-w-0 flex-1 phone:basis-full">
 							<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 								<span class="truncate text-sm font-medium">{u.name}</span>
 								{#if self}<Badge variant="secondary">You</Badge>{/if}

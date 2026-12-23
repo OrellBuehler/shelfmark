@@ -11,6 +11,7 @@
 	import Stars from "#lib/components/library/Stars.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import { openLink } from "#lib/links";
+	import { phone } from "#lib/phone";
 	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { discover } from "#lib/stores/discover.svelte";
@@ -42,19 +43,21 @@
 
 <aside class="thin-scroll flex h-full flex-col overflow-y-auto bg-background text-sm" aria-label="Book details">
 	<div class="flex flex-col gap-5 p-4 select-text">
-		<div class="relative flex justify-center rounded-xl bg-muted/50 px-6 py-5">
-			<div class="w-full max-w-[200px] shadow-lg shadow-black/20">
+		<div class="relative flex justify-center rounded-xl bg-muted/50 px-6 py-5 phone:bg-transparent phone:py-0">
+			<div class="w-full max-w-[200px] shadow-lg shadow-black/20 phone:max-w-[150px]">
 				<RemoteCover {item} eager />
 			</div>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="absolute top-1.5 right-1.5"
-				aria-label="Close details"
-				onclick={() => discover.select(null)}
-			>
-				<X />
-			</Button>
+			{#if !phone.current}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="absolute top-1.5 right-1.5"
+					aria-label="Close details"
+					onclick={() => discover.select(null)}
+				>
+					<X />
+				</Button>
+			{/if}
 		</div>
 
 		<div>

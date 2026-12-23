@@ -13,7 +13,7 @@
 		<Button
 			variant={on ? "secondary" : "ghost"}
 			size="xs"
-			class={cn("flex-1", on && "bg-background shadow-xs hover:bg-background")}
+			class={cn("flex-1 phone:h-9 phone:text-[13px]", on && "bg-background shadow-xs hover:bg-background")}
 			aria-pressed={on}
 			onclick={() => lib.setBookStatus(book.id, { status: on ? null : o.value })}
 		>

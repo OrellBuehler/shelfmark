@@ -113,7 +113,7 @@
 	style:color={palette.fg}
 	style:--background={palette.bg}
 	style:--foreground={palette.fg}
-	onmousemove={() => reader.poke()}
+	onpointermove={(e) => reader.onPointerMove(e)}
 	role="presentation"
 >
 	<div bind:this={host} class="absolute inset-0"></div>

@@ -59,7 +59,7 @@
 
 {#if request}
 	<Dialog.Root open onOpenChange={(o) => !o && finish(null)}>
-		<Dialog.Content class="flex max-h-[min(80vh,640px)] flex-col gap-4 sm:max-w-lg">
+		<Dialog.Content class="flex max-h-[min(80dvh,640px)] flex-col gap-4 sm:max-w-lg">
 			<Dialog.Header>
 				<Dialog.Title>{request.title}</Dialog.Title>
 				<Dialog.Description>Folders on the Shelfmark server.</Dialog.Description>

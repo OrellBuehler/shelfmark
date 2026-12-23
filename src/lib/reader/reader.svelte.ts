@@ -38,6 +38,7 @@ export interface Selection {
 	index: number;
 	chapter: string;
 	box: Box;
+	bottom: number;
 }
 
 export interface SearchGroup {
@@ -337,7 +338,7 @@ export class Reader {
 			if ((e.target as Element | null)?.closest?.("a, area, [*|href]")) e.preventDefault();
 		});
 		doc.addEventListener("keydown", (e) => this.onKey(e));
-		doc.addEventListener("mousemove", () => this.poke());
+		doc.addEventListener("pointermove", (e) => this.onPointerMove(e));
 		doc.addEventListener("click", (e) => this.#onClick(e, doc));
 		doc.addEventListener("dblclick", () => clearTimeout(this.#clickTimer));
 		doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: true });
@@ -350,11 +351,12 @@ export class Reader {
 			clearTimeout(timer);
 			this.selection = null;
 		});
-		doc.addEventListener("pointerup", () => {
-			pointerDown = false;
-			clearTimeout(timer);
-			timer = setTimeout(check, 30);
-		});
+		for (const end of ["pointerup", "pointercancel"] as const)
+			doc.addEventListener(end, () => {
+				pointerDown = false;
+				clearTimeout(timer);
+				timer = setTimeout(check, 30);
+			});
 		doc.addEventListener("selectionchange", () => {
 			if (pointerDown) return;
 			clearTimeout(timer);
@@ -387,16 +389,17 @@ export class Reader {
 		}
 		const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1);
 		const first = rects[0] ?? range.getBoundingClientRect();
-		const bounds = range.getBoundingClientRect();
+		const bounds = this.#frameBox(doc, range.getBoundingClientRect());
 		const box = this.#frameBox(doc, first);
-		box.left = this.#frameBox(doc, bounds).left;
+		box.left = bounds.left;
 		box.width = bounds.width;
 		this.selection = {
 			cfi: view.getCFI(index, range),
 			text,
 			index,
 			chapter: view.getProgressOf(index, range)?.tocItem?.label ?? this.place?.chapter ?? "",
-			box
+			box,
+			bottom: bounds.top + bounds.height
 		};
 		this.editor = null;
 	}
@@ -472,6 +475,10 @@ export class Reader {
 		setTimeout(() => (this.#wheelLock = false), 380);
 		if (d > 0) void view.next();
 		else void view.prev();
+	}
+
+	onPointerMove(e: PointerEvent) {
+		if (e.pointerType === "mouse") this.poke();
 	}
 
 	poke() {

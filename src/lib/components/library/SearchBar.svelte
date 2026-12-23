@@ -5,6 +5,7 @@
 	import X from "@lucide/svelte/icons/x";
 	import { Button } from "#lib/components/ui/button";
 	import * as Popover from "#lib/components/ui/popover";
+	import { phone } from "#lib/phone";
 	import { session } from "#lib/platform/session.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import IconButton from "./IconButton.svelte";
@@ -52,21 +53,21 @@
 		aria-label={lib.scope === "audiobooks" ? "Search audiobooks" : "Search books"}
 		spellcheck="false"
 		autocomplete="off"
-		class="h-8 w-full min-w-0 rounded-md border border-input bg-muted/50 pr-16 pl-8 text-sm outline-none select-text placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:ring-3 focus-visible:ring-ring/30 dark:bg-input/30"
+		class="h-8 w-full min-w-0 rounded-md border border-input bg-muted/50 pr-16 pl-8 phone:h-10 phone:pr-18 text-sm outline-none select-text placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:ring-3 focus-visible:ring-ring/30 dark:bg-input/30"
 	/>
 	<div class="absolute right-1 flex items-center gap-0.5">
 		{#if lib.text}
-			<IconButton label="Clear search" shortcut="Esc" icon={X} size="icon-xs" onclick={() => lib.clearText()} />
-		{:else if !focused}
+			<IconButton label="Clear search" shortcut="Esc" icon={X} size={phone.current ? "icon-sm" : "icon-xs"} onclick={() => lib.clearText()} />
+		{:else if !focused && !phone.current}
 			<kbd class="mr-1.5 rounded border bg-background px-1.5 text-[10px] font-medium text-muted-foreground">/</kbd>
 		{/if}
 		<Popover.Root bind:open={savedOpen}>
 			<Popover.Trigger>
 				{#snippet child({ props })}
-					<IconButton {...props} label="Saved searches" icon={Bookmark} size="icon-xs" />
+					<IconButton {...props} label="Saved searches" icon={Bookmark} size={phone.current ? "icon-sm" : "icon-xs"} />
 				{/snippet}
 			</Popover.Trigger>
-			<Popover.Content align="end" class="w-80 gap-3 p-3">
+			<Popover.Content align="end" collisionPadding={12} class="w-80 max-w-[calc(100vw-1.5rem)] gap-3 p-3">
 				<div class="text-xs font-medium text-muted-foreground">Saved searches</div>
 				{#if lib.savedSearches.length}
 					<ul class="-mx-1 max-h-60 overflow-y-auto">
@@ -88,7 +89,7 @@
 										label="Delete saved search"
 										icon={Trash2}
 										size="icon-xs"
-										class="mr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+										class="mr-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
 										onclick={() => lib.deleteSavedSearch(s.name)}
 									/>
 								{/if}

@@ -20,10 +20,12 @@
 	import { Button } from "#lib/components/ui/button";
 	import * as ContextMenu from "#lib/components/ui/context-menu";
 	import { Skeleton } from "#lib/components/ui/skeleton";
+	import { phone } from "#lib/phone";
 	import { converter } from "#lib/stores/converter.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import BookGrid from "./BookGrid.svelte";
+	import BookList from "./BookList.svelte";
 	import BookTable from "./BookTable.svelte";
 
 	const single = $derived(lib.selected.size === 1);
@@ -41,10 +43,29 @@
 		}).length
 	);
 
-	function oncontextmenu(e: MouseEvent) {
-		const target = (e.target as HTMLElement).closest<HTMLElement>("[data-book-id]");
+	let touched: EventTarget | null = null;
+	let held = false;
+
+	function pick(el: EventTarget | null) {
+		const target = (el as HTMLElement).closest<HTMLElement>("[data-book-id]");
 		if (target) lib.selectContextTarget(Number(target.dataset.bookId));
 		else lib.clearSelection();
+	}
+
+	function onpointerdown(e: PointerEvent) {
+		touched = e.pointerType === "touch" ? e.target : null;
+		held = false;
+	}
+
+	function onclickcapture(e: MouseEvent) {
+		if (held) e.stopPropagation();
+		held = false;
+	}
+
+	function onOpenChange(open: boolean) {
+		if (!open || !touched) return;
+		held = true;
+		pick(touched);
 	}
 </script>
 
@@ -98,10 +119,17 @@
 		{/if}
 	</div>
 {:else}
-	<ContextMenu.Root>
-		<ContextMenu.Trigger class="block size-full" {oncontextmenu}>
+	<ContextMenu.Root {onOpenChange}>
+		<ContextMenu.Trigger
+			class="block size-full [-webkit-touch-callout:none]"
+			oncontextmenu={(e) => pick(e.target)}
+			{onpointerdown}
+			{onclickcapture}
+		>
 			{#if lib.view === "grid"}
 				<BookGrid />
+			{:else if phone.current}
+				<BookList />
 			{:else}
 				<BookTable />
 			{/if}

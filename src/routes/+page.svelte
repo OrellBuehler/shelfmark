@@ -10,17 +10,22 @@
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
+	import BookCount from "#lib/components/library/BookCount.svelte";
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
+	import PhoneBar from "#lib/components/library/PhoneBar.svelte";
+	import PhoneSheet from "#lib/components/library/PhoneSheet.svelte";
 	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
 	import KindleSendDialog from "#lib/components/library/KindleSendDialog.svelte";
 	import SettingsPage from "#lib/components/settings/SettingsPage.svelte";
 	import Sidebar from "#lib/components/library/Sidebar.svelte";
 	import StatusBar from "#lib/components/library/StatusBar.svelte";
+	import TabBar from "#lib/components/library/TabBar.svelte";
 	import TopBar from "#lib/components/library/TopBar.svelte";
 	import TransferDialog from "#lib/components/library/TransferDialog.svelte";
 	import Welcome from "#lib/components/library/Welcome.svelte";
 	import { formatSize, isEditable, plural } from "#lib/format";
+	import { phone } from "#lib/phone";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { converter } from "#lib/stores/converter.svelte";
@@ -128,6 +133,7 @@
 		}
 	}
 
+	const detailsShown = $derived(lib.detailsSheet && lib.selected.size > 0);
 	const sidebarMin = pct(200);
 	const sidebarMax = pct(460);
 	const detailsMin = pct(280);
@@ -141,8 +147,8 @@
 {:else if !lib.info}
 	<Welcome />
 {:else}
-	<div class="flex h-screen flex-col">
-		<TopBar />
+	<div class="flex h-dvh flex-col">
+		{#if phone.current}<PhoneBar />{:else}<TopBar />{/if}
 		{#if lib.page === "discover"}
 			<div class="min-h-0 flex-1"><DiscoverArea /></div>
 		{:else if lib.page === "settings"}
@@ -151,6 +157,23 @@
 			<div class="min-h-0 flex-1"><ReadingPage /></div>
 		{:else if lib.page === "devices" && platform.caps.kindle}
 			<div class="min-h-0 flex-1"><DevicesPage /></div>
+		{:else if phone.current}
+			<main class="flex min-h-0 flex-1 flex-col">
+				<FilterChips />
+				<div class="min-h-0 flex-1"><BookArea /></div>
+			</main>
+			<PhoneSheet open={lib.filterSheet} title="Filter" onclose={() => (lib.filterSheet = false)} class="h-[85dvh]!">
+				<div class="min-h-0 flex-1"><Sidebar /></div>
+				<p class="border-t bg-sidebar px-4 py-2.5 text-center text-xs text-muted-foreground"><BookCount /></p>
+			</PhoneSheet>
+			<PhoneSheet
+				open={detailsShown}
+				title={lib.selected.size > 1 ? "Selected books" : "Book details"}
+				onclose={() => lib.closeDetails()}
+				class="h-[calc(100dvh-1.5rem)]!"
+			>
+				<DetailsPanel />
+			</PhoneSheet>
 		{:else}
 			<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
 				{#if lib.sidebarOpen}
@@ -187,6 +210,7 @@
 		{/if}
 		<PlayerBar />
 		<StatusBar />
+		{#if phone.current}<TabBar />{/if}
 	</div>
 
 	{#if lib.dragging}

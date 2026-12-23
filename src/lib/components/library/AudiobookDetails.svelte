@@ -104,8 +104,8 @@
 {/snippet}
 
 <div class="flex flex-col gap-5 p-4 select-text">
-	<div class="flex justify-center rounded-xl bg-muted/50 px-6 py-5">
-		<div class="w-full max-w-[200px] shadow-lg shadow-black/20">
+	<div class="flex justify-center rounded-xl bg-muted/50 px-6 py-5 phone:bg-transparent phone:py-0">
+		<div class="w-full max-w-[200px] shadow-lg shadow-black/20 phone:max-w-[150px]">
 			<Cover book={entry} width={600} eager />
 		</div>
 	</div>

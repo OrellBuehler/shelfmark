@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isAudioEntry, type BookSummary } from "#lib/api";
 	import { formatDuration } from "#lib/format";
+	import { phone } from "#lib/phone";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import AudioBadge from "./AudioBadge.svelte";
@@ -19,7 +20,8 @@
 	const audioEntry = $derived(isAudioEntry(book));
 
 	function onclick(e: MouseEvent) {
-		lib.selectIndex(index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
+		if (phone.current) lib.showDetails(index);
+		else lib.selectIndex(index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
 	}
 </script>
 

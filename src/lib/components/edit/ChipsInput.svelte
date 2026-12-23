@@ -85,7 +85,7 @@
 				type="button"
 				tabindex="-1"
 				aria-label="Remove {labelOf ? labelOf(chip) : chip}"
-				class="text-muted-foreground hover:bg-foreground/10 hover:text-foreground grid size-4 shrink-0 place-items-center rounded-sm"
+				class="text-muted-foreground hover:bg-foreground/10 hover:text-foreground grid size-4 shrink-0 place-items-center rounded-sm pointer-coarse:size-6"
 				onclick={(e) => {
 					e.stopPropagation();
 					remove(i);

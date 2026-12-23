@@ -46,4 +46,4 @@
 		</div>
 	{/if}
 </Tooltip.Provider>
-<Toaster position="bottom-right" closeButton />
+<Toaster position="bottom-right" mobileOffset={{ bottom: 72 }} closeButton />

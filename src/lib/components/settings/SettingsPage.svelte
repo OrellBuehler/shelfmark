@@ -56,10 +56,17 @@
 	);
 	const all = $derived(groups.flatMap((g) => g.items));
 	const shown = $derived(all.some((s) => s.id === lib.settingsSection) ? lib.settingsSection : all[0].id);
+
+	let nav = $state<HTMLElement>();
+
+	$effect(() => {
+		void shown;
+		nav?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+	});
 </script>
 
 <div class="flex h-full min-h-0 flex-col bg-background sm:flex-row">
-	<nav class="thin-scroll flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-60 sm:flex-col sm:gap-4 sm:overflow-x-visible sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4" aria-label="Settings sections">
+	<nav bind:this={nav} class="thin-scroll flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-60 sm:flex-col sm:gap-4 sm:overflow-x-visible sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4" aria-label="Settings sections">
 		<h1 class="hidden px-2.5 text-lg font-semibold sm:block">Settings</h1>
 		{#each groups as group (group.label)}
 			<div class="flex shrink-0 gap-1 sm:flex-col">
@@ -68,7 +75,7 @@
 					<button
 						type="button"
 						class={cn(
-							"flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+							"flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 phone:py-2 text-left text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
 							shown === item.id && "bg-accent text-foreground"
 						)}
 						aria-current={shown === item.id ? "page" : undefined}

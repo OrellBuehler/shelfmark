@@ -167,7 +167,7 @@
 <div class="thin-scroll h-full overflow-y-auto">
 	<div class="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
 		<div class="flex flex-wrap items-start gap-3">
-			<div class="min-w-60 flex-1">
+			<div class="min-w-60 flex-1 phone:basis-full">
 				<div class="flex items-center gap-2">
 					<Tablet class="size-4.5 text-brand" />
 					<h1 class="text-lg font-semibold">Devices</h1>

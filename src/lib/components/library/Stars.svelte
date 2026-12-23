@@ -26,15 +26,15 @@
 		class={cn("inline-flex items-center gap-0.5", className)}
 		role="group"
 		aria-label={label}
-		onmouseleave={() => (hover = null)}
+		onpointerleave={() => (hover = null)}
 	>
 		{#each [1, 2, 3, 4, 5] as n (n)}
 			<button
 				type="button"
 				aria-pressed={stars === n}
 				aria-label={`${n} ${n === 1 ? "star" : "stars"}`}
-				class="rounded-sm p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				onmouseenter={() => (hover = n)}
+				class="rounded-sm p-0.5 outline-none pointer-coarse:p-1.5 focus-visible:ring-2 focus-visible:ring-ring"
+				onpointerenter={(e) => e.pointerType === "mouse" && (hover = n)}
 				onclick={() => onchange(n === stars ? 0 : n * 2)}
 			>
 				<Star
