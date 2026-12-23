@@ -455,7 +455,7 @@
 
 <section class="space-y-4 rounded-lg border bg-card p-4" aria-label="Reader settings">
 	<div class="flex flex-wrap items-start gap-3">
-		<div class="min-w-0 flex-1">
+		<div class="min-w-0 flex-1 phone:basis-full">
 			<div class="flex items-center gap-2">
 				<SlidersHorizontal class="size-4 text-brand" />
 				<h2 class="text-sm font-semibold">Reader settings</h2>
@@ -608,7 +608,7 @@
 														</button>
 														<button
 															type="button"
-															class="absolute top-1 right-1 rounded-full bg-background/90 p-0.5 opacity-0 shadow outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+															class="absolute top-1 right-1 rounded-full bg-background/90 p-0.5 opacity-0 shadow outline-none group-hover:opacity-100 pointer-coarse:p-1.5 pointer-coarse:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
 															aria-label="Delete wallpaper {w.name}"
 															title="Delete wallpaper"
 															disabled={busy}

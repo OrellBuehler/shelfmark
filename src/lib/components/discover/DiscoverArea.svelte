@@ -6,7 +6,9 @@
 	import X from "@lucide/svelte/icons/x";
 	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import { Button } from "#lib/components/ui/button";
+	import PhoneSheet from "#lib/components/library/PhoneSheet.svelte";
 	import * as Select from "#lib/components/ui/select";
+	import { phone } from "#lib/phone";
 	import { TAB_LABELS, discover } from "#lib/stores/discover.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
@@ -30,15 +32,15 @@
 		if (e.key === "Escape" && discover.selected && !document.querySelector('[role="dialog"],[role="menu"]')) discover.select(null);
 	}
 
-	const grid = "grid grid-cols-[repeat(auto-fill,minmax(8.75rem,1fr))] gap-1 px-4.5";
+	const grid = "grid grid-cols-[repeat(auto-fill,minmax(8.75rem,1fr))] gap-1 px-4.5 phone:px-2.5";
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="relative flex h-full min-w-0 bg-background">
 	<main class="thin-scroll min-w-0 flex-1 overflow-y-auto">
-		<div class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background/95 px-6 py-2.5 backdrop-blur-sm">
-			<div class="flex items-center rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Discover">
+		<div class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background/95 px-6 py-2.5 backdrop-blur-sm phone:static phone:flex-wrap phone:gap-2 phone:px-3 phone:py-2">
+			<div class="flex items-center rounded-md bg-muted/70 p-0.5 phone:w-full" role="tablist" aria-label="Discover">
 				{#each discover.tabs as tab (tab)}
 					{@const on = discover.tab === tab && !discover.searched}
 					<button
@@ -46,7 +48,7 @@
 						role="tab"
 						aria-selected={on}
 						class={cn(
-							"flex h-7 items-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+							"flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-3 text-[13px] font-medium whitespace-nowrap outline-none phone:h-8 phone:flex-1 transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 							on ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"
 						)}
 						onclick={() => {
@@ -62,7 +64,7 @@
 				{/each}
 			</div>
 			<form
-				class="relative min-w-0 flex-1 sm:max-w-xs"
+				class="relative min-w-0 flex-1 basis-40 sm:max-w-xs"
 				role="search"
 				onsubmit={(e) => {
 					e.preventDefault();
@@ -73,10 +75,10 @@
 				<input
 					type="search"
 					bind:value={discover.query}
-					placeholder="Search for a title or author"
+					placeholder={phone.current ? "Title or author" : "Search for a title or author"}
 					aria-label="Search the catalog"
 					maxlength="200"
-					class="h-7 w-full rounded-md border bg-background pr-7 pl-7 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+					class="h-7 w-full rounded-md border bg-background pr-7 pl-7 phone:h-10 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
 					onkeydown={(e) => {
 						if (e.key !== "Escape" || !(discover.query || discover.searched)) return;
 						e.stopPropagation();
@@ -86,7 +88,7 @@
 				{#if discover.query || discover.searched}
 					<button
 						type="button"
-						class="absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+						class="absolute top-1/2 right-1 flex size-5 -translate-y-1/2 phone:size-8 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 						aria-label="Clear the search"
 						onclick={() => discover.clearSearch()}
 					>
@@ -98,7 +100,7 @@
 				<div class="ml-auto flex min-w-0 items-center gap-2">
 					<span class="hidden text-xs text-muted-foreground lg:inline">Charts and stores for</span>
 					<Select.Root type="single" value={discover.country.code} onValueChange={(code) => (lib.discoverCountry = code)}>
-						<Select.Trigger size="sm" class="h-7 text-[13px]" aria-label="Country for charts and stores">
+						<Select.Trigger size="sm" class="h-7 text-[13px] phone:h-10! phone:max-w-36" aria-label="Country for charts and stores">
 							<span class="truncate">{discover.country.name}</span>
 						</Select.Trigger>
 						<Select.Content align="end" class="max-h-80">
@@ -112,14 +114,14 @@
 		</div>
 
 		{#if discover.failed}
-			<div class="m-6 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+			<div class="m-6 flex phone:m-4 items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
 				<span class="min-w-0 flex-1">Discover could not be loaded. {discover.failed}</span>
 				<Button variant="outline" size="sm" onclick={() => discover.load()}>Try again</Button>
 			</div>
 		{:else if discover.searched && discover.results}
 			{@const found = discover.results}
 			<section class="py-6" aria-label="Search results">
-				<div class="px-6">
+				<div class="px-6 phone:px-4">
 					<h2 class="text-base leading-tight font-semibold">Results for "{discover.searched}"</h2>
 					<p class="mt-0.5 text-xs text-muted-foreground">
 						{lib.scope === "audiobooks"
@@ -140,7 +142,7 @@
 						{/each}
 					</div>
 				{:else if found.status === "error"}
-					<div class="mx-6 mt-3 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+					<div class="mx-6 mt-3 phone:mx-4 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
 						<span class="min-w-0 flex-1">The search could not be run. {found.message}</span>
 						<Button variant="outline" size="sm" onclick={() => discover.search(discover.searched ?? "")}>Try again</Button>
 					</div>
@@ -159,7 +161,7 @@
 				{/if}
 			</section>
 		{:else if discover.tab === "wishlist"}
-			<div class="flex flex-col gap-8 py-6">
+			<div class="flex flex-col gap-8 py-6 phone:gap-6 phone:py-4">
 				{#if discover.wanted.length}
 					<div class={grid}>
 						{#each discover.wanted as item (item.key)}
@@ -175,7 +177,7 @@
 				{/if}
 				{#if discover.hidden.length}
 					<section aria-label="Not interested">
-						<div class="px-6">
+						<div class="px-6 phone:px-4">
 							<h2 class="text-base leading-tight font-semibold">Not interested</h2>
 							<p class="mt-0.5 text-xs text-muted-foreground">These are left out of every list. Select one to bring it back.</p>
 						</div>
@@ -188,7 +190,7 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="flex flex-col gap-8 py-6">
+			<div class="flex flex-col gap-8 py-6 phone:gap-6 phone:py-4">
 				{#each discover.shown as shelf (shelf.id)}
 					<Shelf {shelf} />
 				{/each}
@@ -205,7 +207,11 @@
 		{/if}
 	</main>
 
-	{#if discover.selected}
+	{#if phone.current}
+		<PhoneSheet open={!!discover.selected} title="Book details" onclose={() => discover.select(null)} class="h-[calc(100dvh-1.5rem)]!">
+			{#if discover.selected}<DiscoverDetails item={discover.selected} />{/if}
+		</PhoneSheet>
+	{:else if discover.selected}
 		<div class="w-[22rem] shrink-0 border-l max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-xl">
 			<DiscoverDetails item={discover.selected} />
 		</div>

@@ -39,7 +39,7 @@
 				loadedNote = next.note ?? null;
 				draft = loadedNote ?? "";
 			});
-			setTimeout(() => area?.focus(), 60);
+			if (!matchMedia("(pointer: coarse)").matches) setTimeout(() => area?.focus(), 60);
 		}
 	});
 
@@ -70,7 +70,7 @@
 				<button
 					type="button"
 					class={cn(
-						"size-6 rounded-full ring-1 ring-black/10 transition-transform hover:scale-110",
+						"size-6 rounded-full pointer-coarse:size-8 ring-1 ring-black/10 transition-transform hover:scale-110",
 						(annotation.color ?? "yellow") === name && "ring-foreground/70 ring-2 ring-offset-2 ring-offset-popover"
 					)}
 					style:background={value}

@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import * as Tooltip from "#lib/components/ui/tooltip/index.js";
+	import { cn } from "#lib/utils.js";
 
 	let {
 		label,
@@ -27,7 +28,7 @@
 				{...props}
 				variant="ghost"
 				size="icon-sm"
-				class={className}
+				class={cn("pointer-coarse:size-9", className)}
 				aria-label={label}
 				aria-pressed={pressed}
 				{onclick}

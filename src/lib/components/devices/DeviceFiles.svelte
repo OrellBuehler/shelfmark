@@ -10,6 +10,7 @@
 	import { Input } from "#lib/components/ui/input";
 	import { baseName, errorMessage, formatSize, formatTimestamp, plural } from "#lib/format";
 	import { kindle, type DeviceFile, type DeviceFiles, type KindleDevice } from "#lib/kindle";
+	import { phone } from "#lib/phone";
 	import { cn } from "#lib/utils";
 
 	let { device, onclose, onchange }: { device: KindleDevice; onclose: () => void; onchange: () => Promise<unknown> } = $props();
@@ -178,7 +179,10 @@
 </script>
 
 <Dialog.Root open onOpenChange={(o) => !o && onclose()}>
-	<Dialog.Content class="flex h-[min(90dvh,760px)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+	<Dialog.Content
+		class="flex h-[min(90dvh,760px)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+		onOpenAutoFocus={(e) => phone.current && e.preventDefault()}
+	>
 		<header class="space-y-1 border-b py-3 pr-14 pl-4">
 			<Dialog.Title class="truncate text-base font-semibold">On {device.name}</Dialog.Title>
 			<Dialog.Description class="text-xs text-muted-foreground">

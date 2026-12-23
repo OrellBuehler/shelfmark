@@ -53,7 +53,7 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="flex max-h-[min(80vh,640px)] flex-col gap-4 sm:max-w-lg">
+	<Dialog.Content class="flex max-h-[min(80dvh,640px)] flex-col gap-4 sm:max-w-lg">
 		<Dialog.Header>
 			<Dialog.Title>Link to ebook</Dialog.Title>
 			<Dialog.Description>Pick the ebook this audiobook belongs to.</Dialog.Description>

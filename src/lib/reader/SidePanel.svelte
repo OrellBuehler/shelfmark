@@ -22,7 +22,7 @@
 		side="left"
 		showCloseButton={false}
 		onOpenAutoFocus={(e) => e.preventDefault()}
-		class="w-[min(400px,92vw)] gap-0 p-0 data-[side=left]:sm:max-w-[400px]"
+		class="data-[side=left]:w-[min(400px,88vw)] gap-0 p-0 data-[side=left]:sm:max-w-[400px]"
 	>
 		<Sheet.Title class="sr-only">Book navigation</Sheet.Title>
 		<Sheet.Description class="sr-only">Contents, search and notes</Sheet.Description>

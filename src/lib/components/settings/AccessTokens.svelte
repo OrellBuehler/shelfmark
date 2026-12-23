@@ -102,7 +102,7 @@
 
 <div class="space-y-4">
 	<div class="flex flex-wrap items-start gap-3">
-		<div class="min-w-0 flex-1">
+		<div class="min-w-0 flex-1 phone:basis-full">
 			<div class="flex items-center gap-2">
 				<KeyRound class="size-4 text-brand" />
 				<h2 class="text-sm font-semibold">Access tokens</h2>
