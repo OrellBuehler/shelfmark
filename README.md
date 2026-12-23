@@ -50,7 +50,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/reading-light.webp" alt="Reading page with goals"></td>
-    <td width="50%"><img src="docs/screenshots/server-devices-dark.webp" alt="Devices page with reader settings"></td>
+    <td width="50%"><img src="docs/screenshots/server-devices-dark.webp" alt="Devices page with each reader's sleep screen and the shared reader settings"></td>
   </tr>
 </table>
 
