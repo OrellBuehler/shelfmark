@@ -12,7 +12,7 @@ use lettre::{Address, Message, SmtpTransport, Transport};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_model::*;
-use shelfmark_reading::SendTarget;
+use shelfmark_reading::{DeviceState, SendTarget};
 
 use crate::device_files::{self, DeviceReport, Matcher};
 use crate::device_library::{self, Browse, Grouping, MetaRequest};
@@ -737,6 +737,10 @@ pub struct DeviceProgress {
     position: Option<String>,
     #[serde(default)]
     cfi: Option<String>,
+    #[serde(default)]
+    at: Option<f64>,
+    #[serde(default)]
+    now: Option<f64>,
 }
 
 pub fn set_remove_finished(state: &AppState, user: i64, target: String, on: bool) -> R<()> {
@@ -1079,7 +1083,7 @@ pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -
         DeviceCall::Stats(sent) => device_stats(state, user, device, sent),
         DeviceCall::Reading(sent) => crate::reading::device_reading(state, user, sent),
         DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
-        DeviceCall::SetProgress(id, at) => device_set_progress(state, user, id, at),
+        DeviceCall::SetProgress(id, at) => device_set_progress(state, user, device, id, at),
         DeviceCall::Progress(id) => device_progress(state, user, id),
     }
 }
@@ -1087,6 +1091,7 @@ pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -
 fn device_set_progress(
     state: &AppState,
     user: i64,
+    device: i64,
     id: BookId,
     at: DeviceProgress,
 ) -> R<Option<Value>> {
@@ -1106,14 +1111,20 @@ fn device_set_progress(
         choose(&book.summary.formats, false),
         Some(Choice::Have(format)) if format == "EPUB"
     );
-    let also = at
+    let cfi = at
         .cfi
         .as_deref()
-        .filter(|cfi| epub && cfi.starts_with("epubcfi(") && cfi.ends_with(')'))
-        .map(|cfi| ("EPUB", cfi));
+        .filter(|cfi| epub && cfi.starts_with("epubcfi(") && cfi.ends_with(')'));
+    let latest = DeviceState {
+        book: id,
+        progress: at.fraction,
+        position: at.position.as_deref(),
+        cfi,
+        age: at.now.zip(at.at).map_or(0, |(now, at)| (now - at) as i64),
+    };
     let updated = open
         .reading
-        .set_device_state(user, id, at.fraction, at.position.as_deref(), also)
+        .set_device_state(user, &device_target(device), &latest)
         .map_err(e)?;
     Ok(Some(json!({ "updated": updated })))
 }

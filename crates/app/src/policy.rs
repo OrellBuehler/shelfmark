@@ -26,6 +26,7 @@ const MEMBER_OPS: &[&str] = &[
     "completions",
     "saved_searches",
     "reading_progress",
+    "reading_recent",
     "reading_state",
     "set_reading_state",
     "annotations",

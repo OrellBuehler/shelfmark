@@ -7,15 +7,16 @@ use std::sync::Mutex;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use shelfmark_model::{
     Annotation, AnnotationKind, BookId, BookStatus, DiscoverItem, DiscoverMark, ReadStatus,
-    ReadingState,
+    ReadingState, RecentRead,
 };
 
 pub use error::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 const DEVICE_FORMAT: &str = "KOREADER";
+const MAX_AGE: i64 = 10 * 365 * 86400;
 const MAX_MARKS: i64 = 5000;
 const MAX_MARK_KEY: usize = 200;
 
@@ -58,6 +59,15 @@ fn listen_session(r: &Row) -> rusqlite::Result<ListenSession> {
         seconds: r.get(5)?,
         position: r.get(6)?,
     })
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DeviceState<'a> {
+    pub book: BookId,
+    pub progress: f64,
+    pub position: Option<&'a str>,
+    pub cfi: Option<&'a str>,
+    pub age: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,12 +168,22 @@ impl ReadingStore {
     }
 
     pub fn progress(&self, user: i64) -> Result<HashMap<BookId, f64>> {
+        let recent = self.recent(user)?;
+        Ok(recent.into_iter().map(|r| (r.id, r.progress)).collect())
+    }
+
+    pub fn recent(&self, user: i64) -> Result<Vec<RecentRead>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT book_id, MAX(progress) FROM reading_state WHERE user_id = ?1 GROUP BY book_id",
+            "SELECT book_id, progress, MAX(updated) AS latest FROM reading_state
+             WHERE user_id = ?1 GROUP BY book_id ORDER BY latest DESC, book_id DESC",
         )?;
         let rows = stmt.query_map([user], |r| {
-            Ok((r.get::<_, BookId>(0)?, r.get::<_, f64>(1)?))
+            Ok(RecentRead {
+                id: r.get(0)?,
+                progress: r.get(1)?,
+                updated: r.get(2)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -201,7 +221,7 @@ impl ReadingStore {
             &format!(
                 "INSERT INTO reading_state (user_id, book_id, format, position, progress, updated)
                  VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, {NOW}))
-                 ON CONFLICT(user_id, book_id, format) DO UPDATE SET
+                 ON CONFLICT(user_id, book_id, device, format) DO UPDATE SET
                    position = excluded.position,
                    progress = excluded.progress,
                    updated = excluded.updated"
@@ -218,29 +238,37 @@ impl ReadingStore {
         Ok(())
     }
 
-    pub fn set_device_state(
-        &self,
-        user: i64,
-        book: BookId,
-        progress: f64,
-        position: Option<&str>,
-        also: Option<(&str, &str)>,
-    ) -> Result<String> {
-        let updated: String =
-            self.conn()?.query_row(&format!("SELECT {NOW}"), [], |r| r.get(0))?;
-        let mut state = ReadingState {
-            book_id: book,
-            format: DEVICE_FORMAT.into(),
-            position: position.map(str::to_string),
-            progress,
-            updated: updated.clone(),
-        };
-        self.set_state(user, &state)?;
-        if let Some((format, position)) = also {
-            state.format = format.into();
-            state.position = Some(position.into());
-            self.set_state(user, &state)?;
+    pub fn set_device_state(&self, user: i64, device: &str, at: &DeviceState) -> Result<String> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let updated: String = tx.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1 || ' seconds')",
+            [-at.age.clamp(0, MAX_AGE)],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "DELETE FROM reading_state WHERE user_id = ?1 AND book_id = ?2 AND device = ?3",
+            params![user, at.book, device],
+        )?;
+        for (format, position) in [(DEVICE_FORMAT, at.position), ("EPUB", at.cfi)] {
+            if format == DEVICE_FORMAT || position.is_some() {
+                tx.execute(
+                    "INSERT INTO reading_state
+                       (user_id, book_id, device, format, position, progress, updated)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        user,
+                        at.book,
+                        device,
+                        format,
+                        position,
+                        at.progress.clamp(0.0, 1.0),
+                        updated
+                    ],
+                )?;
+            }
         }
+        tx.commit()?;
         Ok(updated)
     }
 
@@ -670,7 +698,7 @@ impl ReadingStore {
             &format!(
                 "INSERT INTO reading_state (user_id, book_id, format, position, progress, updated)
                  VALUES (?1, ?2, 'AUDIO', ?3, ?4, {ISO})
-                 ON CONFLICT(user_id, book_id, format) DO UPDATE SET
+                 ON CONFLICT(user_id, book_id, device, format) DO UPDATE SET
                    position = excluded.position,
                    progress = excluded.progress,
                    updated = excluded.updated
@@ -1644,6 +1672,29 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 5 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE reading_state_v5 (
+               user_id  INTEGER NOT NULL DEFAULT 0,
+               book_id  INTEGER NOT NULL,
+               device   TEXT    NOT NULL DEFAULT '',
+               format   TEXT    NOT NULL,
+               position TEXT,
+               progress REAL    NOT NULL DEFAULT 0,
+               updated  TEXT    NOT NULL,
+               PRIMARY KEY (user_id, book_id, device, format)
+             );
+             INSERT INTO reading_state_v5 (user_id, book_id, format, position, progress, updated)
+               SELECT user_id, book_id, format, position, progress, updated
+               FROM reading_state ORDER BY rowid;
+             DROP TABLE reading_state;
+             ALTER TABLE reading_state_v5 RENAME TO reading_state;
+             CREATE INDEX reading_state_book ON reading_state (book_id);
+             PRAGMA user_version = 5;
+             COMMIT;",
+        )?;
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS discover_mark (
            user_id INTEGER NOT NULL,
@@ -1813,12 +1864,24 @@ mod tests {
         (dir, store)
     }
 
+    fn on_device(progress: f64, position: &str, age: i64) -> DeviceState<'_> {
+        DeviceState {
+            book: 7,
+            progress,
+            position: Some(position),
+            age,
+            ..DeviceState::default()
+        }
+    }
+
     #[test]
     fn a_device_position_is_kept_next_to_the_one_the_reader_opens() {
         let (_dir, store) = store();
-        let at = store
-            .set_device_state(1, 7, 0.4, Some("/body/p[3]"), Some(("EPUB", "epubcfi(/6/4!/4)")))
-            .unwrap();
+        let first = DeviceState {
+            cfi: Some("epubcfi(/6/4!/4)"),
+            ..on_device(0.4, "/body/p[3]", 0)
+        };
+        let at = store.set_device_state(1, "device:1", &first).unwrap();
         let state = store.state(1, 7).unwrap().unwrap();
         assert_eq!(state.format, "EPUB");
         assert_eq!(state.position.as_deref(), Some("epubcfi(/6/4!/4)"));
@@ -1830,18 +1893,106 @@ mod tests {
         );
         assert_eq!(store.progress(1).unwrap()[&7], 0.4);
 
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        let later = store.set_device_state(1, 7, 0.5, Some("12"), None).unwrap();
+        let later = store
+            .set_device_state(1, "device:1", &on_device(0.5, "12", 0))
+            .unwrap();
         let state = store.state(1, 7).unwrap().unwrap();
         assert!(later >= at);
-        assert_eq!(state.progress, 0.5);
+        assert_eq!((state.format.as_str(), state.progress), ("KOREADER", 0.5));
         assert_eq!(store.device_position(1, 7, &later).unwrap().as_deref(), Some("12"));
 
         assert_eq!(store.state(2, 7).unwrap(), None);
         assert_eq!(store.device_position(2, 7, &later).unwrap(), None);
-        store.set_device_state(2, 7, 0.9, Some("/x"), None).unwrap();
+        store.set_device_state(2, "device:2", &on_device(0.9, "/x", 0)).unwrap();
         assert_eq!(store.state(1, 7).unwrap().unwrap().progress, 0.5);
         assert_eq!(store.state(2, 7).unwrap().unwrap().progress, 0.9);
+    }
+
+    #[test]
+    fn a_late_report_of_older_reading_does_not_replace_newer_reading() {
+        let (_dir, store) = store();
+        let current = || {
+            let state = store.state(1, 7).unwrap().unwrap();
+            assert_eq!(store.progress(1).unwrap()[&7], state.progress);
+            (state.progress, state.position.unwrap())
+        };
+        store.set_device_state(1, "device:1", &on_device(0.2, "/a", 7200)).unwrap();
+        assert_eq!(current(), (0.2, "/a".into()));
+        let web = ReadingState {
+            position: Some("epubcfi(/6/8)".into()),
+            ..state(7, "EPUB", 0.6, "")
+        };
+        store.set_state(1, &web).unwrap();
+
+        let late = DeviceState {
+            cfi: Some("epubcfi(/6/6)"),
+            ..on_device(0.4, "/b", 3600)
+        };
+        let updated = store.set_device_state(1, "device:1", &late).unwrap();
+        assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
+        assert_eq!(store.device_position(1, 7, &updated).unwrap().as_deref(), Some("/b"));
+
+        store.set_device_state(1, "device:2", &on_device(0.9, "/c", 1800)).unwrap();
+        assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        store.set_device_state(1, "device:1", &on_device(0.3, "/d", 0)).unwrap();
+        assert_eq!(current(), (0.3, "/d".into()));
+        store.set_device_state(1, "device:1", &on_device(0.35, "/e", 60)).unwrap();
+        assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
+    }
+
+    #[test]
+    fn an_impossible_reading_time_is_bounded() {
+        let (_dir, store) = store();
+        for (progress, age) in [(0.1, i64::MAX), (0.2, i64::MIN), (0.3, -60)] {
+            let updated = store
+                .set_device_state(1, "device:1", &on_device(progress, "/a", age))
+                .unwrap();
+            let state = store.state(1, 7).unwrap().unwrap();
+            assert_eq!((state.progress, &state.updated), (progress, &updated));
+            assert!(updated.starts_with("20"), "{updated}");
+        }
+    }
+
+    #[test]
+    fn a_version_four_database_keeps_its_positions() {
+        let dir = tempdir::Dir::new();
+        {
+            let s = ReadingStore::open(dir.path()).unwrap();
+            s.conn()
+                .unwrap()
+                .execute_batch(
+                    "DROP TABLE reading_state;
+                     CREATE TABLE reading_state (
+                       user_id  INTEGER NOT NULL DEFAULT 0,
+                       book_id  INTEGER NOT NULL,
+                       format   TEXT    NOT NULL,
+                       position TEXT,
+                       progress REAL    NOT NULL DEFAULT 0,
+                       updated  TEXT    NOT NULL,
+                       PRIMARY KEY (user_id, book_id, format)
+                     );
+                     CREATE INDEX reading_state_book ON reading_state (book_id);
+                     INSERT INTO reading_state VALUES
+                       (1, 7, 'KOREADER', '/a', 0.4, '2026-01-02T00:00:00.000Z'),
+                       (1, 7, 'EPUB', 'epubcfi(/6/4)', 0.8, '2026-01-01T00:00:00.000Z'),
+                       (1, -9, 'AUDIO', '60000', 0.5, '2026-01-01T00:00:00.000Z');
+                     PRAGMA user_version = 4;",
+                )
+                .unwrap();
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        let latest = s.state(1, 7).unwrap().unwrap();
+        assert_eq!((latest.progress, latest.format.as_str()), (0.4, "KOREADER"));
+        let kept = s.device_position(1, 7, &latest.updated).unwrap();
+        assert_eq!(kept.as_deref(), Some("/a"));
+        assert_eq!(s.listening(1).unwrap()[0].position_ms, 60_000.0);
+        assert!(s.listen(1, 9, 90_000.0, 0.75, 1_800_000_000_000, true).unwrap());
+        assert_eq!(s.listening(1).unwrap().len(), 1);
+        s.set_device_state(1, "device:1", &on_device(0.5, "/b", 0)).unwrap();
+        assert_eq!(s.state(1, 7).unwrap().unwrap().progress, 0.5);
+        assert!(dir.path().join("shelfmark.db.backup-reading-v4").is_file());
     }
 
     #[test]
@@ -2494,14 +2645,20 @@ mod tests {
     }
 
     #[test]
-    fn progress_is_max_per_book() {
+    fn progress_is_the_newest_per_book() {
         let (_d, s) = store();
-        s.set_state(0, &state(1, "EPUB", 0.2, "")).unwrap();
-        s.set_state(0, &state(1, "PDF", 0.7, "")).unwrap();
+        s.set_state(0, &state(1, "EPUB", 0.7, "2026-01-01T00:00:00Z")).unwrap();
+        s.set_state(0, &state(1, "PDF", 0.2, "2026-01-02T00:00:00Z")).unwrap();
         s.set_state(0, &state(2, "EPUB", 1.0, "")).unwrap();
+        s.listen(0, 5, 60_000.0, 0.5, 1_000, false).unwrap();
+        s.set_state(3, &state(4, "EPUB", 0.4, "")).unwrap();
         let p = s.progress(0).unwrap();
-        assert_eq!(p.len(), 2);
-        assert_eq!(p[&1], 0.7);
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[&1], 0.2);
+        let recent = s.recent(0).unwrap();
+        let ids: Vec<_> = recent.iter().map(|r| r.id).collect();
+        assert_eq!(ids, [2, 1, -5]);
+        assert_eq!((recent[1].progress, recent[1].updated.as_str()), (0.2, "2026-01-02T00:00:00Z"));
         assert_eq!(p[&2], 1.0);
     }
 
@@ -2946,7 +3103,7 @@ mod tests {
         s.set_state(1, &state_for(1, "EPUB", 0.1)).unwrap();
         s.set_state(0, &state_for(1, "EPUB", 0.3)).unwrap();
         assert_eq!(s.state(1, 1).unwrap().unwrap().progress, 0.1);
-        assert_eq!(s.progress(0).unwrap()[&1], 0.75);
+        assert_eq!(s.progress(0).unwrap()[&1], 0.3);
         drop(s);
         let again = ReadingStore::open(dir.path()).unwrap();
         assert_eq!(again.state(0, 2).unwrap().unwrap().progress, 1.0);

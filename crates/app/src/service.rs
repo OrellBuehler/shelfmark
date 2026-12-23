@@ -235,6 +235,7 @@ impl Service {
                 a.get("path")?,
             )),
             "reading_progress" => out(library::reading_progress(s, user)),
+            "reading_recent" => out(library::reading_recent(s, user)),
             "reading_state" => out(library::reading_state(s, user, a.get("id")?)),
             "set_reading_state" => out(library::set_reading_state(s, user, a.get("state")?)),
             "annotations" => out(library::annotations(s, user, a.get("id")?)),

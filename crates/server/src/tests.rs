@@ -3899,6 +3899,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
             "shelfmark.koplugin/shelfmark_log.lua",
+            "shelfmark.koplugin/shelfmark_positions.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
         ]
@@ -4064,6 +4065,57 @@ async fn devices_of_two_users_keep_their_own_progress_in_the_same_book() {
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     let cookie = send(&f.app, api("PUT", &uri, &ann, json!({"fraction": 0.9}))).await;
     assert_eq!(cookie.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn what_was_read_last_wins_over_what_was_sent_last() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "koreader").await;
+    let (_, kobo) = link_device(&f, &ann, "Kobo", "koreader").await;
+    let uri = format!("/api/device/books/{book}/progress");
+    let put = async |token: &str, body: Value| {
+        let put = send(&f.app, device("PUT", &uri, token, body)).await;
+        assert_eq!(put.status, StatusCode::OK, "{:?}", put.json());
+        put.json()["updated"].as_str().unwrap().to_string()
+    };
+    let current = async || {
+        let web = rpc(&f.app, &ann, "reading_state", json!({"id": book})).await.json();
+        let all = rpc(&f.app, &ann, "reading_progress", json!({})).await.json();
+        let there = send(&f.app, bearer("GET", &uri, &kindle)).await.json();
+        assert_eq!(all[book.to_string()], web["progress"]);
+        let recent = rpc(&f.app, &ann, "reading_recent", json!({})).await.json();
+        assert_eq!(recent, json!([{"id": book, "progress": web["progress"], "updated": web["updated"]}]));
+        assert_eq!(there["fraction"], web["progress"]);
+        assert_eq!(there["updated"], web["updated"]);
+        (web["position"].clone(), there["position"].clone())
+    };
+
+    put(&kindle, json!({"fraction": 0.2, "position": "/a", "at": 1_000, "now": 9_000})).await;
+    assert_eq!(current().await, (json!("/a"), json!("/a")));
+    let set = rpc(
+        &f.app,
+        &ann,
+        "set_reading_state",
+        json!({"state": {"bookId": book, "format": "EPUB", "position": "epubcfi(/6/8!/4)", "progress": 0.6, "updated": ""}}),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK);
+    let late = json!({"fraction": 0.4, "position": "/b", "cfi": "epubcfi(/6/6!/4)", "at": 5_000, "now": 9_100});
+    put(&kindle, late).await;
+    assert_eq!(current().await, (json!("epubcfi(/6/8!/4)"), Value::Null));
+
+    let read = put(&kobo, json!({"fraction": 0.7, "position": "/c", "at": 100, "now": 101})).await;
+    assert_eq!(current().await, (json!("epubcfi(/6/8!/4)"), Value::Null));
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let again = put(&kobo, json!({"fraction": 0.7, "position": "/c", "at": 101, "now": 101})).await;
+    assert!(again > read);
+    assert_eq!(current().await, (json!("/c"), json!("/c")));
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    put(&kindle, json!({"fraction": 0.45, "position": "/d"})).await;
+    assert_eq!(current().await, (json!("/d"), json!("/d")));
 }
 
 #[tokio::test]
@@ -4785,6 +4837,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
             "shelfmark_log.lua",
+            "shelfmark_positions.lua",
             "shelfmark_screens.lua",
             "shelfmark_dictionaries.lua",
             "README.txt"

@@ -611,7 +611,8 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 </ol>
 <p>Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder <code>Shelfmark</code> of KOReader's home folder. For the books it fetched, and for files already on the device that are linked to a library book (see <a href="#kindle-files">Files on the device</a>), the plugin also:</p>
 <ul>
-<li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. When a book was read further elsewhere, KOReader offers to jump there on opening it.</li>
+<li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. Closing the cover or the book sends it right away while Wi-Fi is on. What you read last counts, not what was sent last: pages read offline and sent later do not replace newer reading elsewhere.</li>
+<li>goes to where you read last on another device when you open the book or wake the device and Wi-Fi is on. It moves forward by itself, and KOReader's "Back" returns to the page before. Before going back, or when you have turned a page already, it asks. "Go to where you read last on another device" in the plugin's menu makes it always ask.</li>
 <li>sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device.</li>
 <li>sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks. Time spent in other books on the device is sent too, without saying which book it was.</li>
 <li>keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page.</li>

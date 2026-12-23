@@ -309,6 +309,14 @@ pub struct ReadingState {
     pub updated: String,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentRead {
+    pub id: BookId,
+    pub progress: f64,
+    pub updated: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ReadStatus {
