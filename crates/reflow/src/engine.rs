@@ -5,11 +5,14 @@ use image::RgbImage;
 use oar_ocr::core::inference::set_ort_environment;
 use oar_ocr::domain::structure::LayoutElementType;
 use oar_ocr::oarocr::{OARStructure, OARStructureBuilder};
+use oar_ocr::predictors::TextDetectionConfig;
 use oar_ocr::processors::BoundingBox;
 
 use crate::files;
 use crate::text::{Area, Kind, Line, Rect, Scan};
 use crate::{Error, Result};
+
+const DETECTION_SIDE: u32 = 1600;
 
 static STARTED: Mutex<bool> = Mutex::new(false);
 
@@ -68,6 +71,10 @@ impl Engine {
                 dir.join(files::RECOGNITION),
                 dir.join(files::CHARACTERS),
             )
+            .text_detection_config(TextDetectionConfig {
+                max_side_len: Some(DETECTION_SIDE),
+                ..Default::default()
+            })
             .build()
             .map(Engine)
             .map_err(|err| Error::Ocr(err.to_string()))
