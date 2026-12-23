@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 
 use axum::body::Bytes;
-use axum::extract::{Path as Params, Query, State};
+use axum::extract::{Path as Params, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
@@ -645,6 +645,7 @@ pub async fn discard(
 pub async fn device_settings(
     State(server): State<Server>,
     Extension(linked): Extension<DeviceAuthed>,
+    RawQuery(query): RawQuery,
 ) -> Reply {
     let accounts = server.users().clone();
     let (user, device) = (linked.user.id, linked.device);
@@ -664,7 +665,19 @@ pub async fn device_settings(
     let Some((profile, wallpapers, applied)) = found else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
-    let settings: Settings = serde_json::from_str(&profile.settings).unwrap_or_default();
+    let mut settings: Settings = serde_json::from_str(&profile.settings).unwrap_or_default();
+    let mut updated = profile.updated;
+    let safe = query.is_some_and(|query| query.split('&').any(|pair| pair == "sorts=safe"));
+    if !safe
+        && let Some(library) = &mut settings.library
+        && matches!(
+            library.sort,
+            Some(Sort::Title | Sort::Authors | Sort::Series)
+        )
+    {
+        library.sort = Some(Sort::Strcoll);
+        updated -= 1;
+    }
     let pictures: Vec<Value> = settings
         .pictures(&wallpapers)
         .into_iter()
@@ -677,7 +690,7 @@ pub async fn device_settings(
         [(CACHE_CONTROL, "no-store")],
         Json(json!({
             "profile": profile.id,
-            "updated": profile.updated,
+            "updated": updated,
             "applied": applied,
             "settings": settings,
             "wallpapers": pictures,

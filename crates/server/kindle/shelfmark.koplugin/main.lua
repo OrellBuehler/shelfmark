@@ -43,6 +43,36 @@ local syncing = false
 local last_auto = 0
 local kept_awake = false
 local version = 0
+local safe_sorts = false
+
+local function unopened(ui)
+    local info = ui.bookinfo
+    local quiet = setmetatable({
+        getDocProps = function(_, file, props)
+            return info:getDocProps(file, props, true)
+        end,
+    }, { __index = info, __newindex = info })
+    return setmetatable({ bookinfo = quiet }, { __index = ui, __newindex = ui })
+end
+
+local function keepClosed()
+    local collates = require("ui/widget/booklist").collates
+    local closed = {}
+    for _i, name in ipairs({ "title", "authors", "series", "keywords", "rating" }) do
+        local collate = collates[name]
+        if collate and collate.item_func then
+            if not collate.shelfmark then
+                local item_func = collate.item_func
+                collate.item_func = function(item, ui)
+                    return item_func(item, ui and ui.bookinfo and unopened(ui) or ui)
+                end
+                collate.shelfmark = true
+            end
+            closed[name] = true
+        end
+    end
+    safe_sorts = closed.title and closed.authors and closed.series
+end
 
 local Shelfmark = WidgetContainer:extend{
     name = "shelfmark",
@@ -65,6 +95,10 @@ function Shelfmark:onDispatcherRegisterActions()
 end
 
 function Shelfmark:init()
+    local closed, problem = pcall(keepClosed)
+    if not closed then
+        logger.warn("Shelfmark: could not keep sorting from opening books:", problem)
+    end
     if not settings then
         settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/shelfmark.lua")
     end
@@ -1708,7 +1742,7 @@ end
 
 function Shelfmark:applySettings()
     self:pendingView()
-    local ok, body, code = self:request("GET", "/api/device/settings")
+    local ok, body, code = self:request("GET", "/api/device/settings" .. (safe_sorts and "?sorts=safe" or ""))
     local found = ok and code == 200 and self:decode(body)
     if ok and code == 204 then
         Dictionaries.forget(self)
