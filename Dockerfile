@@ -17,13 +17,15 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY src-tauri src-tauri
+ARG CARGO_PROFILE_SERVER_LTO CARGO_PROFILE_SERVER_OPT_LEVEL
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --locked --profile server -p shelfmark-server \
     && cp target/server/shelfmark-server /usr/local/bin/shelfmark-server
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin shelfmark \
