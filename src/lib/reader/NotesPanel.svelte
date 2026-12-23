@@ -38,7 +38,7 @@
 				{#if reader.fixed && !reader.hasText}
 					Bookmark pages to find them again here.
 				{:else}
-					Select text to highlight it and add notes.<br />Press B to bookmark the current page.
+					Select text to highlight it and add notes.<br /><span class="pointer-coarse:hidden">Press B to bookmark the current page.</span>
 				{/if}
 			</p>
 		{/if}
@@ -76,7 +76,7 @@
 					</button>
 					<button
 						type="button"
-						class="text-muted-foreground hover:text-destructive hover:bg-destructive/10 absolute top-2 right-2 rounded p-1.5 opacity-0 transition-opacity group-hover/note:opacity-100 focus-visible:opacity-100"
+						class="text-muted-foreground hover:text-destructive hover:bg-destructive/10 absolute top-2 right-2 rounded p-1.5 opacity-0 transition-opacity group-hover/note:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
 						aria-label="Delete"
 						onclick={() => reader.removeAnnotation(a.id)}
 					>

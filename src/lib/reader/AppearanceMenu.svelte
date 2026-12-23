@@ -42,7 +42,7 @@
 				<span {...props}>
 					<Popover.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} variant="ghost" size="icon-sm" aria-label="Appearance">
+							<Button {...props} variant="ghost" size="icon-sm" class="pointer-coarse:size-9" aria-label="Appearance">
 								<ALargeSmall />
 							</Button>
 						{/snippet}
@@ -55,7 +55,7 @@
 	<Popover.Content
 		align="end"
 		sideOffset={8}
-		class="max-h-[min(78vh,680px)] w-[min(344px,calc(100vw-1.5rem))] gap-5 overflow-y-auto p-4"
+		class="max-h-[min(78dvh,680px)] w-[min(344px,calc(100vw-1.5rem))] gap-5 overflow-y-auto p-4"
 	>
 		<div class="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Theme">
 			{#each themes as t (t.id)}
