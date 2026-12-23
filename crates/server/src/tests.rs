@@ -4914,7 +4914,11 @@ async fn reader_settings_reach_only_the_device_they_are_assigned_to() {
         StatusCode::NO_CONTENT
     );
 
-    let got = send(&f.app, bearer("GET", "/api/device/settings", &anns)).await;
+    let got = send(
+        &f.app,
+        bearer("GET", "/api/device/settings?sorts=safe", &anns),
+    )
+    .await;
     assert_eq!(got.status, StatusCode::OK);
     let got = got.json();
     assert_eq!(got["profile"], profile);
@@ -5037,6 +5041,103 @@ async fn reader_settings_reach_only_the_device_they_are_assigned_to() {
             .status,
         StatusCode::NO_CONTENT
     );
+}
+
+#[tokio::test]
+async fn sorts_that_open_books_only_reach_a_plugin_that_says_it_is_safe() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Libra", "koreader").await;
+    let assign = async |name: &str, settings: Value| {
+        let saved = save_profile(&f, &ann, name, settings).await;
+        assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+        let uri = format!("/api/account/devices/{id}/profile");
+        let body = json!({"profile": saved.json()["id"]});
+        let assigned = send(&f.app, api("PUT", &uri, &ann, body)).await;
+        assert_eq!(assigned.status, StatusCode::NO_CONTENT);
+        saved.json()["updated"].as_i64().unwrap()
+    };
+    let ask = async |query: &str| {
+        let uri = format!("/api/device/settings{query}");
+        let got = send(&f.app, bearer("GET", &uri, &token)).await;
+        assert_eq!(got.status, StatusCode::OK, "{query}");
+        got.json()
+    };
+    let tell = async |updated: i64| {
+        let body = json!({"updated": updated});
+        let reply = send(
+            &f.app,
+            device("POST", "/api/device/settings/applied", &token, body),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+        let list = send(&f.app, get("/api/account/profiles", Some(&ann))).await;
+        assert_eq!(list.json()["devices"][0]["applied"], updated);
+    };
+    let state = json!({"plugin": 6});
+    let reply = send(&f.app, device("POST", "/api/device/state", &token, state)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+
+    for sort in ["title", "authors", "series"] {
+        let updated = assign(sort, json!({"library": {"flat": true, "sort": sort}})).await;
+        for query in [
+            "",
+            "?sorts=",
+            "?sorts",
+            "?sorts=safely",
+            "?sorts=all",
+            "?plugin=6",
+            "?%&=&sorts=%ff",
+        ] {
+            let got = ask(query).await;
+            let served = json!({"flat": true, "sort": "strcoll"});
+            assert_eq!(got["settings"]["library"], served, "{sort} {query}");
+            assert_eq!(got["updated"], updated - 1, "{sort} {query}");
+        }
+        for query in ["?sorts=safe", "?other=1&sorts=safe"] {
+            let got = ask(query).await;
+            let served = json!({"flat": true, "sort": sort});
+            assert_eq!(got["settings"]["library"], served, "{sort} {query}");
+            assert_eq!(got["updated"], updated, "{sort} {query}");
+        }
+    }
+
+    let updated = assign("Upgrade", json!({"library": {"sort": "title"}})).await;
+    let old = ask("").await;
+    assert!(old["applied"].is_null());
+    assert_eq!(old["updated"], updated - 1);
+    tell(updated - 1).await;
+    let again = ask("").await;
+    assert_eq!(again["updated"], updated - 1);
+    assert_eq!(again["applied"], updated - 1);
+    let new = ask("?sorts=safe").await;
+    assert_eq!(new["settings"]["library"]["sort"], "title");
+    assert_eq!(new["updated"], updated);
+    assert_eq!(new["applied"], updated - 1);
+    tell(updated).await;
+    assert_eq!(ask("?sorts=safe").await["applied"], updated);
+
+    for (name, settings) in [
+        (
+            "Name",
+            json!({"library": {"flat": true, "sort": "strcoll"}}),
+        ),
+        ("Natural", json!({"library": {"sort": "natural"}})),
+        ("Date", json!({"library": {"sort": "date"}})),
+        (
+            "Percent",
+            json!({"library": {"sort": "percent_unopened_first"}}),
+        ),
+        ("No sort", json!({"library": {"flat": true}})),
+        ("No library", json!({"reading": {"size": 20.0}})),
+    ] {
+        let updated = assign(name, settings.clone()).await;
+        for query in ["", "?sorts=safe"] {
+            let got = ask(query).await;
+            assert_eq!(got["settings"], settings, "{name} {query}");
+            assert_eq!(got["updated"], updated, "{name} {query}");
+        }
+    }
 }
 
 fn mcp(token: &str, body: Value) -> Request<Body> {
