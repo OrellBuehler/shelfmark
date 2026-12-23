@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { createVirtualizer } from "@tanstack/svelte-virtual";
+	import { phone } from "#lib/phone";
 	import { lib } from "#lib/stores/library.svelte";
 	import BookCard from "./BookCard.svelte";
 
@@ -12,7 +13,7 @@
 	let el = $state<HTMLDivElement | null>(null);
 	let width = $state(0);
 
-	const cols = $derived(Math.max(1, Math.round((width - PAD * 2 + GAP) / (lib.coverSize + GAP))));
+	const cols = $derived(Math.max(phone.current ? 2 : 1, Math.round((width - PAD * 2 + GAP) / (lib.coverSize + GAP))));
 	const cardW = $derived((width - PAD * 2 - GAP * (cols - 1)) / cols);
 	const rowH = $derived(Math.round((cardW - 12) * 1.5 + META) + ROW_GAP);
 	const rowCount = $derived(Math.ceil(lib.books.length / cols));

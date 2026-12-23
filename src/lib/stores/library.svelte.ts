@@ -22,6 +22,7 @@ import { sanitizeHtml } from "#lib/components/edit/sanitize";
 import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { kindle, targets, type KindleTarget } from "#lib/kindle";
 import { openLink, saveFile } from "#lib/links";
+import { phone } from "#lib/phone";
 import { cacheKey, loadPref, savePref, takeLegacyPref } from "#lib/prefs-sync";
 import { fileName, platform, type FileRef } from "#lib/platform";
 import { session } from "#lib/platform/session.svelte";
@@ -179,6 +180,8 @@ class LibraryState {
 	coverSize = $state(160);
 	sidebarOpen = $state(true);
 	detailsOpen = $state(true);
+	filterSheet = $state(false);
+	detailsSheet = $state(false);
 	sidebarSize = $state(defaultPane(paneSizes.sidebar));
 	detailsSize = $state(defaultPane(paneSizes.details));
 	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false, status: false });
@@ -305,7 +308,7 @@ class LibraryState {
 		try {
 			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
 			this.cachedPrefs = raw !== null;
-			if (!raw && window.innerWidth < 1200) this.detailsOpen = false;
+			if (!raw && window.innerWidth < 1200 && !phone.current) this.detailsOpen = false;
 			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
@@ -687,6 +690,16 @@ class LibraryState {
 		this.cursor = i;
 	}
 
+	showDetails(i: number) {
+		this.selectIndex(i);
+		this.detailsSheet = true;
+	}
+
+	closeDetails() {
+		this.detailsSheet = false;
+		this.clearSelection();
+	}
+
 	selectAll() {
 		this.selected = new Set(this.books.map((b) => b.id));
 	}
@@ -828,6 +841,7 @@ class LibraryState {
 
 	playAudio(book: BookSummary, startMs?: number) {
 		if (book.audiobookId === null || book.audio?.state === "remote") return;
+		if (this.detailsSheet) this.closeDetails();
 		void player.open(book, startMs);
 	}
 

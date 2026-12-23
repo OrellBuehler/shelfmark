@@ -281,7 +281,7 @@
 
 	{#if roots.length}
 		<p class="text-xs text-muted-foreground">
-			To copy or move audiobooks between locations, select them in the library and choose Copy or move… from the right-click menu.
+			To copy or move audiobooks between locations, select them in the library and choose Copy or move… from the right-click menu (touch and hold on a phone).
 		</p>
 	{/if}
 

@@ -244,7 +244,7 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="flex max-h-[min(90vh,780px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+		class="flex max-h-[min(90dvh,780px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
 		showCloseButton={step !== "running"}
 		interactOutsideBehavior={step === "running" ? "ignore" : "close"}
 		escapeKeydownBehavior={step === "running" ? "ignore" : "close"}

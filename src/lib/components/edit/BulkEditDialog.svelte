@@ -292,17 +292,17 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="flex h-[min(90vh,760px)] w-[880px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[880px]"
+		class="flex h-[min(90vh,760px)] w-[880px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[880px] phone:h-dvh phone:w-full phone:max-w-none phone:rounded-none"
 	>
-		<header class="border-b py-3.5 pr-14 pl-6">
+		<header class="border-b py-3.5 pr-14 pl-6 phone:pl-4">
 			<Dialog.Title class="text-base font-semibold">Editing {count} {noun}</Dialog.Title>
 			<Dialog.Description class="text-muted-foreground mt-0.5 text-xs">
 				Switch on a field to change it for every selected book. Everything else stays as it is.
 			</Dialog.Description>
 		</header>
 
-		<div class="grid min-h-0 flex-1 grid-cols-[1fr_17rem]">
-			<div class="min-h-0 space-y-2.5 overflow-y-auto p-5">
+		<div class="grid min-h-0 flex-1 grid-cols-[1fr_17rem] phone:grid-cols-1">
+			<div class="min-h-0 space-y-2.5 overflow-y-auto p-5 phone:p-4">
 				{@render card("authors", "Authors", authorsBody)}
 				{@render card("series", "Series", seriesBody)}
 				{@render card("tags", "Tags", tagsBody)}
@@ -312,7 +312,7 @@
 				{@render card("rating", "Rating", ratingBody)}
 			</div>
 
-			<aside class="bg-muted/30 flex min-h-0 flex-col border-l">
+			<aside class="bg-muted/30 flex min-h-0 flex-col border-l phone:hidden">
 				<div class="flex items-center gap-3 border-b px-5 py-4">
 					<div class="bg-brand/20 grid size-9 place-items-center rounded-lg">
 						<BooksIcon class="size-4.5" />
@@ -349,7 +349,8 @@
 			</aside>
 		</div>
 
-		<footer class="flex items-center justify-end gap-2 border-t px-6 py-3">
+		<footer class="flex items-center justify-end gap-2 border-t px-6 py-3 phone:px-4">
+			<p class="text-destructive mr-auto hidden text-xs phone:block">{changes.find((c) => c.problem)?.problem}</p>
 			<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
 			<Button onclick={apply} disabled={!canApply}>
 				{#if saving}

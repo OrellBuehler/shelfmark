@@ -105,7 +105,7 @@
 				disabled={source}
 				aria-pressed={tool.key ? marks[tool.key] : undefined}
 				class={cn(
-					"text-muted-foreground hover:bg-accent hover:text-foreground grid size-7 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40",
+					"text-muted-foreground hover:bg-accent hover:text-foreground grid size-7 place-items-center rounded-md phone:size-8 transition-colors disabled:pointer-events-none disabled:opacity-40",
 					tool.key && marks[tool.key] && "bg-accent text-foreground"
 				)}
 				onmousedown={(e) => e.preventDefault()}

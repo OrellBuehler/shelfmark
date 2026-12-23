@@ -13,6 +13,7 @@
 	import { Skeleton } from "#lib/components/ui/skeleton/index.js";
 	import * as Dialog from "#lib/components/ui/dialog/index.js";
 	import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
+	import { phone } from "#lib/phone";
 	import { cn } from "#lib/utils.js";
 	import Autocomplete from "./Autocomplete.svelte";
 	import ChipsInput from "./ChipsInput.svelte";
@@ -213,7 +214,7 @@
 			fill(fetched.value);
 			loading = false;
 			await tick();
-			titleEl?.focus();
+			if (!phone.current) titleEl?.focus();
 			titleEl?.setSelectionRange(0, 0);
 			if (titleEl) titleEl.scrollLeft = 0;
 		} else {
@@ -257,7 +258,7 @@
 		if (a.comments !== undefined) form.comments = a.comments;
 		if (a.coverUrl) pendingCover = a.coverUrl;
 		view = "edit";
-		tick().then(() => titleEl?.focus());
+		tick().then(() => !phone.current && titleEl?.focus());
 	}
 
 	function close() {
@@ -373,10 +374,10 @@
 	}
 >
 	<Dialog.Content
-		class="flex h-[min(90vh,820px)] w-[900px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[900px]"
+		class="flex h-[min(90vh,820px)] w-[900px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[900px] phone:h-dvh phone:w-full phone:max-w-none phone:rounded-none"
 		onOpenAutoFocus={(e) => e.preventDefault()}
 	>
-		<header class="flex items-center gap-3 border-b py-3.5 pr-14 pl-6">
+		<header class="flex items-center gap-3 border-b py-3.5 pr-14 pl-6 phone:pl-4">
 			<div class="min-w-0 flex-1">
 				<Dialog.Title class="text-base font-semibold">
 					{view === "download" ? "Download metadata" : "Edit metadata"}
@@ -392,14 +393,14 @@
 			{#if view === "edit"}
 				<Button variant="outline" size="sm" onclick={startDownload} disabled={!book}>
 					<CloudDownloadIcon />
-					Download metadata
+					Download <span class="phone:hidden">metadata</span>
 				</Button>
 			{/if}
 		</header>
 
 		{#if loading}
-			<div class="grid flex-1 grid-cols-[13rem_1fr] gap-6 p-6">
-				<div class="space-y-3">
+			<div class="grid flex-1 grid-cols-[13rem_1fr] gap-6 p-6 phone:grid-cols-1 phone:content-start phone:p-4">
+				<div class="space-y-3 phone:hidden">
 					<Skeleton class="aspect-[2/3] w-full" />
 					<Skeleton class="h-8 w-full" />
 				</div>
@@ -422,8 +423,8 @@
 				<Button variant="outline" size="sm" onclick={() => bookId !== null && load(bookId)}>Try again</Button>
 			</div>
 		{:else if book}
-			<div class={cn("min-h-0 flex-1 grid-cols-[13rem_1fr] gap-7 overflow-y-auto p-6", view === "edit" ? "grid" : "hidden")}>
-				<aside class="space-y-6 self-start">
+			<div class={cn("min-h-0 flex-1 grid-cols-[13rem_1fr] gap-7 overflow-y-auto p-6 phone:grid-cols-1 phone:content-start phone:gap-5 phone:p-4", view === "edit" ? "grid" : "hidden")}>
+				<aside class="space-y-6 self-start phone:grid phone:grid-cols-[10rem_1fr] phone:gap-4 phone:space-y-0">
 					<CoverPicker
 						{book}
 						pendingUrl={pendingCover}
@@ -491,7 +492,7 @@
 						<ChipsInput id="em-tags" bind:value={form.tags} options={completions.tags} placeholder="Add tag" />
 					</div>
 
-					<div class="grid grid-cols-2 gap-3">
+					<div class="grid grid-cols-2 gap-3 phone:grid-cols-1 phone:gap-5">
 						<div>
 							{@render label("Publisher", "em-publisher")}
 							<Autocomplete id="em-publisher" bind:value={form.publisher} options={completions.publisher} />
@@ -514,7 +515,7 @@
 						</div>
 					</div>
 
-					<div class="grid grid-cols-2 gap-3">
+					<div class="grid grid-cols-2 gap-3 phone:grid-cols-1 phone:gap-5">
 						<div>
 							{@render label("Languages", "em-languages")}
 							<ChipsInput
@@ -559,12 +560,12 @@
 		{/if}
 
 		{#if view === "edit"}
-			<footer class="flex items-center gap-3 border-t px-6 py-3">
+			<footer class="flex items-center gap-3 border-t px-6 py-3 phone:px-4">
 				<span class="text-muted-foreground mr-auto text-xs">
 					{#if dirty}
 						<span class="bg-brand mr-1.5 inline-block size-1.5 rounded-full align-middle"></span>
 						Unsaved changes
-					{:else}
+					{:else if !phone.current}
 						<kbd class="bg-muted rounded px-1.5 py-0.5 font-sans text-[0.7rem]">Ctrl</kbd>
 						+
 						<kbd class="bg-muted rounded px-1.5 py-0.5 font-sans text-[0.7rem]">Enter</kbd>

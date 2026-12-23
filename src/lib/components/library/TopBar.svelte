@@ -1,10 +1,7 @@
 <script lang="ts">
-	import ChartColumn from "@lucide/svelte/icons/chart-column";
 	import { mode, setMode } from "mode-watcher";
 	import CircleUser from "@lucide/svelte/icons/circle-user";
-	import Compass from "@lucide/svelte/icons/compass";
 	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
-	import LibraryBig from "@lucide/svelte/icons/library-big";
 	import LogOut from "@lucide/svelte/icons/log-out";
 	import Monitor from "@lucide/svelte/icons/monitor";
 	import Moon from "@lucide/svelte/icons/moon";
@@ -15,30 +12,20 @@
 	import Sun from "@lucide/svelte/icons/sun";
 	import Table2 from "@lucide/svelte/icons/table-2";
 	import Tablet from "@lucide/svelte/icons/tablet-smartphone";
-	import TabletSmartphone from "@lucide/svelte/icons/tablet";
 	import UserCog from "@lucide/svelte/icons/user-cog";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import { Slider } from "#lib/components/ui/slider";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
-	import { lib, type Page } from "#lib/stores/library.svelte";
+	import { lib } from "#lib/stores/library.svelte";
 	import IconButton from "./IconButton.svelte";
 	import LibrarySwitcher from "./LibrarySwitcher.svelte";
+	import { pages } from "./pages";
 	import ScopeSwitch from "./ScopeSwitch.svelte";
 	import SearchBar from "./SearchBar.svelte";
 	import SortMenu from "./SortMenu.svelte";
 
-	const pages = $derived<{ value: Page; label: string; icon: typeof Compass }[]>([
-		{ value: "library", label: "Library", icon: LibraryBig },
-		{ value: "discover", label: "Discover", icon: Compass },
-		...(platform.caps.kindle
-			? [
-					{ value: "reading" as const, label: "Reading", icon: ChartColumn },
-					{ value: "devices" as const, label: "Devices", icon: TabletSmartphone }
-				]
-			: [])
-	]);
 	const inLibrary = $derived(lib.page === "library");
 </script>
 
@@ -54,7 +41,7 @@
 	{/if}
 	<LibrarySwitcher />
 	<div class="flex shrink-0 items-center rounded-md bg-muted/70 p-0.5" role="group" aria-label="Page">
-		{#each pages as p (p.value)}
+		{#each pages() as p (p.value)}
 			{@const on = lib.page === p.value}
 			<IconButton
 				label={p.label}
@@ -65,7 +52,7 @@
 				aria-pressed={on}
 				onclick={() => (lib.page = p.value)}
 			>
-				<span class="hidden md:inline">{p.label}</span>
+				<span class="hidden md:inline pointer-coarse:max-xl:hidden">{p.label}</span>
 			</IconButton>
 		{/each}
 	</div>

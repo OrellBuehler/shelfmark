@@ -43,6 +43,7 @@
 	import { api, type IdentifyQuery, type SourceResult } from "#lib/api";
 	import { Button } from "#lib/components/ui/button/index.js";
 		import { Skeleton } from "#lib/components/ui/skeleton/index.js";
+	import { phone } from "#lib/phone";
 	import { cn } from "#lib/utils.js";
 	import Check from "./Check.svelte";
 	import { languageName } from "./languages";
@@ -172,7 +173,7 @@
 			const found = await api.identify(query);
 			if (mine !== token) return;
 			results = found;
-			if (found.length) pick(0);
+			if (found.length && !phone.current) pick(0);
 		} catch (e) {
 			if (mine !== token) return;
 			error = String(e);
@@ -238,13 +239,13 @@
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">
-	<div class="flex flex-wrap items-center gap-x-2 gap-y-2 border-b px-6 py-3">
-		<Button variant="ghost" size="sm" class="-ml-2" onclick={onback}>
+	<div class="flex flex-wrap items-center gap-x-2 gap-y-2 border-b px-6 py-3 phone:px-4">
+		<Button variant="ghost" size="sm" class="-ml-2" onclick={() => (phone.current && picked !== null ? (picked = null) : onback())}>
 			<ArrowLeftIcon />
 			Back
 		</Button>
 		<form
-			class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+			class={cn("flex min-w-0 flex-1 flex-wrap items-center gap-2 phone:basis-full", picked !== null && "phone:hidden")}
 			onsubmit={(e) => {
 				e.preventDefault();
 				search();
@@ -252,7 +253,7 @@
 		>
 			<input class="{field} min-w-40 flex-[2]" placeholder="Title" aria-label="Title" bind:value={q.title} />
 			<input class="{field} min-w-32 flex-[1.5]" placeholder="Authors" aria-label="Authors" bind:value={q.authors} />
-			<input class="{field} w-36" placeholder="ISBN" aria-label="ISBN" bind:value={q.isbn} />
+			<input class="{field} w-36 phone:grow" placeholder="ISBN" aria-label="ISBN" bind:value={q.isbn} />
 			<Button type="submit" size="sm" disabled={loading || (!q.title.trim() && !q.isbn.trim())}>
 				{#if loading}
 					<LoaderIcon class="animate-spin" />
@@ -264,8 +265,8 @@
 		</form>
 	</div>
 
-	<div class="grid min-h-0 flex-1 grid-cols-[19rem_1fr]">
-		<div class="min-h-0 overflow-y-auto border-r p-2" aria-label="Results">
+	<div class="grid min-h-0 flex-1 grid-cols-[19rem_1fr] phone:grid-cols-1">
+		<div class={cn("min-h-0 overflow-y-auto border-r p-2 phone:border-r-0", picked !== null && "phone:hidden")} aria-label="Results">
 			{#if loading}
 				{#each [0, 1, 2, 3] as i (i)}
 					<div class="flex gap-3 p-2">
@@ -328,9 +329,9 @@
 			{/if}
 		</div>
 
-		<div class="flex min-h-0 flex-col">
+		<div class={cn("flex min-h-0 flex-col", picked === null && "phone:hidden")}>
 			{#if selected}
-				<div class="min-h-0 flex-1 overflow-y-auto p-5">
+				<div class="min-h-0 flex-1 overflow-y-auto p-5 phone:p-4">
 					<div class="mb-4 flex items-start gap-4">
 						{@render thumb(selected.coverUrl, "h-28 w-[4.5rem] shrink-0 rounded-md shadow")}
 						<div class="min-w-0 flex-1">
@@ -407,7 +408,7 @@
 						{/each}
 					</div>
 				</div>
-				<div class="flex items-center justify-between gap-3 border-t px-5 py-3">
+				<div class="flex items-center justify-between gap-3 border-t px-5 py-3 phone:px-4">
 					<span class="text-muted-foreground text-xs">
 						{count ? `${count} ${count === 1 ? "field" : "fields"} selected` : "Nothing selected"}
 					</span>

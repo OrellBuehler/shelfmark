@@ -38,7 +38,7 @@
 		aria-valuenow={value}
 		aria-valuetext={value ? `${value / 2} of 5 stars` : "No rating"}
 		class="focus-visible:ring-ring/50 flex rounded-md outline-none focus-visible:ring-3"
-		onmouseleave={() => (hover = null)}
+		onpointerleave={() => (hover = null)}
 		{onkeydown}
 	>
 		{#each [1, 2, 3, 4, 5] as star (star)}
@@ -54,7 +54,7 @@
 						tabindex="-1"
 						aria-label="{star - 0.5} stars"
 						class="absolute inset-y-0 left-0 w-1/2 cursor-pointer"
-						onmouseenter={() => (hover = star * 2 - 1)}
+						onpointerenter={(e) => e.pointerType === "mouse" && (hover = star * 2 - 1)}
 						onclick={() => set(star * 2 - 1)}
 					></button>
 					<button
@@ -62,7 +62,7 @@
 						tabindex="-1"
 						aria-label="{star} stars"
 						class="absolute inset-y-0 right-0 w-1/2 cursor-pointer"
-						onmouseenter={() => (hover = star * 2)}
+						onpointerenter={(e) => e.pointerType === "mouse" && (hover = star * 2)}
 						onclick={() => set(star * 2)}
 					></button>
 				{/if}

@@ -6,6 +6,7 @@
 	import X from "@lucide/svelte/icons/x";
 	import type { CategoryItem } from "#lib/api";
 	import { languageName } from "#lib/format";
+	import { phone } from "#lib/phone";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import Stars from "./Stars.svelte";
@@ -25,7 +26,7 @@
 		accounts: "Audible accounts",
 		status: "Reading status"
 	};
-	const ROW = 30;
+	const ROW = $derived(phone.current ? 44 : 30);
 
 	type Row =
 		| { kind: "head"; key: string; label: string; count: number; open: boolean }
@@ -61,11 +62,13 @@
 
 	$effect(() => {
 		const count = rows.length;
+		const height = ROW;
 		const scroller = el;
 		untrack(() => {
 			if (!scroller) return;
 			$virtualizer.setOptions({
 				count,
+				estimateSize: () => height,
 				getScrollElement: () => scroller,
 				getItemKey: (i) => {
 					const r = rows[i];
@@ -78,6 +81,11 @@
 
 	function toggle(key: string) {
 		lib.collapsed = { ...lib.collapsed, [key]: lib.collapsed[key] === false };
+	}
+
+	function pick(item: CategoryItem, additive: boolean) {
+		lib.toggleFilter(item, additive);
+		lib.filterSheet = false;
 	}
 
 	function display(key: string, item: CategoryItem) {
@@ -98,7 +106,7 @@
 				bind:value={filter}
 				placeholder="Filter categories"
 				aria-label="Filter categories"
-				class="h-7 w-full rounded-md border border-transparent bg-background/60 pr-6 pl-7 text-xs outline-none select-text placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+				class="h-7 w-full rounded-md border border-transparent bg-background/60 pr-6 pl-7 text-xs phone:h-10 outline-none select-text placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
 				onkeydown={(e) => {
 					if (e.key === "Escape") {
 						filter = "";
@@ -138,7 +146,7 @@
 							{#if row.kind === "head"}
 								<button
 									type="button"
-									class="mt-1 flex h-[26px] w-full items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+									class="mt-1 flex h-[26px] w-full items-center gap-1 rounded-md px-1.5 text-[11px] phone:h-10 phone:text-xs font-semibold tracking-wider text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 									aria-expanded={row.open}
 									onclick={() => toggle(row.key)}
 								>
@@ -154,10 +162,10 @@
 									title={display(row.key, item)}
 									aria-pressed={active}
 									class={cn(
-										"flex h-[26px] w-full items-center gap-2 rounded-md pr-2 pl-6 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+										"flex h-[26px] w-full items-center gap-2 rounded-md pr-2 pl-6 text-left text-[13px] phone:mt-0.5 phone:h-10 phone:text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
 										active ? "bg-brand/25 font-medium text-foreground dark:bg-brand/20" : "hover:bg-accent"
 									)}
-									onclick={(e) => lib.toggleFilter(item, e.ctrlKey || e.metaKey)}
+									onclick={(e) => pick(item, e.ctrlKey || e.metaKey)}
 								>
 									{#if row.key === "rating" && ratingValue(item)}
 										<Stars value={ratingValue(item)} size={11} class="flex-1" />
