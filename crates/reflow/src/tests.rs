@@ -164,6 +164,19 @@ fn page_numbers_and_repeated_running_heads_leave_the_text() {
 }
 
 #[test]
+fn an_article_keeps_the_page_numbers_of_its_journal() {
+    let found = pages(vec![
+        numbered("107", "a"),
+        numbered("1O8", "b"),
+        numbered("109", "c"),
+    ]);
+    assert_eq!(
+        found.iter().map(|p| p.number).collect::<Vec<_>>(),
+        [Some(107), Some(108), Some(109)]
+    );
+}
+
+#[test]
 fn page_numbers_that_do_not_agree_are_ignored() {
     let found = pages(vec![
         numbered("7", "a"),

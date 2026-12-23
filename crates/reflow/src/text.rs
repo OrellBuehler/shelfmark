@@ -175,11 +175,11 @@ fn key(text: &str) -> String {
         .collect()
 }
 
-fn offset(numbers: &[Option<usize>]) -> Option<usize> {
-    let mut votes: HashMap<usize, usize> = HashMap::new();
+fn offset(numbers: &[Option<u32>]) -> Option<i64> {
+    let mut votes: HashMap<i64, usize> = HashMap::new();
     for (index, number) in numbers.iter().enumerate() {
-        if let Some(offset) = number.and_then(|number| (index + 1).checked_sub(number)) {
-            *votes.entry(offset).or_default() += 1;
+        if let Some(number) = number {
+            *votes.entry(i64::from(*number) - index as i64).or_default() += 1;
         }
     }
     let (offset, count) = votes
@@ -215,7 +215,7 @@ pub(crate) fn pages(scans: Vec<Scan>) -> Vec<Page> {
         .enumerate()
         .map(|(index, blocks)| Page {
             number: offset
-                .and_then(|offset| (index + 1).checked_sub(offset))
+                .and_then(|offset| usize::try_from(index as i64 + offset).ok())
                 .filter(|&number| number > 0),
             blocks: blocks
                 .into_iter()

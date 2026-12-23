@@ -21,7 +21,7 @@ const PAGES: [&[(u32, u32, &str)]; 2] = [
             "The keeper climbed the stairs every evening and light-",
         ),
         (14, 620, "ed the lamp before the first ship came into view."),
-        (12, 60, "7"),
+        (12, 60, "107"),
     ],
     &[
         (
@@ -29,7 +29,7 @@ const PAGES: [&[(u32, u32, &str)]; 2] = [
             700,
             "On clear nights nobody needed him, and he knew it.",
         ),
-        (12, 60, "8"),
+        (12, 60, "108"),
     ],
 ];
 
@@ -220,7 +220,7 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
         eprintln!("skipped: set {LIVE} to download the text recognition and run it");
         return;
     }
-    let (dir, state, id) = library(&[("book.pdf", &pdf())]);
+    let (_dir, state, id) = library(&[("book.pdf", &pdf())]);
     assert!(status(&state).supported);
     let size = status(&state).download_size;
     assert!(size > 180_000_000, "{size}");
@@ -243,12 +243,12 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
         "The Lighthouse</",
         "The keeper climbed the stairs every evening and lighted the lamp before the first ship came into view.</p>",
         "On clear nights nobody needed him, and he knew it.</p>",
-        "id=\"p7\"",
-        "id=\"p8\"",
+        "id=\"p107\"",
+        "id=\"p108\"",
     ] {
         assert!(text.contains(part), "{part} is missing in {text}");
     }
-    assert!(!text.contains(">7<"), "{text}");
+    assert!(!text.contains(">107<"), "{text}");
     let meta = formats::read_metadata(&epub).unwrap();
     assert_eq!(meta.title.as_deref(), Some("The Lighthouse"));
     assert_eq!(meta.authors, ["Ada Keeper"]);
@@ -258,6 +258,6 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
     assert_eq!(end, json!({"event": "cancelled"}));
     assert!(events.iter().all(|e| e["phase"] != "downloading"));
     assert!(epub.exists());
-    let left = std::fs::read_dir(dir.path().join("cache").join("convert")).unwrap();
+    let left = std::fs::read_dir(state.cache_dir.join("convert")).unwrap();
     assert_eq!(left.count(), 0);
 }
