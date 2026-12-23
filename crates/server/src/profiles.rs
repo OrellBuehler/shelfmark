@@ -1,15 +1,29 @@
+use std::ops::RangeInclusive;
+
 use axum::body::Bytes;
 use axum::extract::{Path as Params, Query, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_accounts::{Profile, Wallpaper, now};
 
 use crate::auth::{Authed, DeviceAuthed, blocking};
 use crate::routes::{Reply, Server, error, failure, not_found, parse};
+
+const SIZE: RangeInclusive<f64> = 12.0..=44.0;
+const SPACING: RangeInclusive<u32> = 70..=200;
+const MARGIN: RangeInclusive<u32> = 0..=100;
+const SUSPEND: RangeInclusive<u32> = 1..=240;
+const PERCENT: RangeInclusive<u32> = 0..=100;
+const MAX_TEXT: usize = 500;
+const MAX_FONT: usize = 64;
+const MAX_USED: usize = 50;
+pub(crate) const MAX_DICTIONARY: usize = 200;
+pub(crate) const MAX_DICTIONARIES: usize = 500;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -162,6 +176,30 @@ struct Behaviour {
     language: Option<String>,
 }
 
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Languages {
+    from: String,
+    to: String,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Dictionary {
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalogue: Option<Languages>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+struct Dictionaries {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    r#use: Option<Vec<Dictionary>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fuzzy: Option<bool>,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub(crate) struct Settings {
@@ -175,13 +213,23 @@ pub(crate) struct Settings {
     device: Option<Behaviour>,
     #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<Files>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dictionaries: Option<Dictionaries>,
 }
 
 fn plain(text: &str, most: usize) -> bool {
     !text.is_empty() && text.chars().count() <= most && !text.chars().any(char::is_control)
 }
 
-fn within(value: Option<u32>, range: std::ops::RangeInclusive<u32>, what: &str) -> Result<(), String> {
+pub(crate) fn language(code: &str) -> bool {
+    (2..=3).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+fn locale(code: &str) -> bool {
+    (2..=10).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphabetic() || c == '_')
+}
+
+fn within(value: Option<u32>, range: RangeInclusive<u32>, what: &str) -> Result<(), String> {
     match value {
         Some(v) if !range.contains(&v) => Err(format!(
             "{what} is between {} and {}",
@@ -207,30 +255,54 @@ impl Settings {
                 return Err("Upload a wallpaper first".into());
             }
             match (&sleep.text, sleep.message) {
-                (Some(text), Some(Message::Text)) if text.chars().count() <= 500 && !text.trim().is_empty() => {}
+                (Some(text), Some(Message::Text))
+                    if text.chars().count() <= MAX_TEXT && !text.trim().is_empty() => {}
                 (None, message) if message != Some(Message::Text) => {}
                 _ => return Err("A fixed sleep screen message needs a text of up to 500 characters".into()),
             }
         }
         if let Some(reading) = &self.reading {
-            if reading.font.as_deref().is_some_and(|font| !plain(font, 64)) {
+            if reading
+                .font
+                .as_deref()
+                .is_some_and(|font| !plain(font, MAX_FONT))
+            {
                 return Err("The font is a name of up to 64 characters".into());
             }
-            if reading.size.is_some_and(|size| !(12.0..=44.0).contains(&size)) {
+            if reading.size.is_some_and(|size| !SIZE.contains(&size)) {
                 return Err("The font size is between 12 and 44".into());
             }
-            within(reading.spacing, 70..=200, "The line spacing")?;
-            within(reading.margin, 0..=100, "The margin")?;
+            within(reading.spacing, SPACING, "The line spacing")?;
+            within(reading.margin, MARGIN, "The margin")?;
         }
         if let Some(device) = &self.device {
-            within(device.suspend, 1..=240, "The time until sleep")?;
-            within(device.light, 0..=100, "The front light")?;
-            within(device.warmth, 0..=100, "The warmth")?;
-            if device.language.as_deref().is_some_and(|code| {
-                !(2..=10).contains(&code.len())
-                    || !code.chars().all(|c| c.is_ascii_alphabetic() || c == '_')
-            }) {
+            within(device.suspend, SUSPEND, "The time until sleep")?;
+            within(device.light, PERCENT, "The front light")?;
+            within(device.warmth, PERCENT, "The warmth")?;
+            if device.language.as_deref().is_some_and(|code| !locale(code)) {
                 return Err("The language is a code such as en or de_DE".into());
+            }
+        }
+        if let Some(wanted) = self.dictionaries.as_ref().and_then(|d| d.r#use.as_ref()) {
+            if !(1..=MAX_USED).contains(&wanted.len()) {
+                return Err(format!("Choose 1 to {MAX_USED} dictionaries"));
+            }
+            for (at, dictionary) in wanted.iter().enumerate() {
+                if !plain(&dictionary.name, MAX_DICTIONARY) {
+                    return Err(format!(
+                        "A dictionary has a name of up to {MAX_DICTIONARY} characters"
+                    ));
+                }
+                if dictionary
+                    .catalogue
+                    .as_ref()
+                    .is_some_and(|c| !language(&c.from) || !language(&c.to))
+                {
+                    return Err("A dictionary language is a code such as eng".into());
+                }
+                if wanted[..at].contains(dictionary) {
+                    return Err("A dictionary is listed once".into());
+                }
             }
         }
         Ok(())
@@ -243,6 +315,118 @@ impl Settings {
             _ => Vec::new(),
         }
     }
+}
+
+fn known<T: DeserializeOwned>(value: &Value) -> Option<T> {
+    T::deserialize(value).ok()
+}
+
+pub(crate) fn cut(value: &Value, most: usize) -> Option<String> {
+    let text: String = value
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(most)
+        .collect();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn nearest(value: &Value, range: RangeInclusive<u32>) -> Option<u32> {
+    let value = value.as_f64().filter(|v| *v >= 0.0)?;
+    Some((value.round() as u32).clamp(*range.start(), *range.end()))
+}
+
+fn used(sent: &Value) -> Option<Vec<Dictionary>> {
+    let mut found: Vec<Dictionary> = Vec::new();
+    for entry in sent.as_array()? {
+        if found.len() == MAX_DICTIONARIES {
+            break;
+        }
+        let Some(name) = cut(&entry["name"], MAX_DICTIONARY) else {
+            continue;
+        };
+        let code = |key: &str| {
+            let code = entry["catalogue"][key].as_str().filter(|c| language(c))?;
+            Some(code.to_owned())
+        };
+        let catalogue = code("from")
+            .zip(code("to"))
+            .map(|(from, to)| Languages { from, to });
+        let dictionary = Dictionary { name, catalogue };
+        if !found.contains(&dictionary) {
+            found.push(dictionary);
+        }
+    }
+    Some(found)
+}
+
+pub(crate) fn reported(sent: &Value) -> Value {
+    if !sent.is_object() {
+        return Value::Null;
+    }
+    let (sleep, library, reading) = (&sent["sleep"], &sent["library"], &sent["reading"]);
+    let (device, files, dictionaries) = (&sent["device"], &sent["files"], &sent["dictionaries"]);
+    let message = sleep["text"].as_str().map(|text| {
+        text.chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .take(MAX_TEXT)
+            .collect::<String>()
+    });
+    let settings = Settings {
+        sleep: Some(Sleep {
+            show: known(&sleep["show"]),
+            wallpaper: sleep["wallpaper"].as_i64().filter(|id| *id > 0),
+            message: known(&sleep["message"]),
+            text: message.filter(|text| !text.trim().is_empty()),
+            background: known(&sleep["background"]),
+            fit: known(&sleep["fit"]),
+        }),
+        library: Some(Library {
+            flat: library["flat"].as_bool(),
+            sort: known(&library["sort"]),
+            reverse: library["reverse"].as_bool(),
+            hidden: library["hidden"].as_bool(),
+            unsupported: library["unsupported"].as_bool(),
+            view: known(&library["view"]),
+        }),
+        reading: Some(Reading {
+            font: cut(&reading["font"], MAX_FONT),
+            size: reading["size"]
+                .as_f64()
+                .filter(|v| *v >= 0.0)
+                .map(|v| v.clamp(*SIZE.start(), *SIZE.end())),
+            spacing: nearest(&reading["spacing"], SPACING),
+            margin: nearest(&reading["margin"], MARGIN),
+            night: reading["night"].as_bool(),
+            clock12: reading["clock12"].as_bool(),
+        }),
+        device: Some(Behaviour {
+            suspend: nearest(&device["suspend"], SUSPEND)
+                .filter(|_| device["suspend"].as_f64() >= Some(1.0)),
+            light: nearest(&device["light"], PERCENT),
+            warmth: nearest(&device["warmth"], PERCENT),
+            language: device["language"]
+                .as_str()
+                .filter(|code| locale(code))
+                .map(str::to_owned),
+        }),
+        files: Some(Files {
+            folders: known(&files["folders"]),
+            collections: known(&files["collections"]),
+        }),
+        dictionaries: Some(Dictionaries {
+            r#use: used(&dictionaries["use"]),
+            fuzzy: dictionaries["fuzzy"].as_bool(),
+        }),
+    };
+    let mut found = serde_json::to_value(&settings).unwrap_or_default();
+    if sleep["show"] == "own" {
+        found["sleep"]["show"] = "own".into();
+    }
+    if let Some(groups) = found.as_object_mut() {
+        groups.retain(|_, group| group.as_object().is_some_and(|g| !g.is_empty()));
+    }
+    found
 }
 
 fn profile_json(profile: &Profile) -> Value {
@@ -338,7 +522,7 @@ pub async fn update(
     save(server, authed.user.id, Some(id), body).await
 }
 
-fn done(found: bool) -> Response {
+pub(crate) fn done(found: bool) -> Response {
     if found {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -379,7 +563,7 @@ pub async fn assign(
     Ok(done(found))
 }
 
-fn kind(data: &[u8]) -> Option<&'static str> {
+pub(crate) fn kind(data: &[u8]) -> Option<&'static str> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if data.starts_with(b"\xff\xd8\xff") {

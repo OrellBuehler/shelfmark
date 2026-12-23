@@ -26,7 +26,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use shelfmark_accounts::{
-    Device, DeviceKind, Error as AccountsError, MAX_SYNCS, MAX_WALLPAPER, Patch, User, now,
+    Device, DeviceKind, Error as AccountsError, MAX_SCREEN, MAX_SYNCS, MAX_WALLPAPER, Patch, User,
+    now,
 };
 use shelfmark_app::{
     Browse, DeviceCall, DeviceReport, DeviceSync, Grouping, MetaRequest, NEEDS_ADMIN, Role, Service,
@@ -40,6 +41,7 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 use crate::eink;
+use crate::look;
 use crate::mcp;
 use crate::opds;
 use crate::profiles;
@@ -56,7 +58,7 @@ const SANDBOX: &str = "sandbox; default-src 'none'";
 const EINK: &str =
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
-const PRIVATE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
+pub(crate) const PRIVATE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
 const PRIVATE_REVALIDATE: &str = "private, no-cache";
 
 #[derive(Clone)]
@@ -199,7 +201,7 @@ struct Client {
 }
 
 const PLUGIN: &str = "shelfmark.koplugin";
-const PLUGIN_FILES: [(&str, &str, u32); 6] = [
+const PLUGIN_FILES: [(&str, &str, u32); 8] = [
     (
         "_meta.lua",
         include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
@@ -223,6 +225,16 @@ const PLUGIN_FILES: [(&str, &str, u32); 6] = [
     (
         "shelfmark_browser.lua",
         include_str!("../kindle/shelfmark.koplugin/shelfmark_browser.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_screens.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_screens.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_dictionaries.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_dictionaries.lua"),
         0o644,
     ),
     (
@@ -405,6 +417,26 @@ pub fn router(server: Server) -> Router {
         )
         .route("/api/account/devices/{id}/token", post(renew_token))
         .route("/api/account/devices/{id}/syncs", get(device_syncs))
+        .route("/api/account/devices/{id}/look", get(look::show))
+        .route(
+            "/api/account/devices/{id}/screens/{kind}",
+            get(look::picture),
+        )
+        .route("/api/account/devices/{id}/shelf", get(look::shelf))
+        .route("/api/account/devices/{id}/catalogue", get(look::catalogue))
+        .route(
+            "/api/device/look",
+            post(look::report).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route("/api/device/screens", delete(look::forget))
+        .route(
+            "/api/device/screens/{kind}",
+            put(look::capture).layer(DefaultBodyLimit::max(MAX_SCREEN)),
+        )
+        .route(
+            "/api/device/catalogue",
+            post(look::catalogue_report).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
         .route("/api/device/pending", get(device_pending))
         .route("/api/device/library", get(device_library))
         .route("/api/device/library/groups", get(device_groups))
@@ -1403,7 +1435,7 @@ async fn device_files(
     Ok(device_call(server, linked, DeviceCall::Files(report)).await)
 }
 
-fn short(value: Option<String>) -> Option<String> {
+pub(crate) fn short(value: Option<String>) -> Option<String> {
     let text: String = value?
         .chars()
         .filter(|c| !c.is_control())

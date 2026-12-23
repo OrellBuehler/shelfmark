@@ -551,6 +551,10 @@ impl Service {
         kindle::forget_device(&self.state, user, device)
     }
 
+    pub fn device_shelf(&self, user: i64, device: i64) -> R<Value> {
+        device_files::shelf(&self.state, user, device)
+    }
+
     pub fn unavailable_locations(&self) -> Vec<String> {
         audio::unavailable(&self.state)
     }

@@ -52,7 +52,32 @@ While a book is being fetched, a tap on the screen stops the transfer. What
 arrived so far is kept.
 
 Reader settings chosen for this device on the server's Devices page (sleep
-screen, library view, reading defaults, light) are applied at a sync.
+screen, library view, reading defaults, light, dictionaries) are applied at a
+sync.
+
+Dictionaries chosen there are switched on in the order given and all others
+are switched off. Those not on the device yet are fetched from the address in
+KOReader's own download list, into folders of their own. Scripts that come
+with a download are left out. When none of the chosen dictionaries is on the
+device, nothing is changed.
+
+A tap on the screen stops fetching them; after that only a sync you start
+yourself tries again. A sync that starts by itself also leaves them for later
+while a book is open. After a network error a later sync tries again. One
+that cannot work (a broken or refused download, no dictionary in it, not in
+KOReader's list, not enough space) is only tried again by a sync you start
+yourself or when the choice on the Devices page changes.
+
+At the end of a sync the Devices page is told what this device looks like and
+gets pictures of its sleep screen, of the file browser or the open book and,
+while a book is open, of KOReader's reading progress and book status screens.
+They are drawn off screen, so nothing on the device changes. A sleep screen
+with a random wallpaper shows the pictured one the next time the device
+sleeps. "Show this device's screen in Shelfmark" in the menu switches this
+off; the next sync then removes it from the server, and the Devices page can
+no longer offer this device's fonts and dictionaries. Until that entry has
+been used it follows "List all books on the device": with the list off,
+nothing about the screen is sent either.
 
 The plugin updates itself from the server at the end of a sync; the new
 version is used after KOReader restarts. config.lua is never changed.

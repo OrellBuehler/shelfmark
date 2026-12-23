@@ -21,7 +21,7 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 2] = ["library", "reader"];
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
 pub const MAX_ACCESS_TOKENS: i64 = 20;
@@ -30,6 +30,8 @@ pub const MAX_PLAYERS: i64 = 20;
 pub const ACCESS_PREFIX: &str = "smk_";
 pub const SCOPES: [&str; 7] = ["read", "edit", "send", "devices", "audio", "delete", "admin"];
 pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
+pub const MAX_SCREEN: usize = 4 * 1024 * 1024;
+pub const SCREEN_KINDS: [&str; 5] = ["sleep", "browser", "page", "progress", "status"];
 const MAX_STATE: usize = 2048;
 pub const MAX_DEVICES: i64 = 20;
 pub const MAX_SYNCS: usize = 30;
@@ -139,6 +141,25 @@ pub struct Wallpaper {
     pub mime: String,
     pub sha256: String,
     pub size: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    pub kind: String,
+    pub mime: String,
+    pub sha256: String,
+    pub width: u32,
+    pub height: u32,
+    pub at: i64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Capture<'a> {
+    pub kind: &'a str,
+    pub mime: &'a str,
+    pub width: u32,
+    pub height: u32,
+    pub data: &'a [u8],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,6 +371,19 @@ fn wallpaper(r: &Row) -> rusqlite::Result<Wallpaper> {
         mime: r.get(2)?,
         sha256: r.get(3)?,
         size: r.get(4)?,
+    })
+}
+
+const SCREEN: &str = "s.kind, s.mime, s.sha256, s.width, s.height, s.at";
+
+fn screen(r: &Row) -> rusqlite::Result<Screen> {
+    Ok(Screen {
+        kind: r.get(0)?,
+        mime: r.get(1)?,
+        sha256: r.get(2)?,
+        width: r.get(3)?,
+        height: r.get(4)?,
+        at: r.get(5)?,
     })
 }
 
@@ -597,6 +631,35 @@ fn migrate(conn: &Connection) -> Result<()> {
              );
              CREATE UNIQUE INDEX device_sync_device ON device_sync (device_id, at);
              PRAGMA user_version = 7;
+             COMMIT;",
+        )?;
+    }
+    if version < 8 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE device_look (
+               device_id INTEGER PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+               look      TEXT    NOT NULL,
+               at        INTEGER NOT NULL
+             );
+             CREATE TABLE device_screen (
+               device_id INTEGER NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+               kind      TEXT    NOT NULL,
+               mime      TEXT    NOT NULL,
+               sha256    TEXT    NOT NULL,
+               width     INTEGER NOT NULL,
+               height    INTEGER NOT NULL,
+               data      BLOB    NOT NULL,
+               at        INTEGER NOT NULL,
+               PRIMARY KEY (device_id, kind)
+             );
+             CREATE TABLE device_catalogue (
+               device_id INTEGER PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+               koreader  TEXT,
+               entries   TEXT    NOT NULL,
+               at        INTEGER NOT NULL
+             );
+             PRAGMA user_version = 8;
              COMMIT;",
         )?;
     }
@@ -1166,6 +1229,160 @@ impl Accounts {
             params![user, id, state, now],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn owns_device(&self, user: i64, id: i64) -> Result<bool> {
+        owns(&self.conn(), user, id)
+    }
+
+    pub fn set_device_look(&self, user: i64, id: i64, look: &Value, now: i64) -> Result<bool> {
+        let changed = self.conn().execute(
+            "INSERT INTO device_look (device_id, look, at)
+             SELECT id, ?3, ?4 FROM devices WHERE user_id = ?1 AND id = ?2
+             ON CONFLICT (device_id) DO UPDATE SET look = excluded.look, at = excluded.at",
+            params![user, id, look.to_string(), now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn device_look(&self, user: i64, id: i64) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT l.look, l.at FROM device_look l JOIN devices d ON d.id = l.device_id
+                 WHERE d.user_id = ?1 AND d.id = ?2",
+                params![user, id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_device_screen(
+        &self,
+        user: i64,
+        id: i64,
+        capture: Capture,
+        now: i64,
+    ) -> Result<bool> {
+        if !SCREEN_KINDS.contains(&capture.kind) {
+            return Err(Error::Invalid("Unknown kind of screen".into()));
+        }
+        if capture.data.is_empty() || capture.data.len() > MAX_SCREEN {
+            return Err(Error::Invalid(format!(
+                "A screen may be at most {} MB",
+                MAX_SCREEN / (1024 * 1024)
+            )));
+        }
+        let sha256 = hex(digest(&SHA256, capture.data).as_ref());
+        let changed = self.conn().execute(
+            "INSERT INTO device_screen (device_id, kind, mime, sha256, width, height, data, at)
+             SELECT id, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM devices WHERE user_id = ?1 AND id = ?2
+             ON CONFLICT (device_id, kind) DO UPDATE SET mime = excluded.mime,
+               sha256 = excluded.sha256, width = excluded.width, height = excluded.height,
+               data = excluded.data, at = excluded.at",
+            params![
+                user,
+                id,
+                capture.kind,
+                capture.mime,
+                sha256,
+                capture.width,
+                capture.height,
+                capture.data,
+                now
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn confirm_device_screen(
+        &self,
+        user: i64,
+        id: i64,
+        kind: &str,
+        sha256: &str,
+        now: i64,
+    ) -> Result<bool> {
+        let changed = self.conn().execute(
+            "UPDATE device_screen SET at = ?5 WHERE kind = ?3 AND sha256 = ?4
+             AND device_id IN (SELECT id FROM devices WHERE user_id = ?1 AND id = ?2)",
+            params![user, id, kind, sha256, now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn device_screens(&self, user: i64, id: i64) -> Result<Vec<Screen>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SCREEN} FROM device_screen s JOIN devices d ON d.id = s.device_id
+             WHERE d.user_id = ?1 AND d.id = ?2 ORDER BY s.kind"
+        ))?;
+        let rows = stmt.query_map(params![user, id], screen)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn device_screen(
+        &self,
+        user: i64,
+        id: i64,
+        kind: &str,
+    ) -> Result<Option<(Screen, Vec<u8>)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT {SCREEN}, s.data
+                     FROM device_screen s JOIN devices d ON d.id = s.device_id
+                     WHERE d.user_id = ?1 AND d.id = ?2 AND s.kind = ?3"
+                ),
+                params![user, id, kind],
+                |r| Ok((screen(r)?, r.get(6)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_device_catalogue(
+        &self,
+        user: i64,
+        id: i64,
+        koreader: Option<&str>,
+        entries: &Value,
+        now: i64,
+    ) -> Result<bool> {
+        let changed = self.conn().execute(
+            "INSERT INTO device_catalogue (device_id, koreader, entries, at)
+             SELECT id, ?3, ?4, ?5 FROM devices WHERE user_id = ?1 AND id = ?2
+             ON CONFLICT (device_id) DO UPDATE SET
+               koreader = excluded.koreader, entries = excluded.entries, at = excluded.at",
+            params![user, id, koreader, entries.to_string(), now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn device_catalogue(&self, user: i64, id: i64) -> Result<Option<(Option<String>, String)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT c.koreader, c.entries
+                 FROM device_catalogue c JOIN devices d ON d.id = c.device_id
+                 WHERE d.user_id = ?1 AND d.id = ?2",
+                params![user, id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn forget_device_look(&self, user: i64, id: i64) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !owns(&tx, user, id)? {
+            return Ok(false);
+        }
+        for table in ["device_look", "device_screen", "device_catalogue"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE device_id = ?1"), [id])?;
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn profiles(&self, user: i64) -> Result<Vec<Profile>> {

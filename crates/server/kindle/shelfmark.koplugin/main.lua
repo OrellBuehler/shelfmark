@@ -26,7 +26,9 @@ local _ = require("gettext")
 local ffiUtil = require("ffi/util")
 local T = ffiUtil.template
 local Browser = require("shelfmark_browser")
+local Dictionaries = require("shelfmark_dictionaries")
 local Files = require("shelfmark_files")
+local Screens = require("shelfmark_screens")
 local Shelves = require("shelfmark_shelves")
 
 local AUTO_EVERY = 15 * 60
@@ -66,6 +68,7 @@ function Shelfmark:init()
     if not settings then
         settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/shelfmark.lua")
     end
+    Screens.hook(Shelfmark)
     if not config then
         local ok, found = pcall(dofile, (self.path or ".") .. "/config.lua")
         config = ok and type(found) == "table" and found or {}
@@ -201,7 +204,7 @@ function Shelfmark:decode(body)
     return nil
 end
 
-function Shelfmark:request(method, path, body, quick)
+function Shelfmark:request(method, path, body, quick, mime)
     local server, token = self:server(), self:token()
     if not server or not token then
         return false, _("Set the server address and the device token first.")
@@ -219,7 +222,7 @@ function Shelfmark:request(method, path, body, quick)
     }
     local source
     if body then
-        headers["Content-Type"] = "application/json"
+        headers["Content-Type"] = mime or "application/json"
         headers["Content-Length"] = tostring(#body)
         source = ltn12.source.string(body)
     elseif method ~= "GET" then
@@ -1483,31 +1486,8 @@ function Shelfmark:update()
     return true
 end
 
-local SHOWS = {
-    cover = "cover",
-    wallpaper = "document_cover",
-    wallpapers = "random_image",
-    progress = "readingprogress",
-    status = "bookstatus",
-    keep = "disable",
-}
-local BACKGROUNDS = { black = true, white = true, none = true }
-local SORTS = {
-    strcoll = true, natural = true, access = true, date = true, size = true, type = true,
-    title = true, authors = true, series = true,
-    percent_unopened_first = true, percent_unopened_last = true,
-}
-local VIEWS = {
-    classic = true, mosaic_image = true, list_image_meta = true,
-    list_only_meta = true, list_image_filename = true,
-}
-local LAYOUTS = { none = true, author = true, series = true, author_series = true }
-local COLLECTIONS = { none = true, series = true, tags = true, both = true }
-local SHOWN = {
-    { "flat", "show_flat_view" },
-    { "hidden", "show_hidden" },
-    { "unsupported", "show_unsupported" },
-}
+local SHOWS, BACKGROUNDS, SORTS = Screens.SHOWS, Screens.BACKGROUNDS, Screens.SORTS
+local VIEWS, LAYOUTS, COLLECTIONS, SHOWN = Screens.VIEWS, Screens.LAYOUTS, Screens.COLLECTIONS, Screens.SHOWN
 
 local function flag(value)
     return type(value) == "boolean"
@@ -1532,7 +1512,7 @@ local function intact(path, sha256)
 end
 
 function Shelfmark:pictures(list)
-    local dir = DataStorage:getDataDir() .. "/shelfmark-wallpapers"
+    local dir = Screens.picturesDir()
     local there = lfs.attributes(dir, "mode") == "directory"
     local wanted, paths = {}, {}
     if type(list) ~= "table" then
@@ -1730,12 +1710,19 @@ function Shelfmark:applySettings()
     self:pendingView()
     local ok, body, code = self:request("GET", "/api/device/settings")
     local found = ok and code == 200 and self:decode(body)
+    if ok and code == 204 then
+        Dictionaries.forget(self)
+    end
     if not found or type(found.settings) ~= "table" or type(found.updated) ~= "number"
         or type(found.profile) ~= "number" then
         return false
     end
     local key = string.format("%d:%d", found.profile, found.updated)
     local told = string.format('{"updated":%d}', found.updated)
+    local taken, why = pcall(Dictionaries.take, self, key, found.settings.dictionaries)
+    if not taken then
+        logger.warn("Shelfmark: could not read the chosen dictionaries:", why)
+    end
     if settings:readSetting("profile") == key then
         if found.applied ~= found.updated then
             self:request("POST", "/api/device/settings/applied", told)
@@ -1916,6 +1903,10 @@ function Shelfmark:run(result)
         result.settings = true
         result.restart = restart
     end
+    local asked, problem = pcall(Dictionaries.run, self, result)
+    if not asked then
+        logger.warn("Shelfmark: could not set up the dictionaries:", problem)
+    end
     local shelved, failure = pcall(Shelves.run, self, result)
     if not shelved then
         logger.warn("Shelfmark: could not order the books:", failure)
@@ -1927,6 +1918,10 @@ function Shelfmark:run(result)
         end
     end
     self:showHighlight()
+    local shown, reason = pcall(Screens.sync, self)
+    if not shown then
+        logger.warn("Shelfmark: could not send the screen:", reason)
+    end
     local ran, updated = pcall(self.update, self)
     if not ran then
         logger.warn("Shelfmark: could not update the plugin:", updated)
@@ -1949,6 +1944,9 @@ function Shelfmark:summary(result)
     end
     if result.settings then
         table.insert(parts, _("settings applied"))
+    end
+    if result.no_dictionary then
+        table.insert(parts, _("a dictionary could not be fetched"))
     end
     if result.stopped then
         table.insert(parts, _("stopped by you"))
@@ -1991,7 +1989,7 @@ function Shelfmark:work(manual)
         UIManager:show(self.info)
         UIManager:forceRePaint()
     end
-    local result = { received = 0, failed = 0, removed = 0 }
+    local result = { received = 0, failed = 0, removed = 0, manual = manual }
     local ran, ok, err = pcall(self.run, self, result)
     if not ran then
         logger.err("Shelfmark: sync stopped:", ok)
@@ -2176,6 +2174,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     self:toggleHighlight()
+                end,
+            },
+            {
+                text = _("Show this device's screen in Shelfmark"),
+                checked_func = function()
+                    return Screens.shown(self)
+                end,
+                callback = function()
+                    settings:saveSetting("screens", not Screens.shown(self))
+                    settings:flush()
                 end,
             },
             {

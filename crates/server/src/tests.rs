@@ -3896,7 +3896,9 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/config.lua",
             "shelfmark.koplugin/main.lua",
             "shelfmark.koplugin/shelfmark_browser.lua",
+            "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
+            "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
         ]
     );
@@ -4774,6 +4776,8 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_files.lua",
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
+            "shelfmark_screens.lua",
+            "shelfmark_dictionaries.lua",
             "README.txt"
         ]
     );
@@ -6865,4 +6869,718 @@ async fn a_book_the_device_holds_elsewhere_does_not_match_another_file() {
     assert!(row(&listed, "Own.epub")["source"].is_null(), "{listed}");
     holds(&f, &other, &[]).await;
     assert_eq!(report_files(&f, &other, &files, false).await["links"], link);
+}
+
+fn jpeg() -> Vec<u8> {
+    let mut data = b"\xff\xd8\xff".to_vec();
+    data.extend_from_slice(&[9; 64]);
+    data
+}
+
+fn sha256(data: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, data)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+async fn put_screen(f: &Fixture, token: &str, kind: &str, size: &str, data: Vec<u8>) -> Reply {
+    let request = Request::put(format!("/api/device/screens/{kind}{size}"))
+        .header("x-shelfmark", "1")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(data))
+        .unwrap();
+    send(&f.app, request).await
+}
+
+async fn captured(f: &Fixture, token: &str, kind: &str, data: Vec<u8>) -> StatusCode {
+    put_screen(f, token, kind, "?width=1236&height=1648", data)
+        .await
+        .status
+}
+
+async fn told(f: &Fixture, token: &str, look: &Value) -> Value {
+    let request = device("POST", "/api/device/look", token, look.clone());
+    let reply = send(&f.app, request).await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+    reply.json()
+}
+
+async fn listed(f: &Fixture, token: &str, catalogue: Value) {
+    let request = device("POST", "/api/device/catalogue", token, catalogue);
+    assert_eq!(send(&f.app, request).await.status, StatusCode::NO_CONTENT);
+}
+
+async fn seen(f: &Fixture, cookie: &str, device: i64, what: &str) -> Value {
+    let uri = format!("/api/account/devices/{device}/{what}");
+    let reply = send(&f.app, get(&uri, Some(cookie))).await;
+    assert_eq!(reply.status, StatusCode::OK, "{uri}");
+    assert_eq!(reply.header(header::CACHE_CONTROL), "no-store");
+    reply.json()
+}
+
+fn full_look() -> Value {
+    json!({
+        "screen": {"width": 1236, "height": 1648, "scale": 2.06, "color": false, "light": true, "warmth": true},
+        "settings": {
+            "sleep": {"show": "wallpaper", "wallpaper": 3, "message": "highlight", "background": "black", "fit": "stretch"},
+            "library": {"flat": false, "sort": "percent_unopened_first", "reverse": true, "hidden": false, "unsupported": false, "view": "mosaic_image"},
+            "reading": {"font": "Noto Serif", "size": 22.5, "spacing": 100, "margin": 10, "night": false, "clock12": true},
+            "device": {"suspend": 15, "light": 20, "warmth": 0, "language": "de_CH"},
+            "files": {"folders": "author_series", "collections": "both"},
+            "dictionaries": {"use": [{"name": "Wide", "catalogue": {"from": "eng", "to": "deu"}}, {"name": "Own "}], "fuzzy": true},
+        },
+        "sleep": {"container": "banner", "position": 80, "alpha": 60, "around": "white", "stretch": 8, "message": "Dune\nFrank Herbert"},
+        "browser": {"columns": 4, "rows": 2, "lines": null, "plainLines": 12, "title": "Home", "mixed": true, "progress": false},
+        "book": {"id": 12, "title": "Dune", "authors": "Frank Herbert", "series": null, "pages": 310, "page": 42, "fraction": 0.13, "status": "reading"},
+        "fonts": ["Noto Sans", "Noto Serif"],
+        "dictionaries": [
+            {"name": "Wide", "language": "en-de", "words": 12345, "enabled": true, "catalogue": {"name": "Wide", "from": "eng", "to": "deu"}},
+            {"name": "Own ", "language": null, "words": null, "enabled": false, "catalogue": null},
+        ],
+    })
+}
+
+#[tokio::test]
+async fn a_devices_look_and_screens_are_shown_only_to_its_owner() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (anns_id, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (mias_id, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let nothing = json!({"at": null, "look": null, "screens": {}, "highlight": null});
+    assert_eq!(seen(&f, &ann, anns_id, "look").await, nothing);
+
+    assert_eq!(
+        told(&f, &anns, &full_look()).await,
+        json!({"catalogue": true, "screens": {}})
+    );
+    assert_eq!(
+        captured(&f, &anns, "sleep", png()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        captured(&f, &anns, "browser", png()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        captured(&f, &anns, "browser", jpeg()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        told(&f, &anns, &full_look()).await["screens"],
+        json!({"sleep": sha256(&png()), "browser": sha256(&jpeg())})
+    );
+    assert_eq!(told(&f, &mias, &json!({})).await["screens"], json!({}));
+
+    let highlights = json!({"annotations": [{
+        "datetime": "2026-12-14 10:11:12",
+        "created": 1_797_243_072,
+        "position": "/body/DocFragment[2]",
+        "cfi": "epubcfi(/6/4!/4/8,/1:0,/1:12)",
+        "text": "fear is the mind-killer",
+    }]});
+    let uri = format!("/api/device/books/{book}/annotations");
+    let saved = send(&f.app, device("POST", &uri, &anns, highlights)).await;
+    assert_eq!(saved.status, StatusCode::OK);
+
+    let got = seen(&f, &ann, anns_id, "look").await;
+    assert_eq!(got["look"], full_look());
+    assert!(got["at"].as_i64().unwrap() > 1_700_000_000_000);
+    assert_eq!(
+        got["highlight"],
+        json!({"text": "fear is the mind-killer", "title": "Dune: Messiah", "author": "Frank Herbert"})
+    );
+    let sleep = &got["screens"]["sleep"];
+    assert!(sleep["at"].as_i64().unwrap() >= got["at"].as_i64().unwrap() - 60_000);
+    assert_eq!(
+        (&sleep["width"], &sleep["height"]),
+        (&json!(1236), &json!(1648))
+    );
+    assert_eq!(sleep["sha256"], sha256(&png()));
+    assert_eq!(got["screens"].as_object().unwrap().len(), 2);
+
+    let others = seen(&f, &mia, mias_id, "look").await;
+    assert_eq!(others["screens"], json!({}));
+    assert_eq!(others["highlight"], Value::Null);
+    assert!(
+        others["look"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(Value::is_null)
+    );
+
+    let shot = format!(
+        "/api/account/devices/{anns_id}/screens/browser?v={}",
+        sha256(&jpeg())
+    );
+    let picture = send(&f.app, get(&shot, Some(&ann))).await;
+    assert_eq!(picture.status, StatusCode::OK);
+    assert_eq!(picture.header(header::CONTENT_TYPE), "image/jpeg");
+    assert_eq!(
+        picture.header(header::CACHE_CONTROL),
+        "private, max-age=31536000, immutable"
+    );
+    assert_eq!(picture.body, jpeg());
+
+    for uri in [
+        format!("/api/account/devices/{anns_id}/look"),
+        format!("/api/account/devices/{anns_id}/screens/sleep"),
+        format!("/api/account/devices/{anns_id}/shelf"),
+        format!("/api/account/devices/{anns_id}/catalogue"),
+    ] {
+        assert_eq!(
+            send(&f.app, get(&uri, Some(&mia))).await.status,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+        assert_eq!(
+            send(&f.app, get(&uri, None)).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{uri}"
+        );
+        let token = send(&f.app, bearer("GET", &uri, &anns)).await;
+        assert_eq!(token.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    for what in ["look", "screens/sleep", "shelf", "catalogue"] {
+        let uri = format!("/api/account/devices/{}/{what}", mias_id + 100);
+        assert_eq!(
+            send(&f.app, get(&uri, Some(&ann))).await.status,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+    for kind in ["page", "cover"] {
+        let uri = format!("/api/account/devices/{anns_id}/screens/{kind}");
+        assert_eq!(
+            send(&f.app, get(&uri, Some(&ann))).await.status,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+    let session = send(&f.app, api("POST", "/api/device/look", &ann, full_look())).await;
+    assert_eq!(session.status, StatusCode::UNAUTHORIZED);
+
+    let forgotten = send(&f.app, bearer("DELETE", "/api/device/screens", &mias)).await;
+    assert_eq!(forgotten.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        seen(&f, &ann, anns_id, "look").await["screens"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
+    listed(&f, &anns, json!({"koreader": "v1", "dictionaries": []})).await;
+    let forgotten = send(&f.app, bearer("DELETE", "/api/device/screens", &anns)).await;
+    assert_eq!(forgotten.status, StatusCode::NO_CONTENT);
+    let after = seen(&f, &ann, anns_id, "look").await;
+    assert_eq!(
+        (&after["at"], &after["look"], &after["screens"]),
+        (&Value::Null, &Value::Null, &json!({}))
+    );
+    assert_eq!(
+        seen(&f, &ann, anns_id, "catalogue").await["koreader"],
+        Value::Null
+    );
+    assert_eq!(
+        send(&f.app, get(&shot, Some(&ann))).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    told(&f, &anns, &full_look()).await;
+    let one = format!("/api/account/devices/{anns_id}");
+    let renewed = send(
+        &f.app,
+        api("POST", &format!("{one}/token"), &ann, json!({})),
+    )
+    .await;
+    assert_eq!(renewed.status, StatusCode::OK);
+    assert_eq!(seen(&f, &ann, anns_id, "look").await["look"], full_look());
+    let removed = send(&f.app, api("DELETE", &one, &ann, json!({}))).await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    let gone = send(&f.app, get(&format!("{one}/look"), Some(&ann))).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    assert_eq!(f.accounts.device_look(1, anns_id).unwrap(), None);
+}
+
+#[tokio::test]
+async fn screens_are_png_or_jpeg_of_a_sensible_size() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "kindle").await;
+
+    for data in [
+        b"just text".to_vec(),
+        b"GIF89a-and-more".to_vec(),
+        Vec::new(),
+    ] {
+        assert_eq!(
+            captured(&f, &token, "sleep", data).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let mut large = png();
+    large.resize(shelfmark_accounts::MAX_SCREEN, 1);
+    assert_eq!(
+        captured(&f, &token, "page", large.clone()).await,
+        StatusCode::NO_CONTENT
+    );
+    large.push(1);
+    assert_eq!(
+        captured(&f, &token, "status", large).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    for size in [
+        "",
+        "?width=1236",
+        "?width=0&height=1648",
+        "?width=1236&height=10001",
+        "?width=a&height=1",
+    ] {
+        let reply = put_screen(&f, &token, "sleep", size, png()).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{size}");
+    }
+    assert_eq!(
+        captured(&f, &token, "cover", png()).await,
+        StatusCode::NOT_FOUND
+    );
+    let screens = seen(&f, &ann, id, "look").await["screens"].clone();
+    assert_eq!(
+        screens.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["page"]
+    );
+
+    let unsigned = Request::put("/api/device/screens/sleep?width=1&height=1")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(png()))
+        .unwrap();
+    assert_eq!(send(&f.app, unsigned).await.status, StatusCode::FORBIDDEN);
+
+    assert_eq!(
+        captured(&f, &kindle, "sleep", png()).await,
+        StatusCode::NOT_FOUND
+    );
+    for request in [
+        device("POST", "/api/device/look", &kindle, json!({})),
+        device("POST", "/api/device/catalogue", &kindle, json!({})),
+        bearer("DELETE", "/api/device/screens", &kindle),
+    ] {
+        assert_eq!(send(&f.app, request).await.status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn junk_in_a_reported_look_is_dropped_or_clamped_and_never_refused() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+
+    told(&f, &token, &json!({
+        "screen": {"width": 1e9, "height": 600.0, "color": "yes", "dpi": 300},
+        "settings": {
+            "sleep": {"show": "own", "wallpaper": -4, "message": "shout", "text": " ", "background": 3, "fit": "cover"},
+            "library": {"flat": "true", "sort": "shuffled", "view": ["classic"], "extra": true},
+            "reading": {"font": "x".repeat(200), "size": 90, "spacing": 12.4, "margin": -1, "night": 1},
+            "device": {"suspend": 0, "light": 250, "warmth": 33.6, "language": "../etc"},
+            "files": [],
+            "dictionaries": {"use": [
+                {"name": "A\u{7}", "catalogue": {"from": "english", "to": "deu"}},
+                {"name": "A"},
+                {"name": ""},
+                "B",
+                {"catalogue": {"from": "eng", "to": "deu"}},
+                {"name": "C", "catalogue": {"from": "eng", "to": "de", "name": "C"}, "extra": 1},
+            ], "fuzzy": "yes"},
+            "secrets": {"token": "x"},
+        },
+        "sleep": {"container": "bubble", "position": 400, "alpha": -5, "around": 7, "stretch": "8", "message": 12},
+        "browser": {"columns": 0, "rows": 99, "lines": 7.0, "plainLines": "many", "title": "t".repeat(900)},
+        "book": {"id": 1.5, "title": "a\u{0}b", "authors": "Ann\nMia", "series": 4, "pages": -3, "page": "9", "fraction": 7, "status": "lost"},
+        "fonts": (0..700).map(|n| format!("Font {n}")).chain([String::new()]).collect::<Vec<_>>(),
+        "dictionaries": [
+            {"name": "A", "language": 5, "words": -1, "enabled": "no", "catalogue": {"from": "eng", "to": "deu"}},
+            {"language": "en"},
+            5,
+        ],
+        "unknown": {"deep": [1, 2, 3]},
+    })).await;
+    let look = seen(&f, &ann, id, "look").await["look"].clone();
+    assert_eq!(
+        look["screen"],
+        json!({"width": 10000, "height": 600, "scale": 1.0, "color": false, "light": false, "warmth": false})
+    );
+    assert_eq!(
+        look["settings"],
+        json!({
+            "sleep": {"show": "own"},
+            "reading": {"font": "x".repeat(64), "size": 44.0, "spacing": 70},
+            "device": {"light": 100, "warmth": 34},
+            "dictionaries": {"use": [{"name": "A"}, {"name": "C", "catalogue": {"from": "eng", "to": "de"}}]},
+        })
+    );
+    assert_eq!(
+        look["sleep"],
+        json!({"container": "box", "position": 100, "alpha": 0, "around": "none", "stretch": null, "message": null})
+    );
+    assert_eq!(
+        look["browser"],
+        json!({"columns": 1, "rows": 10, "lines": 7, "plainLines": 14, "title": "t".repeat(500), "mixed": false, "progress": true})
+    );
+    assert_eq!(
+        look["book"],
+        json!({"id": null, "title": "ab", "authors": "Ann, Mia", "series": null, "pages": 0, "page": null, "fraction": 1.0, "status": null})
+    );
+    assert_eq!(look["fonts"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        look["dictionaries"],
+        json!([{"name": "A", "language": null, "words": null, "enabled": true, "catalogue": null}])
+    );
+    let keys: Vec<&String> = look.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "book",
+            "browser",
+            "dictionaries",
+            "fonts",
+            "screen",
+            "settings",
+            "sleep"
+        ]
+    );
+
+    told(
+        &f,
+        &token,
+        &json!({"screen": {"width": 1}, "settings": [], "fonts": {}, "sleep": null, "book": []}),
+    )
+    .await;
+    let look = seen(&f, &ann, id, "look").await["look"].clone();
+    assert!(
+        look.as_object().unwrap().values().all(Value::is_null),
+        "{look}"
+    );
+
+    for body in ["", "[1]", "not json"] {
+        let request = Request::post("/api/device/look")
+            .header("x-shelfmark", "1")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            send(&f.app, request).await.status,
+            StatusCode::BAD_REQUEST,
+            "{body}"
+        );
+    }
+    let huge = json!({"fonts": ["x".repeat(1 << 20)]});
+    for uri in ["/api/device/look", "/api/device/catalogue"] {
+        let request = device("POST", uri, &token, huge.clone());
+        assert_eq!(
+            send(&f.app, request).await.status,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_dictionary_catalogue_is_asked_for_once_per_koreader_version() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let runs = async |version: &str| {
+        let state = json!({"koreader": version, "plugin": 9});
+        let reply = send(&f.app, device("POST", "/api/device/state", &token, state)).await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    };
+    let wanted = async || told(&f, &token, &json!({})).await["catalogue"].clone();
+
+    assert_eq!(
+        seen(&f, &ann, id, "catalogue").await,
+        json!({"koreader": null, "dictionaries": []})
+    );
+    runs("v2026.07.1").await;
+    assert_eq!(wanted().await, true);
+    listed(&f, &token, json!({"koreader": "v2026.07.1", "dictionaries": [
+        {"name": "English-German", "from": "eng", "to": "deu", "words": 1234, "license": "CC", "url": "http://x"},
+        {"name": "Plain", "from": "en", "to": "fr"},
+        {"name": "", "from": "eng", "to": "deu"},
+        {"name": "No target", "from": "eng"},
+        {"name": "Words", "from": "eng", "to": "../x"},
+    ]})).await;
+    assert_eq!(wanted().await, false);
+    assert_eq!(
+        seen(&f, &ann, id, "catalogue").await,
+        json!({"koreader": "v2026.07.1", "dictionaries": [
+            {"name": "English-German", "from": "eng", "to": "deu", "words": 1234, "license": "CC"},
+            {"name": "Plain", "from": "en", "to": "fr", "words": null, "license": null},
+        ]})
+    );
+    runs("v2026.08").await;
+    assert_eq!(wanted().await, true);
+    let many: Vec<Value> = (0..2100)
+        .map(|n| json!({"name": format!("D{n}"), "from": "eng", "to": "deu"}))
+        .collect();
+    listed(
+        &f,
+        &token,
+        json!({"koreader": "v2026.08", "dictionaries": many}),
+    )
+    .await;
+    assert_eq!(wanted().await, false);
+    let got = seen(&f, &ann, id, "catalogue").await;
+    assert_eq!(got["dictionaries"].as_array().unwrap().len(), 2000);
+    listed(&f, &token, json!({})).await;
+    assert_eq!(
+        seen(&f, &ann, id, "catalogue").await,
+        json!({"koreader": null, "dictionaries": []})
+    );
+}
+
+#[tokio::test]
+async fn the_shelf_joins_the_listed_files_with_the_library_and_the_readers_state() {
+    let f = fixture(password, 1 << 20);
+    let dune = add_book(&f, "Dune.epub").await;
+    let emma = add_book(&f, "Emma.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    retitle(&f, &ann, emma, "Emma", "Jane Austen").await;
+    let patch = json!({"series": "Dune", "seriesIndex": 2.0, "tags": ["Fiction"]});
+    let patched = rpc(
+        &f.app,
+        &ann,
+        "update_book",
+        json!({"id": dune, "patch": patch}),
+    )
+    .await;
+    assert_eq!(patched.status, StatusCode::OK, "{:?}", patched.json());
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    assert_eq!(
+        seen(&f, &ann, id, "shelf").await,
+        json!({"files": [], "more": false})
+    );
+
+    let files = json!([
+        {"path": "Sub/dune.epub", "size": 10, "modified": 100, "title": "Dune: Messiah", "authors": "Frank Herbert"},
+        {"path": "Emma.epub", "size": 20, "modified": 101, "title": "Old title", "authors": "Old", "book": emma},
+        {"path": "loose.pdf", "size": 30, "modified": 102, "title": "Loose Pages", "authors": "Ann\nMia"},
+        {"path": "a.cbz", "size": 40, "modified": 103},
+    ]);
+    report_files(&f, &token, &files, true).await;
+    for (token, fraction) in [(&token, 0.4), (&mias, 0.9)] {
+        let uri = format!("/api/device/books/{dune}/progress");
+        let put = send(
+            &f.app,
+            device("PUT", &uri, token, json!({"fraction": fraction})),
+        )
+        .await;
+        assert_eq!(put.status, StatusCode::OK);
+    }
+    for (book, status) in [(dune, "reading"), (emma, "read")] {
+        let set = json!({"id": book, "status": status, "rating": null});
+        assert_eq!(
+            rpc(&f.app, &ann, "set_book_status", set).await.status,
+            StatusCode::OK
+        );
+    }
+
+    let cbz = json!({"path": "a.cbz", "size": 40, "modified": 103, "title": null, "authors": null,
+        "series": null, "seriesIndex": null, "tags": [], "bookId": null, "sent": false,
+        "fraction": null, "status": null});
+    let sent = json!({"path": "Emma.epub", "size": 20, "modified": 101, "title": "Emma",
+        "authors": "Jane Austen", "series": null, "seriesIndex": null, "tags": [], "bookId": emma,
+        "sent": true, "fraction": null, "status": "complete"});
+    let loose = json!({"path": "loose.pdf", "size": 30, "modified": 102, "title": "Loose Pages",
+        "authors": "Ann, Mia", "series": null, "seriesIndex": null, "tags": [], "bookId": null,
+        "sent": false, "fraction": null, "status": null});
+    let matched = json!({"path": "Sub/dune.epub", "size": 10, "modified": 100, "title": "Dune: Messiah",
+        "authors": "Frank Herbert", "series": "Dune", "seriesIndex": 2.0, "tags": ["Fiction"],
+        "bookId": dune, "sent": false, "fraction": 0.4, "status": "reading"});
+    assert_eq!(
+        seen(&f, &ann, id, "shelf").await,
+        json!({"files": [cbz, sent, loose, matched], "more": true})
+    );
+
+    let want = json!({"id": emma, "status": "want", "rating": null});
+    assert_eq!(
+        rpc(&f.app, &ann, "set_book_status", want).await.status,
+        StatusCode::OK
+    );
+    let unlink = json!({"target": format!("device:{id}"), "path": "Sub/dune.epub", "link": false});
+    assert_eq!(
+        rpc(&f.app, &ann, "kindle_link_file", unlink).await.status,
+        StatusCode::OK
+    );
+    report_files(&f, &token, &files, false).await;
+    let shelf = seen(&f, &ann, id, "shelf").await;
+    assert_eq!(shelf["more"], false);
+    assert_eq!(row(&shelf, "Emma.epub")["status"], Value::Null);
+    let unlinked = row(&shelf, "Sub/dune.epub");
+    assert_eq!(unlinked["bookId"], Value::Null);
+    assert_eq!(unlinked["title"], "Dune: Messiah");
+    assert_eq!(unlinked["authors"], "Frank Herbert");
+    assert_eq!(
+        (&unlinked["series"], &unlinked["tags"]),
+        (&Value::Null, &json!([]))
+    );
+    assert_eq!(
+        (&unlinked["fraction"], &unlinked["status"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn dictionaries_are_a_group_of_reader_settings() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let named = |count: usize| {
+        (0..count)
+            .map(|n| json!({"name": format!("D{n}")}))
+            .collect::<Vec<_>>()
+    };
+    let dictionaries = json!({
+        "use": [{"name": "English-German", "catalogue": {"from": "eng", "to": "deu"}}, {"name": "x".repeat(200)}],
+        "fuzzy": false,
+    });
+    let saved = save_profile(&f, &ann, "Words", json!({"dictionaries": dictionaries})).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
+    assert_eq!(
+        saved.json()["settings"],
+        json!({"dictionaries": dictionaries})
+    );
+    let profile = saved.json()["id"].as_i64().unwrap();
+    for fine in [
+        json!({"use": named(50)}),
+        json!({"use": named(1)}),
+        json!({"fuzzy": true}),
+        json!({}),
+    ] {
+        let reply = save_profile(&f, &ann, "Fine", json!({"dictionaries": fine})).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    }
+    for wrong in [
+        json!({"use": []}),
+        json!({"use": named(51)}),
+        json!({"use": [{"name": "A"}, {"name": "A"}]}),
+        json!({"use": [{"name": ""}]}),
+        json!({"use": [{"name": "x".repeat(201)}]}),
+        json!({"use": [{"name": "a\nb"}]}),
+        json!({"use": [{"name": "A", "catalogue": {"from": "english", "to": "deu"}}]}),
+        json!({"use": [{"name": "A", "catalogue": {"from": "eng", "to": "d1"}}]}),
+        json!({"use": [{"name": "A", "catalogue": {"from": "eng"}}]}),
+        json!({"use": [{"name": "A", "catalogue": {"from": "eng", "to": "deu", "url": "http://x"}}]}),
+        json!({"use": [{"name": "A", "url": "http://x"}]}),
+        json!({"use": ["A"], "fuzzy": true}),
+        json!({"fuzzy": "yes"}),
+        json!({"unknown": 1}),
+    ] {
+        let reply = save_profile(&f, &ann, "Wrong", json!({"dictionaries": wrong})).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
+
+    let assign = api(
+        "PUT",
+        &format!("/api/account/devices/{id}/profile"),
+        &ann,
+        json!({"profile": profile}),
+    );
+    assert_eq!(send(&f.app, assign).await.status, StatusCode::NO_CONTENT);
+    let got = send(&f.app, bearer("GET", "/api/device/settings", &token))
+        .await
+        .json();
+    assert_eq!(got["settings"], json!({"dictionaries": dictionaries}));
+}
+
+#[tokio::test]
+async fn an_unchanged_picture_is_confirmed_by_its_hash_and_cached_only_under_it() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (id, token) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let (_, other) = link_device(&f, &ann, "Other", "koreader").await;
+    let (_, mias) = link_device(&f, &mia, "Mia's", "koreader").await;
+    let confirm = async |token: &str, kind: &str, sha256: &str| {
+        let query = format!("?width=1236&height=1648&sha256={sha256}");
+        put_screen(&f, token, kind, &query, Vec::new()).await.status
+    };
+    let shot = async || seen(&f, &ann, id, "look").await["screens"]["sleep"].clone();
+    let hash = sha256(&png());
+
+    assert_eq!(confirm(&token, "sleep", &hash).await, StatusCode::NOT_FOUND);
+    assert_eq!(
+        captured(&f, &token, "sleep", png()).await,
+        StatusCode::NO_CONTENT
+    );
+    let first = shot().await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+
+    for (token, kind, sha256) in [
+        (&token, "sleep", sha256(&jpeg())),
+        (&token, "page", hash.clone()),
+        (&token, "cover", hash.clone()),
+        (&token, "sleep", String::new()),
+        (&other, "sleep", hash.clone()),
+        (&mias, "sleep", hash.clone()),
+    ] {
+        assert_eq!(
+            confirm(token, kind, &sha256).await,
+            StatusCode::NOT_FOUND,
+            "{kind} {sha256}"
+        );
+    }
+    assert_eq!(shot().await, first);
+    assert_eq!(
+        captured(&f, &token, "sleep", Vec::new()).await,
+        StatusCode::BAD_REQUEST
+    );
+
+    assert_eq!(
+        confirm(&token, "sleep", &hash).await,
+        StatusCode::NO_CONTENT
+    );
+    let again = shot().await;
+    assert!(again["at"].as_i64().unwrap() > first["at"].as_i64().unwrap());
+    assert_eq!(again["sha256"], hash);
+
+    let uri = format!("/api/account/devices/{id}/screens/sleep");
+    let cached = async |query: &str| {
+        let reply = send(&f.app, get(&format!("{uri}{query}"), Some(&ann))).await;
+        assert_eq!(reply.status, StatusCode::OK, "{query}");
+        (reply.header(header::CACHE_CONTROL).to_string(), reply.body)
+    };
+    let immutable = "private, max-age=31536000, immutable".to_string();
+    assert_eq!(
+        cached(&format!("?v={hash}")).await,
+        (immutable.clone(), png())
+    );
+    for query in ["", "?v=", "?v=0000", &format!("?v={}", sha256(&jpeg()))] {
+        assert_eq!(
+            cached(query).await,
+            ("no-store".to_string(), png()),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        captured(&f, &token, "sleep", jpeg()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        cached(&format!("?v={hash}")).await,
+        ("no-store".to_string(), jpeg())
+    );
+    assert_eq!(
+        cached(&format!("?v={}", sha256(&jpeg()))).await,
+        (immutable, jpeg())
+    );
+    assert_eq!(confirm(&token, "sleep", &hash).await, StatusCode::NOT_FOUND);
+    let foreign = send(&f.app, get(&format!("{uri}?v={hash}"), Some(&mia))).await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
 }

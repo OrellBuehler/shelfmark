@@ -8,6 +8,8 @@ use super::*;
 const PASSWORD: &str = "correct horse battery";
 const T0: i64 = 1_800_000_000_000;
 const MINUTE: i64 = 60 * 1000;
+const NO_LOOKS: &str =
+    "DROP TABLE device_look; DROP TABLE device_screen; DROP TABLE device_catalogue;";
 
 fn open() -> (TempDir, Accounts) {
     let dir = tempfile::tempdir().unwrap();
@@ -815,6 +817,7 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
+        conn.execute_batch(NO_LOOKS).unwrap();
         conn.execute_batch("DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
              DROP TABLE device_profile; DROP TABLE device_wallpaper; DROP TABLE access_token;
              PRAGMA user_version = 1;")
@@ -836,6 +839,7 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         let ann = add(&accounts, "ann", Role::Admin);
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
+        conn.execute_batch(NO_LOOKS).unwrap();
         conn.execute_batch("DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
              DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;")
             .unwrap();
@@ -1430,6 +1434,7 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
         let (_, token) = accounts
             .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
             .unwrap();
+        accounts.conn().execute_batch(NO_LOOKS).unwrap();
         accounts
             .conn()
             .execute_batch("DROP TABLE device_sync; PRAGMA user_version = 6;")
@@ -1437,7 +1442,7 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
         (ann, token)
     };
     let accounts = Accounts::open(dir.path()).unwrap();
-    assert_eq!(rows(&accounts, "PRAGMA user_version"), 7);
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
     let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
     assert_eq!(device.name, "Paperwhite");
     assert!(accounts.add_syncs(ann.id, device.id, &[synced(T0)], T0).unwrap());
@@ -1445,4 +1450,261 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
     let old = Connection::open(dir.path().join("accounts.db.backup-v6")).unwrap();
     let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(version, 6);
+}
+
+fn capture<'a>(kind: &'a str, data: &'a [u8]) -> Capture<'a> {
+    Capture {
+        kind,
+        mime: "image/png",
+        width: 1236,
+        height: 1648,
+        data,
+    }
+}
+
+fn filled(accounts: &Accounts, user: i64, device: i64) {
+    assert!(
+        accounts
+            .set_device_look(user, device, &json!({"fonts": ["Noto Serif"]}), T0)
+            .unwrap()
+    );
+    assert!(
+        accounts
+            .set_device_screen(user, device, capture("sleep", b"asleep"), T0)
+            .unwrap()
+    );
+    assert!(
+        accounts
+            .set_device_catalogue(user, device, Some("v1"), &json!([{"name": "A"}]), T0)
+            .unwrap()
+    );
+}
+
+fn kept(accounts: &Accounts) -> [i64; 3] {
+    ["device_look", "device_screen", "device_catalogue"]
+        .map(|table| rows(accounts, &format!("SELECT COUNT(*) FROM {table}")))
+}
+
+#[test]
+fn a_devices_look_screens_and_catalogue_keep_only_the_latest() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let (device, _) = accounts
+        .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    assert_eq!(accounts.device_look(ann.id, device.id).unwrap(), None);
+    assert!(
+        accounts
+            .device_screens(ann.id, device.id)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(accounts.device_catalogue(ann.id, device.id).unwrap(), None);
+    filled(&accounts, ann.id, device.id);
+    assert!(
+        accounts
+            .set_device_look(ann.id, device.id, &json!({"fonts": []}), T0 + 1)
+            .unwrap()
+    );
+    assert!(
+        accounts
+            .set_device_screen(ann.id, device.id, capture("sleep", b"awake"), T0 + 1)
+            .unwrap()
+    );
+    assert!(
+        accounts
+            .set_device_screen(ann.id, device.id, capture("browser", b"files"), T0 + 2)
+            .unwrap()
+    );
+    assert!(
+        accounts
+            .set_device_catalogue(ann.id, device.id, None, &json!([]), T0 + 1)
+            .unwrap()
+    );
+    assert_eq!(kept(&accounts), [1, 2, 1]);
+    assert_eq!(
+        accounts.device_look(ann.id, device.id).unwrap(),
+        Some((r#"{"fonts":[]}"#.to_string(), T0 + 1))
+    );
+    assert_eq!(
+        accounts.device_catalogue(ann.id, device.id).unwrap(),
+        Some((None, "[]".to_string()))
+    );
+    let screens = accounts.device_screens(ann.id, device.id).unwrap();
+    let kinds: Vec<&str> = screens.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(kinds, ["browser", "sleep"]);
+    let (screen, data) = accounts
+        .device_screen(ann.id, device.id, "sleep")
+        .unwrap()
+        .unwrap();
+    assert_eq!(data, b"awake");
+    assert_eq!(
+        (screen.mime.as_str(), screen.width, screen.height, screen.at),
+        ("image/png", 1236, 1648, T0 + 1)
+    );
+    assert_eq!(screen.sha256, hex(digest(&SHA256, b"awake").as_ref()));
+    for (kind, sha256, known) in [
+        ("sleep", screen.sha256.as_str(), true),
+        ("browser", screen.sha256.as_str(), false),
+        ("sleep", "0000", false),
+        ("page", screen.sha256.as_str(), false),
+    ] {
+        let found = accounts
+            .confirm_device_screen(ann.id, device.id, kind, sha256, T0 + 9)
+            .unwrap();
+        assert_eq!(found, known, "{kind} {sha256}");
+    }
+    let screens = accounts.device_screens(ann.id, device.id).unwrap();
+    let times: Vec<i64> = screens.iter().map(|s| s.at).collect();
+    assert_eq!(times, [T0 + 2, T0 + 9]);
+    assert_eq!(
+        accounts.device_screen(ann.id, device.id, "page").unwrap(),
+        None
+    );
+
+    let large = vec![0; MAX_SCREEN + 1];
+    for refused in [
+        capture("sleep", b""),
+        capture("sleep", &large),
+        capture("cover", b"picture"),
+    ] {
+        let answer = accounts.set_device_screen(ann.id, device.id, refused, T0);
+        assert!(matches!(answer, Err(Error::Invalid(_))), "{}", refused.kind);
+    }
+    assert!(
+        accounts
+            .set_device_screen(ann.id, device.id, capture("page", &large[1..]), T0)
+            .unwrap()
+    );
+
+    assert!(accounts.forget_device_look(ann.id, device.id).unwrap());
+    assert!(accounts.forget_device_look(ann.id, device.id).unwrap());
+    assert_eq!(kept(&accounts), [0, 0, 0]);
+}
+
+#[test]
+fn a_devices_look_is_reached_only_by_its_owner() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (anns, _) = accounts
+        .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    let (mias, _) = accounts
+        .add_device(mia.id, "Kobo", DeviceKind::KoReader)
+        .unwrap();
+    filled(&accounts, ann.id, anns.id);
+
+    for (user, device) in [(mia.id, anns.id), (ann.id, mias.id), (ann.id, mias.id + 1)] {
+        assert!(!accounts.owns_device(user, device).unwrap());
+        assert!(
+            !accounts
+                .set_device_look(user, device, &json!({}), T0)
+                .unwrap()
+        );
+        assert!(
+            !accounts
+                .set_device_screen(user, device, capture("page", b"x"), T0)
+                .unwrap()
+        );
+        assert!(
+            !accounts
+                .set_device_catalogue(user, device, None, &json!([]), T0)
+                .unwrap()
+        );
+        assert_eq!(accounts.device_look(user, device).unwrap(), None);
+        assert!(accounts.device_screens(user, device).unwrap().is_empty());
+        assert_eq!(accounts.device_screen(user, device, "sleep").unwrap(), None);
+        let sha256 = hex(digest(&SHA256, b"asleep").as_ref());
+        assert!(
+            !accounts
+                .confirm_device_screen(user, device, "sleep", &sha256, T0 + 9)
+                .unwrap()
+        );
+        assert_eq!(accounts.device_catalogue(user, device).unwrap(), None);
+        assert!(!accounts.forget_device_look(user, device).unwrap());
+    }
+    assert!(accounts.owns_device(ann.id, anns.id).unwrap());
+    assert_eq!(accounts.device_screens(ann.id, anns.id).unwrap()[0].at, T0);
+    assert_eq!(kept(&accounts), [1, 1, 1]);
+}
+
+#[test]
+fn a_devices_look_survives_a_new_token_and_goes_with_the_device_or_its_owner() {
+    let (_dir, accounts) = open();
+    add(&accounts, "ann", Role::Admin);
+    let mia = add(&accounts, "mia", Role::Member);
+    let (first, _) = accounts
+        .add_device(mia.id, "Paperwhite", DeviceKind::KoReader)
+        .unwrap();
+    let (second, _) = accounts
+        .add_device(mia.id, "Kobo", DeviceKind::KoReader)
+        .unwrap();
+    filled(&accounts, mia.id, first.id);
+    filled(&accounts, mia.id, second.id);
+
+    accounts
+        .renew_device_token(mia.id, first.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept(&accounts), [2, 2, 2]);
+    assert!(accounts.remove_device(mia.id, first.id).unwrap());
+    assert_eq!(kept(&accounts), [1, 1, 1]);
+    accounts.delete(mia.id).unwrap();
+    assert_eq!(kept(&accounts), [0, 0, 0]);
+}
+
+#[test]
+fn a_version_seven_database_gains_device_looks_without_losing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ann, token, profile) = {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let ann = add(&accounts, "ann", Role::Admin);
+        let (device, token) = accounts
+            .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
+            .unwrap();
+        let profile = accounts
+            .save_profile(
+                ann.id,
+                None,
+                "Evening",
+                &json!({"reading": {"night": true}}),
+                T0,
+            )
+            .unwrap();
+        assert!(
+            accounts
+                .assign_profile(ann.id, device.id, Some(profile.id))
+                .unwrap()
+        );
+        assert!(
+            accounts
+                .add_syncs(ann.id, device.id, &[synced(T0)], T0)
+                .unwrap()
+        );
+        accounts
+            .add_wallpaper(ann.id, "Lake", "image/png", b"picture", T0)
+            .unwrap();
+        accounts.conn().execute_batch(NO_LOOKS).unwrap();
+        accounts
+            .conn()
+            .execute_batch("PRAGMA user_version = 7;")
+            .unwrap();
+        (ann, token, profile)
+    };
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), 8);
+    let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
+    assert_eq!(device.name, "Paperwhite");
+    assert_eq!(device.profile, Some(profile.id));
+    assert_eq!(accounts.syncs(ann.id, device.id).unwrap().unwrap().len(), 1);
+    assert_eq!(accounts.wallpapers(ann.id).unwrap().len(), 1);
+    assert_eq!(accounts.device_look(ann.id, device.id).unwrap(), None);
+    filled(&accounts, ann.id, device.id);
+    assert_eq!(kept(&accounts), [1, 1, 1]);
+    let old = Connection::open(dir.path().join("accounts.db.backup-v7")).unwrap();
+    let version: i64 = old
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 7);
 }
