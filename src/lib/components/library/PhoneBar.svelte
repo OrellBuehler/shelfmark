@@ -6,7 +6,7 @@
 	import { lib } from "#lib/stores/library.svelte";
 	import ScopeSwitch from "./ScopeSwitch.svelte";
 	import SearchBar from "./SearchBar.svelte";
-	import SortMenu from "./SortMenu.svelte";
+	import ViewMenu from "./ViewMenu.svelte";
 </script>
 
 {#if lib.page === "library"}
@@ -17,7 +17,7 @@
 				<ListFilter class="size-5" />
 				{#if lib.filters.length}<span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-ribbon"></span>{/if}
 			</Button>
-			<SortMenu />
+			<ViewMenu />
 			{#if session.isAdmin}
 				<Button variant="ghost" size="icon-lg" aria-label="Add books" onclick={() => lib.pickAndAdd()}><Plus class="size-5" /></Button>
 			{/if}

@@ -12,6 +12,7 @@
 	import { session } from "#lib/platform/session.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
 	import { lib } from "#lib/stores/library.svelte";
+	import { updater } from "#lib/updater.svelte";
 	import { cn } from "#lib/utils";
 	import AccessTokens from "./AccessTokens.svelte";
 	import AccountSettings from "./AccountSettings.svelte";
@@ -88,6 +89,20 @@
 				{/each}
 			</div>
 		{/each}
+		{#if updater.current && !platform.caps.updater}
+			<p class="mt-auto hidden px-2.5 text-xs text-muted-foreground tabular-nums sm:block">Shelfmark {updater.current}</p>
+		{:else if updater.current}
+			<button
+				type="button"
+				class="mt-auto hidden rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground tabular-nums outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:block"
+				title={updater.available ? `Update to ${updater.available.version}` : "Check for updates"}
+				disabled={updater.checking}
+				onclick={() => updater.check(true)}
+			>
+				<span class="block">Shelfmark {updater.current}</span>
+				<span class="block text-foreground">{updater.available ? "Update available" : updater.checking ? "Checking" : "Check for updates"}</span>
+			</button>
+		{/if}
 	</nav>
 
 	{#if shown === "issues"}

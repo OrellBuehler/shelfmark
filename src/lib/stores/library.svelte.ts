@@ -185,7 +185,7 @@ class LibraryState {
 	detailsSheet = $state(false);
 	sidebarSize = $state(defaultPane(paneSizes.sidebar));
 	detailsSize = $state(defaultPane(paneSizes.details));
-	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false, status: false });
+	category = $state<string | null>(null);
 	columnWidths = $state.raw<Record<string, number>>({});
 
 	selected = $state.raw<Set<number>>(new Set());
@@ -312,6 +312,7 @@ class LibraryState {
 			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
 			this.cachedPrefs = raw !== null;
 			if (!raw && window.innerWidth < 1200 && !phone.current) this.detailsOpen = false;
+			if (!raw && window.innerWidth < 960) this.sidebarOpen = false;
 			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
@@ -346,7 +347,6 @@ class LibraryState {
 		if (typeof p.sortBy === "string") this.sortBy = p.sortBy as SortField;
 		if (typeof p.descending === "boolean") this.descending = p.descending;
 		if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
-		if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
 		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
 		if (typeof p.discoverCountry === "string" && /^[a-z]{2}$/.test(p.discoverCountry)) this.discoverCountry = p.discoverCountry;
 	}
@@ -362,7 +362,6 @@ class LibraryState {
 			sortBy: this.sortBy,
 			descending: this.descending,
 			scope: this.scopePref,
-			collapsed: this.collapsed,
 			columnWidths: this.columnWidths,
 			discoverCountry: this.discoverCountry
 		};
@@ -428,6 +427,7 @@ class LibraryState {
 		converter.reset();
 		this.rows = [];
 		this.categories = [];
+		this.category = null;
 		this.progress = {};
 		this.loaded = false;
 		this.filters = [];

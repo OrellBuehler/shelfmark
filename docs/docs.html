@@ -363,7 +363,7 @@ nav.toc { margin: 0; display: block; }
 <section id="install">
 <h2><a href="#install">Install the desktop app</a></h2>
 <p>Installers for Windows, macOS and Linux, plus a portable Windows build, are attached to each <a href="https://github.com/OrellBuehler/shelfmark/releases">release</a>.</p>
-<p>Shelfmark checks the GitHub releases for a new version on startup and offers to install it. Click the version number in the status bar to check by hand. The portable Windows build cannot replace itself and links to the download page instead.</p>
+<p>Shelfmark checks the GitHub releases for a new version on startup and offers to install it. To check by hand, open Settings and click <strong>Check for updates</strong>. The portable Windows build cannot replace itself and links to the download page instead.</p>
 <p>To use Google Books as a metadata source, set <code>SHELFMARK_GOOGLE_BOOKS_KEY</code> to your API key.</p>
 </section>
 
@@ -386,7 +386,7 @@ nav.toc { margin: 0; display: block; }
 <p>Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands <code>audio:true</code>, <code>ebook:false</code>, <code>narrators:"Name"</code>, <code>duration:&gt;10</code> (hours) and <code>downloaded:false</code>.</p>
 <p>Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose <strong>Play</strong> in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed and a sleep timer. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Chapters come from the M4B file itself, from a Libation <code>.json</code> or from a <code>.cue</code> file; a book made of several files gets one chapter per file. To use another player instead, choose <strong>Open in another player</strong> on the desktop, or <strong>Download audiobook</strong> in the browser. Titles that are only on Audible must be downloaded before they play.</p>
 <p>If <a href="https://github.com/rmcrackan/Libation">Libation</a> is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.</p>
-<p>Titles you own but have not downloaded can be downloaded from Shelfmark: choose <strong>Download</strong> in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.</p>
+<p>Titles you own but have not downloaded can be downloaded from Shelfmark: choose <strong>Download</strong> in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the side menu. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.</p>
 
 <h3 id="convert-pdf"><a href="#convert-pdf">Converting PDFs to EPUB</a></h3>
 <p>Choose <strong>Convert to EPUB</strong> in the details panel, or <strong>Convert PDF to EPUB</strong> in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. The PDF stays. For now the EPUB holds the text and the cover only, without the other pictures and the formatting.</p>
@@ -402,7 +402,7 @@ nav.toc { margin: 0; display: block; }
 <tr><td><kbd>Space</kbd></td><td>Play or pause the audiobook player</td></tr>
 <tr><td><kbd>E</kbd></td><td>Edit metadata</td></tr>
 <tr><td><kbd>I</kbd></td><td>Toggle the details panel</td></tr>
-<tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Toggle the sidebar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Collapse the side menu</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select all</td></tr>
 <tr><td><kbd>Delete</kbd></td><td>Delete the selected books</td></tr>
 </tbody>

@@ -1,11 +1,14 @@
 <script lang="ts">
-	import ArrowDownWideNarrow from "@lucide/svelte/icons/arrow-down-wide-narrow";
-	import ArrowUpNarrowWide from "@lucide/svelte/icons/arrow-up-narrow-wide";
+	import ChevronDown from "@lucide/svelte/icons/chevron-down";
+	import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
 	import type { SortField } from "#lib/api";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import { phone } from "#lib/phone";
 	import { lib, type ViewMode } from "#lib/stores/library.svelte";
+
+	const MIN = 110;
+	const MAX = 280;
 
 	const all: { value: SortField; label: string }[] = [
 		{ value: "title", label: "Title" },
@@ -21,32 +24,43 @@
 	];
 	const fields = $derived(lib.audiobooksExist && lib.scope !== "ebooks" ? all : all.filter((f) => f.value !== "duration"));
 	const current = $derived(fields.find((f) => f.value === lib.sortBy)?.label ?? "Sort");
+
+	function resize(e: KeyboardEvent) {
+		const step = { ArrowLeft: -10, ArrowRight: 10 }[e.key];
+		if (!step) return;
+		e.preventDefault();
+		e.stopPropagation();
+		lib.coverSize = Math.min(MAX, Math.max(MIN, lib.coverSize + step));
+	}
 </script>
 
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="sm"
-				class="gap-1.5 px-2 text-muted-foreground phone:size-10 phone:text-foreground phone:[&_svg]:size-5!"
-				aria-label={phone.current ? "Sort and view" : "Sort books"}
-			>
-				{#if lib.descending}<ArrowDownWideNarrow />{:else}<ArrowUpNarrowWide />{/if}
-				<span class="hidden text-foreground lg:inline phone:hidden">{current}</span>
-			</Button>
+			{#if phone.current}
+				<Button {...props} variant="ghost" size="icon-lg" aria-label="Sort and view"><SlidersHorizontal class="size-5" /></Button>
+			{:else}
+				<Button {...props} variant="secondary" size="sm" class="px-3" aria-label="Sort and view: {current}">
+					<SlidersHorizontal class="hidden @max-lg:block" />
+					<span class="@max-lg:hidden">{current}</span>
+					<ChevronDown class="text-muted-foreground" />
+				</Button>
+			{/if}
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-48">
-		{#if phone.current}
-			<DropdownMenu.Label class="px-2 py-1 text-xs font-normal text-muted-foreground">View</DropdownMenu.Label>
-			<DropdownMenu.RadioGroup value={lib.view} onValueChange={(v) => (lib.view = v as ViewMode)}>
-				<DropdownMenu.RadioItem value="grid" closeOnSelect={phone.current}>Covers</DropdownMenu.RadioItem>
-				<DropdownMenu.RadioItem value="table" closeOnSelect={phone.current}>List</DropdownMenu.RadioItem>
-			</DropdownMenu.RadioGroup>
-			<DropdownMenu.Separator />
+	<DropdownMenu.Content align="end" class="w-52">
+		<DropdownMenu.Label class="px-2 py-1 text-xs font-normal text-muted-foreground">View</DropdownMenu.Label>
+		<DropdownMenu.RadioGroup value={lib.view} onValueChange={(v) => (lib.view = v as ViewMode)}>
+			<DropdownMenu.RadioItem value="grid" closeOnSelect={phone.current}>Covers</DropdownMenu.RadioItem>
+			<DropdownMenu.RadioItem value="table" closeOnSelect={phone.current}>{phone.current ? "List" : "Table"}</DropdownMenu.RadioItem>
+		</DropdownMenu.RadioGroup>
+		{#if lib.view === "grid" && !phone.current}
+			<DropdownMenu.Item closeOnSelect={false} class="gap-3" onkeydown={resize}>
+				<span class="shrink-0">Cover size</span>
+				<input type="range" tabindex="-1" class="h-1.5 w-full min-w-0 cursor-pointer accent-primary" bind:value={lib.coverSize} min={MIN} max={MAX} step="2" aria-label="Cover size" />
+			</DropdownMenu.Item>
 		{/if}
+		<DropdownMenu.Separator />
 		<DropdownMenu.Label class="px-2 py-1 text-xs font-normal text-muted-foreground">Sort by</DropdownMenu.Label>
 		<DropdownMenu.RadioGroup value={lib.sortBy} onValueChange={(v) => lib.setSort(v as SortField, lib.descending)}>
 			{#each fields as f (f.value)}

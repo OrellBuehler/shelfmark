@@ -65,7 +65,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | <kbd>Space</kbd> | Play or pause the audiobook player |
 | <kbd>E</kbd> | Edit metadata |
 | <kbd>I</kbd> | Toggle the details panel |
-| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Toggle the sidebar |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse the side menu |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Delete</kbd> | Delete the selected books |
 
@@ -84,7 +84,7 @@ Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browse
 
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 
-Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
+Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the side menu. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
 
 ## Converting PDFs to EPUB
 
@@ -96,7 +96,7 @@ Everything runs on your own computer and no page leaves it. The first conversion
 
 Installers for Windows, macOS and Linux, plus a portable Windows build, are attached to each [release](https://github.com/OrellBuehler/shelfmark/releases).
 
-Shelfmark checks the GitHub releases for a new version on startup and offers to install it. Click the version number in the status bar to check by hand. The portable Windows build cannot replace itself and links to the download page instead.
+Shelfmark checks the GitHub releases for a new version on startup and offers to install it. To check by hand, open Settings and click **Check for updates**. The portable Windows build cannot replace itself and links to the download page instead.
 
 To use Google Books as a metadata source, set `SHELFMARK_GOOGLE_BOOKS_KEY` to your API key.
 

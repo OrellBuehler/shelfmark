@@ -18,11 +18,9 @@ class ConverterState {
 
 	label = $derived.by(() => {
 		if (!this.job) return "";
-		if (this.job.cancelling) return "Cancelling the conversion";
-		const p = this.job.progress;
-		if (p?.phase === "downloading") return `Downloading text recognition ${Math.floor((p.done / p.total) * 100)}%`;
-		if (p?.phase === "reading") return `Converting to EPUB, page ${Math.min(p.done + 1, p.total)} of ${p.total}`;
-		return "Converting to EPUB";
+		if (this.job.cancelling) return "Cancelling";
+		if (this.job.progress?.phase === "downloading") return "Preparing conversion";
+		return "Converting PDF";
 	});
 
 	private running: { cancel: () => void } | null = null;
