@@ -14,7 +14,7 @@ use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
 use crate::{
     Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, library, media,
-    send_rules,
+    reflow, send_rules,
 };
 
 #[derive(Clone)]
@@ -215,6 +215,7 @@ impl Service {
                 a.get("id")?,
                 a.get("format")?,
             )),
+            "converter_status" => out(Ok(reflow::status(s))),
             "delete_books" => out(library::delete_books(s, a.get("ids")?)),
             "detect_devices" => out(Ok(devices::detect_devices(s))),
             "add_folder_device" => out(devices::add_folder_device(s, a.get("path")?)),
@@ -405,6 +406,7 @@ impl Service {
             )?,
             "audible_sync" => audible::audible_sync(s, caller.user)?,
             "audible_download" => audible::audible_download(s, caller.user, a.get("ids")?)?,
+            "pdf_to_epub" => reflow::pdf_to_epub(s, a.get("id")?, a.get("replace")?)?,
             _ => return Err(unknown(op)),
         };
         a.done();

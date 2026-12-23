@@ -1,0 +1,107 @@
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use image::RgbImage;
+use oar_ocr::core::inference::set_ort_environment;
+use oar_ocr::domain::structure::LayoutElementType;
+use oar_ocr::oarocr::{OARStructure, OARStructureBuilder};
+use oar_ocr::processors::BoundingBox;
+
+use crate::files;
+use crate::text::{Area, Kind, Line, Rect, Scan};
+use crate::{Error, Result};
+
+static STARTED: Mutex<bool> = Mutex::new(false);
+
+pub struct Engine(OARStructure);
+
+fn rect(points: &BoundingBox) -> Rect {
+    let (x0, y0, x1, y1) = points.aabb();
+    Rect { x0, y0, x1, y1 }
+}
+
+fn kind(element: &LayoutElementType) -> Kind {
+    match element {
+        LayoutElementType::DocTitle | LayoutElementType::ParagraphTitle => Kind::Heading,
+        LayoutElementType::Number => Kind::Number,
+        LayoutElementType::Header | LayoutElementType::Footer => Kind::Running,
+        other if other.is_visual() || other.is_header() => Kind::Picture,
+        LayoutElementType::FooterImage | LayoutElementType::Seal => Kind::Picture,
+        _ => Kind::Text,
+    }
+}
+
+fn hint(message: String) -> String {
+    if cfg!(windows) {
+        format!(
+            "{message}. If the Microsoft Visual C++ Redistributable is missing, install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and try again"
+        )
+    } else {
+        message
+    }
+}
+
+fn start(dir: &Path) -> Result<()> {
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if *started {
+        return Ok(());
+    }
+    let runtime = files::runtime()
+        .ok_or_else(|| Error::Runtime("there is no build for this computer".to_string()))?;
+    ort::init_from(dir.join(runtime))
+        .map_err(|err| Error::Runtime(hint(err.to_string())))?
+        .with_telemetry(false)
+        .build()
+        .and_then(set_ort_environment)
+        .map_err(|err| Error::Runtime(err.to_string()))?;
+    *started = true;
+    Ok(())
+}
+
+impl Engine {
+    pub fn load(dir: &Path) -> Result<Self> {
+        start(dir)?;
+        OARStructureBuilder::new(dir.join(files::LAYOUT))
+            .layout_model_name("PP-DocLayoutV4")
+            .with_ocr(
+                dir.join(files::DETECTION),
+                dir.join(files::RECOGNITION),
+                dir.join(files::CHARACTERS),
+            )
+            .build()
+            .map(Engine)
+            .map_err(|err| Error::Ocr(err.to_string()))
+    }
+
+    pub(crate) fn read(&self, image: &RgbImage) -> Result<Scan> {
+        let result = self
+            .0
+            .predict_image(image)
+            .map_err(|err| Error::Ocr(err.to_string()))?;
+        let mut elements = result.layout_elements;
+        elements.sort_by_key(|element| element.order_index.unwrap_or(u32::MAX));
+        Ok(Scan {
+            areas: elements
+                .iter()
+                .map(|element| Area {
+                    rect: rect(&element.bbox),
+                    kind: kind(&element.element_type),
+                    ordered: element.order_index.is_some(),
+                })
+                .collect(),
+            lines: result
+                .text_regions
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|region| {
+                    Some(Line {
+                        rect: rect(&region.bounding_box),
+                        text: region.text.as_deref()?.trim().to_string(),
+                        confidence: region.confidence.unwrap_or(0.0),
+                    })
+                })
+                .filter(|line| !line.text.is_empty())
+                .collect(),
+        })
+    }
+}

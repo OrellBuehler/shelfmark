@@ -15,6 +15,7 @@ mod net;
 mod policy;
 mod prefs;
 mod reading;
+mod reflow;
 mod send_rules;
 mod service;
 mod state;

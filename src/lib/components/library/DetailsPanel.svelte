@@ -3,6 +3,7 @@
 	import BookOpen from "@lucide/svelte/icons/book-open";
 	import Download from "@lucide/svelte/icons/download";
 	import ExternalLink from "@lucide/svelte/icons/external-link";
+	import FileType from "@lucide/svelte/icons/file-type";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import Info from "@lucide/svelte/icons/info";
 	import Pencil from "@lucide/svelte/icons/pencil";
@@ -15,6 +16,7 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import AudiobookDetails from "./AudiobookDetails.svelte";
 	import AudiobookSection from "./AudiobookSection.svelte";
@@ -224,6 +226,11 @@
 						</li>
 					{/each}
 				</ul>
+				{#if converter.can(summary)}
+					<Button variant="outline" size="sm" class="mt-2 w-full" disabled={!!converter.job} onclick={() => lib.askConvert(summary)}>
+						<FileType />{converter.job?.id === summary.id ? "Converting to EPUB" : "Convert to EPUB"}
+					</Button>
+				{/if}
 			</section>
 
 			{#if summary.audio}
