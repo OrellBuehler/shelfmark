@@ -1,0 +1,474 @@
+use std::collections::{HashMap, HashSet};
+
+use roxmltree::Node;
+
+use crate::container::{Container, path, resolve};
+use crate::error::{Error, Result};
+use crate::xml::{self, child, children, epub_types};
+
+#[derive(Debug, Clone, Default)]
+pub struct Metadata {
+    pub identifier: String,
+    pub title: String,
+    pub creators: Vec<String>,
+    pub languages: Vec<String>,
+    pub publisher: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Direction {
+    #[default]
+    LeftToRight,
+    RightToLeft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectionKind {
+    Html,
+    Svg,
+    Image,
+    Unsupported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageSpread {
+    #[default]
+    Auto,
+    Left,
+    Right,
+    Center,
+}
+
+#[derive(Debug, Clone)]
+pub struct Section {
+    pub href: String,
+    pub kind: SectionKind,
+    pub linear: bool,
+    pub fixed: bool,
+    pub spread: PageSpread,
+    pub scripted: bool,
+    pub size: u64,
+    pub media_type: String,
+    pub(crate) step: usize,
+    pub(crate) id: Option<String>,
+    pub(crate) replaces: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Link {
+    pub title: String,
+    pub href: Option<String>,
+    pub section: Option<usize>,
+    pub role: Option<String>,
+    pub children: Vec<Link>,
+}
+
+pub struct Item {
+    pub path: String,
+    pub media_type: String,
+    fallback: Option<String>,
+    properties: Vec<String>,
+}
+
+pub struct Package {
+    pub metadata: Metadata,
+    pub sections: Vec<Section>,
+    pub contents: Vec<Link>,
+    pub pages: Vec<Link>,
+    pub landmarks: Vec<Link>,
+    pub direction: Direction,
+    pub cover: Option<String>,
+    pub(crate) viewport: Option<String>,
+    pub(crate) spine_step: usize,
+    pub(crate) spine_id: Option<String>,
+    pub(crate) types: HashMap<String, String>,
+}
+
+pub fn kind(media_type: &str) -> SectionKind {
+    match media_type {
+        "application/xhtml+xml" | "text/html" | "text/x-oeb1-document" | "application/x-dtbook+xml" => {
+            SectionKind::Html
+        }
+        "image/svg+xml" => SectionKind::Svg,
+        "image/jpeg" | "image/jpg" | "image/png" | "image/gif" | "image/webp" => SectionKind::Image,
+        _ => SectionKind::Unsupported,
+    }
+}
+
+fn package_path(container: &Container) -> Result<String> {
+    let from_container = container
+        .read_text("META-INF/container.xml")
+        .ok()
+        .and_then(|text| {
+            let text = xml::prepare(&text)?;
+            let document = xml::parse(&text)?;
+            let root = document
+                .descendants()
+                .filter(|n| n.tag_name().name() == "rootfile")
+                .find(|n| {
+                    n.attribute("media-type")
+                        .is_none_or(|t| t == "application/oebps-package+xml")
+                })?;
+            path(&resolve("", root.attribute("full-path")?)?)
+        })
+        .filter(|path| container.find(path).is_some());
+    from_container
+        .or_else(|| container.first_with_extension("opf"))
+        .ok_or_else(|| Error::NotEpub("it has no package document".into()))
+}
+
+impl Package {
+    pub fn read(container: &mut Container) -> Result<Self> {
+        let opf = package_path(container)?;
+        let text = container.read_text(&opf)?;
+        let broken = || Error::NotEpub("the package document is broken".into());
+        let text = xml::prepare(&text).ok_or_else(broken)?;
+        let document = xml::parse(&text).ok_or_else(broken)?;
+        let package = document.root_element();
+
+        let metadata_node = child(package, "metadata");
+        let metadata_nodes: Vec<Node> = metadata_node
+            .into_iter()
+            .flat_map(|n| n.descendants().filter(|n| n.is_element()))
+            .collect();
+        let values = |name: &str| -> Vec<String> {
+            metadata_nodes
+                .iter()
+                .filter(|n| {
+                    n.tag_name().name() == name
+                        && n.tag_name().namespace() == Some("http://purl.org/dc/elements/1.1/")
+                })
+                .map(|n| xml::text(*n))
+                .filter(|v| !v.is_empty())
+                .collect()
+        };
+        let property = |name: &str| {
+            metadata_nodes
+                .iter()
+                .find(|n| n.attribute("property") == Some(name) && n.attribute("refines").is_none())
+                .map(|n| xml::text(*n))
+        };
+        let named = |name: &str| {
+            metadata_nodes
+                .iter()
+                .find(|n| n.attribute("name") == Some(name))
+                .and_then(|n| n.attribute("content"))
+        };
+
+        let identifiers = values("identifier");
+        let identifier = package
+            .attribute("unique-identifier")
+            .and_then(|id| {
+                metadata_nodes
+                    .iter()
+                    .find(|n| n.attribute("id") == Some(id))
+                    .map(|n| xml::text(*n))
+            })
+            .or_else(|| identifiers.first().cloned())
+            .unwrap_or_default();
+        container.set_identifier(&identifier, &identifiers);
+        let metadata = Metadata {
+            title: values("title").into_iter().next().unwrap_or_default(),
+            creators: values("creator"),
+            languages: values("language"),
+            publisher: values("publisher").into_iter().next(),
+            description: values("description").into_iter().next(),
+            identifier,
+        };
+
+        let mut items: HashMap<&str, Item> = HashMap::new();
+        for node in child(package, "manifest").into_iter().flat_map(|n| children(n, "item")) {
+            let (Some(id), Some(href)) = (node.attribute("id"), node.attribute("href")) else {
+                continue;
+            };
+            let Some(path) = resolve(&opf, href).as_ref().and_then(path) else {
+                continue;
+            };
+            items.entry(id.trim()).or_insert(Item {
+                path: container.find(&path).unwrap_or(&path).to_string(),
+                media_type: node
+                    .attribute("media-type")
+                    .unwrap_or_default()
+                    .split(';')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase(),
+                fallback: node.attribute("fallback").map(str::to_string),
+                properties: node
+                    .attribute("properties")
+                    .unwrap_or_default()
+                    .split_ascii_whitespace()
+                    .map(str::to_string)
+                    .collect(),
+            });
+        }
+
+        let fixed_book = match property("rendition:layout").as_deref() {
+            Some(layout) => layout != "reflowable",
+            None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
+        };
+        let spine = child(package, "spine").ok_or_else(broken)?;
+        let mut sections = Vec::new();
+        for (index, node) in children(spine, "itemref").enumerate() {
+            let Some(item) = node.attribute("idref").and_then(|id| items.get(id.trim())) else {
+                continue;
+            };
+            let original = item;
+            let item = supported(item, &items);
+            let properties: Vec<&str> = node
+                .attribute("properties")
+                .unwrap_or_default()
+                .split_ascii_whitespace()
+                .collect();
+            let has = |name: &str| properties.contains(&name);
+            let spread = if has("page-spread-left") || has("rendition:page-spread-left") {
+                PageSpread::Left
+            } else if has("page-spread-right") || has("rendition:page-spread-right") {
+                PageSpread::Right
+            } else if has("rendition:page-spread-center") {
+                PageSpread::Center
+            } else {
+                PageSpread::Auto
+            };
+            sections.push(Section {
+                href: item.path.clone(),
+                kind: kind(&item.media_type),
+                linear: node.attribute("linear") != Some("no"),
+                fixed: if has("rendition:layout-pre-paginated") {
+                    true
+                } else {
+                    fixed_book && !has("rendition:layout-reflowable")
+                },
+                spread,
+                scripted: item.properties.iter().any(|p| p == "scripted"),
+                size: container.size(&item.path).max(1),
+                media_type: item.media_type.clone(),
+                step: 2 * (index + 1),
+                id: node.attribute("id").map(str::to_string),
+                replaces: (original.path != item.path).then(|| original.path.clone()),
+            });
+        }
+        if sections.is_empty() {
+            return Err(Error::NotEpub("it has no content".into()));
+        }
+        if sections.iter().any(|s| container.protected(&s.href)) {
+            return Err(Error::Protected);
+        }
+
+        let cover = items
+            .values()
+            .find(|item| item.properties.iter().any(|p| p == "cover-image"))
+            .or_else(|| {
+                let id = named("cover")?;
+                items
+                    .get(id)
+                    .or_else(|| items.values().find(|item| item.path.ends_with(id)))
+            })
+            .filter(|item| item.media_type.starts_with("image/"))
+            .map(|item| item.path.clone());
+
+        let mut package_result = Package {
+            metadata,
+            contents: Vec::new(),
+            pages: Vec::new(),
+            landmarks: Vec::new(),
+            direction: match spine.attribute("page-progression-direction") {
+                Some("rtl") => Direction::RightToLeft,
+                _ => Direction::LeftToRight,
+            },
+            cover,
+            viewport: property("rendition:viewport").or_else(|| {
+                named("original-resolution").and_then(|size| {
+                    let (width, height) = size.split_once('x')?;
+                    Some(format!("width={width}, height={height}"))
+                })
+            }),
+            spine_step: 2 * (package
+                .children()
+                .filter(|n| n.is_element())
+                .position(|n| n == spine)
+                .unwrap_or(2)
+                + 1),
+            spine_id: spine.attribute("id").map(str::to_string),
+            types: items
+                .values()
+                .map(|item| (item.path.clone(), item.media_type.clone()))
+                .collect(),
+            sections,
+        };
+
+        if let Some(nav) = items
+            .values()
+            .find(|item| item.properties.iter().any(|p| p == "nav"))
+        {
+            package_result.read_nav(container, &nav.path);
+        }
+        if package_result.contents.is_empty() {
+            let ncx = spine
+                .attribute("toc")
+                .and_then(|id| items.get(id))
+                .or_else(|| items.values().find(|item| item.media_type == "application/x-dtbncx+xml"));
+            if let Some(ncx) = ncx {
+                package_result.read_ncx(container, &ncx.path);
+            }
+        }
+        if package_result.landmarks.is_empty() {
+            package_result.landmarks = child(package, "guide")
+                .into_iter()
+                .flat_map(|n| children(n, "reference"))
+                .map(|n| {
+                    let mut link = package_result.link(&opf, n.attribute("title").unwrap_or_default(), n.attribute("href"));
+                    link.role = n.attribute("type").map(str::to_string);
+                    link
+                })
+                .collect();
+        }
+        Ok(package_result)
+    }
+
+    pub fn section_of(&self, path: &str) -> Option<usize> {
+        self.sections
+            .iter()
+            .position(|s| s.href == path)
+            .or_else(|| self.sections.iter().position(|s| s.replaces.as_deref() == Some(path)))
+    }
+
+    fn link(&self, base: &str, title: &str, href: Option<&str>) -> Link {
+        let target = href.and_then(|href| resolve(base, href));
+        let file = target.as_ref().and_then(path);
+        Link {
+            title: title.to_string(),
+            section: file.as_deref().and_then(|file| self.section_of(file)),
+            href: file.map(|file| match target.as_ref().and_then(|url| url.fragment()) {
+                Some(fragment) => format!("{file}#{fragment}"),
+                None => file,
+            }),
+            role: None,
+            children: Vec::new(),
+        }
+    }
+
+    fn read_nav(&mut self, container: &Container, file: &str) {
+        let Ok(text) = container.read_text(file) else {
+            return;
+        };
+        let Some(text) = xml::prepare(&text) else {
+            return;
+        };
+        let Some(document) = xml::parse(&text) else {
+            return;
+        };
+        for nav in document.descendants().filter(|n| n.tag_name().name() == "nav") {
+            let Some(list) = child(nav, "ol") else {
+                continue;
+            };
+            for kind in epub_types(nav) {
+                let links = self.nav_list(file, list, 0);
+                let known = match kind {
+                    "toc" => &mut self.contents,
+                    "page-list" => &mut self.pages,
+                    "landmarks" => &mut self.landmarks,
+                    _ => continue,
+                };
+                if known.is_empty() {
+                    *known = links;
+                }
+            }
+        }
+    }
+
+    fn nav_list(&self, base: &str, list: Node, depth: usize) -> Vec<Link> {
+        if depth > 32 {
+            return Vec::new();
+        }
+        children(list, "li")
+            .filter_map(|item| {
+                let label = item
+                    .children()
+                    .find(|n| matches!(n.tag_name().name(), "a" | "span"));
+                let title = label
+                    .map(|n| {
+                        Some(xml::text(n))
+                            .filter(|t| !t.is_empty())
+                            .or_else(|| n.attribute("title").map(str::to_string))
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default();
+                let mut link = self.link(base, &title, label.and_then(|n| n.attribute("href")));
+                link.role = label.and_then(|n| epub_types(n).next().map(str::to_string));
+                link.children = child(item, "ol")
+                    .map(|list| self.nav_list(base, list, depth + 1))
+                    .unwrap_or_default();
+                (!link.title.is_empty() || !link.children.is_empty()).then_some(link)
+            })
+            .collect()
+    }
+
+    fn read_ncx(&mut self, container: &Container, file: &str) {
+        let Ok(text) = container.read_text(file) else {
+            return;
+        };
+        let Some(text) = xml::prepare(&text) else {
+            return;
+        };
+        let Some(document) = xml::parse(&text) else {
+            return;
+        };
+        let root = document.root_element();
+        if let Some(map) = child(root, "navMap") {
+            self.contents = self.ncx_points(file, map, "navPoint", 0);
+        }
+        if let Some(list) = child(root, "pageList").filter(|_| self.pages.is_empty()) {
+            self.pages = self.ncx_points(file, list, "pageTarget", 0);
+        }
+    }
+
+    fn ncx_points(&self, base: &str, parent: Node, name: &str, depth: usize) -> Vec<Link> {
+        if depth > 32 {
+            return Vec::new();
+        }
+        children(parent, name)
+            .map(|point| {
+                let title = child(point, "navLabel").map(xml::text).unwrap_or_default();
+                let href = child(point, "content").and_then(|n| n.attribute("src"));
+                let mut link = self.link(base, &title, href);
+                link.children = self.ncx_points(base, point, name, depth + 1);
+                link
+            })
+            .collect()
+    }
+}
+
+fn supported<'a>(item: &'a Item, items: &'a HashMap<&str, Item>) -> &'a Item {
+    let mut seen = HashSet::new();
+    let mut current = item;
+    while kind(&current.media_type) == SectionKind::Unsupported {
+        let next = current
+            .fallback
+            .as_deref()
+            .filter(|id| seen.insert(id.to_string()))
+            .and_then(|id| items.get(id));
+        let Some(next) = next else {
+            return item;
+        };
+        current = next;
+    }
+    current
+}
+
+fn apple_fixed_layout(container: &Container) -> bool {
+    container
+        .read_text("META-INF/com.apple.ibooks.display-options.xml")
+        .ok()
+        .and_then(|text| {
+            let text = xml::prepare(&text)?;
+            let document = xml::parse(&text)?;
+            document
+                .descendants()
+                .find(|n| n.attribute("name") == Some("fixed-layout"))
+                .map(|n| xml::text(n) == "true")
+        })
+        .unwrap_or(false)
+}
