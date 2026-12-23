@@ -21,6 +21,16 @@
 
 	onMount(() => void platform.init().then(() => updater.init(), () => (failed = true)));
 
+	onMount(() => {
+		const root = document.documentElement;
+		const meta = document.querySelector('meta[name="theme-color"]');
+		const paint = () => meta?.setAttribute("content", getComputedStyle(root).getPropertyValue("--background"));
+		const observer = new MutationObserver(paint);
+		observer.observe(root, { attributes: true, attributeFilter: ["class", "data-theme"] });
+		paint();
+		return () => observer.disconnect();
+	});
+
 	$effect(() => {
 		if (session.started) appearance.init();
 	});
