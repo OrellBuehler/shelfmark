@@ -23,6 +23,7 @@ class ReaderTest {
 
     @Test
     fun aBookOpensAndTurnsItsPages() {
+        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close()
         compose.waitUntilAtLeastOneExists(hasText(TITLE), WAIT)
         shot("1-shelf")
         compose.onNodeWithText(TITLE).performClick()
