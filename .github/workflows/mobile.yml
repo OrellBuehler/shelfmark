@@ -85,6 +85,17 @@ jobs:
       - run: ./gradlew :shared:iosX64Test
       - run: xcodegen generate
         working-directory: mobile/iosApp
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm/repositories
+          key: swiftpm-${{ hashFiles('mobile/iosApp/project.yml') }}
+      - run: |
+          for try in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Shelfmark.xcodeproj -scheme Shelfmark -derivedDataPath "$RUNNER_TEMP/build" && exit
+            sleep 20
+          done
+          exit 1
+        working-directory: mobile/iosApp
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
