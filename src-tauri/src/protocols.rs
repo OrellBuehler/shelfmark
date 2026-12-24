@@ -92,6 +92,11 @@ pub fn bookfile<R: Runtime>(
             .split_once('/')
             .and_then(|(id, format)| {
                 let id = id.parse::<i64>().ok()?;
+                if let Some(image) = format.strip_prefix("review/") {
+                    let (kind, index) = image.split_once('/')?;
+                    let image = service.review_image(id, kind, index.parse().ok()?)?;
+                    return Some(respond(StatusCode::OK, "image/jpeg", image));
+                }
                 let (file, mime) = service.book_file(id, format).ok()?;
                 let bytes = std::fs::read(file).ok()?;
                 let mut response = respond(StatusCode::OK, mime, bytes);

@@ -269,6 +269,33 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
     assert_eq!(meta.authors, ["Ada Keeper"]);
     assert!(formats::read_cover(&epub).unwrap().is_some());
 
+    let found = serde_json::to_value(review(&state, id).unwrap()).unwrap();
+    let blocks = found["blocks"].as_array().unwrap();
+    let title = |block: &Value| block["shape"]["heading"] == 1;
+    let title = blocks.iter().position(title).unwrap();
+    let mut changed = blocks[title].clone();
+    changed["text"] = json!([{ "text": ["The Harbour", {}] }]);
+    let mut kept: Vec<Value> = (0..blocks.len()).map(|at| json!(at)).collect();
+    kept[title] = changed;
+    let changes = json!({ "version": found["version"], "blocks": kept, "done": [] });
+    let save = || {
+        save_review(
+            &state,
+            0,
+            id,
+            serde_json::from_value(changes.clone()).unwrap(),
+        )
+    };
+    save().unwrap();
+    assert!(self::text(&epub).contains("The Harbour</h1>"));
+    assert!(save().unwrap_err().contains("changed"));
+    assert_eq!(review_spots(&state, id).unwrap(), Some(0));
+    let page = review_image(&state, id, "page", 1).unwrap().unwrap();
+    assert!(page.starts_with(&[0xff, 0xd8]));
+    let picture = review_image(&state, id, "picture", 0).unwrap().unwrap();
+    assert!(picture.starts_with(&[0xff, 0xd8]));
+    assert!(review_image(&state, id, "page", 2).unwrap().is_none());
+
     let (events, end) = convert(&state, id, true, "reading");
     assert_eq!(end, json!({"event": "cancelled"}));
     assert!(events.iter().all(|e| e["phase"] != "downloading"));

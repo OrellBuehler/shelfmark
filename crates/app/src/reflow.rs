@@ -15,14 +15,18 @@ use serde_json::json;
 use shelfmark_audible::cancellable;
 use shelfmark_formats as formats;
 use shelfmark_formats::sources;
-use shelfmark_model::BookId;
-use shelfmark_reflow::{Download, Engine, Error, install, missing, supported, sweep};
+use shelfmark_library::Library;
+use shelfmark_model::{Book, BookId};
+use shelfmark_reflow::{
+    Changes, Download, Engine, Error, Review, install, missing, supported, sweep,
+};
 
 use crate::audible_download::{Busy, block_on};
 use crate::jobs::{Job, JobEvent, Reporter};
+use crate::library::get_book;
 use crate::net::describe;
 use crate::state::{AppState, OpenLibrary};
-use crate::{R, e};
+use crate::{R, e, lock};
 
 const CONNECT: Duration = Duration::from_secs(30);
 const STALL: Duration = Duration::from_secs(60);
@@ -37,6 +41,7 @@ const PAUSES: [Option<Duration>; 5] = [
 const MEMORY: u64 = 2 << 30;
 const BUSY: &str = "Another PDF is being converted";
 const TWICE: &str = "This book already has an EPUB";
+const NO_REVIEW: &str = "This EPUB was not made from the PDF, or it was edited in another program";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +195,59 @@ fn free_memory() -> Option<u64> {
     Some(kilobytes << 10)
 }
 
+fn add(lib: &Library, id: BookId, epub: &Path) -> R<()> {
+    let cover = lib.cover_path(id).ok().flatten();
+    let cover = cover.and_then(|path| std::fs::read(path).ok());
+    let meta = lib.metadata(id).map_err(e)?;
+    formats::write_metadata(epub, &meta, cover.as_deref()).map_err(e)?;
+    lib.add_format(id, epub).map_err(e)
+}
+
+fn reviewed(open: &OpenLibrary, id: BookId) -> Option<(PathBuf, Review)> {
+    open.library.format_path(id, "PDF").ok()?;
+    let epub = open.library.format_path(id, "EPUB").ok()?;
+    let review = shelfmark_reflow::review(&epub).ok()??;
+    Some((epub, review))
+}
+
+pub fn review_spots(state: &AppState, id: BookId) -> R<Option<usize>> {
+    let found = reviewed(&*state.current()?, id);
+    Ok(found.map(|(_, review)| review.open_spots()))
+}
+
+pub fn review(state: &AppState, id: BookId) -> R<Review> {
+    let found = reviewed(&*state.current()?, id);
+    found.map(|(_, review)| review).ok_or(NO_REVIEW.into())
+}
+
+pub fn save_review(state: &AppState, user: i64, id: BookId, changes: Changes) -> R<Book> {
+    let _one = lock(&state.reviewing);
+    let open = state.current()?;
+    let lib = &open.library;
+    let epub = lib.format_path(id, "EPUB").map_err(e)?;
+    let meta = lib.metadata(id).map_err(e)?;
+    let out = state
+        .cache_dir
+        .join("convert")
+        .join(format!("{id}-review.epub"));
+    std::fs::create_dir_all(out.with_file_name("")).map_err(e)?;
+    let made = shelfmark_reflow::revise(&epub, &out, &meta, changes).map_err(e);
+    let added = made.and_then(|()| add(lib, id, &out));
+    let _ = std::fs::remove_file(&out);
+    added?;
+    get_book(state, user, id)
+}
+
+pub fn review_image(state: &AppState, id: BookId, kind: &str, index: usize) -> R<Option<Vec<u8>>> {
+    let open = state.current()?;
+    let path = |format: &str| open.library.format_path(id, format).map_err(e);
+    match kind {
+        "page" => shelfmark_reflow::page(&path("PDF")?, index).map_err(e),
+        "picture" => shelfmark_reflow::picture(&path("EPUB")?, index).map_err(e),
+        _ => Ok(None),
+    }
+}
+
 fn run(
     state: &AppState,
     open: &OpenLibrary,
@@ -219,11 +277,7 @@ fn run(
         if !replace && lib.format_path(id, "EPUB").is_ok() {
             return Err(Stop::Failed(TWICE.into()));
         }
-        let cover = lib.cover_path(id).ok().flatten();
-        let cover = cover.and_then(|path| std::fs::read(path).ok());
-        let meta = lib.metadata(id).map_err(e)?;
-        formats::write_metadata(&out, &meta, cover.as_deref()).map_err(e)?;
-        Ok(lib.add_format(id, &out).map_err(e)?)
+        Ok(add(lib, id, &out)?)
     });
     let _ = std::fs::remove_file(&out);
     added
