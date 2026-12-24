@@ -243,7 +243,9 @@ fn finds_the_touched_word() {
     let reader = sample();
     let (page, x, y) = center(&reader, 0, "jumps");
     let word = reader.word(page, x, y).unwrap().unwrap();
-    assert_eq!(reader.text(0, word).unwrap(), "jumps");
+    assert_eq!(reader.text(0, word.clone()).unwrap(), "jumps");
+    reader.render(reader.page(0, page.index + 2).unwrap(), &[]).unwrap();
+    assert_eq!(reader.word(page, x, y).unwrap(), Some(word));
 }
 
 #[test]

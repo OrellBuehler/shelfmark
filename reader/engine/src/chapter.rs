@@ -687,6 +687,7 @@ impl Chapter {
             },
             &mut buffer,
         );
+        self.doc.set_viewport_scroll(blitz_dom::Point::ZERO);
         Pictures::hide(&mut self.doc, shown);
         buffer
     }
