@@ -43,9 +43,9 @@ Needs the Android SDK with an NDK, and `rustup target add aarch64-linux-android 
 
 ## iPhone
 
-Needs Xcode and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`.
+Needs Xcode and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`.
 
-`ios/build.sh` builds the framework and the Swift code. Then add the folder `ios` to an app as a local package.
+`ios/build.sh` builds the framework and the Swift code. Set `TARGETS` to build only for some of them. Then add the folder `ios` to an app as a local package.
 
 ## Use
 

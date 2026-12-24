@@ -93,6 +93,8 @@ jobs:
         with:
           workspaces: reader
       - run: ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | sort -V | tail -1)

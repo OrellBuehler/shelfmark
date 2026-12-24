@@ -48,9 +48,28 @@ struct ShelfView: View {
             if case let .success(url) = result { library.add(url) }
         }
         .fullScreenCover(item: $open, onDismiss: library.reload) { open in
-            ReaderView(shelf: library.shelf, book: open.book, engine: open.engine)
+            OpenBookView(library: library, open: open)
                 .tint(Color(argb: palette.accent))
         }
         .alert("This book can't be opened.", isPresented: $failed) {}
+    }
+}
+
+private struct OpenBookView: View {
+    let library: Library
+    @State var open: OpenBook
+
+    var body: some View {
+        reader(open.engine).id(ObjectIdentifier(open.engine))
+    }
+
+    private func reader(_ engine: some ReaderPages) -> AnyView {
+        AnyView(ReaderView(shelf: library.shelf, book: open.book, engine: engine, onReopen: reopen))
+    }
+
+    private func reopen() {
+        Task {
+            if let next = await library.open(open.book) { open = next }
+        }
     }
 }

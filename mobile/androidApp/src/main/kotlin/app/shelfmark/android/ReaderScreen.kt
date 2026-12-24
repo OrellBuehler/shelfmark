@@ -54,21 +54,19 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.fragment.compose.AndroidFragment
 import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.Engine
 import app.shelfmark.reader.FrameMeter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.PageTurnReport
 import app.shelfmark.reader.PageTurnTest
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.ReaderEngine
 import app.shelfmark.reader.Shelf
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.readium.r2.navigator.epub.EpubNavigatorFactory
-import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import kotlin.math.roundToInt
 
 private enum class Sheet { Contents, Look }
@@ -78,41 +76,34 @@ fun ReaderScreen(
     activity: FragmentActivity,
     shelf: Shelf,
     open: OpenBook,
+    onReopen: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val (book, publication) = open.book to open.publication
+    val book = open.book
     val scope = rememberCoroutineScope()
     val meter = remember { FrameMeter() }
     var look by remember { mutableStateOf(shelf.look()) }
     var place by remember { mutableStateOf(shelf.place(book)) }
-    var engine by remember { mutableStateOf<ReadiumEngine?>(null) }
+    var engine by remember { mutableStateOf<ReaderEngine?>(null) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
     BackHandler(onBack = onClose)
-    DisposableEffect(publication) {
-        activity.supportFragmentManager.fragmentFactory =
-            EpubNavigatorFactory(publication).createFragmentFactory(
-                initialLocator = place?.let { publication.locator(it) },
-                initialPreferences = look.toPreferences(),
-            )
-        onDispose { publication.close() }
-    }
     SystemBars(activity, visible = controls)
     Frames(activity, meter, running = testing)
-    val current = engine
-    LaunchedEffect(current) {
-        current?.places?.collectLatest {
-            place = it
-            if (!testing) withContext(Dispatchers.IO) { shelf.savePlace(book, it) }
-        }
+    LaunchedEffect(place) {
+        place?.takeUnless { testing }?.let { withContext(Dispatchers.IO) { shelf.savePlace(book, it) } }
     }
 
     Box(Modifier.fillMaxSize().background(Color(look.paper.background))) {
-        AndroidFragment<EpubNavigatorFragment>(Modifier.fillMaxSize()) {
-            engine = ReadiumEngine(publication, it, look.slide) { controls = !controls }
+        val onEngine = { opened: ReaderEngine -> engine = opened }
+        val onPlace = { reached: Place -> place = reached }
+        val onMiddleTap = { controls = !controls }
+        when (open) {
+            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap)
+            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             TopControls(
@@ -145,9 +136,13 @@ fun ReaderScreen(
 
         Sheet.Look -> {
             LookSheet(look, onDismiss = { sheet = null }) {
+                val switched = it.engine != look.engine
                 look = it
-                engine?.apply(it)
-                scope.launch(Dispatchers.IO) { shelf.saveLook(it) }
+                if (switched) sheet = null else engine?.apply(it)
+                scope.launch {
+                    withContext(Dispatchers.IO) { shelf.saveLook(it) }
+                    if (switched) onReopen()
+                }
             }
         }
 
@@ -274,20 +269,33 @@ private fun LookSheet(
                 }
             }
             Setting(R.string.paper) {
-                SingleChoiceSegmentedButtonRow {
-                    Paper.entries.forEachIndexed { index, paper ->
-                        SegmentedButton(
-                            selected = look.paper == paper,
-                            onClick = { onChange(look.copy(paper = paper)) },
-                            shape = SegmentedButtonDefaults.itemShape(index, Paper.entries.size),
-                        ) {
-                            Text(stringResource(paper.label))
-                        }
-                    }
-                }
+                Choice(Paper.entries, look.paper, { stringResource(it.label) }) { onChange(look.copy(paper = it)) }
             }
             Setting(R.string.serif) { Switch(look.serif, { onChange(look.copy(serif = it)) }) }
             Setting(R.string.slide) { Switch(look.slide, { onChange(look.copy(slide = it)) }) }
+            Setting(R.string.engine) {
+                Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> Choice(
+    options: List<T>,
+    chosen: T,
+    label: @Composable (T) -> String,
+    onChoose: (T) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow {
+        options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = option == chosen,
+                onClick = { if (option != chosen) onChoose(option) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) {
+                Text(label(option))
+            }
         }
     }
 }
