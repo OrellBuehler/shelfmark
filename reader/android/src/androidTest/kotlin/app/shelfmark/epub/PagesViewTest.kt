@@ -120,7 +120,7 @@ class PagesViewTest {
 
             val first = reader.firstPage()
             val link = reader.links(first).first()
-            tap(link.x + link.width / 2, link.y + link.height / 2)
+            view.tap(link.x + link.width / 2, link.y + link.height / 2)
             wait("the footnote") { hit != null }
             assertEquals("a tap at $link got $hit", "Footnotes are shown without leaving the page.", (hit as? Hit.Note)?.text)
 
@@ -139,7 +139,7 @@ class PagesViewTest {
             }
             var expected = first
             repeat(10) {
-                tap(view.width * 0.95f, view.height / 2f)
+                view.tap(view.width * 0.95f, view.height / 2f)
                 expected = reader.nextPage(expected)!!
             }
             wait("ten pages later") { shown == expected }
@@ -149,11 +149,11 @@ class PagesViewTest {
             SystemClock.sleep(600)
             shot("2-later")
 
-            swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
+            view.swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
             expected = reader.previousPage(expected)!!
             wait("one page back") { shown == expected }
             repeat(2) {
-                swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
+                view.swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
                 expected = reader.nextPage(expected)!!
             }
             wait("two pages forward") { shown == expected }
@@ -235,36 +235,32 @@ class PagesViewTest {
         }
     }
 
-    private fun touch(
-        action: Int,
-        down: Long,
+    private fun PagesView.touch(points: List<Pair<Float, Float>>) =
+        tools.runOnMainSync {
+            val down = SystemClock.uptimeMillis()
+            points.forEachIndexed { step, (x, y) ->
+                val action =
+                    when (step) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        points.lastIndex -> MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                val event = MotionEvent.obtain(down, down + step * 16, action, x, y, 0)
+                dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+
+    private fun PagesView.tap(
         x: Float,
         y: Float,
-    ) {
-        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
-        tools.sendPointerSync(event)
-        event.recycle()
-    }
+    ) = touch(listOf(x to y, x to y))
 
-    private fun tap(
-        x: Float,
-        y: Float,
-    ) {
-        val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, down, x, y)
-        touch(MotionEvent.ACTION_UP, down, x, y)
-    }
-
-    private fun swipe(
+    private fun PagesView.swipe(
         from: Float,
         to: Float,
         y: Float,
-    ) {
-        val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, down, from, y)
-        for (step in 1..10) touch(MotionEvent.ACTION_MOVE, down, from + (to - from) * step / 10, y)
-        touch(MotionEvent.ACTION_UP, down, to, y)
-    }
+    ) = touch((0..10).map { from + (to - from) * it / 10 to y } + (to to y))
 
     private fun note(text: String) {
         Log.i("PagesViewTest", text)
