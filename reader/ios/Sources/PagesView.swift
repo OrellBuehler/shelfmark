@@ -160,8 +160,8 @@ public final class PagesView: UIView {
                     reader.setStyle(style: style)
                     found[0] = try anchor(reader) ?? reader.firstPage()
                 }
-                let page = try find(reader, &found, index)
-                return try Loaded(pages: found, index: index, sheet: page.map { try draw(reader, $0, marks, canvas) })
+                let page = try findPage(reader, &found, index)
+                return try Loaded(pages: found, index: index, sheet: page.map { try makeSheet(reader, $0, marks, canvas) })
             }
             DispatchQueue.main.async { self.finish(current, result) }
         }
@@ -351,7 +351,7 @@ private extension CGRect {
     }
 }
 
-private func find(_ reader: EpubReader, _ found: inout [Int: Page], _ index: Int) throws -> Page? {
+private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index: Int) throws -> Page? {
     guard var at = found.keys.min(by: { abs($0 - index) < abs($1 - index) }) else { return nil }
     while at != index, let page = found[at] {
         guard let next = try index > at ? reader.nextPage(page: page) : reader.previousPage(page: page) else { return nil }
@@ -361,7 +361,7 @@ private func find(_ reader: EpubReader, _ found: inout [Int: Page], _ index: Int
     return found[index]
 }
 
-private func draw(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ canvas: Canvas) throws -> Sheet {
+private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ canvas: Canvas) throws -> Sheet {
     let screen = canvas.screen
     let (width, height) = (Int(screen.width), Int(screen.height))
     let size = width * height * 4
