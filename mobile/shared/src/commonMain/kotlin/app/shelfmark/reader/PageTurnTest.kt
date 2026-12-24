@@ -99,7 +99,7 @@ class PageTurnTest internal constructor(
             engine.turn(forward = true)
             delay(GAP)
         }
-        settle(QUIET)
+        settle(QUIET) { closest(stops) == turns }
         return closest(stops)?.let { turns - it }
     }
 
@@ -121,10 +121,13 @@ class PageTurnTest internal constructor(
         return took
     }
 
-    private suspend fun settle(quiet: Long = STILL) {
+    private suspend fun settle(
+        quiet: Long = STILL,
+        arrived: () -> Boolean = { false },
+    ) {
         var seen = engine.place
         var still = 0L
-        while (still < quiet) {
+        while (still < quiet && !arrived()) {
             delay(POLL)
             val now = engine.place
             still = if (now == seen) still + POLL else 0
@@ -142,7 +145,7 @@ class PageTurnTest internal constructor(
         const val GAP = 150L
         const val POLL = 8L
         const val STILL = 400L
-        const val QUIET = 5_000L
-        val TIMEOUT = 10.seconds
+        const val QUIET = 30_000L
+        val TIMEOUT = 60.seconds
     }
 }

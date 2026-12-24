@@ -29,7 +29,7 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 private const val EDGE = 0.3f
-private const val TURN = 2_000L
+private const val TURN = 10_000L
 
 @OptIn(ExperimentalReadiumApi::class)
 class ReadiumEngine(
@@ -43,6 +43,7 @@ class ReadiumEngine(
     override val chapters = links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) }
     override val place get() = navigator.currentLocator.value.toPlace()
     private var turns = 0
+    private var heading = 0
     private var moving: Job? = null
     val places: Flow<Place> = navigator.currentLocator.map { it.toPlace() }
 
@@ -51,7 +52,9 @@ class ReadiumEngine(
     }
 
     override fun turn(forward: Boolean) {
-        turns += if (forward) 1 else -1
+        val step = if (forward) 1 else -1
+        if (step == -heading) moving?.cancel()
+        turns += step
         if (moving?.isActive != true) move()
     }
 
@@ -66,6 +69,7 @@ class ReadiumEngine(
     private fun jump(go: () -> Unit) {
         moving?.cancel()
         turns = 0
+        heading = 0
         move(go)
     }
 
@@ -74,11 +78,12 @@ class ReadiumEngine(
             navigator.lifecycleScope.launch {
                 jump?.let { arrives(it) }
                 while (turns != 0) {
-                    val step = turns.sign
+                    heading = turns.sign
                     val animated = slide && abs(turns) == 1
-                    turns -= step
-                    if (!arrives { if (step > 0) navigator.goForward(animated) else navigator.goBackward(animated) }) turns = 0
+                    turns -= heading
+                    if (!arrives { if (heading > 0) navigator.goForward(animated) else navigator.goBackward(animated) }) turns = 0
                 }
+                heading = 0
             }
     }
 

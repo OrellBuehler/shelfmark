@@ -114,10 +114,13 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private func load() async {
         loaded = false
         Task {
-            _ = await navigator.evaluateJavaScript("0")
+            for _ in 0 ..< 1000 {
+                if case .success = await navigator.evaluateJavaScript("0") { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
             loaded = true
         }
-        for _ in 0 ..< 1000 where !loaded {
+        for _ in 0 ..< 3000 where !loaded {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
