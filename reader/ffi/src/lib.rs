@@ -61,6 +61,12 @@ pub struct Style {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct Identifier {
+    pub value: String,
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct BookInfo {
     pub title: String,
     pub title_right_to_left: bool,
@@ -68,6 +74,7 @@ pub struct BookInfo {
     pub creators_right_to_left: Vec<bool>,
     pub languages: Vec<String>,
     pub identifier: String,
+    pub identifiers: Vec<Identifier>,
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub right_to_left: bool,
@@ -103,6 +110,13 @@ pub struct ContentsEntry {
     pub title: String,
     pub href: Option<String>,
     pub level: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContentsList {
+    pub kind: String,
+    pub title: String,
+    pub entries: Vec<ContentsEntry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -254,6 +268,17 @@ fn from_area(area: engine::Area) -> Area {
     }
 }
 
+fn entries(links: Vec<(usize, &engine::Link)>) -> Vec<ContentsEntry> {
+    links
+        .into_iter()
+        .map(|(level, link)| ContentsEntry {
+            title: link.title.clone(),
+            href: link.href.clone(),
+            level: level as u32,
+        })
+        .collect()
+}
+
 fn to_locator(locator: Locator) -> engine::Locator {
     engine::Locator {
         href: locator.href,
@@ -312,6 +337,14 @@ impl EpubReader {
                 .collect(),
             languages: metadata.languages,
             identifier: metadata.identifier,
+            identifiers: metadata
+                .identifiers
+                .into_iter()
+                .map(|identifier| Identifier {
+                    value: identifier.value,
+                    kind: identifier.kind,
+                })
+                .collect(),
             publisher: metadata.publisher,
             description: metadata.description,
             sections: package
@@ -338,13 +371,17 @@ impl EpubReader {
     }
 
     pub fn contents(&self) -> Vec<ContentsEntry> {
-        let contents = self.reader.book().contents();
-        contents
-            .into_iter()
-            .map(|(level, link)| ContentsEntry {
-                title: link.title.clone(),
-                href: link.href.clone(),
-                level: level as u32,
+        entries(self.reader.book().contents())
+    }
+
+    pub fn lists(&self) -> Vec<ContentsList> {
+        let lists = &self.reader.book().package.lists;
+        lists
+            .iter()
+            .map(|list| ContentsList {
+                kind: list.kind.clone(),
+                title: list.title.clone(),
+                entries: entries(engine::flatten(&list.links)),
             })
             .collect()
     }

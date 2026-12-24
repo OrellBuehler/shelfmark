@@ -99,8 +99,8 @@ ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-
 table[border]:not([border='0'])>*>tr>*,table[border]:not([border='0'])>tr>*{border:1px solid}\
 span[data-alt]{font-style:italic;border:1px solid;padding:.2em .4em}\
 iframe{max-width:100%!important;box-sizing:border-box}\
-audio,video,object,canvas{display:block}\
-audio>source,video>source,video>track,audio>track,object>param{display:none}";
+audio,video,object,media-fallback{display:block}\
+source,track,param{display:none}";
 
 const MATH: &str = "\
 math{text-indent:0;--hyphens:none}\
@@ -140,6 +140,16 @@ list-marker[data-inside]{position:static;margin-right:.4em}\
 generated-content>img,list-marker>img{display:inline!important;float:none!important;position:static!important;\
 width:auto!important;height:auto!important;margin:0!important;padding:0!important;border:none!important}\
 list-marker>img{max-width:none!important}";
+
+pub const DTBOOK: &str = "\
+frontmatter,bodymatter,rearmatter,level,level1,level2,level3,level4,level5,level6,doctitle,docauthor,covertitle,\
+bridgehead,hd,sidebar,note,annotation,prodnote,imggroup,epigraph,poem,linegroup,line,author,byline,dateline,\
+list{display:block}\
+doctitle{font-size:2em;font-weight:bold;text-align:var(--align)}\
+bridgehead,hd{font-weight:bold;margin:1em 0;--break-after:avoid}\
+sidebar,note,annotation,prodnote,epigraph,poem{margin:1em 0 1em 1.5em}\
+list{margin:1em 0;padding-left:1.5em}list[type=ol]{list-style-type:decimal}list[type=pl]{list-style-type:none}\
+pagenum{display:none}";
 
 const NAMESPACED: &str = "\
 @namespace o url(http://www.idpf.org/2007/ops);\

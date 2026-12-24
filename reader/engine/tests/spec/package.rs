@@ -107,6 +107,30 @@ pub const CASES: &[Case] = &[
             .view()
             .shows("An old chapter");
     }),
+    ("package/identifier-type", |_| {
+        let book = Epub::single("<p>x</p>")
+            .metadata(
+                r##"<dc:identifier id="a">9783161484100</dc:identifier><meta refines="#a" property="identifier-type" scheme="onix:codelist5">15</meta>
+<dc:identifier xmlns:opf="http://www.idpf.org/2007/opf" opf:scheme="ISBN">3161484100</dc:identifier><dc:identifier>urn:doi:10.1000/182</dc:identifier>
+<dc:identifier id="b">12345</dc:identifier><meta refines="#b" property="identifier-type">Shop</meta>"##,
+            )
+            .book();
+        let found: Vec<_> = book
+            .package
+            .metadata
+            .identifiers
+            .iter()
+            .map(|id| (id.value.as_str(), id.kind.as_deref()))
+            .collect();
+        let expected = [
+            ("urn:x", None),
+            ("9783161484100", Some("isbn")),
+            ("3161484100", Some("isbn")),
+            ("urn:doi:10.1000/182", Some("doi")),
+            ("12345", Some("shop")),
+        ];
+        assert_eq!(found, expected);
+    }),
     ("package/dtbook", |_| {
         let markup = r#"<dtbook xmlns="http://www.daisy.org/z3986/2005/dtbook/" version="2005-2"><head/><book><bodymatter><level1><h1>A title</h1><p>First text</p><p>Second text</p></level1></bodymatter></book></dtbook>"#;
         let view = Epub::new()

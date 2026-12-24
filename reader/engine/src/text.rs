@@ -98,7 +98,7 @@ enum Step {
 }
 
 fn is_object(name: &str) -> bool {
-    matches!(name, "img" | "svg" | "image" | "canvas" | "iframe" | "embed")
+    matches!(name, "img" | "svg" | "image" | "iframe" | "embed")
 }
 
 fn is_inline(name: &str) -> bool {

@@ -3,12 +3,13 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
-use blitz_dom::{BaseDocument, NodeId};
+use blitz_dom::{BaseDocument, LocalName, NodeId};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
 use crate::book::Book;
 use crate::container;
+use crate::embeds::DENSITY;
 use crate::settings::Screen;
 
 const MAX_PIXELS: u64 = 50_000_000;
@@ -95,8 +96,12 @@ impl Pictures {
             let size = *sizes
                 .entry(url.to_string())
                 .or_insert_with(|| size(&book.container.read(&path).ok()?));
-            if let Some(size) = size {
-                found.push((id, path, size));
+            if let Some((width, height)) = size {
+                let density = doc
+                    .get_node(id)
+                    .and_then(|node| node.element_data()?.attr_parsed(LocalName::from(DENSITY)));
+                let scaled = |size: u32| (size as f32 / density.unwrap_or(1.0)).round().max(1.0) as u32;
+                found.push((id, path, (scaled(width), scaled(height))));
             }
         }
         let mut nodes = Vec::new();

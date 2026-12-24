@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::container::{Container, Source};
 use crate::error::Result;
-use crate::package::{Link, Package};
+use crate::package::{Link, Package, flatten};
 
 pub struct Book {
     pub package: Package,
@@ -32,15 +32,7 @@ impl Book {
     }
 
     pub fn contents(&self) -> Vec<(usize, &Link)> {
-        fn add<'a>(links: &'a [Link], depth: usize, out: &mut Vec<(usize, &'a Link)>) {
-            for link in links {
-                out.push((depth, link));
-                add(&link.children, depth + 1, out);
-            }
-        }
-        let mut out = Vec::new();
-        add(&self.package.contents, 0, &mut out);
-        out
+        flatten(&self.package.contents)
     }
 
     pub(crate) fn progress(&self, section: usize, progress: f64) -> f64 {

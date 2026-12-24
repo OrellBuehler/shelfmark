@@ -21,6 +21,7 @@ use crate::book::Book;
 use crate::boxes;
 use crate::container;
 use crate::css::{self, Align, Uses};
+use crate::embeds;
 use crate::error::{Error, Result};
 use crate::fixes;
 use crate::generated;
@@ -28,13 +29,14 @@ use crate::letters::{self, FirstLines};
 use crate::package::{self, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page};
 use crate::pictures::Pictures;
-use crate::settings::{Screen, Settings};
+use crate::settings::{self, Screen, Settings};
 use crate::text::ChapterText;
 use crate::tint::Tinted;
 use crate::xml;
 
 const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
+const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
 
 pub struct Chapter {
     doc: HtmlDocument,
@@ -146,11 +148,32 @@ fn wrap(head: &str, body: &str) -> String {
     )
 }
 
+fn dtbook(text: &str) -> String {
+    [
+        ("<dtbook", "<html"),
+        ("</dtbook", "</html"),
+        ("<book", "<body"),
+        ("</book", "</body"),
+        ("<noteref", "<a role=\"doc-noteref\""),
+        ("</noteref", "</a"),
+        (" idref=", " href="),
+        (
+            "http://www.daisy.org/z3986/2005/dtbook/",
+            "http://www.w3.org/1999/xhtml",
+        ),
+    ]
+    .iter()
+    .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
+}
+
 fn markup(book: &Book, index: usize) -> Result<(String, bool)> {
     let section = &book.package.sections[index];
     Ok(match section.kind {
         SectionKind::Html => {
-            let text = book.container.read_text(&section.href)?;
+            let mut text = book.container.read_text(&section.href)?;
+            if section.media_type == DTBOOK_TYPE {
+                text = dtbook(&text);
+            }
             match xml::prepare(&text) {
                 Some(text) => (text.into_owned(), true),
                 None => (text, false),
@@ -214,6 +237,7 @@ fn parse(
         HtmlDocument::from_html(&text, config)
     };
     limit_depth(&mut doc);
+    embeds::apply(&mut doc, book);
     Ok((doc, uses))
 }
 
@@ -281,11 +305,14 @@ impl Chapter {
             ColorScheme::Light
         };
         let viewport = Viewport::new(width as u32, height as u32, scale, scheme);
-        let sheet = if fixed {
+        let mut sheet = if fixed {
             Settings::fixed_stylesheet()
         } else {
             settings.stylesheet()
         };
+        if section.media_type == DTBOOK_TYPE {
+            sheet.push_str(settings::DTBOOK);
+        }
         let config = DocumentConfig {
             viewport: Some(viewport),
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(&sheet)],

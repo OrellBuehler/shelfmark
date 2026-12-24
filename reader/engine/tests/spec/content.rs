@@ -222,13 +222,31 @@ pub const CASES: &[Case] = &[
         assert!(close(area.width, 40.0, 1.0));
     }),
     ("html/picture-sources", |_| {
-        for body in [
-            r#"<picture><source srcset="p.png" type="image/png"/><img src="no.png" alt="x"/></picture>"#,
-            r#"<img src="no.png" srcset="p.png 1x" alt="x"/>"#,
+        for (body, width) in [
+            (
+                r#"<picture><source srcset="p.png" type="image/png"/><img src="no.png" alt="x"/></picture>"#,
+                100.0,
+            ),
+            (r#"<img src="no.png" srcset="p.png 1x" alt="x"/>"#, 100.0),
+            (r#"<img src="no.png" srcset="p.png 2x, no.png 1x" alt="x"/>"#, 50.0),
+            (
+                r#"<img src="no.png" srcset="b.png 100w, p.png 200w" sizes="200px" alt="x"/>"#,
+                100.0,
+            ),
+            (
+                r#"<img src="b.png" srcset="p.png 100w, b.png 800w" sizes="(max-width: 500px) 80px, 700px" alt="x"/>"#,
+                80.0,
+            ),
+            (
+                r#"<picture><source srcset="b.png" type="image/x-new"/><source srcset="b.png" media="(min-width: 2000px)"/><source srcset="p.png"/><img src="b.png" alt="x"/></picture>"#,
+                100.0,
+            ),
         ] {
-            let png = picture(100, 50, [255, 0, 0]);
-            let view = Epub::single(body).resource("p.png", "image/png", png).view();
-            assert_eq!(view.first().seen(red).width, 100.0);
+            let view = Epub::single(body)
+                .resource("p.png", "image/png", picture(100, 50, [255, 0, 0]))
+                .resource("b.png", "image/png", picture(100, 50, [0, 0, 255]))
+                .view();
+            assert_eq!(view.first().seen(red).width, width, "{body}");
         }
     }),
     ("html/large-pictures-fit", |_| {
@@ -319,6 +337,18 @@ pub const CASES: &[Case] = &[
             .resource("p.png", "image/png", picture(100, 50, [255, 0, 0]))
             .view();
         assert_eq!(view.first().seen(red).width, 100.0);
+        view.hides("not needed");
+        let inside = page("<style>p{color:#f00}</style>", "<p>inside</p>");
+        let drawing = format!(r#"<svg {SVG} width="100" height="50"><rect width="100" height="50" fill="red"/></svg>"#);
+        let view = Epub::single(
+            r#"<object data="i.xhtml" type="application/xhtml+xml" width="200" height="100"><p>not needed</p></object><embed src="d.svg" width="80"/>"#,
+        )
+        .resource("i.xhtml", XHTML, inside)
+        .resource("d.svg", "image/svg+xml", drawing)
+        .view();
+        let shot = view.first();
+        assert!(shot.count(area(20.0, 20.0, 200.0, 100.0), red) > 50);
+        assert_eq!(shot.at(60.0, 140.0), [255, 0, 0, 255]);
         view.hides("not needed");
     }),
     ("html/object-fallback", |_| {

@@ -67,10 +67,6 @@ why = "Text that flows around a shape (CSS)"
 tests = ["css/shapes"]
 
 [[missing]]
-why = "Parts of HTML"
-tests = ["html/media-fallback", "html/objects", "html/picture-sources"]
-
-[[missing]]
 why = "Parts of formulas (MathML)"
 tests = ["math/fences", "math/growing-brackets", "math/scripts-before", "math/scripts-together"]
 
@@ -80,12 +76,7 @@ tests = ["svg/html-inside", "svg/links", "svg/text-can-be-found"]
 
 [[missing]]
 why = "Single features"
-tests = [
-  "lay-reflow-align-x-center",
-  "nav/other-lists",
-  "package/dtbook",
-  "package/identifier-type",
-]
+tests = ["lay-reflow-align-x-center"]
 
 [[off]]
 why = "Scripts never run, for safety"

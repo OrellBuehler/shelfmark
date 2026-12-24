@@ -6,9 +6,16 @@ use crate::container::{Container, path, resolve};
 use crate::error::{Error, Result};
 use crate::xml::{self, child, children, epub_types};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identifier {
+    pub value: String,
+    pub kind: Option<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Metadata {
     pub identifier: String,
+    pub identifiers: Vec<Identifier>,
     pub title: String,
     pub title_direction: Direction,
     pub creators: Vec<String>,
@@ -108,6 +115,25 @@ pub struct Link {
     pub children: Vec<Link>,
 }
 
+pub fn flatten(links: &[Link]) -> Vec<(usize, &Link)> {
+    fn add<'a>(links: &'a [Link], depth: usize, out: &mut Vec<(usize, &'a Link)>) {
+        for link in links {
+            out.push((depth, link));
+            add(&link.children, depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    add(links, 0, &mut out);
+    out
+}
+
+#[derive(Debug, Clone)]
+pub struct List {
+    pub kind: String,
+    pub title: String,
+    pub links: Vec<Link>,
+}
+
 pub struct Item {
     pub path: String,
     pub media_type: String,
@@ -127,6 +153,7 @@ pub struct Package {
     pub contents: Vec<Link>,
     pub pages: Vec<Link>,
     pub landmarks: Vec<Link>,
+    pub lists: Vec<List>,
     pub direction: Direction,
     pub cover: Option<String>,
     pub(crate) viewport: Option<String>,
@@ -192,6 +219,27 @@ fn text_direction(node: Node, text: &str) -> Direction {
     })
 }
 
+fn identifier_kind(refined: Option<(Option<&str>, String)>, scheme: Option<&str>, value: &str) -> Option<String> {
+    let named = match refined {
+        Some((Some("onix:codelist5"), code)) => match code.as_str() {
+            "02" | "15" => Some("isbn".to_string()),
+            "03" => Some("gtin".to_string()),
+            "06" => Some("doi".to_string()),
+            _ => None,
+        },
+        Some((None, name)) => Some(name),
+        _ => scheme.map(str::to_string),
+    };
+    named.map(|name| name.to_ascii_lowercase()).or_else(|| {
+        let value = value.to_ascii_lowercase();
+        let value = value.strip_prefix("urn:").unwrap_or(&value);
+        ["isbn", "issn", "doi", "uuid"]
+            .into_iter()
+            .find(|name| value.strip_prefix(name).is_some_and(|rest| rest.starts_with(':')))
+            .map(str::to_string)
+    })
+}
+
 fn rendition_prefixes<'a>(package: Node<'a, '_>) -> Vec<&'a str> {
     let words: Vec<&str> = package
         .attribute("prefix")
@@ -254,6 +302,22 @@ impl Package {
                 .and_then(|n| n.attribute("content"))
         };
 
+        let kind_of = |node: Node, value: &str| {
+            let refined = metadata_nodes.iter().find(|n| {
+                n.attribute("property") == Some("identifier-type")
+                    && n.attribute("refines")
+                        .is_some_and(|id| node.attribute("id") == Some(id.trim_start_matches('#')))
+            });
+            let scheme = node.attributes().find(|a| a.name() == "scheme").map(|a| a.value());
+            identifier_kind(refined.map(|n| (n.attribute("scheme"), xml::text(*n))), scheme, value)
+        };
+        let known: Vec<Identifier> = texts("identifier")
+            .into_iter()
+            .map(|(node, value)| Identifier {
+                kind: kind_of(node, &value),
+                value,
+            })
+            .collect();
         let identifiers = values("identifier");
         let identifier = package
             .attribute("unique-identifier")
@@ -277,6 +341,7 @@ impl Package {
             publisher: values("publisher").into_iter().next(),
             description: values("description").into_iter().next(),
             identifier,
+            identifiers: known,
         };
 
         let mut items: HashMap<&str, Item> = HashMap::new();
@@ -401,6 +466,7 @@ impl Package {
             contents: Vec::new(),
             pages: Vec::new(),
             landmarks: Vec::new(),
+            lists: Vec::new(),
             direction: match spine.attribute("page-progression-direction") {
                 Some("rtl") => Direction::RightToLeft,
                 Some("ltr") => Direction::LeftToRight,
@@ -514,7 +580,15 @@ impl Package {
                     "toc" => &mut self.contents,
                     "page-list" => &mut self.pages,
                     "landmarks" => &mut self.landmarks,
-                    _ => continue,
+                    _ => {
+                        let title = nav.children().find(|n| n.is_element() && n.tag_name().name() != "ol");
+                        self.lists.push(List {
+                            kind: kind.to_string(),
+                            title: title.map(xml::text).unwrap_or_default(),
+                            links,
+                        });
+                        continue;
+                    }
                 };
                 if known.is_empty() {
                     *known = links;
