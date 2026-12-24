@@ -34,6 +34,18 @@ return function()
     local now = reader().rolling:getLastPercent()
     check(math.abs(now - 0.8) < 0.05, "a newer position on the server is taken over when accepted: " .. now)
 
+    plugin():remember("auto", false)
+    plugin():request("PUT", "/api/device/books/4/progress",
+        '{"fraction":0.3,"position":"/body/DocFragment[2]/body/main/div[900]/div[2]/img.0"}')
+    close_book()
+    plugin():remember("auto", true)
+    open(own)
+    until_(function() return top().ok_text == "Go there" end, 10, "the offer to go to a position of another copy")
+    press("Go there")
+    paint()
+    now = reader().rolling:getLastPercent()
+    check(math.abs(now - 0.3) < 0.05, "a position this copy does not have is reached by its percentage: " .. now)
+
     read = goto_percent(90)
     close_book()
     local waited = 0
