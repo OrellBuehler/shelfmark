@@ -283,12 +283,15 @@ fn navigation(parts: &[Part]) -> String {
     let mut body = String::from("<nav epub:type=\"toc\">\n");
     let mut open: Vec<u8> = Vec::new();
     for (level, name, link) in chapters(parts) {
-        while open.len() > 1 && open.last().is_some_and(|&last| last > level) {
+        while open.len() > 1 && open[open.len() - 2] >= level {
             open.pop();
             body.push_str("</li>\n</ol>");
         }
-        match open.last() {
-            Some(&last) if last >= level => body.push_str("</li>\n"),
+        match open.last_mut() {
+            Some(last) if *last >= level => {
+                *last = level;
+                body.push_str("</li>\n");
+            }
             _ => {
                 open.push(level);
                 body.push_str("\n<ol>\n");

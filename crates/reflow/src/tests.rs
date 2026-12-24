@@ -1035,6 +1035,10 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
     );
     let style = String::from_utf8(files["OEBPS/style.css"].clone()).unwrap();
     assert!(style.contains(".c0 { color: #d21e28; }"));
+    let nav = String::from_utf8(files["OEBPS/nav.xhtml"].clone()).unwrap();
+    let nav = parse(&nav);
+    let mut items = nav.descendants().filter(|node| node.has_tag_name("li"));
+    assert!(items.all(|item| item.children().filter(|c| c.has_tag_name("ol")).count() < 2));
     let azw3 = dir.path().join("book.azw3");
     shelfmark_convert::epub_to_azw3(&path, &azw3, &metadata(), None).unwrap();
 }
