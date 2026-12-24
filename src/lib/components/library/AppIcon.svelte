@@ -3,14 +3,9 @@
 </script>
 
 <svg viewBox="0 0 256 256" class={className} aria-hidden="true">
-	<rect width="256" height="256" rx="58" fill="#F2B632" />
-	<g transform="translate(128 128) scale(.74) translate(-141 -132)">
-		<g fill="#23201A">
-			<rect x="40" y="70" width="36" height="150" rx="5" />
-			<rect x="128" y="100" width="36" height="120" rx="5" />
-			<rect x="204" y="80" width="36" height="140" rx="5" transform="rotate(-14 204 220)" />
-		</g>
-		<rect x="84" y="44" width="36" height="176" rx="5" fill="#C8321E" />
-		<rect x="92" y="150" width="20" height="34" rx="2" fill="#FFF7E0" />
-	</g>
+	<rect width="256" height="256" rx="58" fill="#0D5E42"/>
+	<path d="M78 38h100a18 18 0 0 1 18 18v154a8 8 0 0 1-13 6.3L128 172l-55 44.3A8 8 0 0 1 60 210V56a18 18 0 0 1 18-18z" fill="#F4FAF6"/>
+	<rect x="78" y="82" width="26" height="64" rx="5" fill="#0D5E42"/>
+	<rect x="110" y="62" width="26" height="84" rx="5" fill="#FF8A4C"/>
+	<rect x="150" y="78" width="25" height="68" rx="5" fill="#0D5E42" transform="rotate(-11 150 146)"/>
 </svg>
