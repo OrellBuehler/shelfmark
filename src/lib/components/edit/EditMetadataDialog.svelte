@@ -6,7 +6,8 @@
 	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
 	import { tick, untrack } from "svelte";
 	import { toast } from "svelte-sonner";
-	import { api, coverUrl, type Book, type BookPatch } from "#lib/api";
+	import { api, type Book, type BookPatch } from "#lib/api";
+	import { coverSrc } from "#lib/covers";
 	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { Input } from "#lib/components/ui/input/index.js";
@@ -315,7 +316,7 @@
 		identifiers: idRecord(form.identifiers),
 		comments: form.comments,
 		rating: form.rating,
-		coverSrc: pendingCover ?? (book?.hasCover && platform.kind !== "mock" ? coverUrl(book, 120) : null)
+		coverSrc: pendingCover ?? (book?.hasCover ? coverSrc(book, 120) : null)
 	});
 
 	function startDownload() {

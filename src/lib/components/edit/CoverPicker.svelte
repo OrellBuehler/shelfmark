@@ -4,7 +4,8 @@
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
 	import XIcon from "@lucide/svelte/icons/x";
 	import { toast } from "svelte-sonner";
-	import { api, coverUrl, type Book } from "#lib/api";
+	import { api, type Book } from "#lib/api";
+	import { coverSrc } from "#lib/covers";
 	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 
@@ -23,7 +24,7 @@
 	let busy = $state(false);
 	let failed = $state<string | null>(null);
 
-	const src = $derived(pendingUrl ?? (book.hasCover && platform.kind !== "mock" ? coverUrl(book, 600) : null));
+	const src = $derived(pendingUrl ?? (book.hasCover ? coverSrc(book, 600) : null));
 	const hasImage = $derived(!!src && failed !== src);
 
 	async function choose() {
