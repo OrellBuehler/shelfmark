@@ -216,7 +216,7 @@
 	</PhoneSheet>
 {:else if player.entry}
 	{@const entry = player.entry}
-	<div class="flex h-16 shrink-0 items-center gap-4 border-t bg-sidebar px-3" role="region" aria-label="Audiobook player">
+	<div class="flex h-17 shrink-0 items-center gap-4 rounded-2xl border bg-background px-3" role="region" aria-label="Audiobook player">
 		<div class="flex w-64 min-w-0 shrink items-center gap-2.5">
 			<Cover book={entry} width={96} class="size-11 shrink-0 rounded" />
 			<div class="min-w-0">

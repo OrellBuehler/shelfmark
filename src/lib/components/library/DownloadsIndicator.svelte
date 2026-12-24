@@ -8,22 +8,24 @@
 	import * as Popover from "#lib/components/ui/popover";
 	import { Progress } from "#lib/components/ui/progress";
 	import { formatSize, plural } from "#lib/format";
+	import { phone } from "#lib/phone";
 	import { downloads, phaseLabel } from "#lib/stores/downloads.svelte";
 	import { cn } from "#lib/utils";
+
+	let { rail }: { rail: boolean } = $props();
 
 	let open = $state(false);
 
 	const current = $derived(downloads.current);
 	const progress = $derived(downloads.progress);
 	const sized = $derived(!!progress && (progress.phase === "downloading" || progress.phase === "decrypting") && progress.total > 0);
-	const shown = $derived(current ?? downloads.queued[0] ?? null);
-	const tail = $derived.by(() => {
-		if (!current) return null;
-		if (downloads.percent !== null && progress?.phase === "downloading") return `${downloads.percent}%`;
-		if (progress?.phase === "decrypting") return "Converting";
-		if (progress?.phase === "finishing") return "Finishing up";
-		return null;
+	const title = $derived.by(() => {
+		if (!downloads.busy) return `${plural(downloads.failed.length, "download")} failed`;
+		if (downloads.cancelling) return "Cancelling downloads";
+		const step = progress?.phase === "decrypting" ? "Converting" : progress?.phase === "finishing" ? "Finishing" : "Downloading";
+		return downloads.total > 1 ? `${step} ${downloads.position} of ${downloads.total}` : step;
 	});
+	const tail = $derived(current && downloads.percent !== null && progress?.phase === "downloading" ? `${downloads.percent}%` : null);
 
 	$effect(() => {
 		if (!downloads.visible) open = false;
@@ -34,6 +36,10 @@
 	});
 </script>
 
+{#snippet icon()}
+	{#if downloads.busy}<LoaderCircle class="size-3.5 shrink-0 animate-spin text-muted-foreground" />{:else}<TriangleAlert class="size-3.5 shrink-0" />{/if}
+{/snippet}
+
 {#if downloads.visible}
 	<Popover.Root bind:open>
 		<Popover.Trigger>
@@ -42,32 +48,30 @@
 					{...props}
 					type="button"
 					aria-live="off"
+					aria-label={rail ? title : undefined}
+					title={rail ? title : undefined}
 					class={cn(
-						"flex min-w-0 items-center gap-1.5 rounded px-1 tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-						downloads.busy ? "text-foreground" : "text-destructive"
+						"min-w-0 rounded-lg text-left tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+						rail ? "flex size-10 items-center justify-center" : "px-2 py-1.5 phone:px-1",
+						!downloads.busy && "text-destructive"
 					)}
 				>
-					{#if downloads.busy}
-						<LoaderCircle class="size-3 shrink-0 animate-spin" />
-						<span class="shrink-0">
-							{#if downloads.cancelling}Cancelling downloads{:else}Downloading{#if downloads.total > 1}{" "}{downloads.position} of {downloads.total}{/if}{/if}
-						</span>
-						{#if shown && !downloads.cancelling}
-							<span class="shrink-0 opacity-50" aria-hidden="true">·</span>
-							<span class="max-w-56 min-w-0 truncate">{shown.title}</span>
-						{/if}
-						{#if tail && !downloads.cancelling}
-							<span class="shrink-0 opacity-50" aria-hidden="true">·</span>
-							<span class="shrink-0">{tail}</span>
-						{/if}
+					{#if rail}
+						{@render icon()}
 					{:else}
-						<TriangleAlert class="size-3 shrink-0" />
-						<span class="shrink-0">{plural(downloads.failed.length, "download")} failed</span>
+						<span class="flex items-center gap-2">
+							{@render icon()}
+							<span class="min-w-0 flex-1 truncate font-medium">{title}</span>
+							{#if tail && !downloads.cancelling}<span class="shrink-0 text-xs text-muted-foreground">{tail}</span>{/if}
+						</span>
+						{#if current && !phone.current}
+							<Progress value={downloads.percent ?? 0} class={cn("mt-2 mb-1", downloads.percent === null && "animate-pulse")} aria-label="Download progress" />
+						{/if}
 					{/if}
 				</button>
 			{/snippet}
 		</Popover.Trigger>
-		<Popover.Content side="top" align="end" class="w-96 gap-3 p-3">
+		<Popover.Content side={phone.current ? "top" : "right"} align="end" collisionPadding={10} class="w-96 max-w-[calc(100vw-1.25rem)] gap-3 p-3">
 			<div class="flex items-center gap-2">
 				<h3 class="text-sm font-semibold">Downloads</h3>
 				{#if downloads.busy && downloads.total > 1}

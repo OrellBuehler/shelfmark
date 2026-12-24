@@ -7,6 +7,7 @@
 	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import { Button } from "#lib/components/ui/button";
 	import PhoneSheet from "#lib/components/library/PhoneSheet.svelte";
+	import ScopeSwitch from "#lib/components/library/ScopeSwitch.svelte";
 	import * as Select from "#lib/components/ui/select";
 	import { phone } from "#lib/phone";
 	import { TAB_LABELS, discover } from "#lib/stores/discover.svelte";
@@ -70,6 +71,7 @@
 					</button>
 				{/each}
 			</div>
+			{#if !phone.current}<ScopeSwitch />{/if}
 			<form
 				class="relative min-w-0 flex-1 basis-40 sm:max-w-xs"
 				role="search"

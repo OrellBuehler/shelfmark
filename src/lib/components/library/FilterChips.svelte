@@ -4,7 +4,7 @@
 </script>
 
 {#if lib.filters.length}
-	<div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b bg-background px-3 py-2">
+	<div class="flex shrink-0 flex-wrap items-center gap-1.5 px-5 pb-2 phone:border-b phone:px-3 phone:py-2">
 		{#each lib.filters as f (f.search)}
 			<span
 				class="inline-flex h-6 items-center gap-1 rounded-full bg-soft pr-1 pl-2.5 text-xs font-medium text-soft-foreground"
