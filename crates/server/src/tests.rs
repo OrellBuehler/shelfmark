@@ -2172,13 +2172,14 @@ async fn preferences_round_trip_per_user_and_obey_their_limits() {
     assert_eq!(stored.body, b"null");
     set(&admin, "reader", json!({"size": 18})).await;
     set(&mia, "library", json!({"view": "list"})).await;
+    set(&mia, "appearance", json!({"theme": "cobalt"})).await;
     assert_eq!(
         get_prefs(&admin).await.json(),
         json!({"library": {"view": "grid", "sort": ["title", "asc"]}, "reader": {"size": 18}})
     );
     assert_eq!(
         get_prefs(&mia).await.json(),
-        json!({"library": {"view": "list"}})
+        json!({"appearance": {"theme": "cobalt"}, "library": {"view": "list"}})
     );
     set(&admin, "reader", json!({"size": 20})).await;
     assert_eq!(

@@ -40,6 +40,19 @@ export const palettes: Record<ThemeName, Palette> = {
 	}
 };
 
+export function appPalette(theme: ThemeName): Palette {
+	const css = getComputedStyle(document.documentElement);
+	const link = css.getPropertyValue("--primary");
+	return {
+		...palettes[theme],
+		bg: css.getPropertyValue("--background"),
+		fg: css.getPropertyValue("--foreground"),
+		link,
+		muted: css.getPropertyValue("--muted-foreground"),
+		selection: `color-mix(in srgb, ${link} 28%, transparent)`
+	};
+}
+
 export const highlightColors = {
 	yellow: "#f2c94c",
 	green: "#6fcf97",
@@ -56,14 +69,13 @@ export function colorValue(name: string | null | undefined) {
 
 const fonts: Record<Exclude<FontChoice, "publisher">, string> = {
 	serif: `"Iowan Old Style", "Charter", "Source Serif 4", "Palatino Linotype", "Book Antiqua", Georgia, "Noto Serif", serif`,
-	sans: `"Inter Variable", Inter, -apple-system, "Segoe UI", "Helvetica Neue", "Noto Sans", sans-serif`,
+	sans: `Inter, -apple-system, "Segoe UI", "Helvetica Neue", "Noto Sans", sans-serif`,
 	dyslexic: `"OpenDyslexic", "Lexend", "Atkinson Hyperlegible", Verdana, "Trebuchet MS", "Noto Sans", sans-serif`
 };
 
 const textSelector = `body :not(pre):not(code):not(kbd):not(samp):not(tt):not(svg, svg *)`;
 
-export function buildCss(p: Prefs, theme: ThemeName) {
-	const c = palettes[theme];
+export function buildCss(p: Prefs, theme: ThemeName, c: Palette) {
 	const dark = theme !== "light";
 	const family = p.font === "publisher" ? "" : fonts[p.font];
 	const dyslexic = p.font === "dyslexic";

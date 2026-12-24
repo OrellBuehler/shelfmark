@@ -265,7 +265,7 @@
 								</thead>
 								<tbody>
 									{#each rows as row (row.label)}
-										<tr class={cn("border-b align-top last:border-b-0", row.differs && "bg-amber-500/10")}>
+										<tr class={cn("border-b align-top last:border-b-0", row.differs && "bg-ribbon/10")}>
 											<th class="px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">{row.label}</th>
 											{#each row.values as v, i (i)}
 												<td class="px-3 py-1.5 break-words">{v || "–"}</td>

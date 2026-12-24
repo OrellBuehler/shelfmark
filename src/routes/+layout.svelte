@@ -2,6 +2,7 @@
 	import "../app.css";
 	import { onMount } from "svelte";
 	import { ModeWatcher } from "mode-watcher";
+	import { appearance, defaultTheme } from "#lib/appearance.svelte";
 	import AppIcon from "#lib/components/library/AppIcon.svelte";
 	import FolderBrowser from "#lib/components/library/FolderBrowser.svelte";
 	import Login from "#lib/components/library/Login.svelte";
@@ -19,9 +20,13 @@
 	let failed = $state(false);
 
 	onMount(() => void platform.init().then(() => updater.init(), () => (failed = true)));
+
+	$effect(() => {
+		if (session.started) appearance.init();
+	});
 </script>
 
-<ModeWatcher />
+<ModeWatcher {defaultTheme} />
 <Tooltip.Provider delayDuration={500} skipDelayDuration={150}>
 	{#if session.started}
 		{@render children()}

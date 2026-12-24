@@ -7,7 +7,7 @@
 	<div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b bg-background px-3 py-2">
 		{#each lib.filters as f (f.search)}
 			<span
-				class="inline-flex h-6 items-center gap-1 rounded-full bg-brand/20 pr-1 pl-2.5 text-xs font-medium text-foreground ring-1 ring-brand/40 ring-inset"
+				class="inline-flex h-6 items-center gap-1 rounded-full bg-soft pr-1 pl-2.5 text-xs font-medium text-soft-foreground"
 			>
 				{f.label}
 				<button

@@ -161,7 +161,7 @@
 						<div
 							role="separator"
 							aria-orientation="vertical"
-							class="absolute top-1.5 right-0 bottom-1.5 w-2 cursor-col-resize after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border hover:after:w-0.5 hover:after:bg-brand"
+							class="absolute top-1.5 right-0 bottom-1.5 w-2 cursor-col-resize after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border hover:after:w-0.5 hover:after:bg-primary"
 							onpointerdown={(e) => resize(e, col, i)}
 						></div>
 					{/if}
@@ -181,13 +181,13 @@
 						data-book-id={book.id}
 						class={cn(
 							"absolute top-0 left-0 grid w-full items-center border-b border-border/50 px-3 text-left text-[13px] outline-none",
-							selected ? "bg-brand/15 dark:bg-brand/15" : "hover:bg-accent/60"
+							selected ? "bg-soft" : "hover:bg-accent/60"
 						)}
 						style="height:{ROW}px;transform:translateY({row.start - HEADER}px);grid-template-columns:{template}"
 						onclick={(e) => lib.selectIndex(row.index, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })}
 						ondblclick={() => lib.openEntry(book)}
 					>
-						{#if selected}<span class="absolute inset-y-0 left-0 w-0.5 bg-brand"></span>{/if}
+						{#if selected}<span class="absolute inset-y-0 left-0 w-0.5 bg-primary"></span>{/if}
 						<span class="px-2">
 							{#if entryHasCover(book)}
 								<img

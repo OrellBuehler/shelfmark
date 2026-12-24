@@ -19,7 +19,7 @@
 	aria-pressed={selected}
 	class={cn(
 		"group/card flex flex-col rounded-lg p-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-		selected ? "bg-brand/20 dark:bg-brand/15" : "hover:bg-accent/70",
+		selected ? "bg-soft" : "hover:bg-accent/70",
 		className
 	)}
 	onclick={() => discover.select(selected ? null : item)}
@@ -27,17 +27,17 @@
 	<div
 		class={cn(
 			"relative rounded-[4px] shadow-sm transition-shadow duration-150 group-hover/card:shadow-md",
-			selected && "ring-2 ring-brand ring-offset-2 ring-offset-background"
+			selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
 		)}
 	>
 		<RemoteCover {item} />
 		{#if item.owned !== null}
-			<span class={cn(badge, "top-1.5 right-1.5 bg-emerald-600 text-white")} title="In your library"><Check /></span>
+			<span class={cn(badge, "top-1.5 right-1.5 bg-primary text-primary-foreground")} title="In your library"><Check /></span>
 		{:else if item.mark === "want"}
-			<span class={cn(badge, "top-1.5 right-1.5 bg-brand text-brand-foreground")} title="On your wishlist"><Bookmark /></span>
+			<span class={cn(badge, "top-1.5 right-1.5 bg-ribbon text-background")} title="On your wishlist"><Bookmark /></span>
 		{/if}
 		{#if item.gutenbergId !== null && item.owned === null}
-			<span class="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] leading-4 font-medium text-white shadow-sm">
+			<span class="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-primary px-2 py-0.5 text-[11px] leading-4 font-medium text-primary-foreground shadow-sm">
 				Free
 			</span>
 		{/if}

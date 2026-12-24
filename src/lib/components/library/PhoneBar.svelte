@@ -15,7 +15,7 @@
 			<SearchBar />
 			<Button variant="ghost" size="icon-lg" class="relative" aria-label="Filter books" aria-haspopup="dialog" onclick={() => (lib.filterSheet = true)}>
 				<ListFilter class="size-5" />
-				{#if lib.filters.length}<span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-brand"></span>{/if}
+				{#if lib.filters.length}<span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-ribbon"></span>{/if}
 			</Button>
 			<SortMenu />
 			{#if session.isAdmin}

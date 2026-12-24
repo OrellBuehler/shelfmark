@@ -33,7 +33,7 @@
 	aria-selected={selected}
 	class={cn(
 		"group/card flex w-full flex-col rounded-lg p-1.5 text-left outline-none transition-colors",
-		selected ? "bg-brand/20 dark:bg-brand/15" : "hover:bg-accent/70"
+		selected ? "bg-soft" : "hover:bg-accent/70"
 	)}
 	{onclick}
 	ondblclick={() => lib.openEntry(book)}
@@ -41,7 +41,7 @@
 	<div
 		class={cn(
 			"relative rounded-[4px] shadow-sm transition-shadow duration-150 group-hover/card:shadow-md",
-			selected && "ring-2 ring-brand ring-offset-2 ring-offset-background"
+			selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
 		)}
 	>
 		<Cover {book} width={Math.ceil(width * 2)} />
@@ -79,7 +79,7 @@
 		</div>
 		{#if progress > 0}
 			<div class="absolute inset-x-0 bottom-0 h-1 overflow-hidden rounded-b-[3px] bg-black/30">
-				<div class="h-full bg-brand" style="width:{Math.round(progress * 100)}%"></div>
+				<div class="h-full bg-ribbon" style="width:{Math.round(progress * 100)}%"></div>
 			</div>
 		{/if}
 	</div>

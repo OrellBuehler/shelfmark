@@ -152,7 +152,7 @@
 					{...props}
 					variant="ghost"
 					size="sm"
-					class={cn("gap-1 px-2 tabular-nums", player.sleeping && "text-brand")}
+					class={cn("gap-1 px-2 tabular-nums", player.sleeping && "text-primary")}
 					aria-label="Sleep timer"
 					title="Sleep timer"
 				>
@@ -180,7 +180,7 @@
 {#if player.entry && phone.current}
 	{@const entry = player.entry}
 	<div class="relative flex h-14 shrink-0 items-center gap-1 border-t bg-sidebar pr-2" role="region" aria-label="Audiobook player">
-		<div class="absolute inset-x-0 -top-px h-0.5 bg-brand" style="width:{(player.position / Math.max(1, player.duration)) * 100}%"></div>
+		<div class="absolute inset-x-0 -top-px h-0.5 bg-ribbon" style="width:{(player.position / Math.max(1, player.duration)) * 100}%"></div>
 		<button
 			type="button"
 			class="flex min-w-0 flex-1 items-center gap-2.5 self-stretch pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"

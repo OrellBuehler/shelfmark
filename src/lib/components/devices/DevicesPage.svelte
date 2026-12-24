@@ -169,7 +169,7 @@
 		<div class="flex flex-wrap items-start gap-3">
 			<div class="min-w-60 flex-1 phone:basis-full">
 				<div class="flex items-center gap-2">
-					<Tablet class="size-4.5 text-brand" />
+					<Tablet class="size-4.5 text-primary" />
 					<h1 class="text-lg font-semibold">Devices</h1>
 				</div>
 				<p class="mt-1 max-w-2xl text-[13px] text-muted-foreground">
@@ -239,7 +239,7 @@
 						{@const rows = status.queue.filter((q) => q.target === d.target)}
 						<li class="flex flex-col gap-3 rounded-lg border bg-card p-4">
 							<div class="flex items-start gap-3">
-								<span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand/20"><Tablet class="size-5" /></span>
+								<span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-soft text-soft-foreground"><Tablet class="size-5" /></span>
 								<div class="min-w-0 flex-1">
 									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 										<DeviceName id={d.id} name={d.name} {busy} onchange={load} />

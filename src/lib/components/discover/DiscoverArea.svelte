@@ -65,7 +65,7 @@
 					>
 						{TAB_LABELS[tab]}
 						{#if tab === "wishlist" && discover.wanted.length}
-							<span class="rounded-full bg-brand/25 px-1.5 text-[11px] leading-4 tabular-nums">{discover.wanted.length}</span>
+							<span class="rounded-full bg-soft text-soft-foreground px-1.5 text-[11px] leading-4 tabular-nums">{discover.wanted.length}</span>
 						{/if}
 					</button>
 				{/each}

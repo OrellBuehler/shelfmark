@@ -12,7 +12,7 @@
 
 {#if !platform.caps.switchLibrary}
 	<div class="flex h-8 max-w-52 min-w-0 shrink-0 items-center gap-1.5 px-2 text-sm font-semibold">
-		<Library class="size-4 shrink-0 text-brand" />
+		<Library class="size-4 shrink-0 text-primary" />
 		<span class="truncate">{lib.info?.name ?? "Library"}</span>
 	</div>
 {:else}
@@ -20,7 +20,7 @@
 		<DropdownMenu.Trigger>
 			{#snippet child({ props })}
 				<Button {...props} variant="ghost" size="sm" class="max-w-52 gap-1.5 px-2 font-semibold" aria-label="Switch library">
-					<Library class="text-brand" />
+					<Library class="text-primary" />
 					<span class="truncate">{lib.info?.name ?? "Library"}</span>
 					<ChevronsUpDown class="size-3.5! text-muted-foreground" />
 				</Button>
@@ -35,7 +35,7 @@
 						<div class="truncate text-sm font-medium">{r.name}</div>
 						<div class="truncate text-[11px] text-muted-foreground">{r.path}</div>
 					</div>
-					{#if current}<Check class="mt-0.5 size-4 text-brand" />{/if}
+					{#if current}<Check class="mt-0.5 size-4 text-primary" />{/if}
 				</DropdownMenu.Item>
 			{/each}
 			<DropdownMenu.Separator />

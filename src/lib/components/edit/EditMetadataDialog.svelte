@@ -353,7 +353,7 @@
 			aria-pressed={auto}
 			class={cn(
 				"grid size-7 shrink-0 place-items-center rounded-md transition-colors",
-				auto ? "bg-brand/20 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
+				auto ? "bg-soft text-soft-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
 			)}
 			onclick={reset}
 		>
@@ -563,7 +563,7 @@
 			<footer class="flex items-center gap-3 border-t px-6 py-3 phone:px-4">
 				<span class="text-muted-foreground mr-auto text-xs">
 					{#if dirty}
-						<span class="bg-brand mr-1.5 inline-block size-1.5 rounded-full align-middle"></span>
+						<span class="bg-ribbon mr-1.5 inline-block size-1.5 rounded-full align-middle"></span>
 						Unsaved changes
 					{:else if !phone.current}
 						<kbd class="bg-muted rounded px-1.5 py-0.5 font-sans text-[0.7rem]">Ctrl</kbd>
