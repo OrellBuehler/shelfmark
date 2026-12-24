@@ -28,6 +28,7 @@ local Browser = require("shelfmark_browser")
 local Dictionaries = require("shelfmark_dictionaries")
 local Files = require("shelfmark_files")
 local Log = require("shelfmark_log")
+local Positions = require("shelfmark_positions")
 local Ratings = require("shelfmark_ratings")
 local Screens = require("shelfmark_screens")
 local Shelves = require("shelfmark_shelves")
@@ -139,11 +140,21 @@ end
 
 function Shelfmark:onSuspend()
     Log.write("Going to sleep")
+    Positions.left(self)
 end
 
 function Shelfmark:onResume()
     Log.write("Woke up")
+    Positions.woke(self)
 end
+
+function Shelfmark:onPageUpdate(at)
+    if at ~= self.turned_to then
+        self.turned_to, self.turned = at, os.time()
+    end
+end
+
+Shelfmark.onPosUpdate = Shelfmark.onPageUpdate
 
 function Shelfmark:onPowerOff()
     Log.finish()
@@ -222,13 +233,9 @@ local function stem(path)
     return (path:match("[^/]*$"):gsub("%.[^.]*$", ""))
 end
 
-local function marker(at)
-    return string.format("%.4f|%s", at.fraction, tostring(at.position))
-end
-
 function Shelfmark:unsent(id)
-    for _i, name in ipairs({ "sent", "seen", "marks", "checked_progress", "checked_marks", "checked_finished", "rated",
-        "checked_ratings" }) do
+    for _i, name in ipairs({ "sent", "seen", "read", "marks", "checked_progress", "checked_marks", "checked_finished",
+        "rated", "checked_ratings" }) do
         self:table(name)[tostring(id)] = nil
     end
 end
@@ -252,7 +259,7 @@ function Shelfmark:holdBack(path, id)
     end
     local ok, _body, code = self:request("GET", "/api/device/books/" .. id .. "/progress", nil, true)
     if not ok or code ~= 204 then
-        self:table("sent")[tostring(id)] = marker(at)
+        Positions.hold(self, id, at)
     end
 end
 
@@ -273,7 +280,9 @@ function Shelfmark:request(method, path, body, quick, mime)
         return false, _("Set the server address and the device token first.")
     end
     local chunks = {}
-    if quick then
+    if type(quick) == "table" then
+        socketutil:set_timeout(quick[1], quick[2])
+    elseif quick then
         socketutil:set_timeout(4, 8)
     else
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
@@ -708,37 +717,22 @@ function Shelfmark:position(path)
     }
 end
 
-function Shelfmark:sendProgress(result)
-    local sent = self:table("sent")
-    local seen = self:table("seen")
+function Shelfmark:sendProgress(result, timeout)
     local checked = self:table("checked_progress")
     for path, id in pairs(self:books()) do
         local stamp = self:stamp(path)
         if not stamp or checked[tostring(id)] ~= stamp then
-            local at = self:position(path)
+            local at = Positions.position(self, path)
+            local time = at and Positions.time(self, path, id, at)
             local told = true
-            if at and type(at.fraction) == "number" then
-                local key = marker(at)
-                if sent[tostring(id)] ~= key then
-                    local ok, body, code = self:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
-                        fraction = at.fraction,
-                        position = at.position and tostring(at.position) or nil,
-                        cfi = type(at.cfi) == "string" and at.cfi ~= "" and at.cfi or nil,
-                    }))
-                    if not ok and (not code or code == 401) then
-                        return false, body
-                    end
-                    if ok then
-                        Log.book("progress", path, math.floor(at.fraction * 100 + 0.5) .. " %")
-                        sent[tostring(id)] = key
-                        local answer = self:decode(body)
-                        if answer and type(answer.updated) == "string" then
-                            seen[tostring(id)] = answer.updated
-                        end
-                    elseif code ~= 404 then
-                        told = false
-                        result.held[id] = true
-                    end
+            if at and Positions.unsent(self, id, at, time) then
+                local ok, body, code = Positions.send(self, path, id, at, time, timeout)
+                if not ok and (not code or code == 401) then
+                    return false, body
+                end
+                if not ok and code ~= 404 then
+                    told = false
+                    result.held[id] = true
                 end
             end
             checked[tostring(id)] = told and stamp or nil
@@ -747,74 +741,13 @@ function Shelfmark:sendProgress(result)
     return true
 end
 
-function Shelfmark:reaches(position)
-    local document = self.ui.document
-    if type(position) ~= "string" or position:sub(1, 1) ~= "/" or not self.ui.rolling then
-        return false
-    end
-    if not document.isXPointerInDocument then
-        return true
-    end
-    local ok, found = pcall(document.isXPointerInDocument, document, position)
-    return not ok or found
-end
-
-function Shelfmark:offerProgress(file, id)
-    if not self:isOpen(file) then
-        return
-    end
-    local ok, body, code = self:request("GET", "/api/device/books/" .. id .. "/progress", nil, true)
-    local remote = ok and code == 200 and self:decode(body)
-    if not remote or type(remote.fraction) ~= "number" or type(remote.updated) ~= "string" then
-        return
-    end
-    local seen = self:table("seen")
-    if seen[tostring(id)] == remote.updated then
-        return
-    end
-    seen[tostring(id)] = remote.updated
-    settings:flush()
-    local at = self:position(file)
-    local here = at and type(at.fraction) == "number" and at.fraction or 0
-    if math.abs(remote.fraction - here) < 0.01 then
-        return
-    end
-    UIManager:show(ConfirmBox:new{
-        text = T(_("Shelfmark has this book at %1 %, here it is at %2 %. Go there?"),
-            math.floor(remote.fraction * 100 + 0.5), math.floor(here * 100 + 0.5)),
-        ok_text = _("Go there"),
-        ok_callback = function()
-            if not self:isOpen(file) then
-                return
-            end
-            if self:reaches(remote.position) then
-                self.ui:handleEvent(Event:new("GotoXPointer", remote.position))
-            else
-                self.ui:handleEvent(Event:new("GotoPercent", remote.fraction * 100))
-            end
-        end,
-    })
-end
-
 function Shelfmark:onReaderReady()
-    local file = self.ui.document and self.ui.document.file
-    local id = file and self:books()[file]
-    local last = settings:readSetting("last")
-    if not id or not settings:nilOrTrue("auto") or not NetworkMgr:isConnected() then
-        return
-    end
-    if type(last) ~= "table" or not last.ok then
-        return
-    end
-    UIManager:scheduleIn(1, function()
-        local ok, err = pcall(self.offerProgress, self, file, id)
-        if not ok then
-            logger.warn("Shelfmark: could not compare the position:", err)
-        end
-    end)
+    self.turned = nil
+    Positions.opened(self)
 end
 
 function Shelfmark:onCloseDocument()
+    Positions.left(self)
     local file = self.ui.document and self.ui.document.file
     if not file or not self:books()[file] then
         return
@@ -2161,6 +2094,10 @@ function Shelfmark:work(manual)
     end
 end
 
+function Shelfmark:isSyncing()
+    return syncing
+end
+
 function Shelfmark:sync(manual)
     if syncing then
         return
@@ -2194,6 +2131,7 @@ function Shelfmark:onNetworkConnected()
     if not settings:nilOrTrue("auto") or not self:server() or not self:token() then
         return
     end
+    Positions.connected(self)
     if os.time() - last_auto < AUTO_EVERY then
         return
     end
@@ -2292,6 +2230,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     settings:flipNilOrTrue("auto")
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Go to where you read last on another device"),
+                checked_func = function()
+                    return settings:nilOrTrue("follow")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("follow")
                     settings:flush()
                 end,
             },

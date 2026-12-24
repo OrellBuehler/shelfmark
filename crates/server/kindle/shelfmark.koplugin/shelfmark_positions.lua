@@ -1,0 +1,271 @@
+local ConfirmBox = require("ui/widget/confirmbox")
+local DocSettings = require("docsettings")
+local Event = require("ui/event")
+local JSON = require("json")
+local Log = require("shelfmark_log")
+local NetworkMgr = require("ui/network/manager")
+local Notification = require("ui/widget/notification")
+local UIManager = require("ui/uimanager")
+local lfs = require("libs/libkoreader-lfs")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local logger = Log.logger
+
+local PAUSE = 5 * 60
+local WAITS = { 1, 2, 4, 8, 15 }
+
+local M = { QUICK = { 2, 5 } }
+local paused, round = 0, 0
+local waiting = false
+
+function M.marker(at)
+    return string.format("%.4f|%s", at.fraction, tostring(at.position))
+end
+
+local function place(at)
+    return tostring(at.position or string.format("%.4f", at.fraction))
+end
+
+local function percent(fraction)
+    return math.floor(fraction * 100 + 0.5)
+end
+
+function M.position(plugin, path)
+    local at = plugin:position(path)
+    return at and type(at.fraction) == "number" and at or nil
+end
+
+function M.time(plugin, path, id, at)
+    local read = plugin:table("read")
+    local known = read[tostring(id)]
+    if type(known) ~= "table" or known.place ~= place(at) then
+        local ui = plugin:isOpen(path)
+        local file = DocSettings:findSidecarFile(path)
+        known = {
+            place = place(at),
+            at = ui and ui.shelfmark and ui.shelfmark.turned
+                or ui and type(known) == "table" and known.at
+                or file and lfs.attributes(file, "modification")
+                or 0,
+        }
+        read[tostring(id)] = known
+    end
+    return known.at
+end
+
+function M.hold(plugin, id, at)
+    plugin:table("sent")[tostring(id)] = M.marker(at)
+    plugin:table("read")[tostring(id)] = { place = place(at), at = 0 }
+end
+
+function M.unsent(plugin, id, at, time)
+    return time > 0 and plugin:table("sent")[tostring(id)] ~= M.marker(at)
+end
+
+function M.send(plugin, path, id, at, time, timeout)
+    local ok, body, code = plugin:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
+        fraction = at.fraction,
+        position = at.position and tostring(at.position) or nil,
+        cfi = type(at.cfi) == "string" and at.cfi ~= "" and at.cfi or nil,
+        at = time,
+        now = os.time(),
+    }), timeout)
+    if ok then
+        plugin:table("sent")[tostring(id)] = M.marker(at)
+        local answer = plugin:decode(body)
+        if answer and type(answer.updated) == "string" then
+            plugin:table("seen")[tostring(id)] = answer.updated
+        end
+        Log.book("progress", path, percent(at.fraction) .. " %")
+    end
+    return ok, body, code
+end
+
+local function book(plugin)
+    local file = plugin.ui.document and plugin.ui.document.file
+    return file, file and plugin:books()[file]
+end
+
+local function ready(plugin)
+    return plugin:setting("auto") ~= false and os.time() >= paused and NetworkMgr:isConnected()
+        and not plugin:isSyncing()
+end
+
+local function answered(ok, code)
+    if not ok and not code then
+        paused = os.time() + PAUSE
+        return false
+    end
+    return true
+end
+
+local function push(plugin, file, id, at, time)
+    if not M.unsent(plugin, id, at, time) then
+        return true
+    end
+    local ok, _body, code = M.send(plugin, file, id, at, time, M.QUICK)
+    if ok then
+        Log.write("Sent the position, " .. percent(at.fraction) .. " %")
+    end
+    return answered(ok, code)
+end
+
+local function exact(ui, position)
+    if ui.paging and tonumber(position) then
+        return Event:new("GotoPage", tonumber(position))
+    end
+    if type(position) ~= "string" or position:sub(1, 1) ~= "/" or not ui.rolling then
+        return nil
+    end
+    if ui.document.isXPointerInDocument then
+        local ok, found = pcall(ui.document.isXPointerInDocument, ui.document, position)
+        if ok and not found then
+            return nil
+        end
+    end
+    return Event:new("GotoXPointer", position)
+end
+
+local function go(plugin, file, id, remote)
+    local ui = plugin:isOpen(file)
+    if not ui then
+        return
+    end
+    if ui.link then
+        ui.link:addCurrentLocationToStack()
+    end
+    ui:handleEvent(exact(ui, remote.position) or Event:new("GotoPercent", remote.fraction * 100))
+    local at = M.position(plugin, file)
+    if at then
+        plugin:table("sent")[tostring(id)] = M.marker(at)
+        local known = plugin:table("read")[tostring(id)]
+        if known then
+            known.place = place(at)
+        end
+        plugin:save()
+    end
+    Log.write("Went to the position from Shelfmark, " .. percent(remote.fraction) .. " %")
+end
+
+local function compare(plugin, file, id, before)
+    if not plugin:isOpen(file) or not ready(plugin) or not push(plugin, file, id, before, before.time) then
+        return
+    end
+    local ok, body, code = plugin:request("GET", "/api/device/books/" .. id .. "/progress", nil, M.QUICK)
+    answered(ok, code)
+    local remote = ok and code == 200 and plugin:decode(body)
+    if not remote or type(remote.fraction) ~= "number" or type(remote.updated) ~= "string" then
+        return
+    end
+    local seen = plugin:table("seen")
+    if seen[tostring(id)] == remote.updated then
+        return
+    end
+    seen[tostring(id)] = remote.updated
+    plugin:save()
+    local ui, at = plugin:isOpen(file), M.position(plugin, file)
+    if not at or remote.position == tostring(at.position) then
+        return
+    end
+    local ahead = remote.fraction - at.fraction
+    if math.abs(ahead) < 0.01 and not (ahead > 0 and exact(ui, remote.position)) then
+        return
+    end
+    if ahead > 0 and place(at) == place(before) and plugin:setting("follow") ~= false then
+        go(plugin, file, id, remote)
+        UIManager:show(Notification:new{
+            text = T(_("Shelfmark: went from %1 % to %2 %"), percent(at.fraction), percent(remote.fraction)),
+            timeout = 5,
+        })
+        return
+    end
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Shelfmark has this book at %1 %, here it is at %2 %. Go there?"),
+            percent(remote.fraction), percent(at.fraction)),
+        ok_text = _("Go there"),
+        ok_callback = function()
+            go(plugin, file, id, remote)
+        end,
+    })
+end
+
+local function snapshot(plugin, file, id)
+    local at = M.position(plugin, file)
+    if at then
+        at.time = M.time(plugin, file, id, at)
+    end
+    return at
+end
+
+local function guarded(what, ...)
+    local ok, err = pcall(...)
+    if not ok then
+        logger.warn("Shelfmark: could not " .. what .. " the position:", err)
+    end
+end
+
+local function check(plugin, otherwise)
+    round = round + 1
+    waiting = true
+    local mine = round
+    local file, id = book(plugin)
+    local before = id and snapshot(plugin, file, id)
+    local function try(step)
+        UIManager:scheduleIn(WAITS[step], function()
+            if mine ~= round then
+                return
+            end
+            if not NetworkMgr:isConnected() then
+                if WAITS[step + 1] then
+                    try(step + 1)
+                else
+                    waiting = false
+                end
+                return
+            end
+            waiting = false
+            if before then
+                guarded("compare", compare, plugin, file, id, before)
+            elseif otherwise and ready(plugin) then
+                guarded("send", otherwise)
+            end
+        end)
+    end
+    try(1)
+end
+
+function M.opened(plugin)
+    guarded("compare", check, plugin)
+end
+
+function M.connected(plugin)
+    if plugin.ui.document and not waiting then
+        guarded("compare", check, plugin)
+    end
+end
+
+function M.woke(plugin)
+    guarded("compare", check, plugin, function()
+        plugin:sendProgress({ held = {} }, M.QUICK)
+        plugin:save()
+    end)
+end
+
+function M.left(plugin)
+    round = round + 1
+    waiting = false
+    local file, id = book(plugin)
+    if not id then
+        return
+    end
+    guarded("send", function()
+        local at = snapshot(plugin, file, id)
+        if at and ready(plugin) then
+            push(plugin, file, id, at, at.time)
+        end
+    end)
+    plugin:save()
+end
+
+return M

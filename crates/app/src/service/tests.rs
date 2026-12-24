@@ -1150,6 +1150,7 @@ fn a_member_is_refused_admin_ops_and_allowed_reading_ones() {
         ("completions", json!({"field": "authors"})),
         ("saved_searches", json!({})),
         ("reading_progress", json!({})),
+        ("reading_recent", json!({})),
         ("reading_state", json!({"id": book})),
         ("annotations", json!({"id": book})),
         ("book_status", json!({"id": book})),
