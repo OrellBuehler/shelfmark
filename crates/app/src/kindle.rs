@@ -253,17 +253,16 @@ fn sweep_converted(dir: &Path, book: BookId, keep: &Path) {
             .ok()
             .and_then(|at| SystemTime::now().duration_since(at).ok())
             .is_some_and(|age| age > KEEP_CONVERTED);
-        if stale || entry.file_name().to_string_lossy().starts_with(&own) {
+        let older = path.extension() == keep.extension()
+            && entry.file_name().to_string_lossy().starts_with(&own);
+        if stale || older {
             let _ = std::fs::remove_file(path);
         }
     }
 }
 
-fn converted(state: &AppState, open: &OpenLibrary, book: &Book, source: &str) -> R<PathBuf> {
-    let lib = &open.library;
-    let id = book.summary.id;
-    let src = lib.format_path(id, source).map_err(e)?;
-    let file = std::fs::metadata(&src).map_err(e)?;
+fn converted_path(state: &AppState, book: &Book, src: &Path, ext: &str) -> R<PathBuf> {
+    let file = std::fs::metadata(src).map_err(e)?;
     let mut hasher = DefaultHasher::new();
     (
         file.len(),
@@ -271,12 +270,24 @@ fn converted(state: &AppState, open: &OpenLibrary, book: &Book, source: &str) ->
         &book.summary.last_modified,
     )
         .hash(&mut hasher);
-    let dir = state.cache_dir.join("convert");
-    let out = dir.join(format!("{id}-{:016x}.azw3", hasher.finish()));
+    let name = format!("{}-{:016x}.{ext}", book.summary.id, hasher.finish());
+    Ok(state.cache_dir.join("convert").join(name))
+}
+
+fn convert_once(
+    state: &AppState,
+    open: &OpenLibrary,
+    book: &Book,
+    out: PathBuf,
+    make: impl FnOnce(&Path, &Metadata, Option<&[u8]>) -> R<()>,
+) -> R<PathBuf> {
+    let lib = &open.library;
+    let id = book.summary.id;
     let _one = lock(&state.kindle.converting);
     if out.is_file() {
         return Ok(out);
     }
+    let dir = state.cache_dir.join("convert");
     std::fs::create_dir_all(&dir).map_err(e)?;
     sweep_converted(&dir, id, &out);
     let meta = lib.metadata(id).map_err(e)?;
@@ -286,13 +297,63 @@ fn converted(state: &AppState, open: &OpenLibrary, book: &Book, source: &str) ->
         .flatten()
         .and_then(|p| std::fs::read(p).ok());
     let part = dir.join(format!("{id}.part"));
-    let made = shelfmark_convert::epub_to_azw3(&src, &part, &meta, cover.as_deref())
-        .map_err(|err| format!("Could not convert {source} to AZW3: {err}"))
-        .and_then(|()| std::fs::rename(&part, &out).map_err(e));
+    let made =
+        make(&part, &meta, cover.as_deref()).and_then(|()| std::fs::rename(&part, &out).map_err(e));
     if made.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     made.map(|()| out)
+}
+
+fn converted(state: &AppState, open: &OpenLibrary, book: &Book, source: &str) -> R<PathBuf> {
+    let src = open
+        .library
+        .format_path(book.summary.id, source)
+        .map_err(e)?;
+    let out = converted_path(state, book, &src, "azw3")?;
+    convert_once(state, open, book, out, |part, meta, cover| {
+        shelfmark_convert::epub_to_azw3(&src, part, meta, cover)
+            .map_err(|err| format!("Could not convert {source} to AZW3: {err}"))
+    })
+}
+
+fn cut_pages(state: &AppState, open: &OpenLibrary, book: &Book, src: &Path) -> Option<PathBuf> {
+    let out = converted_path(state, book, src, "epub").ok()?;
+    if out.is_file() {
+        return Some(out);
+    }
+    let pages = shelfmark_convert::page_pictures(src).ok()??;
+    convert_once(state, open, book, out, |part, meta, cover| {
+        pages.write(part, meta, cover).map_err(e)
+    })
+    .ok()
+}
+
+fn in_cut_pages(state: &AppState, open: &OpenLibrary, book: &Book, position: Option<&str>) -> bool {
+    position.is_some_and(|p| p.contains(CUT_POSITION))
+        && open
+            .library
+            .format_path(book.summary.id, "EPUB")
+            .is_ok_and(|src| {
+                converted_path(state, book, &src, "epub").is_ok_and(|out| out.is_file())
+                    || shelfmark_convert::page_pictures(&src).is_ok_and(|found| found.is_some())
+            })
+}
+
+pub(crate) fn file_to_send(
+    state: &AppState,
+    open: &OpenLibrary,
+    book: &Book,
+    format: &str,
+) -> R<PathBuf> {
+    let path = open
+        .library
+        .format_path(book.summary.id, format)
+        .map_err(e)?;
+    if !format.eq_ignore_ascii_case("EPUB") {
+        return Ok(path);
+    }
+    Ok(cut_pages(state, open, book, &path).unwrap_or(path))
 }
 
 pub fn status(state: &AppState, user: i64) -> R<Status> {
@@ -480,7 +541,13 @@ fn message(
         .map_err(e)
 }
 
-fn book_message(open: &OpenLibrary, from: &Mailbox, to: &str, id: BookId) -> R<Message> {
+fn book_message(
+    state: &AppState,
+    open: &OpenLibrary,
+    from: &Mailbox,
+    to: &str,
+    id: BookId,
+) -> R<Message> {
     let book = open.library.get_book(id).map_err(e)?;
     let format = ["EPUB", "PDF"]
         .into_iter()
@@ -496,8 +563,12 @@ fn book_message(open: &OpenLibrary, from: &Mailbox, to: &str, id: BookId) -> R<M
                 book.summary.formats.join(", ")
             )
         })?;
-    let path = open.library.format_path(id, format).map_err(e)?;
-    if std::fs::metadata(&path).map_err(e)?.len() > MAX_EMAIL {
+    let size = |path: &Path| std::fs::metadata(path).map(|m| m.len()).map_err(e);
+    let mut path = file_to_send(state, open, &book, format)?;
+    if size(&path)? > MAX_EMAIL {
+        path = open.library.format_path(id, format).map_err(e)?;
+    }
+    if size(&path)? > MAX_EMAIL {
         return Err(format!(
             "The file is larger than the {} MB Amazon accepts by email",
             MAX_EMAIL >> 20
@@ -551,7 +622,7 @@ pub fn sweep(state: &AppState) -> R<()> {
         let user = target.user;
         send_rules::auto_enqueue(state, &open, user, EMAIL)?;
         for id in open.reading.send_pending(user, EMAIL).map_err(e)? {
-            let mail = match book_message(&open, from, address, id) {
+            let mail = match book_message(state, &open, from, address, id) {
                 Ok(mail) => mail,
                 Err(err) => {
                     open.reading.mark_failed(user, EMAIL, id, &err).map_err(e)?;
@@ -680,7 +751,7 @@ pub fn device_file(state: &AppState, id: BookId, kindle: bool) -> R<Option<Devic
         return Ok(None);
     };
     let (path, format) = match choose(&book.summary.formats, kindle) {
-        Some(Choice::Have(format)) => (open.library.format_path(id, &format).map_err(e)?, format),
+        Some(Choice::Have(format)) => (file_to_send(state, &open, &book, &format)?, format),
         Some(Choice::Convert(source)) => {
             (converted(state, &open, &book, source)?, "AZW3".to_string())
         }
@@ -729,6 +800,7 @@ pub fn forget_device(state: &AppState, user: i64, device: i64) -> R<()> {
 }
 
 const MAX_POSITION: usize = 2000;
+const CUT_POSITION: &str = "/body/main/div";
 
 #[derive(Deserialize)]
 pub struct DeviceProgress {
@@ -1105,7 +1177,7 @@ fn device_set_progress(
     let epub = matches!(
         choose(&book.summary.formats, false),
         Some(Choice::Have(format)) if format == "EPUB"
-    );
+    ) && !in_cut_pages(state, &open, &book, at.position.as_deref());
     let also = at
         .cfi
         .as_deref()
