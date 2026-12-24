@@ -7,9 +7,14 @@ import UIKit
 private let edge = 0.3
 private let spotScript = """
 [...document.querySelectorAll("head > style")].some(style => style.textContent.includes("--decoration-z-index"))
-    ? readium.link.href + " " + window.scrollX
+    ? { href: readium.link.href, x: Math.abs(window.scrollX) }
     : null
 """
+
+private struct Spot {
+    let href: String
+    let x: Double
+}
 
 private func trace(_ text: String) {
     NSLog("%@", "TURNS " + text)
@@ -27,8 +32,8 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private var turns = 0
     private var target: Locator?
     private var moving = false
-    private var spot: String?
-    private var answer: String?
+    private var spot: Spot?
+    private var answer: Spot?
     private var question = 0
 
     init(publication: Publication, place: Place?, look: Look) throws {
@@ -104,7 +109,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
             turns = 0
             guard await navigator.go(to: target) else { return false }
             spot = await currentSpot()
-            trace("jumped to \(spot ?? "nil")")
+            trace("jumped to \(spot?.href ?? "nil")")
             if self.target == target { self.target = nil }
             if let total = target.locations.totalProgression {
                 place = Place(
@@ -124,19 +129,25 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         }
         let before = spot
         trace("turned")
-        spot = await currentSpot()
-        trace("from \(before ?? "nil") to \(spot ?? "nil")")
-        if spot != nil, spot == before {
-            try? await Task.sleep(for: .milliseconds(100))
+        for _ in 0 ..< 6 {
             spot = await currentSpot()
-            trace("checked again \(spot ?? "nil")")
+            trace("from \(before?.href ?? "nil") \(before?.x ?? -1) to \(spot?.href ?? "nil") \(spot?.x ?? -1)")
+            if hasMoved(from: before, by: turn) {
+                turns -= turn
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(50))
         }
-        guard spot == nil || spot != before else { return false }
-        turns -= turn
-        return true
+        spot = before
+        return false
     }
 
-    private func currentSpot() async -> String? {
+    private func hasMoved(from before: Spot?, by turn: Int) -> Bool {
+        guard let before, let spot, spot.href == before.href else { return true }
+        return (spot.x - before.x) * Double(turn) > 1
+    }
+
+    private func currentSpot() async -> Spot? {
         guard publication.metadata.layout != .fixed else { return nil }
         question += 1
         answer = nil
@@ -145,7 +156,9 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
             if tick % 5 == 0 {
                 Task {
                     let result = await navigator.evaluateJavaScript(spotScript)
-                    if asked == question, case let .success(value) = result, let spot = value as? String { answer = spot }
+                    guard asked == question, case let .success(value) = result, let found = value as? [String: Any] else { return }
+                    guard let href = found["href"] as? String, let x = found["x"] as? Double else { return }
+                    answer = Spot(href: href, x: x)
                 }
             }
             try? await Task.sleep(for: .milliseconds(10))
