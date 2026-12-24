@@ -38,11 +38,22 @@ impl Segment {
 }
 
 #[derive(Debug, Default)]
+pub struct TreeNode {
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub is_element: bool,
+    pub id: Option<String>,
+}
+
+#[derive(Debug, Default)]
 pub struct ChapterText {
     pub raw: String,
+    pub root: Option<NodeId>,
+    pub body: Option<NodeId>,
     pub segments: Vec<Segment>,
     by_node: HashMap<NodeId, usize>,
     elements: HashMap<NodeId, Range<usize>>,
+    tree: HashMap<NodeId, TreeNode>,
     breaks: Vec<usize>,
     pub objects: Vec<(usize, NodeId)>,
 }
@@ -72,6 +83,7 @@ impl ChapterText {
         let Some(root) = doc.try_root_element() else {
             return text;
         };
+        text.root = Some(root.id);
         let mut steps = vec![Step::Enter(root.id)];
         while let Some(step) = steps.pop() {
             let id = match step {
@@ -92,6 +104,18 @@ impl ChapterText {
             let Some(node) = doc.get_node(id) else {
                 continue;
             };
+            text.tree.insert(
+                id,
+                TreeNode {
+                    parent: node.parent.filter(|_| id != root.id),
+                    children: node.children.to_vec(),
+                    is_element: node.is_element(),
+                    id: node
+                        .attr(blitz_dom::local_name!("id"))
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string),
+                },
+            );
             let start = text.raw.len();
             if let Some(data) = node.text_data() {
                 if !data.content.is_empty() {
@@ -114,6 +138,7 @@ impl ChapterText {
             if matches!(name, "head" | "script" | "style" | "template") {
                 continue;
             }
+            text.body = text.body.or((name == "body").then_some(id));
             if !is_inline(name) {
                 text.breaks.push(start);
             }
@@ -153,6 +178,10 @@ impl ChapterText {
 
     pub fn element(&self, node: NodeId) -> Option<Range<usize>> {
         self.elements.get(&node).cloned()
+    }
+
+    pub fn tree(&self, node: NodeId) -> Option<&TreeNode> {
+        self.tree.get(&node)
     }
 
     pub fn node_range(&self, node: NodeId) -> Option<Range<usize>> {

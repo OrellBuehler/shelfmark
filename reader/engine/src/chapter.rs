@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, NormalizedCoord, PaintScene};
@@ -20,8 +20,10 @@ use crate::book::Book;
 use crate::container;
 use crate::css::{self, Align};
 use crate::error::{Error, Result};
+use crate::fixes;
 use crate::package::SectionKind;
 use crate::pages::{Atom, Flow, Page};
+use crate::pictures::Pictures;
 use crate::settings::{Screen, Settings};
 use crate::text::ChapterText;
 use crate::xml;
@@ -37,6 +39,8 @@ pub struct Chapter {
     scale: f32,
     origin: (f32, f32),
     fixed: bool,
+    book: Arc<Book>,
+    pictures: Pictures,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,15 +69,35 @@ struct Files {
     align: Option<Align>,
     requests: AtomicUsize,
     hyphens: AtomicUsize,
+    waiting: Mutex<Vec<(Request, Box<dyn NetHandler>)>>,
 }
 
 impl Files {
+    fn deliver(&self, skip: &HashSet<String>) {
+        loop {
+            let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+            if waiting.is_empty() {
+                break;
+            }
+            for (request, handler) in waiting {
+                let url = request.url.to_string();
+                if skip.contains(&url) {
+                    continue;
+                }
+                match self.load(&request) {
+                    Some(bytes) => handler.bytes(url, Bytes::from(bytes)),
+                    None => handler.error(url, "not in the book".into()),
+                }
+            }
+        }
+    }
+
     fn load(&self, request: &Request) -> Option<Vec<u8>> {
         if request.url.scheme() == "data" {
             let url = data_url::DataUrl::process(request.url.as_str()).ok()?;
             return url.decode_to_vec().ok().map(|(bytes, _)| bytes);
         }
-        let path = container::path(&request.url)?;
+        let path = self.book.package.replacement(container::path(&request.url)?);
         let bytes = self.book.container.read(&path).ok()?;
         let is_css = path.to_ascii_lowercase().ends_with(".css")
             || self
@@ -96,11 +120,8 @@ impl Files {
 impl NetProvider for Files {
     fn fetch(&self, _doc: usize, request: Request, handler: Box<dyn NetHandler>) {
         self.requests.fetch_add(1, Ordering::Relaxed);
-        let url = request.url.to_string();
-        match self.load(&request) {
-            Some(bytes) => handler.bytes(url, Bytes::from(bytes)),
-            None => handler.error(url, "not in the book".into()),
-        }
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.push((request, handler));
     }
 }
 
@@ -223,6 +244,7 @@ impl Chapter {
             align: settings.align().filter(|_| !fixed),
             requests: AtomicUsize::new(0),
             hyphens: AtomicUsize::new(0),
+            waiting: Mutex::default(),
         });
         let margins = settings.margins;
         let density = screen.density.max(0.1);
@@ -270,14 +292,19 @@ impl Chapter {
         }
 
         let mut text = ChapterText::read(&doc);
+        let (pictures, skip) = Pictures::find(&mut doc, book);
+        fixes::apply(&mut doc);
         if settings.hyphenate && !fixed {
             let styled = hyphens || files.hyphens.load(Ordering::Relaxed) > 0;
             if styled {
-                settle(&mut doc, &files);
+                settle(&mut doc, &files, &skip);
             }
             hyphenate(&mut doc, &mut text, settings.language.as_deref(), styled);
         }
-        settle(&mut doc, &files);
+        settle(&mut doc, &files, &skip);
+        if fixes::describe_missing_pictures(&mut doc) {
+            settle(&mut doc, &files, &skip);
+        }
 
         let pages = if fixed {
             vec![Page {
@@ -299,6 +326,7 @@ impl Chapter {
             walk.visit(root, 0.0);
             walk.flow.paginate(height / chapter_scale, text.len())
         };
+        pictures.hide_all(&mut doc);
         Ok(Self {
             doc,
             text,
@@ -308,6 +336,8 @@ impl Chapter {
             scale: chapter_scale,
             origin,
             fixed,
+            book: book.clone(),
+            pictures,
         })
     }
 
@@ -524,6 +554,7 @@ impl Chapter {
             width - origin.0 as u32
         };
         let doc: &mut BaseDocument = &mut self.doc;
+        let shown = self.pictures.show(doc, &self.book, self.screen, slice.top, slice.bottom);
         let mut buffer = vec![0; width as usize * height as usize * 4];
         VelloCpuImageRenderer::new(width, height).render(
             |scene| {
@@ -594,6 +625,7 @@ impl Chapter {
             },
             &mut buffer,
         );
+        Pictures::hide(&mut self.doc, shown);
         buffer
     }
 
@@ -898,8 +930,9 @@ impl Walk<'_> {
     }
 }
 
-fn settle(doc: &mut HtmlDocument, files: &Files) {
+fn settle(doc: &mut HtmlDocument, files: &Files, skip: &HashSet<String>) {
     for _ in 0..8 {
+        files.deliver(skip);
         let before = files.requests.load(Ordering::Relaxed);
         doc.resolve_at_time_origin();
         if files.requests.load(Ordering::Relaxed) == before && !doc.has_pending_critical_resources() {

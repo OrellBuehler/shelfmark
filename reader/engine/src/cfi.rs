@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::ops::Range;
 
-use blitz_dom::{BaseDocument, Node, NodeId};
+use blitz_dom::{BaseDocument, NodeId};
 
 use crate::package::Package;
 use crate::text::ChapterText;
@@ -37,50 +37,44 @@ fn push_step(out: &mut String, index: usize, id: Option<&str>) {
     }
 }
 
-fn node_id(node: &Node) -> Option<&str> {
-    node.attr(blitz_dom::local_name!("id")).filter(|id| !id.is_empty())
-}
-
-fn content_path(doc: &BaseDocument, text: &ChapterText, offset: usize) -> Option<(Vec<String>, String)> {
+fn content_path(text: &ChapterText, offset: usize) -> Option<(Vec<String>, String)> {
     let offset = offset.min(text.len());
     let segment = text
         .segment_at(offset)
         .filter(|s| offset <= s.start + s.len);
-    let object = text.object_at(offset);
-    let (mut node, tail) = match (object, segment) {
-        (Some(object), _) => (doc.get_node(object)?, String::new()),
+    let (mut node, tail) = match (text.object_at(offset), segment) {
+        (Some(object), _) => (object, String::new()),
         (None, Some(segment)) => {
-            let node = doc.get_node(segment.node)?;
-            let parent = node.parent_node()?;
+            let parent = text.tree(segment.node)?.parent?;
             let mut elements = 0;
             let mut units = 0;
-            for child in &parent.children {
-                if *child == node.id {
+            for child in &text.tree(parent)?.children {
+                if *child == segment.node {
                     break;
                 }
-                let child = doc.get_node(*child)?;
-                if child.is_element() {
+                if text.tree(*child).is_some_and(|child| child.is_element) {
                     elements += 1;
                     units = 0;
-                } else if let Some(range) = text.element(child.id).or_else(|| text.node_range(child.id)) {
+                } else if let Some(range) = text.node_range(*child) {
                     units += text.raw[range].encode_utf16().count();
                 }
             }
             units += text.raw[segment.start..offset].encode_utf16().count();
             (parent, format!("/{}:{units}", 2 * elements + 1))
         }
-        (None, None) => (doc.find_body_node()?, String::new()),
+        (None, None) => (text.body?, String::new()),
     };
     let mut steps = Vec::new();
-    while let Some(parent) = node.parent_node().filter(|p| p.is_element()) {
-        let before = parent
+    while let Some(parent) = text.tree(node)?.parent {
+        let before = text
+            .tree(parent)?
             .children
             .iter()
-            .take_while(|child| **child != node.id)
-            .filter(|child| doc.get_node(**child).is_some_and(Node::is_element))
+            .take_while(|child| **child != node)
+            .filter(|child| text.tree(**child).is_some_and(|child| child.is_element))
             .count();
         let mut step = String::new();
-        push_step(&mut step, 2 * (before + 1), node_id(node));
+        push_step(&mut step, 2 * (before + 1), text.tree(node)?.id.as_deref());
         steps.push(step);
         node = parent;
     }
@@ -88,24 +82,18 @@ fn content_path(doc: &BaseDocument, text: &ChapterText, offset: usize) -> Option
     Some((steps, tail))
 }
 
-pub fn write(
-    package: &Package,
-    section: usize,
-    doc: &BaseDocument,
-    text: &ChapterText,
-    range: &Range<usize>,
-) -> Option<String> {
+pub fn write(package: &Package, section: usize, text: &ChapterText, range: &Range<usize>) -> Option<String> {
     let entry = &package.sections[section];
     let mut out = String::from("epubcfi(");
     push_step(&mut out, package.spine_step, package.spine_id.as_deref());
     push_step(&mut out, entry.step, entry.id.as_deref());
     out.push('!');
-    let (start, start_tail) = content_path(doc, text, range.start)?;
+    let (start, start_tail) = content_path(text, range.start)?;
     if range.end <= range.start {
         out.extend(start);
         out.push_str(&start_tail);
     } else {
-        let (end, end_tail) = content_path(doc, text, range.end)?;
+        let (end, end_tail) = content_path(text, range.end)?;
         let shared = start.iter().zip(&end).take_while(|(a, b)| a == b).count();
         out.extend(start[..shared].iter().map(String::as_str));
         out.push(',');
@@ -196,44 +184,43 @@ impl Path {
     }
 
     pub fn offset(&self, doc: &BaseDocument, text: &ChapterText) -> Option<usize> {
-        let mut node = doc.try_root_element()?;
+        let mut node = text.root?;
         let mut position = 0;
         for step in &self.content {
             let named = step
                 .id
                 .as_deref()
                 .and_then(|id| doc.get_element_by_id(id))
-                .and_then(|id| doc.get_node(id));
+                .filter(|id| text.tree(*id).is_some());
             if let Some(named) = named {
                 node = named;
             } else if step.index % 2 == 0 {
-                let child = node
+                let child = text
+                    .tree(node)?
                     .children
                     .iter()
-                    .filter_map(|id| doc.get_node(*id))
-                    .filter(|child| child.is_element())
+                    .filter(|child| text.tree(**child).is_some_and(|child| child.is_element))
                     .nth((step.index / 2).checked_sub(1)?);
                 let Some(child) = child else {
                     break;
                 };
-                node = child;
+                node = *child;
             } else {
-                return Some(self.in_text(doc, text, node, step.index / 2));
+                return self.in_text(text, node, step.index / 2);
             }
-            if let Some(range) = text.element(node.id) {
+            if let Some(range) = text.element(node) {
                 position = range.start + usize::from(self.offset == Some(1) && step == self.content.last()?);
             }
         }
         Some(position.min(text.len()))
     }
 
-    fn in_text(&self, doc: &BaseDocument, text: &ChapterText, parent: &Node, before: usize) -> usize {
+    fn in_text(&self, text: &ChapterText, parent: NodeId, before: usize) -> Option<usize> {
         let mut elements = 0;
         let mut units = self.offset.unwrap_or(0);
-        let mut position = text.element(parent.id).map_or(0, |range| range.start);
-        for id in &parent.children {
-            let is_element = doc.get_node(*id).is_some_and(Node::is_element);
-            if is_element {
+        let mut position = text.element(parent)?.start;
+        for id in &text.tree(parent)?.children {
+            if text.tree(*id).is_some_and(|child| child.is_element) {
                 elements += 1;
                 if elements > before {
                     break;
@@ -245,14 +232,14 @@ impl Path {
                 position = range.start;
                 for c in text.raw[range].chars() {
                     if units < c.len_utf16() {
-                        return position;
+                        return Some(position);
                     }
                     units -= c.len_utf16();
                     position += c.len_utf8();
                 }
             }
         }
-        position
+        Some(position)
     }
 }
 

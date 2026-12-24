@@ -477,7 +477,7 @@ impl Reader {
                 title,
                 progress,
                 total_progress: book.progress(section, progress),
-                cfi: cfi::write(package, section, doc, text, &range).unwrap_or_default(),
+                cfi: cfi::write(package, section, text, &range).unwrap_or_default(),
                 text_before: before,
                 text: text_quote,
                 text_after,

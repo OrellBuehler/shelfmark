@@ -71,6 +71,12 @@ pub struct Item {
     properties: Vec<String>,
 }
 
+impl Item {
+    fn is_scripted(&self) -> bool {
+        self.properties.iter().any(|p| p == "scripted")
+    }
+}
+
 pub struct Package {
     pub metadata: Metadata,
     pub sections: Vec<Section>,
@@ -83,6 +89,7 @@ pub struct Package {
     pub(crate) spine_step: usize,
     pub(crate) spine_id: Option<String>,
     pub(crate) types: HashMap<String, String>,
+    pub(crate) fallbacks: HashMap<String, String>,
 }
 
 pub fn kind(media_type: &str) -> SectionKind {
@@ -119,6 +126,10 @@ fn package_path(container: &Container) -> Result<String> {
 }
 
 impl Package {
+    pub(crate) fn replacement(&self, path: String) -> String {
+        self.fallbacks.get(&path).cloned().unwrap_or(path)
+    }
+
     pub fn read(container: &mut Container) -> Result<Self> {
         let opf = package_path(container)?;
         let text = container.read_text(&opf)?;
@@ -242,7 +253,7 @@ impl Package {
                     fixed_book && !has("rendition:layout-reflowable")
                 },
                 spread,
-                scripted: item.properties.iter().any(|p| p == "scripted"),
+                scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
                 media_type: item.media_type.clone(),
                 step: 2 * (index + 1),
@@ -295,6 +306,14 @@ impl Package {
             types: items
                 .values()
                 .map(|item| (item.path.clone(), item.media_type.clone()))
+                .collect(),
+            fallbacks: items
+                .values()
+                .filter(|item| kind(&item.media_type) == SectionKind::Unsupported)
+                .filter_map(|item| {
+                    let fallback = supported(item, &items);
+                    (fallback.path != item.path).then(|| (item.path.clone(), fallback.path.clone()))
+                })
                 .collect(),
             sections,
         };
@@ -444,7 +463,9 @@ impl Package {
 fn supported<'a>(item: &'a Item, items: &'a HashMap<&str, Item>) -> &'a Item {
     let mut seen = HashSet::new();
     let mut current = item;
-    while kind(&current.media_type) == SectionKind::Unsupported {
+    while kind(&current.media_type) == SectionKind::Unsupported
+        || (current.fallback.is_some() && current.is_scripted())
+    {
         let next = current
             .fallback
             .as_deref()

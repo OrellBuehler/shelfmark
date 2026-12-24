@@ -82,18 +82,46 @@ figure img,figure svg{max-height:85vh}\
 pre,code,kbd,samp,tt,address{text-align:start;--hyphens:none}\
 pre{white-space:pre-wrap;overflow-wrap:anywhere}\
 sub,sup{line-height:0}\
-rp{display:inline!important}\
-rt{font-size:.6em}\
-math{font-style:italic}\
-annotation,annotation-xml{display:none}\
+q::before,q::after{content:none!important}\
+rp{display:none}\
+rt{font-size:.5em}\
+span[data-ruby]{display:inline-block;position:relative;padding-top:.45em;line-height:1.1;text-align:center;text-indent:0}\
+span[data-ruby]>rt{position:absolute;top:0;left:-1em;right:-1em;line-height:1;white-space:nowrap}\
+caption{display:block;text-align:center}\
+ol[type='a' s]{list-style-type:lower-alpha}ol[type='A' s]{list-style-type:upper-alpha}\
+ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-roman}\
+table[border]:not([border='0'])>*>tr>*{border:1px solid}\
+span[data-alt]{font-style:italic;border:1px solid;padding:.2em .4em}\
+iframe{max-width:100%!important;box-sizing:border-box}\
 audio,video,object,canvas{display:block}\
 audio>source,video>source,video>track,audio>track,object>param{display:none}";
+
+const MATH: &str = "\
+math{text-indent:0;--hyphens:none}\
+math[display=block]{display:block;text-align:center;margin:1em 0}\
+mi{font-style:italic}\
+annotation,annotation-xml,semantics>:not(:first-child){display:none}\
+msub>:nth-child(2),msubsup>:nth-child(2),mmultiscripts>:nth-child(2){vertical-align:sub;font-size:.7em;line-height:0}\
+msup>:nth-child(2),msubsup>:nth-child(3),mmultiscripts>:nth-child(3){vertical-align:super;font-size:.7em;line-height:0}\
+mfrac,munder,mover,munderover{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.2}\
+mfrac>*{padding:.1em .3em}\
+mfrac>:first-child{border-bottom:1px solid;align-self:stretch;text-align:center}\
+mover>:nth-child(2),munderover>:nth-child(3){order:-1;font-size:.7em}\
+munder>:nth-child(2),munderover>:nth-child(2){font-size:.7em}\
+msqrt,mroot{display:inline-flex;align-items:flex-end}\
+msqrt>*,mroot>:first-child{border-top:1px solid}\
+msqrt::before,mroot::before{content:'\\221a';font-style:normal}\
+mroot>:nth-child(2){order:-1;font-size:.6em;align-self:flex-start}\
+mtable{display:inline-table;vertical-align:middle}\
+mtr{display:table-row}\
+mtd{display:table-cell;padding:.1em .4em;text-align:center}\
+mphantom{visibility:hidden}";
 
 const NAMESPACED: &str = "\
 @namespace o url(http://www.idpf.org/2007/ops);\
 o|case,o|trigger{display:none}\
 o|switch,o|default{display:block}\
-nav ol{list-style:none!important}";
+nav ol{list-style:none}";
 
 impl Settings {
     pub(crate) fn align(&self) -> Option<Align> {
@@ -104,7 +132,7 @@ impl Settings {
     }
 
     pub(crate) fn stylesheet(&self) -> String {
-        let mut css = format!("{NAMESPACED}{PROPERTIES}{BASE}");
+        let mut css = format!("{NAMESPACED}{PROPERTIES}{BASE}{MATH}");
         let Theme {
             background,
             text,
@@ -142,6 +170,6 @@ impl Settings {
     }
 
     pub(crate) fn fixed_stylesheet() -> String {
-        format!("{NAMESPACED}{PROPERTIES}html{{background:#fff;color:#000;--hyphens:none}}")
+        format!("{NAMESPACED}{PROPERTIES}{MATH}html{{background:#fff;color:#000;--hyphens:none}}")
     }
 }
