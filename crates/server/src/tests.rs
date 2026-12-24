@@ -4232,6 +4232,58 @@ async fn what_was_read_last_wins_over_what_was_sent_last() {
 }
 
 #[tokio::test]
+async fn a_place_in_a_book_is_the_same_on_a_device_and_in_the_browser() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "koreader").await;
+    let uri = format!("/api/device/books/{book}/progress");
+    let sent = async |body: Value| {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let put = send(&f.app, device("PUT", &uri, &kindle, body)).await;
+        assert_eq!(put.status, StatusCode::OK, "{:?}", put.json());
+        let state = rpc(&f.app, &ann, "reading_state", json!({"id": book}))
+            .await
+            .json();
+        (state["format"].clone(), state["position"].clone())
+    };
+
+    let at = |place: &str| format!("/body/DocFragment[1]/body/{place}");
+    let word = (json!("EPUB"), json!("epubcfi(/6/2!/4/4/1:2)"));
+    let place = json!({"fraction": 0.5, "position": at("p/text().2"), "text": "rakis."});
+    assert_eq!(sent(place).await, word);
+    assert_eq!(
+        sent(json!({"fraction": 0.5, "position": at("p[1]/text()[1].2")})).await,
+        word
+    );
+    let there = send(&f.app, bearer("GET", &uri, &kindle)).await.json();
+    assert_eq!(there["position"], at("p[1]/text()[1].2"));
+    assert_eq!(there["text"], "rakis.");
+
+    for place in [
+        json!({"fraction": 0.5, "position": at("p/text().2"), "text": "Caladan"}),
+        json!({"fraction": 0.5, "position": at("p[8]/text().2")}),
+        json!({"fraction": 0.5, "position": "12"}),
+    ] {
+        let raw = (json!("KOREADER"), place["position"].clone());
+        assert_eq!(sent(place).await, raw);
+    }
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let set = async |cfi: &str| {
+        let state = json!({"bookId": book, "format": "EPUB", "position": cfi, "progress": 0.6, "updated": ""});
+        let set = rpc(&f.app, &ann, "set_reading_state", json!({"state": state})).await;
+        assert_eq!(set.status, StatusCode::OK);
+        let there = send(&f.app, bearer("GET", &uri, &kindle)).await.json();
+        (there["position"].clone(), there["text"].clone())
+    };
+    let found = set("epubcfi(/6/2!/4,/2/1:1,/4/1:3)").await;
+    assert_eq!(found, (json!(at("h1[1]/text()[1].1")), json!("ne")));
+    let lost = set("epubcfi(/6/20!/4/2/1:0)").await;
+    assert_eq!(lost, (Value::Null, Value::Null));
+}
+
+#[tokio::test]
 async fn a_device_reports_its_books_and_is_told_which_to_remove() {
     let f = fixture(password, 1 << 20);
     let one = add_book(&f, "One.epub").await;

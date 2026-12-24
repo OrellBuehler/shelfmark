@@ -1,0 +1,8 @@
+[package]
+name = "bindgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }

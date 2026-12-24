@@ -1,0 +1,184 @@
+use std::fmt::Write;
+
+use crate::css::{Align, PROPERTIES};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screen {
+    pub width: u32,
+    pub height: u32,
+    pub density: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Margins {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    pub background: u32,
+    pub text: u32,
+    pub link: u32,
+    pub book_colors: bool,
+}
+
+impl Theme {
+    pub fn is_dark(&self) -> bool {
+        let [_, r, g, b] = self.background.to_be_bytes().map(u32::from);
+        r * 299 + g * 587 + b * 114 < 128_000
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub font_size: f32,
+    pub font_family: Option<String>,
+    pub line_height: Option<f32>,
+    pub justify: Option<bool>,
+    pub hyphenate: bool,
+    pub language: Option<String>,
+    pub margins: Margins,
+    pub theme: Theme,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            font_size: 18.0,
+            font_family: None,
+            line_height: None,
+            justify: None,
+            hyphenate: true,
+            language: None,
+            margins: Margins {
+                top: 40.0,
+                right: 24.0,
+                bottom: 40.0,
+                left: 24.0,
+            },
+            theme: Theme {
+                background: 0xffffff,
+                text: 0x1a1a1a,
+                link: 0x1f5fbf,
+                book_colors: true,
+            },
+        }
+    }
+}
+
+const BASE: &str = "\
+html{font-family:serif;font-size:16px;line-height:1.45;text-align:justify;overflow-wrap:break-word;--align:start;--orphans:2;--widows:2;--hyphens:auto}\
+html,body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;\
+max-width:none!important;max-height:none!important;overflow:visible!important;columns:auto!important;position:static!important;float:none!important}\
+*{writing-mode:horizontal-tb!important}\
+h1,h2,h3,h4,h5,h6{text-align:var(--align);line-height:1.25;--break-after:avoid;--break-inside:avoid;--hyphens:none}\
+figure,tr,img,svg,hr{--break-inside:avoid}\
+figcaption,th,td{text-align:var(--align)}\
+center,:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td)[align=center i]{--align:center}\
+:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td)[align=right i]{--align:right}\
+:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td):is([align=left i],[align=justify i]){--align:start}\
+img,svg,video{max-width:100%!important;max-height:100vh;object-fit:contain}\
+figure img,figure svg{max-height:85vh}\
+div,p,figure,section,article,aside,header,footer,blockquote,h1,h2,h3,h4,h5,h6{max-width:100%}\
+table[data-wide]{max-width:100%!important;font-size:.8em;overflow-wrap:anywhere}\
+html[data-vertical] body *{margin-left:0!important;margin-right:0!important}\
+pre,code,kbd,samp,tt,address{text-align:var(--align);--hyphens:none}\
+pre{white-space:pre-wrap;overflow-wrap:anywhere}\
+sub,sup{line-height:0}\
+q::before,q::after{content:none!important}\
+rp{display:none}\
+rt{font-size:.5em}\
+span[data-ruby]{display:inline-block;position:relative;padding-top:.45em;line-height:1.1;text-align:center;text-indent:0}\
+span[data-ruby]>rt{position:absolute;top:0;left:-1em;right:-1em;line-height:1;white-space:nowrap}\
+caption{display:block;text-align:center}\
+ol[type='a' s]{list-style-type:lower-alpha}ol[type='A' s]{list-style-type:upper-alpha}\
+ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-roman}\
+table[border]:not([border='0'])>*>tr>*,table[border]:not([border='0'])>tr>*{border:1px solid}\
+span[data-alt]{font-style:italic;border:1px solid;padding:.2em .4em}\
+iframe{max-width:100%!important;box-sizing:border-box}\
+audio,video,object,canvas{display:block}\
+audio>source,video>source,video>track,audio>track,object>param{display:none}";
+
+const MATH: &str = "\
+math{text-indent:0;--hyphens:none}\
+math[display=block]{display:block;text-align:center;margin:1em 0}\
+mi{font-style:italic}\
+annotation,annotation-xml,semantics>:not(:first-child){display:none}\
+msub>:nth-child(2),msubsup>:nth-child(2),mmultiscripts>:nth-child(2){vertical-align:sub;font-size:.7em;line-height:0}\
+msup>:nth-child(2),msubsup>:nth-child(3),mmultiscripts>:nth-child(3){vertical-align:super;font-size:.7em;line-height:0}\
+mfrac,munder,mover,munderover{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.2}\
+mfrac>*{padding:.1em .3em}\
+mfrac>:first-child{border-bottom:1px solid;align-self:stretch;text-align:center}\
+mover>:nth-child(2),munderover>:nth-child(3){order:-1;font-size:.7em}\
+munder>:nth-child(2),munderover>:nth-child(2){font-size:.7em}\
+msqrt,mroot{display:inline-flex;align-items:flex-end}\
+msqrt>*,mroot>:first-child{border-top:1px solid}\
+msqrt::before,mroot::before{content:'\\221a';font-style:normal}\
+mroot>:nth-child(2){order:-1;font-size:.6em;align-self:flex-start}\
+mtable{display:inline-table;vertical-align:middle}\
+mtr{display:table-row}\
+mtd{display:table-cell;padding:.1em .4em;text-align:center}\
+mphantom{visibility:hidden}";
+
+const NAMESPACED: &str = "\
+@namespace o url(http://www.idpf.org/2007/ops);\
+o|case,o|trigger{display:none}\
+o|switch,o|default{display:block}\
+nav ol{list-style:none}";
+
+impl Settings {
+    pub(crate) fn align(&self) -> Option<Align> {
+        self.justify.map(|justify| match justify {
+            true => Align::Justify,
+            false => Align::Start,
+        })
+    }
+
+    pub(crate) fn stylesheet(&self) -> String {
+        let mut css = format!("{NAMESPACED}{PROPERTIES}{BASE}{MATH}");
+        let Theme {
+            background,
+            text,
+            link,
+            book_colors,
+        } = self.theme;
+        let _ = write!(
+            css,
+            "html{{color:#{text:06x}}}a[href]{{color:#{link:06x};text-decoration:none}}"
+        );
+        if !book_colors {
+            let _ = write!(
+                css,
+                "*{{color:inherit!important;background-color:transparent!important;border-color:currentColor!important}}\
+                 html{{color:#{text:06x}!important;background:#{background:06x}!important}}\
+                 a[href]{{color:#{link:06x}!important}}"
+            );
+        }
+        if self.justify == Some(false) {
+            css.push_str("html{text-align:start}");
+        }
+        if let Some(height) = self.line_height {
+            let _ = write!(
+                css,
+                "body{{line-height:{height}!important}}\
+                 p,li,div,dd,dt,blockquote,section,article,span,a,em,i,b,strong{{line-height:inherit!important}}"
+            );
+        }
+        if let Some(family) = &self.font_family {
+            let family: String = family.chars().filter(|c| !matches!(c, '"' | '\\' | '\n')).collect();
+            let _ = write!(
+                css,
+                "body{{font-family:\"{family}\",serif!important}}\
+                 body *:not(pre):not(code):not(kbd):not(samp):not(tt){{font-family:inherit!important}}"
+            );
+        }
+        css
+    }
+
+    pub(crate) fn fixed_stylesheet() -> String {
+        format!("{NAMESPACED}{PROPERTIES}{MATH}html{{color:#000;--hyphens:none}}")
+    }
+}

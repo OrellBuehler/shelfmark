@@ -1,0 +1,492 @@
+use std::ops::Range;
+use std::sync::Arc;
+
+use shelfmark_reader as engine;
+
+uniffi::setup_scaffolding!();
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[uniffi(flat_error)]
+pub enum ReaderError {
+    #[error("{0}")]
+    NotEpub(String),
+    #[error("{0}")]
+    Protected(String),
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<engine::Error> for ReaderError {
+    fn from(error: engine::Error) -> Self {
+        let message = error.to_string();
+        match error {
+            engine::Error::NotEpub(_) => Self::NotEpub(message),
+            engine::Error::Protected => Self::Protected(message),
+            _ => Self::Failed(message),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, ReaderError>;
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Screen {
+    pub width: u32,
+    pub height: u32,
+    pub density: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Style {
+    pub font_size: f32,
+    #[uniffi(default = None)]
+    pub font_family: Option<String>,
+    #[uniffi(default = None)]
+    pub line_height: Option<f32>,
+    #[uniffi(default = None)]
+    pub justify: Option<bool>,
+    #[uniffi(default = true)]
+    pub hyphenate: bool,
+    #[uniffi(default = None)]
+    pub language: Option<String>,
+    pub margin_top: f32,
+    pub margin_right: f32,
+    pub margin_bottom: f32,
+    pub margin_left: f32,
+    pub background: u32,
+    pub ink: u32,
+    pub link: u32,
+    #[uniffi(default = true)]
+    pub book_colors: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BookInfo {
+    pub title: String,
+    pub creators: Vec<String>,
+    pub languages: Vec<String>,
+    pub identifier: String,
+    pub publisher: Option<String>,
+    pub description: Option<String>,
+    pub right_to_left: bool,
+    pub sections: Vec<SectionInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SectionInfo {
+    pub href: String,
+    pub linear: bool,
+    pub fixed: bool,
+    pub spread: Spread,
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum Spread {
+    Auto,
+    Left,
+    Right,
+    Center,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContentsEntry {
+    pub title: String,
+    pub href: Option<String>,
+    pub level: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Page {
+    pub section: u32,
+    pub index: u32,
+    pub count: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Locator {
+    pub href: Option<String>,
+    #[uniffi(default = None)]
+    pub title: Option<String>,
+    #[uniffi(default = None)]
+    pub progress: Option<f64>,
+    #[uniffi(default = None)]
+    pub total_progress: Option<f64>,
+    #[uniffi(default = None)]
+    pub cfi: Option<String>,
+    #[uniffi(default = None)]
+    pub text_before: Option<String>,
+    #[uniffi(default = None)]
+    pub text: Option<String>,
+    #[uniffi(default = None)]
+    pub text_after: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct TextRange {
+    pub section: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Mark {
+    pub range: TextRange,
+    pub color: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Block {
+    pub area: Area,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Match {
+    pub range: TextRange,
+    pub before: String,
+    pub text: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum Hit {
+    Page { page: Page },
+    Note { text: String, page: Option<Page> },
+    Web { url: String },
+    Picture { path: String, description: String },
+    Text { offset: u32 },
+}
+
+#[derive(uniffi::Object)]
+pub struct EpubReader {
+    reader: engine::Reader,
+}
+
+fn screen(screen: Screen) -> engine::Screen {
+    engine::Screen {
+        width: screen.width.clamp(1, 8192),
+        height: screen.height.clamp(1, 8192),
+        density: screen.density,
+    }
+}
+
+fn settings(style: Style) -> engine::Settings {
+    engine::Settings {
+        font_size: style.font_size,
+        font_family: style.font_family,
+        line_height: style.line_height,
+        justify: style.justify,
+        hyphenate: style.hyphenate,
+        language: style.language,
+        margins: engine::Margins {
+            top: style.margin_top,
+            right: style.margin_right,
+            bottom: style.margin_bottom,
+            left: style.margin_left,
+        },
+        theme: engine::Theme {
+            background: style.background & 0xff_ffff,
+            text: style.ink & 0xff_ffff,
+            link: style.link & 0xff_ffff,
+            book_colors: style.book_colors,
+        },
+    }
+}
+
+fn from_page(page: engine::Page) -> Page {
+    Page {
+        section: page.section as u32,
+        index: page.index as u32,
+        count: page.count as u32,
+        start: page.start as u32,
+        end: page.end as u32,
+    }
+}
+
+fn to_page(page: Page) -> engine::Page {
+    engine::Page {
+        section: page.section as usize,
+        index: page.index as usize,
+        count: page.count as usize,
+        start: page.start as usize,
+        end: page.end as usize,
+    }
+}
+
+fn to_range(range: TextRange) -> Range<usize> {
+    range.start as usize..range.end.max(range.start) as usize
+}
+
+fn from_range(section: usize, range: Range<usize>) -> TextRange {
+    TextRange {
+        section: section as u32,
+        start: range.start as u32,
+        end: range.end as u32,
+    }
+}
+
+fn from_area(area: engine::Area) -> Area {
+    Area {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+    }
+}
+
+fn to_locator(locator: Locator) -> engine::Locator {
+    engine::Locator {
+        href: locator.href,
+        progress: locator.progress,
+        total_progress: locator.total_progress,
+        cfi: locator.cfi,
+        text_before: locator.text_before,
+        text: locator.text,
+        text_after: locator.text_after,
+    }
+}
+
+impl EpubReader {
+    fn page_for(&self, place: engine::Place) -> Result<Page> {
+        Ok(from_page(self.reader.page_of(place)?))
+    }
+
+    fn paint(&self, page: Page, marks: Vec<Mark>) -> Result<Vec<u8>> {
+        let marks: Vec<_> = marks
+            .into_iter()
+            .filter(|mark| mark.range.section == page.section)
+            .map(|mark| engine::Mark {
+                range: to_range(mark.range),
+                color: mark.color & 0xff_ffff,
+            })
+            .collect();
+        Ok(self.reader.render(to_page(page), &marks)?)
+    }
+}
+
+#[uniffi::export]
+impl EpubReader {
+    #[uniffi::constructor]
+    pub fn open(path: String, screen: Screen, style: Style) -> Result<Arc<Self>> {
+        let book = engine::Book::open(path)?;
+        let reader = engine::Reader::new(book, self::screen(screen), settings(style));
+        Ok(Arc::new(Self { reader }))
+    }
+
+    pub fn info(&self) -> BookInfo {
+        let package = &self.reader.book().package;
+        let metadata = package.metadata.clone();
+        let sideways = ["ja", "zh"]
+            .iter()
+            .any(|code| metadata.languages.first().is_some_and(|l| l.starts_with(code)));
+        let fixed = package.sections.iter().any(|section| section.fixed);
+        BookInfo {
+            right_to_left: package.direction == engine::Direction::RightToLeft && (fixed || !sideways),
+            title: metadata.title,
+            creators: metadata.creators,
+            languages: metadata.languages,
+            identifier: metadata.identifier,
+            publisher: metadata.publisher,
+            description: metadata.description,
+            sections: package
+                .sections
+                .iter()
+                .map(|section| SectionInfo {
+                    href: section.href.clone(),
+                    linear: section.linear,
+                    fixed: section.fixed,
+                    spread: match section.spread {
+                        engine::PageSpread::Auto => Spread::Auto,
+                        engine::PageSpread::Left => Spread::Left,
+                        engine::PageSpread::Right => Spread::Right,
+                        engine::PageSpread::Center => Spread::Center,
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    pub fn contents(&self) -> Vec<ContentsEntry> {
+        let contents = self.reader.book().contents();
+        contents
+            .into_iter()
+            .map(|(level, link)| ContentsEntry {
+                title: link.title.clone(),
+                href: link.href.clone(),
+                level: level as u32,
+            })
+            .collect()
+    }
+
+    pub fn cover(&self) -> Option<Vec<u8>> {
+        let book = self.reader.book();
+        book.resource(book.package.cover.as_deref()?).ok()
+    }
+
+    pub fn resource(&self, path: String) -> Result<Vec<u8>> {
+        Ok(self.reader.book().resource(&path)?)
+    }
+
+    pub fn set_screen(&self, screen: Screen) {
+        self.reader.set_screen(self::screen(screen));
+    }
+
+    pub fn set_style(&self, style: Style) {
+        self.reader.set_settings(settings(style));
+    }
+
+    pub fn add_font(&self, bytes: Vec<u8>) -> Vec<String> {
+        self.reader.add_font(bytes)
+    }
+
+    pub fn first_page(&self) -> Result<Page> {
+        Ok(from_page(self.reader.first_page()?))
+    }
+
+    pub fn page(&self, section: u32, offset: u32) -> Result<Page> {
+        self.page_for(engine::Place {
+            section: section as usize,
+            offset: offset as usize,
+        })
+    }
+
+    pub fn next_page(&self, page: Page) -> Result<Option<Page>> {
+        Ok(self.reader.next(to_page(page))?.map(from_page))
+    }
+
+    pub fn previous_page(&self, page: Page) -> Result<Option<Page>> {
+        Ok(self.reader.previous(to_page(page))?.map(from_page))
+    }
+
+    pub fn open_href(&self, href: String) -> Result<Option<Page>> {
+        self.reader.open(&href).map(|place| self.page_for(place)).transpose()
+    }
+
+    pub fn open_locator(&self, locator: Locator) -> Result<Option<Page>> {
+        let place = self.reader.locate(&to_locator(locator));
+        place.map(|place| self.page_for(place)).transpose()
+    }
+
+    pub fn find_locator(&self, locator: Locator) -> Option<TextRange> {
+        let (section, range) = self.reader.locate_range(&to_locator(locator))?;
+        Some(from_range(section, range))
+    }
+
+    pub fn locator(&self, range: TextRange) -> Result<Locator> {
+        let position = self.reader.position(range.section as usize, to_range(range))?;
+        Ok(Locator {
+            href: Some(position.href),
+            title: position.title,
+            progress: Some(position.progress),
+            total_progress: Some(position.total_progress),
+            cfi: Some(position.cfi).filter(|cfi| !cfi.is_empty()),
+            text_before: Some(position.text_before),
+            text: Some(position.text),
+            text_after: Some(position.text_after),
+        })
+    }
+
+    pub fn render(&self, page: Page, marks: Vec<Mark>) -> Result<Vec<u8>> {
+        self.paint(page, marks)
+    }
+
+    pub fn render_into(&self, page: Page, marks: Vec<Mark>, address: u64, length: u64) -> Result<()> {
+        let pixels = self.paint(page, marks)?;
+        if address == 0 || length != pixels.len() as u64 {
+            return Err(ReaderError::Failed(format!(
+                "a page needs {} bytes, not {length}",
+                pixels.len()
+            )));
+        }
+        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), address as usize as *mut u8, pixels.len()) };
+        Ok(())
+    }
+
+    pub fn links(&self, page: Page) -> Result<Vec<Area>> {
+        let areas = self.reader.links(to_page(page))?;
+        Ok(areas.into_iter().map(from_area).collect())
+    }
+
+    pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
+        let section = page.section as usize;
+        let Some(hit) = self.reader.hit(to_page(page), x, y)? else {
+            return Ok(None);
+        };
+        Ok(match hit {
+            engine::Hit::Text { offset } => Some(Hit::Text { offset: offset as u32 }),
+            engine::Hit::Image { path, alt } => Some(Hit::Picture { path, description: alt }),
+            engine::Hit::Link { href, note, .. } => {
+                let target = self.reader.follow(section, &href);
+                let text = if note { self.reader.note(section, &href) } else { None };
+                match (target, text) {
+                    (Some(engine::Target::External(url)), _) => Some(Hit::Web { url }),
+                    (Some(engine::Target::Place(place)), Some(text)) => Some(Hit::Note {
+                        text,
+                        page: self.page_for(place).ok(),
+                    }),
+                    (Some(engine::Target::Place(place)), None) => Some(Hit::Page {
+                        page: self.page_for(place)?,
+                    }),
+                    (None, _) => None,
+                }
+            }
+        })
+    }
+
+    pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<TextRange>> {
+        let section = page.section as usize;
+        let word = self.reader.word(to_page(page), x, y)?;
+        Ok(word.map(|range| from_range(section, range)))
+    }
+
+    pub fn offset_near(&self, page: Page, x: f32, y: f32) -> Result<Option<u32>> {
+        let offset = self.reader.offset_near(to_page(page), x, y)?;
+        Ok(offset.map(|offset| offset as u32))
+    }
+
+    pub fn areas(&self, page: Page, range: TextRange) -> Result<Vec<Area>> {
+        if range.section != page.section {
+            return Ok(Vec::new());
+        }
+        let areas = self.reader.areas(to_page(page), to_range(range))?;
+        Ok(areas.into_iter().map(from_area).collect())
+    }
+
+    pub fn text(&self, range: TextRange) -> Result<String> {
+        Ok(self.reader.text(range.section as usize, to_range(range))?)
+    }
+
+    pub fn blocks(&self, page: Page) -> Result<Vec<Block>> {
+        let blocks = self.reader.page_blocks(to_page(page))?;
+        Ok(blocks
+            .into_iter()
+            .map(|(area, text)| Block {
+                area: from_area(area),
+                text,
+            })
+            .collect())
+    }
+
+    pub fn search(&self, section: u32, query: String) -> Result<Vec<Match>> {
+        let matches = self.reader.search(section as usize, &query)?;
+        Ok(matches
+            .into_iter()
+            .map(|found| Match {
+                range: from_range(found.section, found.range),
+                before: found.before,
+                text: found.text,
+                after: found.after,
+            })
+            .collect())
+    }
+}

@@ -11,6 +11,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, Message, SmtpTransport, Transport};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use shelfmark_convert::Places;
 use shelfmark_model::*;
 use shelfmark_reading::{DeviceState, SendTarget};
 
@@ -810,6 +811,8 @@ pub struct DeviceProgress {
     #[serde(default)]
     cfi: Option<String>,
     #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
     at: Option<f64>,
     #[serde(default)]
     now: Option<f64>,
@@ -1160,6 +1163,10 @@ pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -
     }
 }
 
+fn places(open: &OpenLibrary, id: BookId) -> Option<Places> {
+    Places::open(&open.library.format_path(id, "EPUB").ok()?).ok()
+}
+
 fn device_set_progress(
     state: &AppState,
     user: i64,
@@ -1175,7 +1182,7 @@ fn device_set_progress(
         return Err("The fraction is not a number".into());
     }
     let fits = |text: &Option<String>| text.as_ref().is_none_or(|t| t.len() <= MAX_POSITION);
-    if !fits(&at.position) || !fits(&at.cfi) {
+    if !fits(&at.position) || !fits(&at.cfi) || !fits(&at.text) {
         return Err(format!("A position has at most {MAX_POSITION} characters"));
     }
     let book = open.library.get_book(id).map_err(e)?;
@@ -1185,13 +1192,18 @@ fn device_set_progress(
     ) && !in_cut_pages(state, &open, &book, at.position.as_deref());
     let cfi = at
         .cfi
-        .as_deref()
-        .filter(|cfi| epub && cfi.starts_with("epubcfi(") && cfi.ends_with(')'));
+        .filter(|cfi| cfi.starts_with("epubcfi(") && cfi.ends_with(')'))
+        .or_else(|| {
+            let text = at.text.as_deref().unwrap_or_default();
+            let spot = places(&open, id)?.find_xpointer(at.position.as_deref()?, text)?;
+            Some(spot.cfi)
+        })
+        .filter(|_| epub);
     let latest = DeviceState {
         book: id,
         progress: at.fraction,
         position: at.position.as_deref(),
-        cfi,
+        cfi: cfi.as_deref(),
         age: at.now.zip(at.at).map_or(0, |(now, at)| (now - at) as i64),
     };
     let updated = open
@@ -1210,11 +1222,23 @@ fn device_progress(state: &AppState, user: i64, id: BookId) -> R<Option<Value>> 
         return Ok(Some(Value::Null));
     };
     let mut found = json!({ "fraction": latest.progress, "updated": latest.updated });
-    if let Some(position) = open
+    let position = open
         .reading
         .device_position(user, id, &latest.updated)
-        .map_err(e)?
-    {
+        .map_err(e)?;
+    let spot = match (&position, &latest.position) {
+        (Some(xpointer), _) if xpointer.starts_with('/') => {
+            places(&open, id).and_then(|mut p| p.find_xpointer(xpointer, ""))
+        }
+        (None, Some(cfi)) if latest.format == "EPUB" => {
+            places(&open, id).and_then(|mut p| p.find_cfi(cfi))
+        }
+        _ => None,
+    };
+    if let Some(spot) = &spot {
+        found["text"] = spot.text.as_str().into();
+    }
+    if let Some(position) = position.or(spot.map(|s| s.xpointer)) {
         found["position"] = position.into();
     }
     Ok(Some(found))
