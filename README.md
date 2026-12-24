@@ -38,7 +38,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, copy books from a device back into the library |
 | **Scanned PDFs** | Turn a PDF, scanned or not, into an EPUB with text that fits any screen, using text recognition that runs on your own computer |
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
-| **Reading** | Reading time, pages, streaks and finished books on the Reading page, with goals for books a year, time a month, time and pages a day and days a week |
+| **Reading** | Reading time, pages, streaks and finished books on the Reading page, in total and by device, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
 
 <table>
@@ -68,6 +68,12 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse the side menu |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Delete</kbd> | Delete the selected books |
+
+### Reading
+
+A book opens where you read last, on whichever device that was, and the reader says so: "Continued from Kindle", with a button back to where this browser was. A tab you left open catches up when you return to it. Without a connection, positions, reading time, highlights and bookmarks wait in the browser and are sent once the server can be reached again; they count for the time you read.
+
+Time in the reader counts on the Reading page by KOReader's rules: a page counts from 5 seconds up to 2 minutes. Pages are those of your Kindle for the same book, or 1,500 characters each. A book you start is marked as reading, and on the last page you can mark it as read and rate it.
 
 ## Audiobooks
 

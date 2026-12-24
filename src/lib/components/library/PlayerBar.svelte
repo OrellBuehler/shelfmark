@@ -10,6 +10,7 @@
 	import SkipForward from "@lucide/svelte/icons/skip-forward";
 	import X from "@lucide/svelte/icons/x";
 	import { tick } from "svelte";
+	import { appearance } from "#lib/appearance.svelte";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
 	import * as Popover from "#lib/components/ui/popover";
@@ -20,6 +21,8 @@
 	import Cover from "./Cover.svelte";
 	import IconButton from "./IconButton.svelte";
 	import PhoneSheet from "./PhoneSheet.svelte";
+
+	const LOOK = "dark scheme-dark bg-background text-foreground in-[.dark]:bg-soft";
 
 	let dragging = $state<number | null>(null);
 	let listOpen = $state(false);
@@ -76,7 +79,7 @@
 		<span class="w-14 text-right">{formatClock(shown)}</span>
 		<input
 			type="range"
-			class="h-1.5 min-w-0 phone:h-8 flex-1 cursor-pointer accent-primary"
+			class="h-1.5 min-w-0 phone:h-8 flex-1 cursor-pointer accent-ribbon"
 			min="0"
 			max={length}
 			step="1000"
@@ -179,16 +182,16 @@
 
 {#if player.entry && phone.current}
 	{@const entry = player.entry}
-	<div class="relative flex h-14 shrink-0 items-center gap-1 border-t bg-sidebar pr-2" role="region" aria-label="Audiobook player">
-		<div class="absolute inset-x-0 -top-px h-0.5 bg-ribbon" style="width:{(player.position / Math.max(1, player.duration)) * 100}%"></div>
+	<div data-theme={appearance.theme} class={cn(LOOK, "relative mx-2.5 mb-2 flex h-15 shrink-0 items-center gap-1 overflow-hidden rounded-2xl pr-2")} role="region" aria-label="Audiobook player">
+		<div class="absolute bottom-0 left-0 h-0.75 bg-ribbon" style="width:{(player.position / Math.max(1, player.duration)) * 100}%"></div>
 		<button
 			type="button"
-			class="flex min-w-0 flex-1 items-center gap-2.5 self-stretch pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			class="flex min-w-0 flex-1 items-center gap-3 self-stretch pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 			aria-label="Open the player"
 			aria-haspopup="dialog"
 			onclick={() => (expanded = true)}
 		>
-			<Cover book={entry} width={96} class="size-10 shrink-0 rounded" />
+			<Cover book={entry} width={96} class="size-11 shrink-0 rounded-lg" />
 			<span class="min-w-0">
 				<span class="block truncate text-sm font-medium">{player.title}</span>
 				<span class="block truncate text-xs text-muted-foreground">{player.chapter?.title ?? player.authors.join(", ")}</span>
@@ -216,11 +219,11 @@
 	</PhoneSheet>
 {:else if player.entry}
 	{@const entry = player.entry}
-	<div class="flex h-17 shrink-0 items-center gap-4 rounded-2xl border bg-background px-3" role="region" aria-label="Audiobook player">
+	<div data-theme={appearance.theme} class={cn(LOOK, "flex h-17 shrink-0 items-center gap-4 rounded-2xl pr-3 pl-2.5")} role="region" aria-label="Audiobook player">
 		<div class="flex w-64 min-w-0 shrink items-center gap-2.5">
-			<Cover book={entry} width={96} class="size-11 shrink-0 rounded" />
+			<Cover book={entry} width={96} class="size-12 shrink-0 rounded-lg" />
 			<div class="min-w-0">
-				<p class="truncate text-sm font-medium" title={player.title}>{player.title}</p>
+				<p class="truncate text-sm font-semibold" title={player.title}>{player.title}</p>
 				<p class="truncate text-xs text-muted-foreground" title={player.chapter?.title ?? player.authors.join(", ")}>
 					{player.chapter?.title ?? player.authors.join(", ")}
 				</p>

@@ -1,18 +1,21 @@
 mod error;
+mod sync;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use shelfmark_model::{
     Annotation, AnnotationKind, BookId, BookStatus, DiscoverItem, DiscoverMark, ReadStatus,
     ReadingState, RecentRead,
 };
 
 pub use error::{Error, Result};
+pub use sync::{Changes, NoteChange, ReadAt, StatusChange};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 const TABLES: [&str; 3] = ["reading_state", "annotation", "book_status"];
 const DEVICE_FORMAT: &str = "KOREADER";
@@ -85,6 +88,14 @@ pub struct Session {
     pub start: i64,
     pub duration: i64,
     pub total_pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceRead {
+    pub seconds: i64,
+    pub pages: i64,
+    pub recent: i64,
+    pub last: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -353,7 +364,9 @@ impl ReadingStore {
                 &format!(
                     "INSERT INTO annotation
                        (id, user_id, book_id, kind, position, text, note, color, chapter, created, updated)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {STAMP}, {CHANGED})
+                     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {STAMP}, {CHANGED}
+                     WHERE NOT EXISTS (SELECT 1 FROM annotation_gone
+                                       WHERE id = ?1 AND updated >= {CHANGED})
                      ON CONFLICT(id) DO UPDATE SET
                        position = excluded.position,
                        text = excluded.text,
@@ -430,13 +443,6 @@ impl ReadingStore {
         }
         let rating = rating.filter(|&r| r > 0);
         let conn = self.conn()?;
-        if status.is_none() && rating.is_none() {
-            conn.execute(
-                "DELETE FROM book_status WHERE user_id = ?1 AND book_id = ?2",
-                params![user, book],
-            )?;
-            return Ok(());
-        }
         conn.execute(
             &format!(
                 "INSERT INTO book_status (user_id, book_id, status, rating, updated, finished)
@@ -529,7 +535,8 @@ impl ReadingStore {
     pub fn statuses(&self, user: i64) -> Result<HashMap<BookId, BookStatus>> {
         let conn = self.conn()?;
         let mut stmt =
-            conn.prepare("SELECT status, rating, book_id FROM book_status WHERE user_id = ?1")?;
+            conn.prepare("SELECT status, rating, book_id FROM book_status
+                          WHERE user_id = ?1 AND (status IS NOT NULL OR rating IS NOT NULL)")?;
         let rows = stmt.query_map([user], |r| {
             Ok((r.get::<_, BookId>(2)?, status_from_row(r)?))
         })?;
@@ -607,11 +614,13 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM annotation WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM annotation_gone WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM book_status WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM send_queue WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM device_book WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM send_seen WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM reading_session WHERE book_id = ?1", [book])?;
+        tx.execute("DELETE FROM reading_span WHERE book_id = ?1", [book])?;
         tx.execute(
             "UPDATE device_file SET book_id = NULL, matched = 0 WHERE book_id = ?1",
             [book],
@@ -636,6 +645,9 @@ impl ReadingStore {
                 "reading_goal",
                 "listen_state",
                 "listen_session",
+                "annotation_gone",
+                "reader",
+                "reading_span",
             ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
@@ -885,18 +897,7 @@ impl ReadingStore {
     pub fn add_sessions(&self, user: i64, target: &str, sessions: &[Session]) -> Result<usize> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        let mut added = 0;
-        for s in sessions {
-            added += tx.execute(
-                "INSERT INTO reading_session
-                   (user_id, target, book_id, page, start, duration, total_pages)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (user_id, target, book_id, page, start) DO UPDATE SET
-                   duration = excluded.duration
-                 WHERE excluded.duration > reading_session.duration",
-                params![user, target, s.book_id, s.page, s.start, s.duration, s.total_pages],
-            )?;
-        }
+        let added = insert_sessions(&tx, user, target, sessions)?;
         tx.commit()?;
         Ok(added)
     }
@@ -932,6 +933,37 @@ impl ReadingStore {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn reading_targets(&self, user: i64) -> Result<Vec<String>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare("SELECT DISTINCT target FROM reading_session WHERE user_id = ?1")?;
+        let rows = stmt.query_map([user], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn device_read(&self, user: i64, targets: &[String], since: i64, offset: i64) -> Result<DeviceRead> {
+        let marks = vec!["?"; targets.len()].join(", ");
+        let values = [since, offset, user].map(Value::Integer);
+        let values = values.into_iter().chain(targets.iter().cloned().map(Value::Text));
+        Ok(self.conn()?.query_row(
+            &format!(
+                "SELECT COALESCE(SUM(duration), 0),
+                        COUNT(DISTINCT ((start + ?2) / 86400) || ':' || book_id || ':' || page),
+                        COALESCE(SUM(CASE WHEN start >= ?1 THEN duration END), 0),
+                        date(MAX(start) + ?2, 'unixepoch')
+                 FROM reading_session WHERE user_id = ?3 AND target IN ({marks})"
+            ),
+            params_from_iter(values),
+            |r| {
+                Ok(DeviceRead {
+                    seconds: r.get(0)?,
+                    pages: r.get(1)?,
+                    recent: r.get(2)?,
+                    last: r.get(3)?,
+                })
+            },
+        )?)
     }
 
     pub fn remove_finished(&self, user: i64, target: &str) -> Result<bool> {
@@ -1479,6 +1511,9 @@ impl ReadingStore {
             "reading_goal",
             "listen_state",
             "listen_session",
+            "annotation_gone",
+            "reader",
+            "reading_span",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -1713,6 +1748,79 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 6 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE revision (n INTEGER NOT NULL);
+             ALTER TABLE reading_state ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE annotation ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE book_status ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+             UPDATE reading_state SET rev = rowid;
+             UPDATE annotation SET rev = rowid;
+             UPDATE book_status SET rev = rowid;
+             INSERT INTO revision SELECT COALESCE(MAX(rev), 0) FROM (
+               SELECT rev FROM reading_state UNION ALL
+               SELECT rev FROM annotation UNION ALL
+               SELECT rev FROM book_status);
+             CREATE TABLE annotation_gone (
+               id      TEXT    PRIMARY KEY,
+               user_id INTEGER NOT NULL,
+               book_id INTEGER NOT NULL,
+               updated TEXT    NOT NULL,
+               rev     INTEGER NOT NULL
+             );
+             CREATE TABLE reader (
+               user_id INTEGER NOT NULL,
+               id      TEXT    NOT NULL,
+               name    TEXT    NOT NULL,
+               seen    TEXT    NOT NULL,
+               PRIMARY KEY (user_id, id)
+             );
+             CREATE TABLE reading_span (
+               user_id INTEGER NOT NULL,
+               id      TEXT    NOT NULL,
+               book_id INTEGER NOT NULL,
+               PRIMARY KEY (user_id, id)
+             );
+             CREATE TRIGGER reading_state_added AFTER INSERT ON reading_state BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE reading_state SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+             END;
+             CREATE TRIGGER reading_state_changed
+             AFTER UPDATE OF user_id, position, progress, updated ON reading_state BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE reading_state SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+             END;
+             CREATE TRIGGER annotation_added AFTER INSERT ON annotation BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE annotation SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+               DELETE FROM annotation_gone WHERE id = NEW.id;
+             END;
+             CREATE TRIGGER annotation_changed
+             AFTER UPDATE OF user_id, book_id, kind, position, text, note, color, chapter, updated
+             ON annotation BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE annotation SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+             END;
+             CREATE TRIGGER annotation_removed AFTER DELETE ON annotation BEGIN
+               UPDATE revision SET n = n + 1;
+               INSERT OR REPLACE INTO annotation_gone (id, user_id, book_id, updated, rev)
+                 SELECT OLD.id, OLD.user_id, OLD.book_id,
+                        strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), n FROM revision;
+             END;
+             CREATE TRIGGER book_status_added AFTER INSERT ON book_status BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE book_status SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+             END;
+             CREATE TRIGGER book_status_changed
+             AFTER UPDATE OF user_id, status, rating, updated ON book_status BEGIN
+               UPDATE revision SET n = n + 1;
+               UPDATE book_status SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+             END;
+             PRAGMA user_version = 6;
+             COMMIT;",
+        )?;
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS discover_mark (
            user_id INTEGER NOT NULL,
@@ -1811,6 +1919,22 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+fn insert_sessions(conn: &Connection, user: i64, target: &str, sessions: &[Session]) -> Result<usize> {
+    let mut added = 0;
+    for s in sessions {
+        added += conn.execute(
+            "INSERT INTO reading_session
+               (user_id, target, book_id, page, start, duration, total_pages)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (user_id, target, book_id, page, start) DO UPDATE SET
+               duration = excluded.duration
+             WHERE excluded.duration > reading_session.duration",
+            params![user, target, s.book_id, s.page, s.start, s.duration, s.total_pages],
+        )?;
+    }
+    Ok(added)
+}
+
 fn see(conn: &Connection, user: i64, target: &str, book: BookId) -> Result<bool> {
     let fresh = conn.execute(
         "INSERT OR IGNORE INTO send_seen (user_id, target, book_id) VALUES (?1, ?2, ?3)",
@@ -1880,6 +2004,30 @@ mod tests {
         let dir = tempdir::Dir::new();
         let store = ReadingStore::open(dir.path()).unwrap();
         (dir, store)
+    }
+
+    fn without_revisions(store: &ReadingStore) {
+        store
+            .conn()
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER reading_state_added;
+                 DROP TRIGGER reading_state_changed;
+                 DROP TRIGGER annotation_added;
+                 DROP TRIGGER annotation_changed;
+                 DROP TRIGGER annotation_removed;
+                 DROP TRIGGER book_status_added;
+                 DROP TRIGGER book_status_changed;
+                 ALTER TABLE reading_state DROP COLUMN rev;
+                 ALTER TABLE annotation DROP COLUMN rev;
+                 ALTER TABLE book_status DROP COLUMN rev;
+                 DROP TABLE revision;
+                 DROP TABLE annotation_gone;
+                 DROP TABLE reader;
+                 DROP TABLE reading_span;
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
     }
 
     fn on_device(progress: f64, position: &str, age: i64) -> DeviceState<'_> {
@@ -1973,11 +2121,161 @@ mod tests {
         }
     }
 
+    const DAY: i64 = 1_790_000_000_000;
+
+    fn read_at(device: &str, progress: f64, at: i64) -> ReadAt {
+        ReadAt {
+            book: 7,
+            device: device.into(),
+            format: "EPUB".into(),
+            position: Some("epubcfi(/6/4)".into()),
+            progress,
+            at,
+        }
+    }
+
+    #[test]
+    fn every_change_is_told_once() {
+        let (_dir, s) = store();
+        assert_eq!(s.changes(1, 0).unwrap(), Changes::default());
+
+        assert!(s.set_read_at(1, &read_at("phone", 0.5, DAY + 5)).unwrap());
+        assert!(!s.set_read_at(1, &read_at("phone", 0.4, DAY)).unwrap());
+        s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+        s.save_annotation(2, &annotation("b", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+        s.set_book_status(1, 7, Some(ReadStatus::Reading), Some(6)).unwrap();
+        let first = s.changes(1, 0).unwrap();
+        assert_eq!(first.positions, [read_at("phone", 0.5, DAY + 5)]);
+        assert_eq!(first.notes.len(), 1);
+        assert_eq!(first.notes[0].note.as_ref().unwrap().text.as_deref(), Some("hello"));
+        assert_eq!(first.statuses[0].status, Some(ReadStatus::Reading));
+        assert_eq!(first.statuses[0].rating, Some(6));
+        assert!(!first.more);
+
+        let same = s.changes(1, first.cursor).unwrap();
+        assert_eq!((same.positions.len(), same.notes.len(), same.statuses.len()), (0, 0, 0));
+        assert_eq!(same.cursor, first.cursor);
+
+        s.set_device_state(1, "device:1", &DeviceState { cfi: Some("epubcfi(/6/8)"), ..on_device(0.6, "/a", 0) })
+            .unwrap();
+        s.delete_annotation(1, "a").unwrap();
+        s.set_book_status(1, 7, None, None).unwrap();
+        let next = s.changes(1, first.cursor).unwrap();
+        assert_eq!(next.positions.len(), 1);
+        assert_eq!(next.positions[0].device, "device:1");
+        assert_eq!(next.positions[0].position.as_deref(), Some("epubcfi(/6/8)"));
+        assert_eq!((next.notes[0].id.as_str(), &next.notes[0].note), ("a", &None));
+        assert_eq!((next.statuses[0].status, next.statuses[0].rating), (None, None));
+        assert!(s.statuses(1).unwrap().is_empty());
+        assert_eq!(s.changes(1, next.cursor + 50).unwrap().notes.len(), 1);
+
+        let devices: Vec<_> = s.read_at(1, 7).unwrap().into_iter().map(|r| r.device).collect();
+        assert_eq!(devices, ["device:1", "phone"]);
+        s.delete_book(7).unwrap();
+        assert!(s.changes(1, 0).unwrap().notes.is_empty());
+    }
+
+    #[test]
+    fn many_changes_arrive_in_parts() {
+        let (_dir, s) = store();
+        for n in 0..501 {
+            s.sync_annotation(1, &annotation(&format!("n{n}"), 7, ""), DAY + n).unwrap();
+        }
+        s.set_read_at(1, &read_at("phone", 0.5, DAY)).unwrap();
+        let (mut cursor, mut seen, mut rounds, mut positions) = (0, Vec::new(), 0, 0);
+        loop {
+            let part = s.changes(1, cursor).unwrap();
+            cursor = part.cursor;
+            rounds += 1;
+            positions += part.positions.len();
+            seen.extend(part.notes.into_iter().map(|n| n.id));
+            if !part.more {
+                break;
+            }
+        }
+        assert_eq!((rounds, seen.len(), positions), (3, 501, 1));
+        assert_eq!((seen[0].as_str(), seen[500].as_str()), ("n0", "n500"));
+    }
+
+    #[test]
+    fn the_newest_change_of_a_note_or_status_wins() {
+        let (_dir, s) = store();
+        let note = |text: &str| Annotation {
+            note: Some(text.into()),
+            ..annotation("a", 7, "")
+        };
+        let kept = || s.annotations(1, 7).unwrap().first().and_then(|a| a.note.clone());
+        assert!(s.sync_annotation(1, &note("one"), DAY).unwrap());
+        assert!(!s.sync_annotation(1, &note("again"), DAY).unwrap());
+        assert!(!s.sync_deletion(1, "a", DAY - 1).unwrap());
+        assert!(!s.sync_deletion(2, "a", DAY + 1).unwrap());
+        assert_eq!(kept().as_deref(), Some("one"));
+        assert!(s.sync_deletion(1, "a", DAY + 10).unwrap());
+        assert!(!s.sync_annotation(1, &note("late"), DAY + 9).unwrap());
+        assert!(!s.sync_annotation(2, &note("theirs"), DAY + 20).unwrap());
+        assert_eq!(kept(), None);
+        assert_eq!(s.changes(1, 0).unwrap().notes[0].at, DAY + 10);
+        let stale = (note("from the Kindle"), DAY / 1000, DAY / 1000);
+        assert_eq!(s.import_annotations(1, &[stale]).unwrap(), 0);
+        assert!(s.sync_annotation(1, &note("back"), DAY + 11).unwrap());
+        assert_eq!(kept().as_deref(), Some("back"));
+        assert_eq!(s.changes(1, 0).unwrap().notes.len(), 1);
+
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Read), Some(4), DAY).unwrap());
+        assert!(!s.sync_status(1, 7, Some(ReadStatus::Reading), Some(2), DAY - 1).unwrap());
+        assert_eq!(s.book_status(1, 7).unwrap().status, Some(ReadStatus::Read));
+        assert_eq!(s.book_status(1, 7).unwrap().rating, Some(4));
+        assert_eq!(s.finished(1).unwrap(), [(7, "2026-09-21".to_string())]);
+        s.set_book_status(1, 7, Some(ReadStatus::Read), Some(8)).unwrap();
+        let later = s.changes(1, 0).unwrap().statuses[0].at + 1;
+        assert!(s.sync_status(1, 7, None, None, later).unwrap());
+        assert_eq!(s.book_status(1, 7).unwrap(), BookStatus { status: None, rating: Some(8) });
+    }
+
+    #[test]
+    fn a_span_counts_once() {
+        let (_dir, s) = store();
+        let page = |page, total_pages| Session { book_id: 7, page, start: 1000 + page, duration: 60, total_pages };
+        assert_eq!(s.total_pages(1, 7).unwrap(), None);
+        assert!(s.add_span(1, "reader:x", "one", &[page(1, 40), page(2, 40)]).unwrap());
+        assert!(!s.add_span(1, "reader:x", "one", &[page(3, 50), page(4, 50)]).unwrap());
+        assert!(!s.add_span(1, "reader:x", "none", &[]).unwrap());
+        assert_eq!(s.books_read(1, 5).unwrap(), [(7, 120, 2)]);
+        assert_eq!(s.total_pages(1, 7).unwrap(), Some(40));
+        s.add_sessions(1, "device:1", &[page(-900, 300)]).unwrap();
+        assert_eq!(s.total_pages(1, 7).unwrap(), Some(300));
+        s.name_reader(1, "x", "Phone").unwrap();
+        s.name_reader(1, "x", "New phone").unwrap();
+        assert_eq!(s.reader_names(1).unwrap()["x"], "New phone");
+        s.forget_user(1).unwrap();
+        assert!(s.reader_names(1).unwrap().is_empty());
+        assert!(s.add_span(1, "reader:x", "one", &[page(1, 40)]).unwrap());
+    }
+
+    #[test]
+    fn a_version_five_database_tells_all_it_has() {
+        let dir = tempdir::Dir::new();
+        {
+            let s = ReadingStore::open(dir.path()).unwrap();
+            s.set_read_at(1, &read_at("", 0.5, DAY)).unwrap();
+            s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+            s.set_book_status(1, 7, Some(ReadStatus::Reading), None).unwrap();
+            without_revisions(&s);
+        }
+        let s = ReadingStore::open(dir.path()).unwrap();
+        let all = s.changes(1, 0).unwrap();
+        assert_eq!(all.positions, [read_at("", 0.5, DAY)]);
+        assert_eq!((all.notes.len(), all.statuses.len()), (1, 1));
+        s.delete_annotation(1, "a").unwrap();
+        assert!(s.changes(1, all.cursor).unwrap().notes[0].note.is_none());
+    }
+
     #[test]
     fn a_version_four_database_keeps_its_positions() {
         let dir = tempdir::Dir::new();
         {
             let s = ReadingStore::open(dir.path()).unwrap();
+            without_revisions(&s);
             s.conn()
                 .unwrap()
                 .execute_batch(
@@ -2305,6 +2603,26 @@ mod tests {
     }
 
     #[test]
+    fn reading_is_told_apart_by_device() {
+        let (_dir, store) = store();
+        let at = |page, start| Session { book_id: 4, page, start, duration: 30, total_pages: 300 };
+        let day = 1_800_000_000 / 86400 * 86400;
+        store.add_sessions(1, "device:1", &[at(1, day), at(2, day + 30)]).unwrap();
+        store.add_sessions(1, "reader:a", &[at(2, day + 86400)]).unwrap();
+        store.add_sessions(2, "device:2", &[at(9, day)]).unwrap();
+        let mut targets = store.reading_targets(1).unwrap();
+        targets.sort();
+        assert_eq!(targets, ["device:1", "reader:a"]);
+        let read = |targets: &[String]| store.device_read(1, targets, day + 60, 0).unwrap();
+        let date = |date: &str| Some(date.to_string());
+        let kindle = DeviceRead { seconds: 60, pages: 2, recent: 0, last: date("2027-01-15") };
+        assert_eq!(read(&targets[..1]), kindle);
+        let both = DeviceRead { seconds: 90, pages: 3, recent: 30, last: date("2027-01-16") };
+        assert_eq!(read(&targets), both);
+        assert_eq!(read(&["device:2".into()]).last, None);
+    }
+
+    #[test]
     fn reading_sessions_add_up_per_user_and_repeat_without_doubling() {
         let (_dir, store) = store();
         let at = |book_id, page, start, duration| Session {
@@ -2402,6 +2720,7 @@ mod tests {
             let s = ReadingStore::open(dir.path()).unwrap();
             s.set_book_status(1, 5, Some(ReadStatus::Read), None).unwrap();
             s.set_book_status(1, 6, Some(ReadStatus::Reading), None).unwrap();
+            without_revisions(&s);
             s.conn()
                 .unwrap()
                 .execute_batch(

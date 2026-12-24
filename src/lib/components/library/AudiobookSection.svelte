@@ -27,7 +27,7 @@
 
 {#if a}
 	<section>
-		<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Audiobook</h3>
+		<h3 class="mb-2 text-sm font-semibold">Audiobook</h3>
 		<div class="space-y-3 rounded-md border bg-card p-3">
 			<dl class="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1.5 text-[13px]">
 				{#if a.narrators.length}
