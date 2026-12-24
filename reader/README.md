@@ -28,6 +28,7 @@ cargo test --test spec -- css/ lay-fxl
 ```
 
 - `spec/fetch.sh` loads the [test books of the W3C](https://github.com/w3c/epub-tests) into `spec/epub-tests`.
+- The expected results are for Linux with `fonts-dejavu-core`. The test uses only these fonts, see `spec/fonts.conf`. Other fonts have other sizes and features, so a few tests can turn out differently on a Mac.
 - `spec/requirements.toml` lists each requirement of the spec with its tests. The tests are in `engine/tests/spec`.
 - `spec/gaps.toml` lists the tests that aren't expected to pass, with a reason. The build fails when another test fails, and also when one of these passes.
 - With `UPDATE=1`, the test writes `SPEC.md` again. Without it, an outdated `SPEC.md` fails the build.

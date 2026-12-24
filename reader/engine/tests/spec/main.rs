@@ -72,6 +72,9 @@ fn main() -> ExitCode {
         println!("The test books are missing, run reader/spec/fetch.sh");
         return ExitCode::FAILURE;
     }
+    if std::env::var_os("FONTCONFIG_FILE").is_none() {
+        unsafe { std::env::set_var("FONTCONFIG_FILE", view::w3c_folder().join("../fonts.conf")) };
+    }
     let coverage = Coverage::load();
     let results = run(&cases);
     for (name, failure) in results.iter().filter(|_| !filter.is_empty()) {
