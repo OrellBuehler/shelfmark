@@ -63,7 +63,7 @@ jobs:
 
   ios:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: maxim-lobanov/setup-xcode@v1
@@ -82,15 +82,12 @@ jobs:
           curl -sSfL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: |
-          device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          echo "device=$device" >> "$GITHUB_ENV"
-          nohup xcrun simctl boot "$device" > /dev/null 2>&1 &
       - run: ./gradlew :shared:iosX64Test
       - run: xcodegen generate
         working-directory: mobile/iosApp
       - run: |
           set -o pipefail
+          device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$device" -b
           xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO | grep -vE '^\s+(cd|export|builtin-|/Applications)'
         working-directory: mobile/iosApp
