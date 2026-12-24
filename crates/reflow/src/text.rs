@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use crate::look::Word;
 
-const NOISE: f32 = 0.3;
+const NOISE: f32 = 0.5;
 const PICTURE_TEXT: f32 = 0.9;
-const RUNNING_PAGES: usize = 3;
+const RUNNING_TEXT: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {
@@ -16,6 +16,7 @@ pub(crate) struct Rect {
 pub(crate) enum Kind {
     Heading,
     Text,
+    Table,
     Running,
     Number,
     Picture,
@@ -31,7 +32,8 @@ pub(crate) struct Area {
 #[derive(Clone, Debug)]
 pub(crate) struct Line {
     pub(crate) rect: Rect,
-    pub(crate) text: String,
+    pub(crate) words: Vec<Word>,
+    pub(crate) paper: [u8; 3],
     pub(crate) confidence: f32,
 }
 
@@ -39,22 +41,28 @@ pub(crate) struct Line {
 pub(crate) struct Scan {
     pub(crate) areas: Vec<Area>,
     pub(crate) lines: Vec<Line>,
+    pub(crate) paper: [u8; 3],
+    pub(crate) skew: f32,
+    pub(crate) height: f32,
 }
 
-#[derive(Debug, PartialEq)]
-pub(crate) struct Block {
-    pub(crate) heading: bool,
-    pub(crate) text: String,
+#[derive(Clone, Debug)]
+pub(crate) struct Row {
+    pub(crate) rect: Rect,
+    pub(crate) words: Vec<Word>,
+    pub(crate) paper: [u8; 3],
+    pub(crate) confidence: f32,
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Page {
-    pub(crate) number: Option<usize>,
-    pub(crate) blocks: Vec<Block>,
+#[derive(Clone, Debug)]
+pub(crate) struct Piece {
+    pub(crate) kind: Kind,
+    pub(crate) rect: Rect,
+    pub(crate) rows: Vec<Row>,
 }
 
 impl Rect {
-    fn center(&self) -> (f32, f32) {
+    pub(crate) fn center(&self) -> (f32, f32) {
         ((self.x0 + self.x1) / 2.0, (self.y0 + self.y1) / 2.0)
     }
 
@@ -66,9 +74,48 @@ impl Rect {
         (self.x1 - self.x0) * (self.y1 - self.y0)
     }
 
-    fn shares_column(&self, other: &Rect) -> bool {
+    pub(crate) fn union(&self, other: &Rect) -> Rect {
+        Rect {
+            x0: self.x0.min(other.x0),
+            y0: self.y0.min(other.y0),
+            x1: self.x1.max(other.x1),
+            y1: self.y1.max(other.y1),
+        }
+    }
+
+    pub(crate) fn shares_column(&self, other: &Rect) -> bool {
         self.x0 < other.x1 && other.x0 < self.x1
     }
+}
+
+pub(crate) fn stitched(mut lines: Vec<(Rect, String, f32)>) -> Vec<(Rect, String, f32)> {
+    let mut index = 0;
+    while index < lines.len() {
+        let (rect, text, _) = &lines[index];
+        let height = rect.y1 - rect.y0;
+        let shared = |next: &str| {
+            let ends = next.char_indices().map(|(at, c)| at + c.len_utf8()).skip(1);
+            ends.filter(|&end| text.ends_with(&next[..end])).last()
+        };
+        let rest = lines.iter().enumerate().find_map(|(at, (other, next, _))| {
+            let level = (other.center().1 - rect.center().1).abs() < height * 0.3;
+            let over = other.x0 > rect.x0 && other.x0 < rect.x1 && other.x1 > rect.x1;
+            (level && over).then(|| Some((at, shared(next)?)))?
+        });
+        match rest {
+            Some((at, end)) => {
+                let (other, next, confidence) = lines[at].clone();
+                let line = &mut lines[index];
+                line.0 = line.0.union(&other);
+                line.1.push_str(&next[end..]);
+                line.2 = line.2.min(confidence);
+                lines.remove(at);
+                index -= usize::from(at < index);
+            }
+            None => index += 1,
+        }
+    }
+    lines
 }
 
 fn place(reading: &mut Vec<(Area, Vec<Line>)>, item: (Area, Vec<Line>)) {
@@ -82,6 +129,32 @@ fn place(reading: &mut Vec<(Area, Vec<Line>)>, item: (Area, Vec<Line>)) {
     let below = || reading.iter().position(|(area, _)| area.rect.y0 > rect.y0);
     let at = above.or_else(below).unwrap_or(reading.len());
     reading.insert(at, item);
+}
+
+fn stack(loose: &mut Vec<(Area, Vec<Line>)>, line: Line) {
+    let height = line.rect.y1 - line.rect.y0;
+    let below = |area: &Area, lines: &[Line]| {
+        let last = &lines[lines.len() - 1].rect;
+        let gap = line.rect.y0 - last.y1;
+        let other = last.y1 - last.y0;
+        area.rect.shares_column(&line.rect)
+            && gap.abs() < height.min(other) * 0.5
+            && height.max(other) < height.min(other) * 1.5
+    };
+    match loose.iter_mut().find(|(area, lines)| below(area, lines)) {
+        Some((area, lines)) => {
+            area.rect = area.rect.union(&line.rect);
+            lines.push(line);
+        }
+        None => {
+            let area = Area {
+                rect: line.rect,
+                kind: Kind::Text,
+                ordered: false,
+            };
+            loose.push((area, vec![line]));
+        }
+    }
 }
 
 fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
@@ -106,20 +179,14 @@ fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
             Some((area, lines)) => {
                 let least = match area.kind {
                     Kind::Picture => PICTURE_TEXT,
+                    Kind::Running => RUNNING_TEXT,
                     _ => NOISE,
                 };
                 if line.confidence >= least {
                     lines.push(line);
                 }
             }
-            None if line.confidence >= NOISE => {
-                let area = Area {
-                    rect: line.rect,
-                    kind: Kind::Text,
-                    ordered: false,
-                };
-                loose.push((area, vec![line]));
-            }
+            None if line.confidence >= NOISE => stack(&mut loose, line),
             None => {}
         }
     }
@@ -133,102 +200,86 @@ fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
     reading
 }
 
-fn rows(mut lines: Vec<Line>) -> Vec<String> {
+fn rows(mut lines: Vec<Line>, apart: bool) -> Vec<Row> {
     lines.sort_by(|a, b| a.rect.center().1.total_cmp(&b.rect.center().1));
     let mut rows: Vec<Vec<Line>> = Vec::new();
     for line in lines {
         match rows.last_mut() {
-            Some(row) if row[0].rect.y1 > line.rect.center().1 => row.push(line),
+            Some(row) if !apart && row[0].rect.y1 > line.rect.center().1 => row.push(line),
             _ => rows.push(vec![line]),
         }
     }
     rows.into_iter()
         .map(|mut row| {
             row.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
-            let texts: Vec<String> = row.into_iter().map(|line| line.text).collect();
-            texts.join(" ")
+            let first = &row[0];
+            let (paper, rect) = (first.paper, first.rect);
+            Row {
+                confidence: row.iter().map(|line| line.confidence).fold(1.0, f32::min),
+                rect: row.iter().fold(rect, |all, line| all.union(&line.rect)),
+                words: row.into_iter().flat_map(|line| line.words).collect(),
+                paper,
+            }
         })
         .collect()
 }
 
-fn join(rows: &[String]) -> String {
-    let mut text = String::new();
-    for row in rows {
-        let hyphenated = text
-            .strip_suffix(['-', '\u{ad}', '\u{2010}'])
-            .is_some_and(|stem| stem.ends_with(char::is_alphabetic));
-        let compound = row.split(' ').next().is_some_and(|word| word.contains('-'));
-        if hyphenated && !compound && row.starts_with(char::is_lowercase) {
-            text.pop();
-        } else if !text.is_empty() && !hyphenated {
-            text.push(' ');
-        }
-        text.push_str(row);
-    }
-    text
-}
-
-fn key(text: &str) -> String {
-    text.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn offset(numbers: &[Option<u32>]) -> Option<i64> {
-    let mut votes: HashMap<i64, usize> = HashMap::new();
-    for (index, number) in numbers.iter().enumerate() {
-        if let Some(number) = number {
-            *votes.entry(i64::from(*number) - index as i64).or_default() += 1;
-        }
-    }
-    let (offset, count) = votes
-        .into_iter()
-        .max_by_key(|&(offset, count)| (count, offset))?;
-    (count > 1 && count * 2 > numbers.iter().flatten().count()).then_some(offset)
-}
-
-pub(crate) fn pages(scans: Vec<Scan>) -> Vec<Page> {
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    let mut numbers = Vec::new();
-    let mut texts = Vec::new();
-    for scan in scans {
-        let blocks: Vec<(Kind, String)> = reading_order(scan)
+fn fit(rows: &mut [Row]) {
+    let centers: Vec<f32> = rows.iter().map(|row| row.rect.center().1).collect();
+    for (index, row) in rows.iter_mut().enumerate() {
+        let near = [index.checked_sub(1), Some(index + 1)];
+        let step = near
             .into_iter()
-            .map(|(area, lines)| (area.kind, join(&rows(lines))))
-            .filter(|(_, text)| !text.is_empty())
-            .collect();
-        numbers.push(
-            blocks
-                .iter()
-                .filter(|(kind, _)| *kind == Kind::Number)
-                .find_map(|(_, text)| text.trim().parse().ok()),
-        );
-        for (_, text) in blocks.iter().filter(|(kind, _)| *kind == Kind::Running) {
-            *seen.entry(key(text)).or_default() += 1;
+            .flatten()
+            .filter_map(|other| Some((centers.get(other)? - centers[index]).abs()))
+            .fold(f32::MAX, f32::min);
+        for word in row.words.iter_mut().filter(|word| word.size > step) {
+            word.weight *= word.size / step;
+            word.size = step;
         }
-        texts.push(blocks);
     }
-    let offset = offset(&numbers);
-    texts
+}
+
+fn bind(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut index = 0;
+    while index < pieces.len() {
+        let title = &pieces[index];
+        let row = title.rows[0].rect;
+        let height = row.y1 - row.y0;
+        let under = |piece: &Piece| {
+            let first = piece.rows[0].rect;
+            piece.kind == Kind::Text
+                && (first.x0 - row.x0).abs() < height * 1.5
+                && (-0.5..1.0).contains(&((first.y0 - row.y1) / height))
+        };
+        let beside = |piece: &Piece| !piece.rect.shares_column(&title.rect);
+        let found = pieces[index + 1..].iter().position(under);
+        if title.rows.len() == 1
+            && let Some(ahead) = found.filter(|&ahead| ahead > 0)
+            && pieces[index + 1..=index + ahead].iter().all(beside)
+        {
+            let piece = pieces.remove(index + 1 + ahead);
+            pieces.insert(index + 1, piece);
+        }
+        index += 1;
+    }
+    pieces
+}
+
+pub(crate) fn pieces(scan: Scan) -> Vec<Piece> {
+    let pieces = reading_order(scan)
         .into_iter()
-        .enumerate()
-        .map(|(index, blocks)| Page {
-            number: offset
-                .and_then(|offset| usize::try_from(index as i64 + offset).ok())
-                .filter(|&number| number > 0),
-            blocks: blocks
-                .into_iter()
-                .filter(|(kind, text)| match kind {
-                    Kind::Number => false,
-                    Kind::Running => seen[&key(text)] < RUNNING_PAGES,
-                    _ => true,
-                })
-                .map(|(kind, text)| Block {
-                    heading: kind == Kind::Heading,
-                    text,
-                })
-                .collect(),
-        })
-        .collect()
+        .filter(|(_, lines)| !lines.is_empty())
+        .map(|(area, lines)| {
+            let mut rows = rows(lines, area.kind == Kind::Table);
+            if area.kind != Kind::Table {
+                fit(&mut rows);
+            }
+            Piece {
+                kind: area.kind,
+                rect: area.rect,
+                rows,
+            }
+        });
+    bind(pieces.collect())
 }
