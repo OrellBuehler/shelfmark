@@ -10,6 +10,8 @@ pub enum Error {
     Encrypted,
     #[error("the PDF is damaged or not a PDF")]
     Damaged,
+    #[error("the EPUB was changed in the meantime")]
+    Changed,
     #[error("no text was found in the PDF")]
     NoText,
     #[error("{0} does not match its checksum")]

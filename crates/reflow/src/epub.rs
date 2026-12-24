@@ -10,11 +10,13 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::Result;
 use crate::book::{Block, Book, Figure, Inline, Shape};
-use crate::style::Style;
+use crate::review::{SAVED, Saved, digest};
+use crate::style::{Script, Style};
 
 const PART: usize = 120_000;
 const NAMED_LEVELS: u8 = 3;
 const SPREAD: f32 = 130.0;
+pub(crate) const COVER: &str = "OEBPS/cover.jpg";
 
 const CONTAINER: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -32,6 +34,8 @@ h2 { font-size: 1.35em; }
 h3 { font-size: 1.15em; }
 h4 { font-size: 1em; }
 p { margin: 0 0 0.8em; }
+pre { font-size: 0.85em; line-height: 1.35; margin: 0 0 1em; text-align: left; white-space: pre-wrap; }
+code { font-family: monospace; }
 .large { font-size: 1.3em; line-height: 1.3; }
 ul, ol { margin: 0 0 0.8em; padding-left: 1.4em; }
 li { margin: 0 0 0.3em; }
@@ -81,6 +85,14 @@ fn marked(text: &str, style: Style) -> String {
     }
     if style.italic {
         tags.push("i");
+    }
+    match style.script {
+        Script::Raised => tags.push("sup"),
+        Script::Lowered => tags.push("sub"),
+        Script::Line => {}
+    }
+    if style.code {
+        tags.push("code");
     }
     if tags.is_empty() && style.color.is_some() {
         tags.push("span");
@@ -261,6 +273,11 @@ fn parts(book: &Book) -> Vec<Part> {
                 writeln!(part.body, "<h{level} id=\"{id}\">{text}</h{level}>")
             }
             Shape::Paragraph => writeln!(part.body, "<p{id}{class}>{text}</p>"),
+            Shape::Code => writeln!(
+                part.body,
+                "<pre{id}><code>{}</code></pre>",
+                text.replace("<br/>", "\n")
+            ),
             Shape::Bullet => writeln!(part.body, "<li{class}>{text}</li>"),
             Shape::Numbered(number) => {
                 writeln!(part.body, "<li value=\"{number}\"{class}>{text}</li>")
@@ -420,7 +437,21 @@ fn package(
     out
 }
 
-pub(crate) fn write(dst: &Path, meta: &Metadata, book: &Book, cover: Option<&[u8]>) -> Result<()> {
+pub(crate) fn part(index: usize) -> String {
+    format!("OEBPS/part{}.xhtml", index + 1)
+}
+
+pub(crate) fn picture(index: usize) -> String {
+    format!("OEBPS/images/{}.jpg", index + 1)
+}
+
+pub(crate) fn write(
+    dst: &Path,
+    meta: &Metadata,
+    book: &Book,
+    cover: Option<&[u8]>,
+    data: &mut dyn FnMut(usize) -> Result<Vec<u8>>,
+) -> Result<()> {
     let title = escape(meta.title.as_deref().unwrap_or("Untitled"));
     let lang = escape(meta.languages.first().map_or("und", String::as_str));
     let parts = parts(book);
@@ -459,17 +490,25 @@ pub(crate) fn write(dst: &Path, meta: &Metadata, book: &Book, cover: Option<&[u8
         zip.write_all(text.as_bytes())?;
     }
     if let Some(cover) = cover {
-        zip.start_file("OEBPS/cover.jpg", stored)?;
+        zip.start_file(COVER, stored)?;
         zip.write_all(cover)?;
     }
-    for &picture in &pictures {
-        zip.start_file(format!("OEBPS/images/{}.jpg", picture + 1), stored)?;
-        zip.write_all(&book.pictures[picture].finished()?)?;
+    for &index in &pictures {
+        zip.start_file(picture(index), stored)?;
+        zip.write_all(&data(index)?)?;
     }
-    for (index, part) in parts.iter().enumerate() {
-        zip.start_file(format!("OEBPS/part{}.xhtml", index + 1), deflated)?;
-        zip.write_all(document(&title, &lang, &part.body).as_bytes())?;
+    let parts = parts.iter().map(|part| document(&title, &lang, &part.body));
+    let parts: Vec<Vec<u8>> = parts.map(String::into_bytes).collect();
+    for (index, data) in parts.iter().enumerate() {
+        zip.start_file(part(index), deflated)?;
+        zip.write_all(data)?;
     }
+    let saved = Saved {
+        digest: digest(parts.into_iter()),
+        book: book.clone(),
+    };
+    zip.start_file(SAVED, deflated)?;
+    zip.write_all(&serde_json::to_vec(&saved).map_err(std::io::Error::other)?)?;
     zip.finish()?.flush()?;
     Ok(())
 }

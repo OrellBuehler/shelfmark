@@ -520,6 +520,78 @@ export interface ConverterStatus {
 	downloadSize: number;
 }
 
+export interface InlineStyle {
+	bold?: boolean;
+	italic?: boolean;
+	code?: boolean;
+	color?: number;
+	script?: "raised" | "lowered";
+}
+
+export type Inline = { text: [string, InlineStyle] } | { page: number } | "break";
+
+export interface ReviewFigure {
+	picture: number;
+	width: number;
+	alt: string;
+	caption: Inline[];
+}
+
+export type BlockShape =
+	| "paragraph"
+	| "bullet"
+	| "code"
+	| { page: number }
+	| { heading: number }
+	| { numbered: number }
+	| { table: { rows: Inline[][][]; header: boolean } }
+	| { pictures: ReviewFigure[] };
+
+export type PageRect = [x0: number, y0: number, x1: number, y1: number];
+
+export interface ReviewBlock {
+	shape: BlockShape;
+	text: Inline[];
+	large: boolean;
+	boxed: boolean;
+	id: string | null;
+	origins: { page: number; rect: PageRect }[];
+}
+
+export interface ReviewSpot {
+	page: number;
+	rect: PageRect;
+	text: string;
+	done: boolean;
+}
+
+export interface ConversionReview {
+	version: string;
+	pages: number;
+	colors: [number, number, number][];
+	blocks: ReviewBlock[];
+	spots: ReviewSpot[];
+}
+
+export interface ReviewChanges {
+	version: string;
+	blocks: (number | ReviewBlock)[];
+	done: number[];
+	read: Record<number, string>;
+}
+
+export interface ClaudeSheet {
+	page: number;
+	blocks: { block: number; type: string; text: string }[];
+	spots: { spot: number; rect: PageRect; text: string }[];
+}
+
+export interface ClaudeAnswer {
+	changes: { spot: number | null; block: number; old: string; new: string }[];
+	added: { spot: number | null; after: number; type: string; text: string }[];
+	cost: number;
+}
+
 export interface DownloadChoice {
 	rootId: number;
 	label: string;
@@ -538,7 +610,7 @@ export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishin
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "starting" | DownloadPhase;
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | DownloadPhase;
 			done: number;
 			total: number;
 			current: string | null;
@@ -667,6 +739,12 @@ export const api = {
 	converterStatus: () => invoke<ConverterStatus>("converter_status"),
 	pdfToEpub: (id: BookId, replace: boolean, onProgress: (p: JobProgress) => void) =>
 		runJob<{ bookId: BookId }>("pdf_to_epub", { id, replace }, onProgress),
+	reviewSpots: (id: BookId) => invoke<number | null>("review_spots", { id }),
+	review: (id: BookId) => invoke<ConversionReview>("review", { id }),
+	claudeReady: () => invoke<boolean>("claude_ready"),
+	setClaudeKey: (key: string | null) => invoke<void>("claude_set_key", { key }),
+	askClaude: (id: BookId, sheet: ClaudeSheet) => invoke<ClaudeAnswer>("ask_claude", { id, sheet }),
+	saveReview: (id: BookId, changes: ReviewChanges) => invoke<Book>("save_review", { id, changes }),
 	deleteBooks: (ids: BookId[]) => invoke<void>("delete_books", { ids }),
 	showInFolder: (id: BookId) => invoke<void>("show_in_folder", { id }),
 	openExternally: (id: BookId, format: string) => invoke<void>("open_externally", { id, format }),
@@ -782,6 +860,10 @@ export function coverUrl(book: CoverRef, width = 400) {
 
 export function bookFileUrl(id: BookId, format: string, download = false) {
 	return platform.bookUrl(id, format, download);
+}
+
+export function reviewImageUrl(id: BookId, kind: "page" | "picture", index: number, version: string) {
+	return platform.reviewUrl(id, kind, index, version);
 }
 
 export function audiobookFileUrl(id: AudiobookId, index: number) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from "$app/navigation";
 	import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
 	import BookOpen from "@lucide/svelte/icons/book-open";
 	import Download from "@lucide/svelte/icons/download";
@@ -6,6 +7,7 @@
 	import FileType from "@lucide/svelte/icons/file-type";
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import Info from "@lucide/svelte/icons/info";
+	import ListChecks from "@lucide/svelte/icons/list-checks";
 	import Pencil from "@lucide/svelte/icons/pencil";
 	import Send from "@lucide/svelte/icons/send";
 	import Trash from "@lucide/svelte/icons/trash";
@@ -53,6 +55,19 @@
 
 	const progress = $derived(summary ? (lib.progress[summary.id] ?? 0) : 0);
 	const book = $derived(summary && detail && detail.id === summary.id ? detail : null);
+	let review = $state.raw<{ key: string; spots: number } | null>(null);
+
+	$effect(() => {
+		const k = key;
+		if (!k || !book || !session.isAdmin || !["PDF", "EPUB"].every((f) => book.formats.includes(f))) return;
+		api.reviewSpots(book.id).then(
+			(spots) => {
+				if (k === key) review = spots === null ? null : { key: k, spots };
+			},
+			() => {}
+		);
+	});
+
 	const html = $derived(book?.comments ? sanitizeHtml(book.comments) : "");
 	const ids = $derived(book ? identifierLinks(book.identifiers) : []);
 	const fileMap = $derived(new Map((book?.files ?? []).map((f) => [f.format.toUpperCase(), f])));
@@ -237,6 +252,11 @@
 				{#if converter.can(summary)}
 					<Button variant="outline" size="sm" class="mt-2 w-full" disabled={!!converter.job} onclick={() => lib.askConvert(summary)}>
 						<FileType />{converter.job?.id === summary.id ? "Converting to EPUB" : "Convert to EPUB"}
+					</Button>
+				{/if}
+				{#if review?.key === key}
+					<Button variant="outline" size="sm" class="mt-2 w-full" onclick={() => goto(`/review/${summary.id}`)}>
+						<ListChecks />Check the EPUB{review?.spots ? ` (${plural(review.spots, "open spot")})` : ""}
 					</Button>
 				{/if}
 			</section>
