@@ -147,8 +147,7 @@ impl Package {
             metadata_nodes
                 .iter()
                 .filter(|n| {
-                    n.tag_name().name() == name
-                        && n.tag_name().namespace() == Some("http://purl.org/dc/elements/1.1/")
+                    n.tag_name().name() == name && n.tag_name().namespace() == Some("http://purl.org/dc/elements/1.1/")
                 })
                 .map(|n| xml::text(*n))
                 .filter(|v| !v.is_empty())
@@ -300,12 +299,13 @@ impl Package {
                     Some(format!("width={width}, height={height}"))
                 })
             }),
-            spine_step: 2 * (package
-                .children()
-                .filter(|n| n.is_element())
-                .position(|n| n == spine)
-                .unwrap_or(2)
-                + 1),
+            spine_step: 2
+                * (package
+                    .children()
+                    .filter(|n| n.is_element())
+                    .position(|n| n == spine)
+                    .unwrap_or(2)
+                    + 1),
             spine_id: spine.attribute("id").map(str::to_string),
             types: items
                 .values()
@@ -322,17 +322,15 @@ impl Package {
             sections,
         };
 
-        if let Some(nav) = items
-            .values()
-            .find(|item| item.properties.iter().any(|p| p == "nav"))
-        {
+        if let Some(nav) = items.values().find(|item| item.properties.iter().any(|p| p == "nav")) {
             package_result.read_nav(container, &nav.path);
         }
         if package_result.contents.is_empty() {
-            let ncx = spine
-                .attribute("toc")
-                .and_then(|id| items.get(id))
-                .or_else(|| items.values().find(|item| item.media_type == "application/x-dtbncx+xml"));
+            let ncx = spine.attribute("toc").and_then(|id| items.get(id)).or_else(|| {
+                items
+                    .values()
+                    .find(|item| item.media_type == "application/x-dtbncx+xml")
+            });
             if let Some(ncx) = ncx {
                 package_result.read_ncx(container, &ncx.path);
             }
@@ -342,7 +340,8 @@ impl Package {
                 .into_iter()
                 .flat_map(|n| children(n, "reference"))
                 .map(|n| {
-                    let mut link = package_result.link(&opf, n.attribute("title").unwrap_or_default(), n.attribute("href"));
+                    let mut link =
+                        package_result.link(&opf, n.attribute("title").unwrap_or_default(), n.attribute("href"));
                     link.role = n.attribute("type").map(str::to_string);
                     link
                 })
@@ -352,10 +351,11 @@ impl Package {
     }
 
     pub fn section_of(&self, path: &str) -> Option<usize> {
-        self.sections
-            .iter()
-            .position(|s| s.href == path)
-            .or_else(|| self.sections.iter().position(|s| s.replaces.iter().any(|other| other == path)))
+        self.sections.iter().position(|s| s.href == path).or_else(|| {
+            self.sections
+                .iter()
+                .position(|s| s.replaces.iter().any(|other| other == path))
+        })
     }
 
     fn link(&self, base: &str, title: &str, href: Option<&str>) -> Link {
@@ -408,9 +408,7 @@ impl Package {
         }
         children(list, "li")
             .filter_map(|item| {
-                let label = item
-                    .children()
-                    .find(|n| matches!(n.tag_name().name(), "a" | "span"));
+                let label = item.children().find(|n| matches!(n.tag_name().name(), "a" | "span"));
                 let title = label
                     .map(|n| {
                         Some(xml::text(n))

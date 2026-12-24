@@ -331,9 +331,7 @@ impl Reader {
         }
         let sections = &self.book.package.sections;
         let previous = (0..page.section).rev().find(|index| sections[*index].linear);
-        previous
-            .map(|section| self.page(section, usize::MAX))
-            .transpose()
+        previous.map(|section| self.page(section, usize::MAX)).transpose()
     }
 
     pub fn first_page(&self) -> Result<Page> {
@@ -347,9 +345,7 @@ impl Reader {
     }
 
     pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
-        self.with_chapter(page.section, move |chapter| {
-            chapter.hit(last(chapter, page), x, y)
-        })
+        self.with_chapter(page.section, move |chapter| chapter.hit(last(chapter, page), x, y))
     }
 
     pub fn follow(&self, section: usize, href: &str) -> Option<Target> {
@@ -384,7 +380,10 @@ impl Reader {
                 });
             }
             Some(fragment) => self
-                .with_text(section, { let fragment = fragment.to_string(); move |doc, text| chapter::fragment(doc, text, &fragment) })
+                .with_text(section, {
+                    let fragment = fragment.to_string();
+                    move |doc, text| chapter::fragment(doc, text, &fragment)
+                })
                 .ok()
                 .flatten()
                 .unwrap_or(0),
@@ -400,7 +399,10 @@ impl Reader {
         let id = url.fragment()?.to_string();
         self.with_text(section, move |doc, text| {
             let mut node = doc.get_node(doc.get_fragment_target(&id)?)?;
-            while text.element(node.id).is_some_and(|range| text.plain(range).chars().count() < 6) {
+            while text
+                .element(node.id)
+                .is_some_and(|range| text.plain(range).chars().count() < 6)
+            {
                 node = node.parent_node()?;
             }
             let inline = |name: &str| matches!(name, "a" | "span" | "sup" | "sub" | "b" | "i" | "em" | "strong");
@@ -433,9 +435,7 @@ impl Reader {
     }
 
     pub fn areas(&self, page: Page, range: Range<usize>) -> Result<Vec<Area>> {
-        self.with_chapter(page.section, move |chapter| {
-            chapter.areas(last(chapter, page), &range)
-        })
+        self.with_chapter(page.section, move |chapter| chapter.areas(last(chapter, page), &range))
     }
 
     pub fn text(&self, section: usize, range: Range<usize>) -> Result<String> {
@@ -443,9 +443,7 @@ impl Reader {
     }
 
     pub fn page_blocks(&self, page: Page) -> Result<Vec<(Area, String)>> {
-        self.with_chapter(page.section, move |chapter| {
-            chapter.blocks(last(chapter, page))
-        })
+        self.with_chapter(page.section, move |chapter| chapter.blocks(last(chapter, page)))
     }
 
     pub fn position(&self, section: usize, range: Range<usize>) -> Result<Position> {
@@ -496,16 +494,13 @@ impl Reader {
     pub fn locate_range(&self, locator: &Locator) -> Option<(usize, Range<usize>)> {
         let package = &self.book.package;
         let path = locator.cfi.as_deref().and_then(cfi::parse);
-        let section = path
-            .as_ref()
-            .and_then(|(start, _)| start.section(package))
-            .or_else(|| {
-                let href = locator.href.as_deref()?.split('#').next()?;
-                let path = container::path(&container::resolve("", href)?)?;
-                package
-                    .section_of(self.book.container.find(&path)?)
-                    .or_else(|| package.sections.iter().position(|s| s.href.ends_with(&path)))
-            });
+        let section = path.as_ref().and_then(|(start, _)| start.section(package)).or_else(|| {
+            let href = locator.href.as_deref()?.split('#').next()?;
+            let path = container::path(&container::resolve("", href)?)?;
+            package
+                .section_of(self.book.container.find(&path)?)
+                .or_else(|| package.sections.iter().position(|s| s.href.ends_with(&path)))
+        });
         let Some(section) = section else {
             return self.at_total(locator.total_progress?);
         };

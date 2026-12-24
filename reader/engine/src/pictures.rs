@@ -49,7 +49,11 @@ fn decode(bytes: &[u8], screen: Screen) -> Option<RasterImageData> {
         picture = picture.thumbnail(picture.width() / factor, picture.height() / factor);
     }
     let picture = picture.into_rgba8();
-    Some(RasterImageData::new(picture.width(), picture.height(), Arc::new(picture.into_raw())))
+    Some(RasterImageData::new(
+        picture.width(),
+        picture.height(),
+        Arc::new(picture.into_raw()),
+    ))
 }
 
 fn set(doc: &mut BaseDocument, node: NodeId, image: ImageData) {
@@ -102,7 +106,10 @@ impl Pictures {
             nodes.push((id, path));
         }
         let known = sizes.into_iter().filter(|(_, size)| size.is_some()).map(|(url, _)| url);
-        let pictures = Self { nodes, decoded: Vec::new() };
+        let pictures = Self {
+            nodes,
+            decoded: Vec::new(),
+        };
         (pictures, known.collect())
     }
 

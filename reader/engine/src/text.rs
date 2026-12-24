@@ -70,10 +70,47 @@ fn is_object(name: &str) -> bool {
 fn is_inline(name: &str) -> bool {
     matches!(
         name,
-        "a" | "abbr" | "b" | "bdi" | "bdo" | "big" | "cite" | "code" | "data" | "del" | "dfn" | "em"
-            | "font" | "i" | "img" | "ins" | "kbd" | "mark" | "q" | "ruby" | "s" | "samp" | "small"
-            | "span" | "strike" | "strong" | "sub" | "sup" | "time" | "tt" | "u" | "var" | "wbr"
-            | "svg" | "rb" | "math" | "mi" | "mn" | "mo" | "mrow" | "msup" | "msub"
+        "a" | "abbr"
+            | "b"
+            | "bdi"
+            | "bdo"
+            | "big"
+            | "cite"
+            | "code"
+            | "data"
+            | "del"
+            | "dfn"
+            | "em"
+            | "font"
+            | "i"
+            | "img"
+            | "ins"
+            | "kbd"
+            | "mark"
+            | "q"
+            | "ruby"
+            | "s"
+            | "samp"
+            | "small"
+            | "span"
+            | "strike"
+            | "strong"
+            | "sub"
+            | "sup"
+            | "time"
+            | "tt"
+            | "u"
+            | "var"
+            | "wbr"
+            | "svg"
+            | "rb"
+            | "math"
+            | "mi"
+            | "mn"
+            | "mo"
+            | "mrow"
+            | "msup"
+            | "msub"
     )
 }
 
@@ -94,9 +131,10 @@ impl ChapterText {
                         range.end = end;
                     }
                     if let Some(element) = doc.get_node(id).and_then(|n| n.element_data())
-                        && !is_inline(&element.name.local) {
-                            text.breaks.push(end);
-                        }
+                        && !is_inline(&element.name.local)
+                    {
+                        text.breaks.push(end);
+                    }
                     continue;
                 }
             };
@@ -163,9 +201,7 @@ impl ChapterText {
     }
 
     pub fn segments_in(&self, range: &Range<usize>) -> &[Segment] {
-        let start = self
-            .segments
-            .partition_point(|s| s.start + s.len <= range.start);
+        let start = self.segments.partition_point(|s| s.start + s.len <= range.start);
         let end = self.segments.partition_point(|s| s.start < range.end);
         &self.segments[start.min(end)..end]
     }
@@ -210,10 +246,7 @@ impl ChapterText {
                 continue;
             };
             let word = &text[start..at];
-            if word.len() < 5
-                || word.contains(SOFT_HYPHEN)
-                || (!capitals && word.starts_with(char::is_uppercase))
-            {
+            if word.len() < 5 || word.contains(SOFT_HYPHEN) || (!capitals && word.starts_with(char::is_uppercase)) {
                 continue;
             }
             let mut position = start;
@@ -408,7 +441,9 @@ mod tests {
 
     fn chapter(body: &str) -> ChapterText {
         let html = blitz_html::HtmlDocument::from_xml(
-            &format!("<html xmlns='http://www.w3.org/1999/xhtml'><head><title>t</title></head><body>{body}</body></html>"),
+            &format!(
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>t</title></head><body>{body}</body></html>"
+            ),
             Default::default(),
         );
         ChapterText::read(&html)

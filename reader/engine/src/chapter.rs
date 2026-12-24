@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, NormalizedCoord, PaintScene};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
@@ -268,10 +268,7 @@ impl Chapter {
         };
         let config = DocumentConfig {
             viewport: Some(viewport),
-            ua_stylesheets: vec![
-                UserAgentStylesheet::default_sheet(),
-                UserAgentStylesheet::parse(&sheet),
-            ],
+            ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(&sheet)],
             net_provider: Some(files.clone()),
             font_ctx: Some(fonts),
             ..Default::default()
@@ -398,7 +395,11 @@ impl Chapter {
             let scale = layout.scale();
             for (area, line) in selection.geometry(layout) {
                 let line = layout.get(line).map(|line| *line.metrics());
-                let edge = |x: f64| line.map_or(x as f32, |line| (x as f32).clamp(line.inline_min_coord, line.inline_max_coord));
+                let edge = |x: f64| {
+                    line.map_or(x as f32, |line| {
+                        (x as f32).clamp(line.inline_min_coord, line.inline_max_coord)
+                    })
+                };
                 let (left, right) = (edge(area.x0), edge(area.x1));
                 let top = line_box.y + area.y0 as f32 / scale;
                 let bottom = line_box.y + area.y1 as f32 / scale;
@@ -440,8 +441,7 @@ impl Chapter {
                     let note = element.attrs().iter().any(|attribute| {
                         (&*attribute.name.local == "type"
                             && attribute.value.split_ascii_whitespace().any(|v| v == "noteref"))
-                            || (&*attribute.name.local == "role"
-                                && attribute.value.as_str() == "doc-noteref")
+                            || (&*attribute.name.local == "role" && attribute.value.as_str() == "doc-noteref")
                     });
                     return Some(Hit::Link {
                         href: href.to_string(),
@@ -470,7 +470,10 @@ impl Chapter {
 
     pub fn offset_near(&self, page: usize, x: f32, y: f32) -> Option<usize> {
         let slice = &self.pages[page];
-        let y = y.clamp(self.origin.1, self.origin.1 + (slice.bottom - slice.top) * self.scale - 1.0);
+        let y = y.clamp(
+            self.origin.1,
+            self.origin.1 + (slice.bottom - slice.top) * self.scale - 1.0,
+        );
         let (x, y) = self.on_page(slice, x, y)?;
         self.offset_at(page, x, y).or_else(|| {
             let mut closest: Option<(f32, NodeId, f32)> = None;
@@ -570,7 +573,9 @@ impl Chapter {
             width - origin.0 as u32
         };
         let doc: &mut BaseDocument = &mut self.doc;
-        let shown = self.pictures.show(doc, &self.book, self.screen, slice.top, slice.bottom);
+        let shown = self
+            .pictures
+            .show(doc, &self.book, self.screen, slice.top, slice.bottom);
         let mut buffer = vec![0; width as usize * height as usize * 4];
         VelloCpuImageRenderer::new(width, height).render(
             |scene| {
@@ -610,7 +615,11 @@ impl Chapter {
                         1.0,
                         transform,
                         hyphen.skew,
-                        std::iter::once(Glyph { id: hyphen.glyph, x: 0.0, y: 0.0 }),
+                        std::iter::once(Glyph {
+                            id: hyphen.glyph,
+                            x: 0.0,
+                            y: 0.0,
+                        }),
                         aa,
                     );
                 }
@@ -633,7 +642,14 @@ impl Chapter {
                             (area.x + area.width) as f64,
                             (area.y + area.height) as f64,
                         );
-                        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::from_rgb8(r, g, b), None, &area, aa);
+                        scene.fill(
+                            Fill::NonZero,
+                            Affine::IDENTITY,
+                            Color::from_rgb8(r, g, b),
+                            None,
+                            &area,
+                            aa,
+                        );
                     }
                     scene.pop_layer();
                 }
@@ -658,7 +674,9 @@ impl Chapter {
                     .get_background_color()
                     .resolve_to_absolute(&styles.clone_color())
                     .into_srgb_legacy();
-                let [r, g, b, a] = color.raw_components().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                let [r, g, b, a] = color
+                    .raw_components()
+                    .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                 (a == 255).then(|| Color::from_rgb8(r, g, b))
             })
             .next()
@@ -838,7 +856,10 @@ impl Walk<'_> {
                 .unwrap_or_default()
         };
         let forced = |value: &str| {
-            matches!(value, "always" | "page" | "left" | "right" | "recto" | "verso" | "column" | "all")
+            matches!(
+                value,
+                "always" | "page" | "left" | "right" | "recto" | "verso" | "column" | "all"
+            )
         };
         let break_before = value("break-before");
         if forced(&break_before) {
@@ -902,7 +923,11 @@ impl Walk<'_> {
     }
 
     fn add_placed(&mut self) {
-        let end = self.flow.atoms.iter().fold(self.flow.height, |end, atom| end.max(atom.bottom));
+        let end = self
+            .flow
+            .atoms
+            .iter()
+            .fold(self.flow.height, |end, atom| end.max(atom.bottom));
         for node in std::mem::take(&mut self.placed) {
             let Some(node) = self.doc.get_node(node) else {
                 continue;
@@ -911,7 +936,11 @@ impl Walk<'_> {
             let bottom = top + node.final_layout().size.height;
             if bottom > end + 1.0 && bottom < end + 20.0 * self.page {
                 let offset = self.text.element(node.id).map_or(0, |range| range.start);
-                self.flow.atoms.push(Atom { top: top.max(0.0), bottom, offset });
+                self.flow.atoms.push(Atom {
+                    top: top.max(0.0),
+                    bottom,
+                    offset,
+                });
             }
         }
     }
@@ -960,7 +989,9 @@ impl Walk<'_> {
             let orphans = number("orphans").min(count);
             let widows = number("widows").min(count);
             self.flow.keep.push((lines[0].top, lines[orphans - 1].bottom));
-            self.flow.keep.push((lines[count - widows].top, lines[count - 1].bottom));
+            self.flow
+                .keep
+                .push((lines[count - widows].top, lines[count - 1].bottom));
         }
     }
 }
@@ -1078,11 +1109,11 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
         }
         size.0.zip(size.1)
     };
-    let meta = doc
-        .query_selector("meta[name=viewport]")
-        .ok()
-        .flatten()
-        .and_then(|id| doc.get_node(id)?.attr(blitz_dom::local_name!("content")).map(str::to_string));
+    let meta = doc.query_selector("meta[name=viewport]").ok().flatten().and_then(|id| {
+        doc.get_node(id)?
+            .attr(blitz_dom::local_name!("content"))
+            .map(str::to_string)
+    });
     let from_picture = || {
         let id = doc.query_selector("body > svg").ok().flatten()?;
         let node = doc.get_node(id)?;
@@ -1094,7 +1125,14 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
                 .find(|a| str::eq_ignore_ascii_case(&a.name.local, name))
                 .map(|a| a.value.to_string())
         };
-        let number = |value: String| value.trim_end_matches("px").trim().parse::<f32>().ok().filter(|n| *n >= 1.0);
+        let number = |value: String| {
+            value
+                .trim_end_matches("px")
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|n| *n >= 1.0)
+        };
         let view_box: Vec<f32> = attribute("viewBox")
             .unwrap_or_default()
             .split([' ', ','])
@@ -1102,7 +1140,9 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
             .collect();
         match view_box[..] {
             [_, _, width, height] if width >= 1.0 && height >= 1.0 => Some((width, height)),
-            _ => attribute("width").and_then(number).zip(attribute("height").and_then(number)),
+            _ => attribute("width")
+                .and_then(number)
+                .zip(attribute("height").and_then(number)),
         }
     };
     meta.as_deref()

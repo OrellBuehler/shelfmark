@@ -142,7 +142,10 @@ impl Settings {
             link,
             book_colors,
         } = self.theme;
-        let _ = write!(css, "html{{color:#{text:06x}}}a[href]{{color:#{link:06x};text-decoration:none}}");
+        let _ = write!(
+            css,
+            "html{{color:#{text:06x}}}a[href]{{color:#{link:06x};text-decoration:none}}"
+        );
         if !book_colors {
             let _ = write!(
                 css,

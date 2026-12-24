@@ -133,7 +133,13 @@ mod tests {
     #[test]
     fn reads_declared_and_detected_encodings() {
         assert_eq!(decode("<a>é</a>".as_bytes()), "<a>é</a>");
-        assert_eq!(decode(b"<?xml version='1.0' encoding='ISO-8859-1'?><a>\xe9</a>").chars().rev().nth(4), Some('é'));
+        assert_eq!(
+            decode(b"<?xml version='1.0' encoding='ISO-8859-1'?><a>\xe9</a>")
+                .chars()
+                .rev()
+                .nth(4),
+            Some('é')
+        );
         let utf16: Vec<u8> = "\u{feff}<a>é</a>".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(decode(&utf16), "<a>é</a>");
         let utf16: Vec<u8> = "<a>é</a>".encode_utf16().flat_map(u16::to_be_bytes).collect();

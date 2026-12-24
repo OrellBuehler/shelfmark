@@ -40,19 +40,33 @@ fn check(path: &PathBuf, folder: Option<&PathBuf>) -> Result<String, String> {
         for index in 0..first.count {
             let page = reader.page(section, index).map_err(|e| e.to_string())?;
             if page.start != end {
-                problems.push(format!("{} page {index} starts at {} not {end}", entry.href, page.start));
+                problems.push(format!(
+                    "{} page {index} starts at {} not {end}",
+                    entry.href, page.start
+                ));
             }
             end = page.end;
-            let place = Place { section, offset: page.start };
+            let place = Place {
+                section,
+                offset: page.start,
+            };
             let found = reader.page_of(place).map_err(|e| e.to_string())?;
             if found.start != page.start {
                 problems.push(format!("{} page {index} isn't found again", entry.href));
             }
             if index % 10 == 0 {
-                let position = reader.position(section, page.start..page.start).map_err(|e| e.to_string())?;
-                let located = reader.locate(&Locator { cfi: Some(position.cfi.clone()), ..Default::default() });
+                let position = reader
+                    .position(section, page.start..page.start)
+                    .map_err(|e| e.to_string())?;
+                let located = reader.locate(&Locator {
+                    cfi: Some(position.cfi.clone()),
+                    ..Default::default()
+                });
                 if located != Some(place) {
-                    problems.push(format!("{} {} gives {located:?} not {place:?}", entry.href, position.cfi));
+                    problems.push(format!(
+                        "{} {} gives {located:?} not {place:?}",
+                        entry.href, position.cfi
+                    ));
                 }
             }
             if index < 2 || index == first.count - 1 {
@@ -61,7 +75,12 @@ fn check(path: &PathBuf, folder: Option<&PathBuf>) -> Result<String, String> {
                 painting += started.elapsed();
                 painted += 1;
                 let blank = pixels.as_chunks::<4>().0.iter().all(|p| p == &pixels[..4]);
-                if blank && !reader.text(section, page.start..page.end).unwrap_or_default().is_empty() {
+                if blank
+                    && !reader
+                        .text(section, page.start..page.end)
+                        .unwrap_or_default()
+                        .is_empty()
+                {
                     problems.push(format!("{} page {index} is blank", entry.href));
                 }
                 if let Some(folder) = folder.filter(|_| section < 3 && index < 2) {

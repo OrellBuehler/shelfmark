@@ -5,7 +5,9 @@ use shelfmark_reader::{Book, Reader, Screen, Settings};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let book = args.next().ok_or("usage: pages <book.epub> <folder> [first page] [pages]")?;
+    let book = args
+        .next()
+        .ok_or("usage: pages <book.epub> <folder> [first page] [pages]")?;
     let folder = PathBuf::from(args.next().ok_or("no folder")?);
     let first: usize = args.next().map_or(Ok(0), |n| n.parse())?;
     let count: usize = args.next().map_or(Ok(8), |n| n.parse())?;

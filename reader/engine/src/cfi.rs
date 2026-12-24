@@ -39,9 +39,7 @@ fn push_step(out: &mut String, index: usize, id: Option<&str>) {
 
 fn content_path(text: &ChapterText, offset: usize) -> Option<(Vec<String>, String)> {
     let offset = offset.min(text.len());
-    let segment = text
-        .segment_at(offset)
-        .filter(|s| offset <= s.start + s.len);
+    let segment = text.segment_at(offset).filter(|s| offset <= s.start + s.len);
     let (mut node, tail) = match (text.object_at(offset), segment) {
         (Some(object), _) => (object, String::new()),
         (None, Some(segment)) => {
@@ -124,7 +122,10 @@ pub fn parse(cfi: &str) -> Option<(Path, Option<Path>)> {
         let last = parts.last_mut()?;
         match c {
             '/' => {
-                let step = Step { index: number(&mut chars)?, id: None };
+                let step = Step {
+                    index: number(&mut chars)?,
+                    id: None,
+                };
                 match in_content {
                     true => last.content.push(step),
                     false => last.package.push(step),
@@ -145,7 +146,11 @@ pub fn parse(cfi: &str) -> Option<(Path, Option<Path>)> {
                     }
                 }
                 if last.offset.is_none() {
-                    let steps = if in_content { &mut last.content } else { &mut last.package };
+                    let steps = if in_content {
+                        &mut last.content
+                    } else {
+                        &mut last.package
+                    };
                     if let Some(step) = steps.last_mut() {
                         step.id = Some(id).filter(|id| !id.is_empty() && !id.starts_with(';'));
                     }
@@ -260,7 +265,13 @@ mod tests {
     fn parses_points_and_ranges() {
         let (path, end) = parse("epubcfi(/6/4[chap^]1]!/4[body]/10/3:10[xx;s=a])").unwrap();
         assert!(end.is_none());
-        assert_eq!(path.package[1], Step { index: 4, id: Some("chap]1".into()) });
+        assert_eq!(
+            path.package[1],
+            Step {
+                index: 4,
+                id: Some("chap]1".into())
+            }
+        );
         assert_eq!(path.content.len(), 3);
         assert_eq!(path.offset, Some(10));
         let (start, end) = parse("epubcfi(/6/4!/4/10,/2/1:1,/3:4)").unwrap();

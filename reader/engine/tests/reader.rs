@@ -57,7 +57,9 @@ fn single(body: &str) -> Reader {
 
 fn sample() -> Reader {
     let words = "The quick brown fox jumps over the lazy dog and considerably enjoys international understanding. ";
-    let long: String = (0..60).map(|n| format!("<p id=\"p{n}\">Number {n}. {}</p>", words.repeat(3))).collect();
+    let long: String = (0..60)
+        .map(|n| format!("<p id=\"p{n}\">Number {n}. {}</p>", words.repeat(3)))
+        .collect();
     let nav = r#"<nav epub:type="toc"><ol><li><a href="a.xhtml">One</a><ol><li><a href="a.xhtml#p30">Half</a></li></ol></li><li><a href="b.xhtml">Two</a></li></ol></nav>"#;
     let notes = r#"<p id="n">A note that explains the thing.</p>"#;
     let second = r#"<h1>Two</h1><p>See <a epub:type="noteref" href="notes.xhtml#n">[1]</a> and <a href="a.xhtml#p30">back</a>, <a href="https://example.com/">web</a>, <a href="file:///etc/passwd">file</a>.</p>"#;
@@ -87,7 +89,12 @@ fn all_pages(reader: &Reader) -> Vec<Page> {
 
 fn center(reader: &Reader, section: usize, word: &str) -> (Page, f32, f32) {
     let found = reader.search(section, word).unwrap().remove(0);
-    let page = reader.page_of(Place { section, offset: found.range.start }).unwrap();
+    let page = reader
+        .page_of(Place {
+            section,
+            offset: found.range.start,
+        })
+        .unwrap();
     let area = reader.areas(page, found.range).unwrap()[0];
     (page, area.x + area.width / 2.0, area.y + area.height / 2.0)
 }
@@ -99,7 +106,12 @@ fn reads_the_package() {
     assert_eq!(package.metadata.title, "A small book");
     assert_eq!(package.metadata.creators, ["First", "Second"]);
     assert_eq!(package.direction, Direction::RightToLeft);
-    let contents: Vec<_> = reader.book().contents().iter().map(|(depth, link)| (*depth, link.title.clone())).collect();
+    let contents: Vec<_> = reader
+        .book()
+        .contents()
+        .iter()
+        .map(|(depth, link)| (*depth, link.title.clone()))
+        .collect();
     assert_eq!(contents, [(0, "One".into()), (1, "Half".into()), (0, "Two".into())]);
 }
 
@@ -125,10 +137,20 @@ fn keeps_the_place_when_the_layout_changes() {
     let position = reader.position(page.section, page.start..page.start).unwrap();
     assert!(position.cfi.starts_with("epubcfi(/6/2!/4/"));
     assert!(position.total_progress > 0.3 && position.total_progress < 0.7);
-    reader.set_settings(Settings { font_size: 27.0, ..Default::default() });
-    reader.set_screen(Screen { width: 700, height: 400, density: 1.0 });
+    reader.set_settings(Settings {
+        font_size: 27.0,
+        ..Default::default()
+    });
+    reader.set_screen(Screen {
+        width: 700,
+        height: 400,
+        density: 1.0,
+    });
     let locators = [
-        Locator { cfi: Some(position.cfi.clone()), ..Default::default() },
+        Locator {
+            cfi: Some(position.cfi.clone()),
+            ..Default::default()
+        },
         Locator {
             href: Some(position.href.clone()),
             progress: Some(position.progress),
@@ -151,11 +173,17 @@ fn follows_links_only_inside_the_book_or_to_the_web() {
     let Some(Hit::Link { href, note: true, .. }) = reader.hit(page, x, y).unwrap() else {
         panic!("no note");
     };
-    assert_eq!(reader.note(2, &href).as_deref(), Some("A note that explains the thing."));
+    assert_eq!(
+        reader.note(2, &href).as_deref(),
+        Some("A note that explains the thing.")
+    );
     let half = reader.open("OPS/a.xhtml#p30").unwrap();
     assert_eq!(reader.text(0, half.offset..half.offset + 10).unwrap(), "Number 30.");
     assert_eq!(reader.follow(2, "a.xhtml#p30"), Some(Target::Place(half)));
-    assert_eq!(reader.follow(2, "https://example.com/"), Some(Target::External("https://example.com/".into())));
+    assert_eq!(
+        reader.follow(2, "https://example.com/"),
+        Some(Target::External("https://example.com/".into()))
+    );
     assert_eq!(reader.follow(2, "file:///etc/passwd"), None);
     assert_eq!(reader.follow(2, "javascript:alert(1)"), None);
 }
@@ -164,16 +192,32 @@ fn follows_links_only_inside_the_book_or_to_the_web() {
 fn draws_marks_where_the_text_is() {
     let reader = sample();
     let found = reader.search(0, "lazy dog").unwrap().remove(0);
-    let page = reader.page_of(Place { section: 0, offset: found.range.start }).unwrap();
+    let page = reader
+        .page_of(Place {
+            section: 0,
+            offset: found.range.start,
+        })
+        .unwrap();
     let areas = reader.areas(page, found.range.clone()).unwrap();
     let plain = reader.render(page, &[]).unwrap();
-    let marked = reader.render(page, &[Mark { range: found.range, color: 0xffee00 }]).unwrap();
+    let marked = reader
+        .render(
+            page,
+            &[Mark {
+                range: found.range,
+                color: 0xffee00,
+            }],
+        )
+        .unwrap();
     let mut changed = 0;
     for (index, (a, b)) in plain.as_chunks::<4>().0.iter().zip(marked.chunks_exact(4)).enumerate() {
         if a != b {
             let (x, y) = ((index % 400) as f32, (index / 400) as f32);
             assert!(areas.iter().any(|area| {
-                x >= area.x - 1.0 && x <= area.x + area.width + 1.0 && y >= area.y - 1.0 && y <= area.y + area.height + 1.0
+                x >= area.x - 1.0
+                    && x <= area.x + area.width + 1.0
+                    && y >= area.y - 1.0
+                    && y <= area.y + area.height + 1.0
             }));
             changed += 1;
         }
@@ -198,7 +242,10 @@ fn changes_for_drawing_do_not_move_positions() {
     for word in ["Title", "cell", "three", "five"] {
         let found = reader.search(0, word).unwrap().remove(0);
         let position = reader.position(0, found.range.clone()).unwrap();
-        let located = reader.locate_range(&Locator { cfi: Some(position.cfi), ..Default::default() });
+        let located = reader.locate_range(&Locator {
+            cfi: Some(position.cfi),
+            ..Default::default()
+        });
         assert_eq!(located, Some((0, found.range.clone())));
         let (page, x, y) = center(&reader, 0, word);
         assert_eq!(reader.word(page, x, y).unwrap(), Some(found.range), "{word}");
@@ -215,7 +262,10 @@ fn shows_pictures_and_describes_missing_ones() {
         r#"<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="p" href="p.png" media-type="image/png"/>"#,
         r#"<spine><itemref idref="a"/></spine>"#,
         &[
-            ("OPS/a.xhtml", page(r#"<img src="p.png" alt="red"/><p>text</p><p><img src="no.png" alt="lost"/></p>"#).into_bytes()),
+            (
+                "OPS/a.xhtml",
+                page(r#"<img src="p.png" alt="red"/><p>text</p><p><img src="no.png" alt="lost"/></p>"#).into_bytes(),
+            ),
             ("OPS/p.png", png.into_inner()),
         ],
     );
@@ -223,11 +273,22 @@ fn shows_pictures_and_describes_missing_ones() {
     let page = reader.first_page().unwrap();
     for _ in 0..2 {
         let pixels = reader.render(page, &[]).unwrap();
-        let red = pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 150 && p[1] < 60).count();
+        let red = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 150 && p[1] < 60)
+            .count();
         assert!((7_300..=7_900).contains(&red), "{red}");
     }
     let hit = reader.hit(page, 60.0, 60.0).unwrap();
-    assert_eq!(hit, Some(Hit::Image { path: "OPS/p.png".into(), alt: "red".into() }));
+    assert_eq!(
+        hit,
+        Some(Hit::Image {
+            path: "OPS/p.png".into(),
+            alt: "red".into()
+        })
+    );
 }
 
 #[test]
@@ -270,8 +331,16 @@ fn survives_broken_markup() {
 #[test]
 fn dark_theme_has_light_text_on_dark_ground() {
     let reader = sample();
-    let theme = Theme { background: 0x101010, text: 0xe0e0e0, link: 0x80b0ff, book_colors: false };
-    reader.set_settings(Settings { theme, ..Default::default() });
+    let theme = Theme {
+        background: 0x101010,
+        text: 0xe0e0e0,
+        link: 0x80b0ff,
+        book_colors: false,
+    };
+    reader.set_settings(Settings {
+        theme,
+        ..Default::default()
+    });
     let pixels = reader.render(reader.first_page().unwrap(), &[]).unwrap();
     assert_eq!(&pixels[..3], &[0x10, 0x10, 0x10]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200));

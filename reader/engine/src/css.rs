@@ -65,7 +65,9 @@ impl Uses {
     pub fn read(css: &str) -> Self {
         Self {
             hyphens: css.contains("hyphen"),
-            vertical: ["vertical-rl", "vertical-lr", "tb-rl"].iter().any(|mode| css.contains(mode)),
+            vertical: ["vertical-rl", "vertical-lr", "tb-rl"]
+                .iter()
+                .any(|mode| css.contains(mode)),
         }
     }
 
@@ -110,7 +112,8 @@ pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
             byte if byte.is_ascii_whitespace() => at += 1,
             byte if byte == b'-' || byte.is_ascii_alphabetic() => {
                 let start = at;
-                while at < bytes.len() && (bytes[at] == b'-' || bytes[at] == b'_' || bytes[at].is_ascii_alphanumeric()) {
+                while at < bytes.len() && (bytes[at] == b'-' || bytes[at] == b'_' || bytes[at].is_ascii_alphanumeric())
+                {
                     at += 1;
                 }
                 let name = css[start..at].to_ascii_lowercase();
@@ -125,9 +128,7 @@ pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
                 if let Some(align) = align.filter(|_| declaration && name == "text-align") {
                     let rest = css[at..].trim_start();
                     let value = rest.strip_prefix(':').map(str::trim_start).unwrap_or_default();
-                    let length = value
-                        .find(|c: char| !c.is_ascii_alphabetic())
-                        .unwrap_or(value.len());
+                    let length = value.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(value.len());
                     if let Some(replacement) = align.replace(&value[..length].to_ascii_lowercase()) {
                         out.push_str(&css[copied..start]);
                         out.push_str("text-align:");
@@ -223,16 +224,25 @@ mod tests {
     #[test]
     fn renames_only_property_names() {
         assert_eq!(
-            rewrite("h1{page-break-before : always;color:red}/* break-after: x; */p{ -epub-hyphens:auto }", None),
+            rewrite(
+                "h1{page-break-before : always;color:red}/* break-after: x; */p{ -epub-hyphens:auto }",
+                None
+            ),
             "h1{--break-before : always;color:red}/* break-after: x; */p{ --hyphens:auto }"
         );
         assert_eq!(
-            rewrite(".a{content:'; break-after: x';background:url(;hyphens:a);Widows:3}", None),
+            rewrite(
+                ".a{content:'; break-after: x';background:url(;hyphens:a);Widows:3}",
+                None
+            ),
             ".a{content:'; break-after: x';background:url(;hyphens:a);--widows:3}"
         );
         assert_eq!(rewrite("break-inside:avoid", None), "--break-inside:avoid");
         assert_eq!(rewrite(".break-before{x:y}", None), ".break-before{x:y}");
-        assert_eq!(rewrite("a{transition: break-before 1s; 'unclosed", None), "a{transition: break-before 1s; 'unclosed");
+        assert_eq!(
+            rewrite("a{transition: break-before 1s; 'unclosed", None),
+            "a{transition: break-before 1s; 'unclosed"
+        );
     }
 
     #[test]
@@ -251,7 +261,10 @@ mod tests {
     #[test]
     fn rewrites_style_elements_and_attributes() {
         assert_eq!(
-            rewrite_markup("<style>p{hyphens:none}</style><p title='>' style=\"break-after:page\">hyphens:x; style=\"break-after:a\"</p>", None),
+            rewrite_markup(
+                "<style>p{hyphens:none}</style><p title='>' style=\"break-after:page\">hyphens:x; style=\"break-after:a\"</p>",
+                None
+            ),
             "<style>p{--hyphens:none}</style><p title='>' style=\"--break-after:page\">hyphens:x; style=\"break-after:a\"</p>"
         );
     }

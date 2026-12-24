@@ -68,8 +68,7 @@ pub fn resolve(base: &str, href: &str) -> Option<Url> {
 
 impl Container {
     pub fn open(source: Box<dyn Source>) -> Result<Self> {
-        let mut archive =
-            ZipArchive::new(source).map_err(|e| Error::NotEpub(e.to_string()))?;
+        let mut archive = ZipArchive::new(source).map_err(|e| Error::NotEpub(e.to_string()))?;
         if archive.len() > MAX_FILES {
             return Err(Error::NotEpub("too many files".into()));
         }
@@ -87,7 +86,13 @@ impl Container {
                 Err(_) => continue,
             };
             lowercase.insert(name.to_lowercase(), name.clone());
-            entries.insert(name, Entry { index, size: file.size() });
+            entries.insert(
+                name,
+                Entry {
+                    index,
+                    size: file.size(),
+                },
+            );
         }
         let mut container = Self {
             archive: Mutex::new(archive),
@@ -115,7 +120,10 @@ impl Container {
         let Some(document) = xml::parse(&text) else {
             return Ok(());
         };
-        for data in document.descendants().filter(|n| n.tag_name().name() == "EncryptedData") {
+        for data in document
+            .descendants()
+            .filter(|n| n.tag_name().name() == "EncryptedData")
+        {
             let algorithm = data
                 .descendants()
                 .find(|n| n.tag_name().name() == "EncryptionMethod")
@@ -193,14 +201,10 @@ impl Container {
         let mut bytes = Vec::new();
         {
             let mut archive = self.archive.lock().unwrap_or_else(|e| e.into_inner());
-            let file = archive
-                .by_index(self.entries[name].index)
-                .map_err(|e| match e {
-                    zip::result::ZipError::UnsupportedArchive(
-                        zip::result::ZipError::PASSWORD_REQUIRED,
-                    ) => Error::Protected,
-                    _ => missing(),
-                })?;
+            let file = archive.by_index(self.entries[name].index).map_err(|e| match e {
+                zip::result::ZipError::UnsupportedArchive(zip::result::ZipError::PASSWORD_REQUIRED) => Error::Protected,
+                _ => missing(),
+            })?;
             file.take(MAX_FILE_SIZE + 1).read_to_end(&mut bytes)?;
         }
         if bytes.len() as u64 > MAX_FILE_SIZE {
@@ -231,8 +235,14 @@ mod tests {
     #[test]
     fn keeps_paths_inside_the_book() {
         let resolved = |base, href| path(&resolve(base, href).unwrap());
-        assert_eq!(resolved("OEBPS/text/a.xhtml", "../img/b%20c.png").unwrap(), "OEBPS/img/b c.png");
-        assert_eq!(resolved("OEBPS/a.xhtml", "../../../../etc/passwd").unwrap(), "etc/passwd");
+        assert_eq!(
+            resolved("OEBPS/text/a.xhtml", "../img/b%20c.png").unwrap(),
+            "OEBPS/img/b c.png"
+        );
+        assert_eq!(
+            resolved("OEBPS/a.xhtml", "../../../../etc/passwd").unwrap(),
+            "etc/passwd"
+        );
         assert_eq!(resolved("a b/50%.xhtml", "c.xhtml#x").unwrap(), "a b/c.xhtml");
         assert_eq!(resolved("a.xhtml", "https://example.org/x"), None);
         assert_eq!(resolved("a.xhtml", "file:///etc/passwd"), None);

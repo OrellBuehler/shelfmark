@@ -60,10 +60,7 @@ impl Flow {
         let height = height.max(1.0);
         self.atoms.sort_by(|a, b| a.top.total_cmp(&b.top));
         self.breaks.sort_by(f32::total_cmp);
-        let end = self
-            .atoms
-            .iter()
-            .fold(self.height, |end, atom| end.max(atom.bottom));
+        let end = self.atoms.iter().fold(self.height, |end, atom| end.max(atom.bottom));
         let lines = || self.atoms.iter().map(|atom| (atom.top, atom.bottom));
         let strong = Intervals::new(lines().collect());
         let weak = Intervals::new(lines().chain(self.keep.iter().copied()).collect());
@@ -166,9 +163,7 @@ impl Flow {
 }
 
 pub fn page_at(pages: &[Page], offset: usize) -> usize {
-    let mut index = pages
-        .partition_point(|page| page.start <= offset)
-        .saturating_sub(1);
+    let mut index = pages.partition_point(|page| page.start <= offset).saturating_sub(1);
     while index > 0 && pages[index - 1].start == pages[index].start {
         index -= 1;
     }
@@ -200,7 +195,10 @@ mod tests {
     #[test]
     fn cuts_between_lines() {
         let pages = lines(10, 20.0).paginate(70.0, 100);
-        assert_eq!(cuts(&pages), [(0.0, 60.0), (60.0, 120.0), (120.0, 180.0), (180.0, 200.0)]);
+        assert_eq!(
+            cuts(&pages),
+            [(0.0, 60.0), (60.0, 120.0), (120.0, 180.0), (180.0, 200.0)]
+        );
         assert_eq!(pages[1].start, 30);
         assert_eq!(pages[1].end, 60);
         assert_eq!(pages[3].end, 100);
@@ -223,15 +221,26 @@ mod tests {
     fn follows_forced_breaks_without_blank_pages() {
         let mut flow = lines(6, 20.0);
         flow.breaks = vec![0.0, 40.0, 40.0];
-        assert_eq!(cuts(&flow.paginate(70.0, 60)), [(0.0, 40.0), (40.0, 100.0), (100.0, 120.0)]);
+        assert_eq!(
+            cuts(&flow.paginate(70.0, 60)),
+            [(0.0, 40.0), (40.0, 100.0), (100.0, 120.0)]
+        );
     }
 
     #[test]
     fn skips_gaps_at_page_starts_and_cuts_tall_pictures() {
         let flow = Flow {
             atoms: vec![
-                Atom { top: 0.0, bottom: 50.0, offset: 0 },
-                Atom { top: 90.0, bottom: 300.0, offset: 5 },
+                Atom {
+                    top: 0.0,
+                    bottom: 50.0,
+                    offset: 0,
+                },
+                Atom {
+                    top: 90.0,
+                    bottom: 300.0,
+                    offset: 5,
+                },
             ],
             height: 320.0,
             ..Default::default()

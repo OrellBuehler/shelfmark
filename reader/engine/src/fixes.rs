@@ -96,7 +96,11 @@ fn ruby(doc: &mut BaseDocument) {
             .filter_map(|id| doc.get_node(*id))
             .map(|child| {
                 let blank = child.text_data().is_some_and(|text| text.content.trim().is_empty());
-                (child.id, matches!(tag(child), "rt" | "rtc"), blank || tag(child) == "rp")
+                (
+                    child.id,
+                    matches!(tag(child), "rt" | "rtc"),
+                    blank || tag(child) == "rp",
+                )
             })
             .collect();
         let mut mutator = doc.mutate();
