@@ -25,6 +25,16 @@ switched off, always asks. "Sync when Wi-Fi connects", switched off, stops all
 of this until you sync yourself. An EPUB opens at the same sentence as in the
 browser; if that sentence is not in the file, the percentage decides.
 
+Highlights and notes are the same here and in Shelfmark. What you mark,
+change or delete goes to the server when the cover or the book is closed and
+at each sync. What was marked, changed or deleted in the browser or on
+another device is put into a book when it is opened, when the device wakes
+and at a sync; if a menu or a message is open, at the next page turn. The
+newest change wins. In a PDF, highlights made elsewhere are not added, but
+changes to those made here are taken over. Bookmarks stay on the device. If
+KOReader's data of a book is deleted, the highlights come back from the
+server.
+
 The plugin writes down what it does in koreader/settings/shelfmark.log, which
 can be read over USB as well. When KOReader stopped without closing, because
 it crashed, hung or the battery ran out, the plugin notices at the next start.

@@ -22,7 +22,7 @@ const PAGE_CHARACTERS: usize = 1500;
 const PAGE_SECONDS: i64 = 5;
 const PAGE_EDGE: f64 = 1e-6;
 const MAX_RATING: u8 = 10;
-const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
+pub(crate) const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
 const MAX_PAGES: i64 = 100_000;
 
 #[derive(Deserialize)]
@@ -147,18 +147,18 @@ fn reader_target(id: &str) -> String {
     format!("reader:{id}")
 }
 
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     (1..=MAX_ID).contains(&id.len())
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
-fn is_cfi(cfi: &str) -> bool {
+pub(crate) fn is_cfi(cfi: &str) -> bool {
     cfi.starts_with("epubcfi(") && cfi.ends_with(')') && cfi.len() <= MAX_POSITION
 }
 
-fn page_cfi(page: i64) -> String {
+pub(crate) fn page_cfi(page: i64) -> String {
     format!("epubcfi(/6/{})", 2 * page)
 }
 
@@ -168,14 +168,14 @@ fn cfi_page(cfi: &str) -> Option<i64> {
     digits.parse::<i64>().ok().map(|step| step / 2)
 }
 
-struct Books<'a> {
+pub(crate) struct Books<'a> {
     open: &'a OpenLibrary,
     formats: HashMap<BookId, Vec<String>>,
     places: Option<(BookId, Option<Places>)>,
 }
 
 impl<'a> Books<'a> {
-    fn new(open: &'a OpenLibrary) -> Self {
+    pub(crate) fn new(open: &'a OpenLibrary) -> Self {
         Books {
             open,
             formats: HashMap::new(),
@@ -199,7 +199,7 @@ impl<'a> Books<'a> {
         Ok(book > 0 && self.open.library.has_book(book).map_err(e)?)
     }
 
-    fn places(&mut self, book: BookId) -> Option<&mut Places> {
+    pub(crate) fn places(&mut self, book: BookId) -> Option<&mut Places> {
         if self.places.as_ref().is_none_or(|(id, _)| *id != book) {
             let path = self.open.library.format_path(book, "EPUB").ok();
             let places = path.and_then(|path| Places::open(&path).ok());

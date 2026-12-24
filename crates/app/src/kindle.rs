@@ -19,6 +19,7 @@ use crate::device_files::{self, DeviceReport, Matcher};
 use crate::device_library::{self, Browse, Grouping, MetaRequest};
 use crate::send_rules::{self, SendRules};
 use crate::state::{AppState, OpenLibrary};
+use crate::sync::{Books, PAGED, is_cfi, is_id, page_cfi};
 use crate::{R, e, lock};
 
 pub const EMAIL: &str = "email";
@@ -892,20 +893,37 @@ fn device_inventory(state: &AppState, user: i64, device: i64, has: Inventory) ->
 
 const MAX_ANNOTATIONS: usize = 2000;
 const MAX_TEXT: usize = 20_000;
+const SAME_TIME: i64 = 60;
+const OWN: &str = "ko-";
 
 #[derive(Deserialize)]
 pub struct DeviceAnnotations {
     annotations: Vec<DeviceAnnotation>,
+    #[serde(default)]
+    deleted: Vec<DeviceDeletion>,
+    #[serde(default, deserialize_with = "whole_or_none")]
+    now: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct DeviceDeletion {
+    id: String,
+    #[serde(deserialize_with = "whole")]
+    at: i64,
 }
 
 #[derive(Deserialize)]
 struct DeviceAnnotation {
+    #[serde(default)]
+    id: Option<String>,
     datetime: String,
     #[serde(deserialize_with = "whole")]
     created: i64,
     #[serde(default, deserialize_with = "whole_or_none")]
     updated: Option<i64>,
     position: String,
+    #[serde(default)]
+    end: Option<String>,
     #[serde(default)]
     cfi: Option<String>,
     #[serde(default)]
@@ -940,6 +958,18 @@ fn device_color(color: Option<&str>) -> &'static str {
     }
 }
 
+fn time() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn clock_error(now: Option<i64>) -> i64 {
+    now.map(|now| time() - now)
+        .filter(|off| off.abs() >= SAME_TIME)
+        .unwrap_or(0)
+}
+
 fn device_annotations(
     state: &AppState,
     user: i64,
@@ -951,15 +981,41 @@ fn device_annotations(
     if id <= 0 || !open.library.has_book(id).map_err(e)? {
         return Ok(None);
     }
-    if sent.annotations.len() > MAX_ANNOTATIONS {
+    if sent.annotations.len().max(sent.deleted.len()) > MAX_ANNOTATIONS {
         return Err(format!("At most {MAX_ANNOTATIONS} annotations at a time"));
     }
+    let off = clock_error(sent.now);
+    let latest = sent.now.map_or(i64::MAX, |_| time());
+    let on_time = |at: i64| (at + off).min(latest);
+    let named = |id: String| match id.strip_prefix(OWN) {
+        Some(own) => format!("ko{device}-{own}"),
+        None => id,
+    };
+    for gone in sent.deleted {
+        open.reading
+            .sync_deletion(user, &named(gone.id), on_time(gone.at) * 1000)
+            .map_err(e)?;
+    }
+    let format = match choose(
+        &open.library.get_book(id).map_err(e)?.summary.formats,
+        false,
+    ) {
+        Some(Choice::Have(format)) => format,
+        _ => String::new(),
+    };
+    let mut places = (format == "EPUB" && !sent.annotations.is_empty())
+        .then(|| places(&open, id))
+        .flatten();
     let mut found = Vec::new();
     for a in sent.annotations {
         if a.position.is_empty()
             || a.position.len() > MAX_POSITION
             || a.datetime.len() > 40
-            || a.cfi.as_ref().is_some_and(|cfi| cfi.len() > MAX_POSITION)
+            || [&a.cfi, &a.end]
+                .into_iter()
+                .flatten()
+                .any(|at| at.len() > MAX_POSITION)
+            || a.id.as_ref().is_some_and(|id| !is_id(id))
         {
             return Err("An annotation has no usable position".into());
         }
@@ -967,13 +1023,21 @@ fn device_annotations(
             continue;
         };
         let stamp: String = a.datetime.chars().filter(char::is_ascii_digit).collect();
-        let position = match a.cfi {
-            Some(cfi) if cfi.starts_with("epubcfi(") && cfi.ends_with(')') => cfi,
-            _ => format!("koreader:{}", a.position),
+        let position = match (a.cfi, a.position.parse()) {
+            (Some(cfi), _) if is_cfi(&cfi) => cfi,
+            (_, Ok(page)) if PAGED.contains(&format.as_str()) => page_cfi(page),
+            _ => places
+                .as_mut()
+                .and_then(|p| {
+                    let end = a.end.as_deref().unwrap_or_default();
+                    p.between(&a.position, end, &text)
+                })
+                .unwrap_or_else(|| format!("koreader:{}", a.position)),
         };
+        let own = || format!("{OWN}{stamp}-{:016x}", fnv(&a.position));
         found.push((
             Annotation {
-                id: format!("ko{device}-{stamp}-{:016x}", fnv(&a.position)),
+                id: named(a.id.unwrap_or_else(own)),
                 book_id: id,
                 kind: AnnotationKind::Highlight,
                 position,
@@ -984,12 +1048,70 @@ fn device_annotations(
                 created: String::new(),
                 updated: String::new(),
             },
-            a.created,
-            a.updated.unwrap_or(a.created),
+            on_time(a.created),
+            on_time(a.updated.unwrap_or(a.created)),
         ));
     }
     let saved = open.reading.import_annotations(user, &found).map_err(e)?;
     Ok(Some(json!({ "saved": saved })))
+}
+
+#[derive(Deserialize)]
+pub struct NotesAsked {
+    #[serde(deserialize_with = "whole")]
+    now: i64,
+    books: HashMap<BookId, f64>,
+}
+
+fn device_notes(state: &AppState, user: i64, asked: NotesAsked) -> R<Option<Value>> {
+    if asked.books.len() > MAX_INVENTORY {
+        return Err(format!("At most {MAX_INVENTORY} books at a time"));
+    }
+    let open = state.current()?;
+    let books = asked.books.iter().map(|(id, at)| (*id, *at as i64));
+    let found = open
+        .reading
+        .highlights_since(user, &books.collect())
+        .map_err(e)?;
+    let off = clock_error(Some(asked.now));
+    let mut books = Books::new(&open);
+    let mut notes = Vec::new();
+    for change in found.notes {
+        let mut told = json!({
+            "id": change.id,
+            "book": change.book,
+            "updated": change.at.div_euclid(1000) - off,
+        });
+        let Some(a) = change.note else {
+            told["deleted"] = true.into();
+            notes.push(told);
+            continue;
+        };
+        let text = a.text.unwrap_or_default();
+        told["created"] = (change.created - off).into();
+        for (name, value) in [("note", a.note), ("color", a.color), ("chapter", a.chapter)] {
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
+                told[name] = value.into();
+            }
+        }
+        if let Some(places) = books.places(change.book) {
+            let cfi = match a.position.strip_prefix("koreader:") {
+                Some(xpointer) => places.between(xpointer, "", &text),
+                None => Some(a.position),
+            };
+            if let Some(cfi) = cfi
+                && let Some(spot) = places.find_cfi(&cfi)
+            {
+                told["pos0"] = spot.xpointer.into();
+                told["pos1"] = places.end(&cfi).into();
+            }
+        }
+        told["text"] = text.into();
+        notes.push(told);
+    }
+    Ok(Some(
+        json!({ "cursor": found.cursor, "more": found.more, "notes": notes }),
+    ))
 }
 
 const MAX_SESSIONS: usize = 5000;
@@ -1130,6 +1252,7 @@ pub enum DeviceCall {
     Stats(DeviceStats),
     Reading(crate::reading::DeviceReading),
     Annotations(BookId, DeviceAnnotations),
+    Notes(NotesAsked),
     SetProgress(BookId, DeviceProgress),
     Progress(BookId),
     Inventory(Inventory),
@@ -1158,6 +1281,7 @@ pub fn device_call(state: &AppState, user: i64, device: i64, call: DeviceCall) -
         DeviceCall::Stats(sent) => device_stats(state, user, device, sent),
         DeviceCall::Reading(sent) => crate::reading::device_reading(state, user, sent),
         DeviceCall::Annotations(id, sent) => device_annotations(state, user, device, id, sent),
+        DeviceCall::Notes(asked) => device_notes(state, user, asked),
         DeviceCall::SetProgress(id, at) => device_set_progress(state, user, device, id, at),
         DeviceCall::Progress(id) => device_progress(state, user, id),
     }

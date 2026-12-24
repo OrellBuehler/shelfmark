@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{OptionalExtension, Row, params};
-use shelfmark_model::{Annotation, BookId, ReadStatus};
+use shelfmark_model::{Annotation, AnnotationKind, BookId, ReadStatus};
 
 use crate::{NOW, ReadingStore, Result, Session, annotation_from_row, kind_to_str};
 
@@ -24,6 +24,7 @@ pub struct NoteChange {
     pub id: String,
     pub book: BookId,
     pub at: i64,
+    pub created: i64,
     pub note: Option<Annotation>,
 }
 
@@ -57,6 +58,30 @@ fn read_at(r: &Row) -> rusqlite::Result<ReadAt> {
         progress: r.get(4)?,
         at: r.get(5)?,
     })
+}
+
+fn notes() -> String {
+    format!(
+        "SELECT id, book_id, kind, position, text, note, color, chapter, created, updated, {AT}, rev,
+                CAST(strftime('%s', created) AS INTEGER)
+         FROM annotation WHERE user_id = ?1 AND rev > ?2
+         UNION ALL
+         SELECT id, book_id, NULL, '', NULL, NULL, NULL, NULL, '', updated, {AT}, rev, NULL
+         FROM annotation_gone WHERE user_id = ?1 AND rev > ?2
+         ORDER BY rev"
+    )
+}
+
+fn note_change(r: &Row) -> rusqlite::Result<(i64, NoteChange)> {
+    let kept = r.get::<_, Option<String>>(2)?.is_some();
+    let note = NoteChange {
+        id: r.get(0)?,
+        book: r.get(1)?,
+        at: r.get(10)?,
+        created: r.get::<_, Option<i64>>(12)?.unwrap_or_default(),
+        note: kept.then(|| annotation_from_row(r)).transpose()?,
+    };
+    Ok((r.get(11)?, note))
 }
 
 fn cut<T>(rows: &mut Vec<(i64, T)>, limit: usize) -> Option<i64> {
@@ -260,24 +285,8 @@ impl ReadingStore {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut notes = tx
-            .prepare(&format!(
-                "SELECT id, book_id, kind, position, text, note, color, chapter, created, updated, {AT}, rev
-                 FROM annotation WHERE user_id = ?1 AND rev > ?2
-                 UNION ALL
-                 SELECT id, book_id, NULL, '', NULL, NULL, NULL, NULL, '', updated, {AT}, rev
-                 FROM annotation_gone WHERE user_id = ?1 AND rev > ?2
-                 ORDER BY rev LIMIT ?3"
-            ))?
-            .query_map(params![user, since, CHANGES as i64 + 1], |r| {
-                let kept = r.get::<_, Option<String>>(2)?.is_some();
-                let note = NoteChange {
-                    id: r.get(0)?,
-                    book: r.get(1)?,
-                    at: r.get(10)?,
-                    note: kept.then(|| annotation_from_row(r)).transpose()?,
-                };
-                Ok((r.get(11)?, note))
-            })?
+            .prepare(&format!("{} LIMIT ?3", notes()))?
+            .query_map(params![user, since, CHANGES as i64 + 1], note_change)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut statuses = tx
             .prepare(&format!(
@@ -309,6 +318,37 @@ impl ReadingStore {
             statuses: upto(statuses, cursor),
             cursor,
             more: end.is_some(),
+        })
+    }
+
+    pub fn highlights_since(&self, user: i64, books: &HashMap<BookId, i64>) -> Result<Changes> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let now: i64 = tx.query_row("SELECT n FROM revision", [], |r| r.get(0))?;
+        let since = |at: i64| if at > now { 0 } else { at };
+        let first = books.values().map(|at| since(*at)).min().unwrap_or(now);
+        let mut found = Vec::new();
+        let mut stmt = tx.prepare(&notes())?;
+        let mut rows = stmt.query([user, first])?;
+        while found.len() <= CHANGES
+            && let Some(row) = rows.next()?
+        {
+            let (rev, change) = note_change(row)?;
+            let marked = change
+                .note
+                .as_ref()
+                .is_none_or(|a| a.kind == AnnotationKind::Highlight);
+            if marked && books.get(&change.book).is_some_and(|at| rev > since(*at)) {
+                found.push((rev, change));
+            }
+        }
+        let end = cut(&mut found, CHANGES);
+        let cursor = end.unwrap_or(now);
+        Ok(Changes {
+            notes: upto(found, cursor),
+            cursor,
+            more: end.is_some(),
+            ..Changes::default()
         })
     }
 }
