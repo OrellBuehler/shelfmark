@@ -80,10 +80,9 @@ impl Uses {
 }
 
 pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
-    if !["break-", "hyphen", "-epub-", "orphans", "widows"]
+    if !["break-", "hyphen", "-epub-", "orphans", "widows", "text-align"]
         .iter()
         .any(|word| css.contains(word))
-        && (align.is_none() || !css.contains("align"))
     {
         return Cow::Borrowed(css);
     }
@@ -125,11 +124,27 @@ pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
                     out.push_str(to);
                     copied = at;
                 }
-                if let Some(align) = align.filter(|_| declaration && name == "text-align") {
-                    let rest = css[at..].trim_start();
-                    let value = rest.strip_prefix(':').map(str::trim_start).unwrap_or_default();
+                if declaration
+                    && name == "text-align"
+                    && let Some(value) = css[at..].trim_start().strip_prefix(':').map(str::trim_start)
+                {
                     let length = value.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(value.len());
-                    if let Some(replacement) = align.replace(&value[..length].to_ascii_lowercase()) {
+                    let keyword = value[..length].to_ascii_lowercase();
+                    let short = match keyword.as_str() {
+                        "center" | "right" | "end" | "left" => keyword.as_str(),
+                        "justify" | "start" => "start",
+                        "inherit" | "unset" => "inherit",
+                        _ => "",
+                    };
+                    if !short.is_empty() {
+                        let rest = &value[length..value.find([';', '}']).unwrap_or(value.len())];
+                        out.push_str(&css[copied..start]);
+                        copied = start;
+                        out.push_str("--align:");
+                        out.push_str(short);
+                        out.push_str(if rest.contains("important") { "!important;" } else { ";" });
+                    }
+                    if let Some(replacement) = align.and_then(|align| align.replace(&keyword)) {
                         out.push_str(&css[copied..start]);
                         out.push_str("text-align:");
                         out.push_str(replacement);
@@ -250,12 +265,16 @@ mod tests {
         let css = "p{text-align : left;x:y}h1{text-align:center}q{TEXT-ALIGN:justify!important}";
         assert_eq!(
             rewrite(css, Some(Align::Justify)),
-            "p{text-align:justify;x:y}h1{text-align:center}q{TEXT-ALIGN:justify!important}"
+            "p{--align:left;text-align:justify;x:y}h1{--align:center;text-align:center}\
+             q{--align:start!important;TEXT-ALIGN:justify!important}"
         );
         assert_eq!(
             rewrite(css, Some(Align::Start)),
-            "p{text-align : left;x:y}h1{text-align:center}q{text-align:start!important}"
+            "p{--align:left;text-align : left;x:y}h1{--align:center;text-align:center}\
+             q{--align:start!important;text-align:start!important}"
         );
+        assert_eq!(rewrite("text-align:right", None), "--align:right;text-align:right");
+        assert_eq!(rewrite("p{text-align:var(--x)}", None), "p{text-align:var(--x)}");
     }
 
     #[test]

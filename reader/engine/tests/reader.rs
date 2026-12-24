@@ -344,6 +344,27 @@ fn survives_broken_markup() {
 }
 
 #[test]
+fn headings_and_captions_follow_a_centered_parent() {
+    let reader = single(
+        r#"<h2>Plain</h2><div style="text-align:center"><h2>Styled</h2><figure><figcaption>Caption</figcaption></figure></div>
+<div align="center"><h3>Old</h3></div><div style="text-align:justify"><h3>Justified heading that needs more than one line of text on a small screen</h3></div>"#,
+    );
+    let middle = |word: &str| center(&reader, 0, word).1.round();
+    for word in ["Styled", "Caption", "Old"] {
+        assert!((middle(word) - 200.0).abs() <= 1.0, "{word} at {}", middle(word));
+    }
+    assert!(middle("Plain") < 100.0);
+    let ends: Vec<f32> = reader
+        .search(0, "Justified heading that needs")
+        .unwrap()
+        .into_iter()
+        .flat_map(|found| reader.areas(reader.first_page().unwrap(), found.range).unwrap())
+        .map(|area| area.x + area.width)
+        .collect();
+    assert!(!ends.is_empty() && ends.iter().all(|end| *end < 375.0));
+}
+
+#[test]
 fn dark_theme_has_light_text_on_dark_ground() {
     let reader = sample();
     let theme = Theme {

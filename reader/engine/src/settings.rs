@@ -70,19 +70,22 @@ impl Default for Settings {
 }
 
 const BASE: &str = "\
-html{font-family:serif;font-size:16px;line-height:1.45;text-align:justify;overflow-wrap:break-word;--orphans:2;--widows:2;--hyphens:auto}\
+html{font-family:serif;font-size:16px;line-height:1.45;text-align:justify;overflow-wrap:break-word;--align:start;--orphans:2;--widows:2;--hyphens:auto}\
 html,body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;\
 max-width:none!important;max-height:none!important;overflow:visible!important;columns:auto!important;position:static!important;float:none!important}\
 *{writing-mode:horizontal-tb!important}\
-h1,h2,h3,h4,h5,h6{text-align:start;line-height:1.25;--break-after:avoid;--break-inside:avoid;--hyphens:none}\
+h1,h2,h3,h4,h5,h6{text-align:var(--align);line-height:1.25;--break-after:avoid;--break-inside:avoid;--hyphens:none}\
 figure,tr,img,svg,hr{--break-inside:avoid}\
-figcaption,caption,th,td{text-align:start}\
+figcaption,th,td{text-align:var(--align)}\
+center,:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td)[align=center i]{--align:center}\
+:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td)[align=right i]{--align:right}\
+:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td):is([align=left i],[align=justify i]){--align:start}\
 img,svg,video{max-width:100%!important;max-height:100vh;object-fit:contain}\
 figure img,figure svg{max-height:85vh}\
 div,p,figure,section,article,aside,header,footer,blockquote,h1,h2,h3,h4,h5,h6{max-width:100%}\
 table[data-wide]{max-width:100%!important;font-size:.8em;overflow-wrap:anywhere}\
 html[data-vertical] body *{margin-left:0!important;margin-right:0!important}\
-pre,code,kbd,samp,tt,address{text-align:start;--hyphens:none}\
+pre,code,kbd,samp,tt,address{text-align:var(--align);--hyphens:none}\
 pre{white-space:pre-wrap;overflow-wrap:anywhere}\
 sub,sup{line-height:0}\
 q::before,q::after{content:none!important}\
