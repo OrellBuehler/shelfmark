@@ -123,11 +123,11 @@ requirements = [
   { at = "layout-default", level = "MUST", text = "Assume adaptable text when the book says nothing", tests = ["lay-pp-layout-default", "lay-fxl-layout-default", "layout/reflowable-by-default"] },
   { v33 = "layout", v34 = "sec-reflowable-layouts", level = "MAY", text = "Split text into pages", tests = ["layout/pages-hold-everything"] },
   { v33 = "paginated-dd", level = "SHOULD", text = "Split text into pages when the book asks for it", tests = ["lay-pkg-flow-paginated"] },
-  { v33 = "scrolled-continuous-dd", level = "SHOULD", text = "Scroll through the whole book when it asks for it", tests = ["lay-pkg-flow-scrolled-continuous"] },
+  { v33 = "scrolled-continuous-dd", level = "SHOULD", text = "Scroll through the whole book when it asks for it", tests = ["lay-pkg-flow-scrolled-continuous", "layout/scroll-places"] },
   { v33 = "scrolled-doc-dd", level = "SHOULD", text = "Scroll through each chapter when the book asks for it", tests = ["lay-pkg-flow-scrolled-doc"] },
   { v33 = "flow", level = "MUST", text = "Scroll in the direction in which the text runs", tests = ["layout/scroll-direction"] },
   { v33 = "flow", level = "MUST", text = "Ignore the scroll setting for fixed pages", tests = ["lay-rendition-flow-pre-pag"] },
-  { v33 = "flow", level = "MAY", text = "Let users choose between pages and scrolling", why = "permission only" },
+  { v33 = "flow", level = "MAY", text = "Let users choose between pages and scrolling", tests = ["layout/scroll-setting"] },
   { v33 = "align-x-center", level = "SHOULD", text = "Center the content when a chapter asks for it", tests = ["lay-reflow-align-x-center"] },
   { v33 = "reflow-align-x-center", level = "MUST", text = "Then center every page", tests = ["lay-reflow-align-x-center"] },
 ]
@@ -176,7 +176,7 @@ requirements = [
 title = "Webtoons (roll layout)"
 requirements = [
   { v34 = "sec-roll-layouts", level = "SHOULD", text = "Show the pictures of a roll", tests = ["lay-roll-embedded-images", "lay-roll-embedded-images-svg", "lay-roll-images-in-spine", "lay-roll-images-mixed"] },
-  { v34 = "sec-roll-layouts", level = "MUST", text = "Join them without gaps", tests = ["layout/roll-joins-pages"] },
+  { v34 = "sec-roll-layouts", level = "MUST", text = "Join them without gaps", tests = ["layout/roll-joins-pages", "layout/roll-without-dimensions"] },
   { v34 = "sec-roll-layouts", level = "MUST", text = "Ignore other layouts of single chapters", tests = ["layout/roll-ignores-overrides"] },
 ]
 

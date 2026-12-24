@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shelfmark_reader::{Area, Book, Direction, Hit, Orientation, Target};
+use shelfmark_reader::{Area, Book, Direction, Hit, Orientation, Scrolling, Target};
 
 use crate::Case;
 use crate::view::*;
@@ -252,6 +252,57 @@ fn picture_pages(name: &str, count: usize) {
         let shot = view.shot(page);
         let filled = shot.share(shot.whole(), |c| !white(c));
         assert!(filled > 0.5, "page {} shows only {filled} of its picture", page.section);
+    }
+}
+
+fn scrolls(name: &str, scrolling: Scrolling) {
+    let view = open(name);
+    assert_eq!(view.reader.scrolling(), scrolling);
+    let pages = view.pages();
+    for pair in pages.windows(2) {
+        assert!(pair[1].section != pair[0].section || pair[1].start == pair[0].end);
+    }
+    let heights = |section: usize| {
+        pages
+            .iter()
+            .filter(move |page| page.section == section)
+            .map(|page| page.height)
+    };
+    assert!(heights(1).count() > 5 && pages.iter().all(|page| page.height <= 720));
+    let ends = match scrolling {
+        Scrolling::Chapter => 700,
+        _ => 400,
+    };
+    assert!(heights(0).sum::<u32>() >= ends);
+    for (section, last) in [(0, "to the specified flow"), (1, "a snow hill in the air")] {
+        let (page, area) = view.place(last);
+        assert!(page.section == section && page.index + 1 == page.count);
+        let below = page.height as f32 - area.bottom();
+        assert!(
+            (20.0..80.0).contains(&below) || scrolling == Scrolling::Chapter,
+            "{below}"
+        );
+    }
+}
+
+fn roll(name: &str) {
+    let view = open(name);
+    assert_eq!(view.reader.scrolling(), Scrolling::Book);
+    let pages = view.pages();
+    assert_eq!(pages.len(), 9);
+    let strip = view.strip();
+    assert_eq!(
+        strip.height,
+        pages.iter().map(|page| page.height as usize).sum::<usize>()
+    );
+    assert!(
+        pages
+            .iter()
+            .all(|page| close(page.height as f32, 400.0 * 1378.0 / 1674.0, 1.0))
+    );
+    for row in 0..strip.height {
+        let row = crate::view::area(0.0, row as f32, 400.0, 1.0);
+        assert!(strip.share(row, white) < 0.3, "a gap at {}", row.y);
     }
 }
 
@@ -635,6 +686,14 @@ pub const CASES: &[Case] = &[
             flows(&view, section);
         }
     }),
+    ("lay-pkg-flow-scrolled-continuous", |name| {
+        scrolls(name, Scrolling::Book)
+    }),
+    ("lay-pkg-flow-scrolled-doc", |name| scrolls(name, Scrolling::Chapter)),
+    ("lay-roll-embedded-images", roll),
+    ("lay-roll-embedded-images-svg", roll),
+    ("lay-roll-images-in-spine", roll),
+    ("lay-roll-images-mixed", roll),
     ("lay-pp-embedded-images", |name| picture_pages(name, 9)),
     ("lay-pp-embedded-images-svg", |name| picture_pages(name, 9)),
     ("lay-pp-images-in-spine", |name| picture_pages(name, 9)),

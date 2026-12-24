@@ -27,8 +27,8 @@ use crate::fixes::{self, custom};
 use crate::generated;
 use crate::letters::{self, FirstLines};
 use crate::math;
-use crate::package::{self, SectionKind};
-use crate::pages::{Atom, Flow, Head, Page};
+use crate::package::{self, Scrolling, SectionKind};
+use crate::pages::{Atom, Flow, Head, Page, Strip};
 use crate::pictures::{self, Pictures};
 use crate::settings::{self, Screen, Settings};
 use crate::shapes;
@@ -38,6 +38,7 @@ use crate::xml;
 
 const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
+const LONGEST_LINE: f32 = 45.0;
 const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
 
 pub struct Chapter {
@@ -49,6 +50,7 @@ pub struct Chapter {
     scale: f32,
     origin: (f32, f32),
     fixed: bool,
+    scrolls: bool,
     book: Arc<Book>,
     pictures: Pictures,
     drawings: Drawings,
@@ -267,7 +269,7 @@ pub fn read_text(book: &Arc<Book>, index: usize) -> Result<(HtmlDocument, Chapte
 
 pub fn read_size(book: &Arc<Book>, index: usize, screen: Screen) -> Result<(f32, f32)> {
     let (doc, _) = parse(book, index, DocumentConfig::default(), None, false)?;
-    Ok(page_size(&doc, book.package.viewport.as_deref(), screen))
+    Ok(page_size(&doc, book.package.viewport.as_deref()).unwrap_or(screen.size()))
 }
 
 impl Chapter {
@@ -294,7 +296,13 @@ impl Chapter {
         let margins = settings.margins;
         let density = screen.density.max(0.1);
         let scale = density * (settings.font_size / 16.0).clamp(0.25, 8.0);
-        let width = (screen.width as f32 - (margins.left + margins.right) * density).max(16.0);
+        let scrolling = settings.scrolling(section);
+        let scrolls = scrolling != Scrolling::No;
+        let space = (screen.width as f32 - (margins.left + margins.right) * density).max(16.0);
+        let width = match scrolls {
+            true => space.min(LONGEST_LINE * settings.font_size * density).max(16.0),
+            false => space,
+        };
         let height = (screen.height as f32 - (margins.top + margins.bottom) * density).max(16.0);
         let scheme = if settings.theme.is_dark() && !fixed {
             ColorScheme::Dark
@@ -322,15 +330,27 @@ impl Chapter {
         let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
         *files.uses.lock().unwrap_or_else(PoisonError::into_inner) = uses;
         let mut chapter_scale = scale;
-        let mut origin = (margins.left * density, margins.top * density);
+        let mut origin = match scrolls {
+            true => ((margins.left * density + (space - width) / 2.0).floor(), 0.0),
+            false => (margins.left * density, margins.top * density),
+        };
+        let size = page_size(&doc, book.package.viewport.as_deref()).filter(|_| fixed);
         if fixed {
-            let (width, height) = page_size(&doc, book.package.viewport.as_deref(), screen);
-            let fit = (screen.width as f32 / width).min(screen.height as f32 / height);
+            let (width, height) = size.unwrap_or(screen.size());
+            let wide = screen.width as f32 / width;
+            let fit = if scrolls {
+                wide
+            } else {
+                wide.min(screen.height as f32 / height)
+            };
             chapter_scale = fit;
             origin = (
                 ((screen.width as f32 - width * fit) * align).max(0.0).floor(),
                 ((screen.height as f32 - height * fit) / 2.0).max(0.0).floor(),
             );
+            if scrolls {
+                origin.1 = 0.0;
+            }
             doc.set_viewport(Viewport::new(
                 (width * fit).round() as u32,
                 (height * fit).round() as u32,
@@ -404,13 +424,16 @@ impl Chapter {
             settle(&mut doc, &files, &skip);
         }
 
-        let pages = if fixed {
+        let whole = doc.viewport().window_size.1 as f32 / chapter_scale;
+        let mut pages = if fixed && !scrolls {
             vec![Page {
                 top: 0.0,
-                bottom: doc.viewport().window_size.1 as f32 / chapter_scale,
+                bottom: whole,
                 start: 0,
                 end: text.len(),
                 head: None,
+                above: 0.0,
+                height: 0,
             }]
         } else {
             let mut walk = Walk {
@@ -425,8 +448,31 @@ impl Chapter {
             walk.flow.height = root.final_layout().size.height;
             walk.visit(root, 0.0);
             walk.add_placed();
-            walk.flow.paginate(height / chapter_scale, text.len())
+            if size.is_some() {
+                walk.flow.height = whole;
+                walk.flow.atoms.retain(|atom| atom.top < whole);
+                walk.flow
+                    .atoms
+                    .iter_mut()
+                    .for_each(|atom| atom.bottom = atom.bottom.min(whole));
+            }
+            if scrolls {
+                let margin = |size: f32| if fixed { 0 } else { (size * density).round() as u32 };
+                let strip = Strip {
+                    scale: chapter_scale,
+                    height: screen.height,
+                    above: margin(margins.top),
+                    below: margin(margins.bottom),
+                    fill: scrolling == Scrolling::Chapter,
+                };
+                walk.flow.cut_strip(strip, text.len())
+            } else {
+                walk.flow.paginate(height / chapter_scale, text.len())
+            }
         };
+        if !scrolls {
+            pages.iter_mut().for_each(|page| page.height = screen.height);
+        }
         pictures.hide_all(&mut doc);
         let drawings = Drawings::find(&doc, &text);
         Ok(Self {
@@ -438,6 +484,7 @@ impl Chapter {
             scale: chapter_scale,
             origin,
             fixed,
+            scrolls,
             book: book.clone(),
             pictures,
             drawings,
@@ -449,7 +496,7 @@ impl Chapter {
     }
 
     fn top(&self, page: &Page) -> f32 {
-        self.origin.1 + (page.head_height() * self.scale).round()
+        self.origin.1 + page.above + (page.head_height() * self.scale).round()
     }
 
     fn to_screen(&self, page: &Page, x: f32, y: f32) -> (f32, f32) {
@@ -594,6 +641,14 @@ impl Chapter {
         self.offset_at(page, x, y).map(|offset| Hit::Text { offset })
     }
 
+    pub fn line_at(&self, page: usize, offset: usize) -> u32 {
+        if !self.scrolls || offset == 0 {
+            return 0;
+        }
+        let areas = self.areas(page, &(offset..offset + 1));
+        areas.first().map_or(0, |area| area.y.max(0.0) as u32)
+    }
+
     pub fn links(&self, page: usize) -> Vec<Area> {
         let slice = &self.pages[page];
         let find = |selector: &str| {
@@ -717,10 +772,10 @@ impl Chapter {
             .filter(|mark| mark.range.start < slice.end && mark.range.end > slice.start)
             .map(|mark| (self.areas(page, &mark.range), mark.color))
             .collect();
-        let (width, height) = (self.screen.width, self.screen.height);
+        let (width, height) = (self.screen.width, slice.height);
         let origin = (self.origin.0, self.top(&slice));
         let space = height as f32 - origin.1.min(height as f32);
-        let content = if page + 1 == self.pages.len() && !self.fixed {
+        let content = if self.scrolls || page + 1 == self.pages.len() && !self.fixed {
             space
         } else {
             ((slice.bottom - slice.top) * self.scale).ceil().min(space)
@@ -1325,11 +1380,7 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
     }
 }
 
-fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32, f32) {
-    let device = (
-        screen.width as f32 / screen.density.max(0.1),
-        screen.height as f32 / screen.density.max(0.1),
-    );
+fn page_size(doc: &BaseDocument, fallback: Option<&str>) -> Option<(f32, f32)> {
     let read = |content: &str| {
         let mut size = (None, None);
         for part in content.split([',', ';', ' ']) {
@@ -1346,7 +1397,7 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
                 .chars()
                 .take_while(|c| c.is_ascii_digit() || *c == '.')
                 .collect();
-            let number = number.parse::<f32>().ok().filter(|n| (1.0..=20_000.0).contains(n));
+            let number = number.parse::<f32>().ok().filter(|n| (1.0..=100_000.0).contains(n));
             if slot.is_none() {
                 *slot = number;
             }
@@ -1393,5 +1444,4 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
         .and_then(read)
         .or_else(from_picture)
         .or_else(|| fallback.and_then(read))
-        .unwrap_or(device)
 }

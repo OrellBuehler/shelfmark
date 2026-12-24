@@ -58,6 +58,15 @@ pub struct Style {
     pub link: u32,
     #[uniffi(default = true)]
     pub book_colors: bool,
+    #[uniffi(default = None)]
+    pub scroll: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum Scrolling {
+    No,
+    Chapter,
+    Book,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -126,6 +135,8 @@ pub struct Page {
     pub count: u32,
     pub start: u32,
     pub end: u32,
+    pub height: u32,
+    pub at: u32,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -224,6 +235,7 @@ fn settings(style: Style) -> engine::Settings {
             link: style.link & 0xff_ffff,
             book_colors: style.book_colors,
         },
+        scroll: style.scroll,
     }
 }
 
@@ -234,6 +246,8 @@ fn from_page(page: engine::Page) -> Page {
         count: page.count as u32,
         start: page.start as u32,
         end: page.end as u32,
+        height: page.height,
+        at: page.at,
     }
 }
 
@@ -244,6 +258,8 @@ fn to_page(page: Page) -> engine::Page {
         count: page.count as usize,
         start: page.start as usize,
         end: page.end as usize,
+        height: page.height,
+        at: page.at,
     }
 }
 
@@ -401,6 +417,14 @@ impl EpubReader {
 
     pub fn set_style(&self, style: Style) {
         self.reader.set_settings(settings(style));
+    }
+
+    pub fn scrolling(&self) -> Scrolling {
+        match self.reader.scrolling() {
+            engine::Scrolling::No => Scrolling::No,
+            engine::Scrolling::Chapter => Scrolling::Chapter,
+            engine::Scrolling::Book => Scrolling::Book,
+        }
     }
 
     pub fn add_font(&self, bytes: Vec<u8>) -> Vec<String> {

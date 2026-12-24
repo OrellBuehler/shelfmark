@@ -15,10 +15,10 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Package document](#package-document) | 15 | 13 |  |  | 1 |  | 1 |
 | [Order of the chapters](#order-of-the-chapters) | 12 | 12 |  |  |  |  |  |
 | [Old and new versions](#old-and-new-versions) | 8 | 6 |  |  | 1 |  | 1 |
-| [Reflowable layout](#reflowable-layout) | 12 | 5 | 1 | 5 |  |  | 1 |
+| [Reflowable layout](#reflowable-layout) | 12 | 8 | 1 | 3 |  |  |  |
 | [Fixed layout](#fixed-layout) | 15 | 15 |  |  |  |  |  |
 | [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
-| [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
+| [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 3 |  |  |  |  |  |
 | [XHTML chapters](#xhtml-chapters) | 13 | 12 |  |  |  |  | 1 |
 | [SVG chapters](#svg-chapters) | 4 | 3 |  |  | 1 |  |  |
 | [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
@@ -33,15 +33,14 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [CSS in detail](#css-in-detail) | 46 | 44 |  | 2 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 328 | 251 | 2 | 37 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 85 |  | 14 | 12 |  |  |
+| **All** | 328 | 256 | 2 | 33 | 20 | 5 | 12 |
+| **Only MUST and MUST NOT** | 111 | 86 |  | 13 | 12 |  |  |
 
 ## What is missing or left out
 
 ❌ missing:
 
-- Scrolling instead of pages, also for webtoons: `lay-pkg-flow-scrolled-continuous`, `lay-pkg-flow-scrolled-doc`, `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed`, `layout/roll-joins-pages`, `layout/scroll-direction`
-- Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`
+- Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`, `layout/scroll-direction`
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
 - Single features: `lay-reflow-align-x-center`
 
@@ -67,23 +66,23 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 98 | 17 |
-| Apple Books, iOS | 161 | 110 | 108 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 95 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 96 | 17 |
-| Google Play Books, Android | 62 | 40 | 55 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 118 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 116 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 117 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 117 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 105 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 80 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 84 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 84 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 88 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 80 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 85 | 13 |
-| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 77 | 3 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 100 | 17 |
+| Apple Books, iOS | 161 | 110 | 114 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 101 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 98 | 17 |
+| Google Play Books, Android | 62 | 40 | 59 | 0 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 124 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 122 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 123 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 123 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 109 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 82 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 86 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 86 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 90 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 81 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 87 | 13 |
+| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 81 | 3 |
 
 ## Files of a book
 
@@ -206,16 +205,16 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
-| 🟡 | SHOULD | Follow the settings for text that adapts to the screen ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-presentational-meta)) | `lay-pkg-flow-paginated`, ❌ `lay-pkg-flow-scrolled-continuous`, ❌ `lay-pkg-flow-scrolled-doc`, ❌ `lay-reflow-align-x-center` |
+| 🟡 | SHOULD | Follow the settings for text that adapts to the screen ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-presentational-meta)) | `lay-pkg-flow-paginated`, `lay-pkg-flow-scrolled-continuous`, `lay-pkg-flow-scrolled-doc`, ❌ `lay-reflow-align-x-center` |
 | ✅ | MUST | Support text that adapts to the screen ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-reflowable-layouts)) | `layout/reflowable-by-default`, `layout/pages-hold-everything`, `layout/other-screen-sizes` |
 | ✅ | MUST | Assume adaptable text when the book says nothing ([3.3](https://www.w3.org/TR/epub-rs-33/#layout-default), [3.4](https://www.w3.org/TR/epub-rs-34/#layout-default)) | `lay-pp-layout-default`, `lay-fxl-layout-default`, `layout/reflowable-by-default` |
 | ✅ | MAY | Split text into pages ([3.3](https://www.w3.org/TR/epub-rs-33/#layout), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-reflowable-layouts)) | `layout/pages-hold-everything` |
 | ✅ | SHOULD | Split text into pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#paginated-dd)) | `lay-pkg-flow-paginated` |
-| ❌ | SHOULD | Scroll through the whole book when it asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#scrolled-continuous-dd)) | `lay-pkg-flow-scrolled-continuous` |
-| ❌ | SHOULD | Scroll through each chapter when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#scrolled-doc-dd)) | `lay-pkg-flow-scrolled-doc` |
+| ✅ | SHOULD | Scroll through the whole book when it asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#scrolled-continuous-dd)) | `lay-pkg-flow-scrolled-continuous`, `layout/scroll-places` |
+| ✅ | SHOULD | Scroll through each chapter when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#scrolled-doc-dd)) | `lay-pkg-flow-scrolled-doc` |
 | ❌ | MUST | Scroll in the direction in which the text runs ([3.3](https://www.w3.org/TR/epub-rs-33/#flow)) | `layout/scroll-direction` |
 | ✅ | MUST | Ignore the scroll setting for fixed pages ([3.3](https://www.w3.org/TR/epub-rs-33/#flow)) | `lay-rendition-flow-pre-pag` |
-| ➖ | MAY | Let users choose between pages and scrolling ([3.3](https://www.w3.org/TR/epub-rs-33/#flow)) | permission only |
+| ✅ | MAY | Let users choose between pages and scrolling ([3.3](https://www.w3.org/TR/epub-rs-33/#flow)) | `layout/scroll-setting` |
 | ❌ | SHOULD | Center the content when a chapter asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#align-x-center)) | `lay-reflow-align-x-center` |
 | ❌ | MUST | Then center every page ([3.3](https://www.w3.org/TR/epub-rs-33/#reflow-align-x-center)) | `lay-reflow-align-x-center` |
 
@@ -263,8 +262,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
-| ❌ | SHOULD | Show the pictures of a roll ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-roll-layouts)) | `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed` |
-| ❌ | MUST | Join them without gaps ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-roll-layouts)) | `layout/roll-joins-pages` |
+| ✅ | SHOULD | Show the pictures of a roll ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-roll-layouts)) | `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed` |
+| ✅ | MUST | Join them without gaps ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-roll-layouts)) | `layout/roll-joins-pages`, `layout/roll-without-dimensions` |
 | ✅ | MUST | Ignore other layouts of single chapters ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-roll-layouts)) | `layout/roll-ignores-overrides` |
 
 ## XHTML chapters

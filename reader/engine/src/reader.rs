@@ -12,6 +12,7 @@ use url::Url;
 use crate::book::Book;
 use crate::chapter::{self, Area, Chapter, Hit, Mark};
 use crate::error::{Error, Result};
+use crate::package::Scrolling;
 use crate::pages::page_at;
 use crate::settings::{Screen, Settings};
 use crate::spreads::{self, Seat};
@@ -34,6 +35,8 @@ pub struct Page {
     pub count: usize,
     pub start: usize,
     pub end: usize,
+    pub height: u32,
+    pub at: u32,
 }
 
 impl Page {
@@ -244,6 +247,9 @@ impl Reader {
             (layout.screen, layout.settings.clone())
         };
         let sections = &self.book.package.sections;
+        if settings.scrolling(&sections[section]) != Scrolling::No {
+            return Seat::Whole;
+        }
         let fits = |section: usize| {
             spreads::fits(sections[section].spreads, screen, || {
                 let book = self.book.clone();
@@ -418,8 +424,22 @@ impl Reader {
 
     pub fn page_of(&self, place: Place) -> Result<Page> {
         self.with_chapter(place.section, move |chapter| {
-            describe(place.section, chapter, page_at(&chapter.pages, place.offset))
+            let index = page_at(&chapter.pages, place.offset);
+            Page {
+                at: chapter.line_at(index, place.offset),
+                ..describe(place.section, chapter, index)
+            }
         })
+    }
+
+    pub fn scrolling(&self) -> Scrolling {
+        let layout = lock(&self.layout);
+        let sections = self.book.package.sections.iter().filter(|section| section.linear);
+        let ways: Vec<Scrolling> = sections.map(|section| layout.settings.scrolling(section)).collect();
+        [Scrolling::Book, Scrolling::Chapter]
+            .into_iter()
+            .find(|way| ways.contains(way))
+            .unwrap_or_default()
     }
 
     pub fn next(&self, page: Page) -> Result<Option<Page>> {
@@ -717,5 +737,7 @@ fn describe(section: usize, chapter: &Chapter, index: usize) -> Page {
         count: chapter.pages.len(),
         start: page.start,
         end: page.end,
+        height: page.height,
+        at: 0,
     }
 }

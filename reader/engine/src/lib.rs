@@ -27,8 +27,8 @@ pub use book::Book;
 pub use chapter::{Area, Hit, Mark};
 pub use error::{Error, Result};
 pub use package::{
-    Direction, Identifier, Link, List, Metadata, Orientation, Package, PageSpread, Section, SectionKind, Spreads,
-    flatten,
+    Direction, Identifier, Link, List, Metadata, Orientation, Package, PageSpread, Scrolling, Section, SectionKind,
+    Spreads, flatten,
 };
 pub use reader::{Locator, Match, Page, Place, Position, Reader, Target};
 pub use settings::{Margins, Screen, Settings, Theme};

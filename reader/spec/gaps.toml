@@ -1,17 +1,4 @@
 [[missing]]
-why = "Scrolling instead of pages, also for webtoons"
-tests = [
-  "lay-pkg-flow-scrolled-continuous",
-  "lay-pkg-flow-scrolled-doc",
-  "lay-roll-embedded-images",
-  "lay-roll-embedded-images-svg",
-  "lay-roll-images-in-spine",
-  "lay-roll-images-mixed",
-  "layout/roll-joins-pages",
-  "layout/scroll-direction",
-]
-
-[[missing]]
 why = "Vertical writing and marks for Chinese and Japanese"
 tests = [
   "css-epub-line-break",
@@ -23,6 +10,7 @@ tests = [
   "css-epub-writing-mode",
   "css/ruby",
   "css/vertical-writing",
+  "layout/scroll-direction",
 ]
 
 [[missing]]

@@ -89,6 +89,25 @@ impl Spreads {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scrolling {
+    #[default]
+    No,
+    Chapter,
+    Book,
+}
+
+impl Scrolling {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "auto" | "paginated" => Some(Self::No),
+            "scrolled-doc" => Some(Self::Chapter),
+            "scrolled-continuous" => Some(Self::Book),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Section {
     pub href: String,
@@ -97,6 +116,7 @@ pub struct Section {
     pub fixed: bool,
     pub spread: PageSpread,
     pub spreads: Spreads,
+    pub scrolling: Scrolling,
     pub orientation: Orientation,
     pub scripted: bool,
     pub size: u64,
@@ -381,6 +401,7 @@ impl Package {
             None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
         };
         let spreads = property("rendition:spread").and_then(|value| Spreads::read(&value));
+        let scrolling = property("rendition:flow").and_then(|value| Scrolling::read(&value));
         let orientation = property("rendition:orientation").and_then(|value| Orientation::read(&value));
         let spine = child(package, "spine").ok_or_else(broken)?;
         let mut sections = Vec::new();
@@ -406,19 +427,20 @@ impl Package {
             } else {
                 PageSpread::Auto
             };
+            let fixed = properties
+                .iter()
+                .find_map(|property| match property.as_str() {
+                    _ if roll => None,
+                    "rendition:layout-pre-paginated" => Some(true),
+                    "rendition:layout-reflowable" => Some(false),
+                    _ => None,
+                })
+                .unwrap_or(fixed_book);
             sections.push(Section {
                 href: item.path.clone(),
                 kind: kind(&item.media_type),
                 linear: node.attribute("linear") != Some("no"),
-                fixed: properties
-                    .iter()
-                    .find_map(|property| match property.as_str() {
-                        _ if roll => None,
-                        "rendition:layout-pre-paginated" => Some(true),
-                        "rendition:layout-reflowable" => Some(false),
-                        _ => None,
-                    })
-                    .unwrap_or(fixed_book),
+                fixed,
                 spread,
                 spreads: match roll {
                     true => Spreads::Never,
@@ -426,6 +448,15 @@ impl Package {
                         .iter()
                         .find_map(|property| Spreads::read(property.strip_prefix("rendition:spread-")?))
                         .or(spreads)
+                        .unwrap_or_default(),
+                },
+                scrolling: match fixed {
+                    true if roll => Scrolling::Book,
+                    true => Scrolling::No,
+                    false => properties
+                        .iter()
+                        .find_map(|property| Scrolling::read(property.strip_prefix("rendition:flow-")?))
+                        .or(scrolling)
                         .unwrap_or_default(),
                 },
                 orientation: properties

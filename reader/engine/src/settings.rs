@@ -1,12 +1,20 @@
 use std::fmt::Write;
 
 use crate::css::{Align, PROPERTIES};
+use crate::package::{Scrolling, Section};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Screen {
     pub width: u32,
     pub height: u32,
     pub density: f32,
+}
+
+impl Screen {
+    pub(crate) fn size(self) -> (f32, f32) {
+        let density = self.density.max(0.1);
+        (self.width as f32 / density, self.height as f32 / density)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +50,7 @@ pub struct Settings {
     pub language: Option<String>,
     pub margins: Margins,
     pub theme: Theme,
+    pub scroll: Option<bool>,
 }
 
 impl Default for Settings {
@@ -65,6 +74,7 @@ impl Default for Settings {
                 link: 0x1f5fbf,
                 book_colors: true,
             },
+            scroll: None,
         }
     }
 }
@@ -164,6 +174,15 @@ o|switch,o|default{display:block}\
 nav ol{list-style:none}";
 
 impl Settings {
+    pub fn scrolling(&self, section: &Section) -> Scrolling {
+        match (self.scroll, section.scrolling) {
+            _ if section.fixed => section.scrolling,
+            (Some(false), _) => Scrolling::No,
+            (Some(true), Scrolling::No) => Scrolling::Book,
+            (_, scrolling) => scrolling,
+        }
+    }
+
     pub(crate) fn align(&self) -> Option<Align> {
         self.justify.map(|justify| match justify {
             true => Align::Justify,
