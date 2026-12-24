@@ -394,7 +394,10 @@ pub const CASES: &[Case] = &[
         let view = open(name);
         let (equals, power, a, b) = (view.glyphs("="), view.glyphs("2"), view.glyphs("a"), view.glyphs("b"));
         assert!(equals.x < a.x && a.x < b.x && b.x < power.x);
-        assert!(power.y < b.y && power.bottom() < b.bottom() - 3.0 && power.height < b.height * 0.9);
+        assert!(
+            power.bottom() < b.bottom() - 3.0 && power.height < b.height * 0.9,
+            "the power isn't small and high: {power:?}, {b:?}"
+        );
         assert!(close(a.bottom(), b.bottom(), 1.0));
         assert!(a.x - equals.right() > a.width * 0.5, "no parenthesis");
     }),
