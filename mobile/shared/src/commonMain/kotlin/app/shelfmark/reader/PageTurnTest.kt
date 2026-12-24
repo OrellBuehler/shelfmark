@@ -142,7 +142,7 @@ class PageTurnTest internal constructor(
         const val GAP = 150L
         const val POLL = 8L
         const val STILL = 400L
-        const val QUIET = 3_000L
+        const val QUIET = 5_000L
         val TIMEOUT = 10.seconds
     }
 }

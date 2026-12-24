@@ -94,7 +94,6 @@ jobs:
         run: |
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
           xcrun simctl spawn booted log show --last 15m --style compact --predicate 'eventMessage BEGINSWITH "TURNS"' > "$RUNNER_TEMP/screens/turns.log" || true
-          cp -R "$RUNNER_TEMP/build/SourcePackages/checkouts/swift-toolkit/Sources/Navigator" "$RUNNER_TEMP/screens/navigator" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:

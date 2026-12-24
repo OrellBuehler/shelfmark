@@ -22,6 +22,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private var turns = 0
     private var target: Locator?
     private var moving = false
+    private var loaded = false
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -90,7 +91,15 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         if let target {
             turns = 0
             guard await navigator.go(to: target) else { return false }
+            await load()
             if self.target == target { self.target = nil }
+            if let total = target.locations.totalProgression {
+                place = Place(
+                    href: target.href.string,
+                    progression: target.locations.progression ?? 0,
+                    totalProgression: total
+                )
+            }
             return true
         }
         let turn = turns.signum()
@@ -98,7 +107,19 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         trace("turn \(turn)")
         guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
         turns -= turn
+        await load()
         return true
+    }
+
+    private func load() async {
+        loaded = false
+        Task {
+            _ = await navigator.evaluateJavaScript("0")
+            loaded = true
+        }
+        for _ in 0 ..< 1000 where !loaded {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     func apply(look: Look) {
