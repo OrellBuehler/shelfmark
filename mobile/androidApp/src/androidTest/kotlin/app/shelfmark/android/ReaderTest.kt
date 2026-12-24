@@ -1,11 +1,13 @@
 package app.shelfmark.android
 
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,7 +54,12 @@ class ReaderTest {
     private fun find(
         what: BySelector,
         wait: Long = 30_000,
-    ) = device.wait(Until.findObject(what), wait) ?: run {
+    ): UiObject2 {
+        val end = SystemClock.uptimeMillis() + wait
+        while (SystemClock.uptimeMillis() < end) {
+            device.wait(Until.findObject(what), 1_000)?.let { return it }
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
+        }
         shot("missing")
         error("$what did not appear")
     }
