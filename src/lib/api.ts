@@ -523,6 +523,7 @@ export interface ConverterStatus {
 export interface InlineStyle {
 	bold?: boolean;
 	italic?: boolean;
+	code?: boolean;
 	color?: number;
 	script?: "raised" | "lowered";
 }
@@ -539,6 +540,7 @@ export interface ReviewFigure {
 export type BlockShape =
 	| "paragraph"
 	| "bullet"
+	| "code"
 	| { page: number }
 	| { heading: number }
 	| { numbered: number }

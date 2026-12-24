@@ -26,7 +26,8 @@
 		"heading-1": "text-2xl font-bold",
 		"heading-2": "text-xl font-semibold",
 		"heading-3": "text-lg font-semibold",
-		"heading-4": "font-semibold"
+		"heading-4": "font-semibold",
+		code: "font-mono text-sm"
 	};
 
 	let root: HTMLElement;
@@ -146,10 +147,11 @@
 				label="Text"
 				placeholder="Type the text from the page"
 				unstyled={heading}
+				lines={kind === "code"}
 				class="flex-1"
 				onselect={select}
 				onwrite={(text) => review.write(item.key, text)}
-				onsplit={(before, after) => review.split(item.key, before, after)}
+				onsplit={kind === "code" ? undefined : (before, after) => review.split(item.key, before, after)}
 				onmerge={() => review.merge(item.key)}
 			/>
 		</div>

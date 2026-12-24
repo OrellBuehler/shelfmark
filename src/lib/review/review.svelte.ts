@@ -33,7 +33,8 @@ export const KINDS = {
 	"heading-3": "Heading 3",
 	"heading-4": "Heading 4",
 	bullet: "List item",
-	numbered: "Numbered item"
+	numbered: "Numbered item",
+	code: "Code"
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -187,7 +188,7 @@ export class Review {
 	}
 
 	private shape(key: number, kind: Kind): BlockShape {
-		if (kind === "paragraph" || kind === "bullet") return kind;
+		if (kind === "paragraph" || kind === "bullet" || kind === "code") return kind;
 		if (kind !== "numbered") return { heading: Number(kind.at(-1)) };
 		const before = this.items[this.place(key) - 1]?.block.shape;
 		return { numbered: typeof before === "object" && "numbered" in before ? before.numbered + 1 : 1 };
@@ -259,14 +260,15 @@ export class Review {
 		this.remember();
 		const start = lengthOf(above.block.text);
 		const spaced = isBlank(above.block.text) || isBlank(item.block.text);
-		const text = joined([...above.block.text, ...(spaced ? [] : [{ text: [" ", {}] } as Inline]), ...item.block.text]);
+		const gap: Inline = above.block.shape === "code" ? "break" : { text: [" ", {}] };
+		const text = joined([...above.block.text, ...(spaced ? [] : [gap]), ...item.block.text]);
 		const heading = kindOf(above.block.shape).startsWith("heading-");
 		const elsewhere = item.block.origins.filter((o) => !rectOn(above.block, o.page));
 		const origins = above.block.origins.map(({ page, rect }) => ({ page, rect: around(rect, rectOn(item.block, page)) }));
 		const block = { ...above.block, text: heading ? plain(text) : text, origins: [...origins, ...elsewhere] };
 		this.splice(this.place(key), 1);
 		this.splice(this.place(above.key), 1, { key: above.key, block });
-		this.focus(above.key, start + (spaced ? 0 : 1));
+		this.focus(above.key, start + (spaced || gap === "break" ? 0 : 1));
 	}
 
 	private focus(key: number, offset: number) {

@@ -43,7 +43,9 @@ function initial(): ConversionReview {
 			block(2, rect(230, 2), { numbered: 2 }, [p("Water the soil, not the Ieaves.")]),
 			block(2, rect(290, 2), { numbered: 3 }, [p("Leave the last apples for the birds.")]),
 			block(2, rect(430, 2), { numbered: 5 }, [p("Never dig when it rains.")]),
-			block(2, rect(500, 8, 160, 280), { pictures: [{ picture: 1, width: 0.6, alt: "A yellow sunflower", caption: [] }] }, [])
+			block(2, rect(500, 8, 160, 280), { pictures: [{ picture: 1, width: 0.6, alt: "A yellow sunflower", caption: [] }] }, []),
+			block(3, rect(90, 3), "paragraph", [p("A small computer in the shed can water the beds. It only needs to call "), p("water(20)", { code: true }), p(" every morning.")]),
+			block(3, rect(200, 4), "code", [p("function water(minutes) {"), "break", p("  open(valve);"), "break", p("  wait(minutes * 60);"), "break", p("}")])
 		],
 		spots: [
 			{ page: 0, rect: rect(440, 1), text: "Empty the watering cans and tum them over.", done: false },
@@ -89,6 +91,12 @@ function drawn({ shape, text, origins }: ReviewBlock) {
 		const row = (y1 - y) / shape.table.rows.length;
 		return shape.table.rows
 			.flatMap((cells, r) => cells.map((cell, c) => lines(words(cell), [(x + c * 160) / WIDTH, (y + r * row) / HEIGHT, 1, 1], 17)))
+			.join("");
+	}
+	if (shape === "code") {
+		const rows = text.filter((inline) => typeof inline === "object" && "text" in inline);
+		return rows
+			.map(({ text: [row] }, at) => `<text x="${x}" y="${y + 19 + at * LINE}" font-size="15" font-family="monospace" xml:space="preserve">${row}</text>`)
 			.join("");
 	}
 	const mark = shape === "bullet" ? "• " : typeof shape === "object" && "numbered" in shape ? `${shape.numbered}. ` : "";

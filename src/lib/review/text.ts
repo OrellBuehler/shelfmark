@@ -6,7 +6,7 @@ const isPage = (inline: Inline): inline is { page: number } => typeof inline ===
 const isText = (inline: Inline): inline is { text: [string, InlineStyle] } => typeof inline === "object" && "text" in inline;
 
 const same = (a: InlineStyle, b: InlineStyle) =>
-	!a.bold === !b.bold && !a.italic === !b.italic && a.color === b.color && a.script === b.script;
+	!a.bold === !b.bold && !a.italic === !b.italic && !a.code === !b.code && a.color === b.color && a.script === b.script;
 
 export function joined(inlines: Inline[]) {
 	const out: Inline[] = [];
@@ -61,6 +61,7 @@ export function toNodes(inlines: Inline[], colors: Color[]) {
 				span.style.color = `rgb(${colors[style.color].join(" ")})`;
 				node = span;
 			}
+			if (style.code) node = wrap("code", node);
 			if (style.script) node = wrap(style.script === "raised" ? "sup" : "sub", node);
 			if (style.italic) node = wrap("i", node);
 			if (style.bold) node = wrap("b", node);
@@ -75,6 +76,7 @@ function styled(element: HTMLElement, style: InlineStyle): InlineStyle {
 	const next = { ...style };
 	if (/^(B|STRONG)$/.test(element.tagName)) next.bold = true;
 	if (/^(I|EM)$/.test(element.tagName)) next.italic = true;
+	if (element.tagName === "CODE") next.code = true;
 	if (element.tagName === "SUP") next.script = "raised";
 	if (element.tagName === "SUB") next.script = "lowered";
 	if (fontWeight) next.bold = fontWeight === "bold" || Number(fontWeight) >= 600;

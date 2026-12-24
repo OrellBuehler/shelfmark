@@ -9,6 +9,7 @@
 		label,
 		placeholder = "",
 		unstyled = false,
+		lines = false,
 		caret = null,
 		class: className,
 		onwrite,
@@ -21,6 +22,7 @@
 		label: string;
 		placeholder?: string;
 		unstyled?: boolean;
+		lines?: boolean;
 		caret?: { offset: number } | null;
 		class?: string;
 		onwrite: (text: Inline[]) => void;
@@ -71,8 +73,12 @@
 
 	function onpaste(e: ClipboardEvent) {
 		e.preventDefault();
-		const pasted = e.clipboardData?.getData("text/plain").replace(/\s+/g, " ");
-		if (pasted) document.execCommand("insertText", false, pasted);
+		const pasted = e.clipboardData?.getData("text/plain") ?? "";
+		const parts = lines ? pasted.split(/\r?\n/) : [pasted.replace(/\s+/g, " ")];
+		for (const [at, part] of parts.entries()) {
+			if (at) document.execCommand("insertLineBreak");
+			if (part) document.execCommand("insertText", false, part);
+		}
 	}
 </script>
 
@@ -102,6 +108,9 @@
 	}
 	.text :global(b) {
 		font-weight: 700;
+	}
+	.text :global(code) {
+		font-size: 0.9em;
 	}
 	.text :global([data-page]) {
 		margin-inline: 0.15em;
