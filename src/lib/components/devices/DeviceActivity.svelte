@@ -14,6 +14,7 @@
 		remove: "Removing files",
 		inventory: "Comparing with the server",
 		receive: "Fetching books",
+		notes: "Highlights from other devices",
 		settings: "Reader settings",
 		dictionaries: "Dictionaries",
 		shelves: "Folders and collections",

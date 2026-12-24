@@ -3,6 +3,7 @@ local DocSettings = require("docsettings")
 local Event = require("ui/event")
 local JSON = require("json")
 local Log = require("shelfmark_log")
+local Notes = require("shelfmark_notes")
 local NetworkMgr = require("ui/network/manager")
 local Notification = require("ui/widget/notification")
 local UIManager = require("ui/uimanager")
@@ -72,10 +73,6 @@ local function words(document, position)
     return ok and type(text) == "string" and text or ""
 end
 
-local function ink(text)
-    return (text:gsub("%s+", ""):gsub("\194\173", ""))
-end
-
 function M.send(plugin, path, id, at, time, timeout)
     local ui = plugin:isOpen(path)
     local text = ui and ui.rolling and words(ui.document, at.position):sub(1, 400) or ""
@@ -127,19 +124,6 @@ local function push(plugin, file, id, at, time)
     return answered(ok, code)
 end
 
-local function search(document, remote)
-    local ok, hits = pcall(document.findAllText, document, remote.text, false, 0, 20, false)
-    local wanted = remote.fraction * document:getPageCount()
-    local best, distance
-    for _, hit in ipairs(ok and type(hits) == "table" and hits or {}) do
-        local away = math.abs(document:getPageFromXPointer(hit.start) - wanted)
-        if not best or away < distance then
-            best, distance = hit.start, away
-        end
-    end
-    return best
-end
-
 local function exact(ui, remote)
     local position = remote.position
     if ui.paging then
@@ -148,19 +132,21 @@ local function exact(ui, remote)
     if type(position) ~= "string" or position:sub(1, 1) ~= "/" or not ui.rolling then
         return nil
     end
-    local text = type(remote.text) == "string" and ink(remote.text) or ""
+    local text = type(remote.text) == "string" and Notes.ink(remote.text) or ""
     local ok, found = true, true
     if ui.document.isXPointerInDocument then
         ok, found = pcall(ui.document.isXPointerInDocument, ui.document, position)
     end
     if found or not ok then
-        local there = ink(words(ui.document, position))
+        local there = Notes.ink(words(ui.document, position))
         local shared = math.min(#there, #text)
         if there:sub(1, shared) == text:sub(1, shared) then
             return position
         end
     end
-    return #text >= 20 and search(ui.document, remote) or nil
+    local hit = #text >= 20
+        and Notes.search(ui.document, remote.text, remote.fraction * ui.document:getPageCount())
+    return hit and hit.start or nil
 end
 
 local function go(plugin, file, id, remote, spot)
@@ -240,6 +226,13 @@ local function compare(plugin, file, id, before)
     })
 end
 
+local function refresh(plugin, file, id)
+    if plugin:isOpen(file) and ready(plugin) then
+        local ok, _body, code = Notes.refresh(plugin, file, id, M.QUICK)
+        answered(ok, code)
+    end
+end
+
 local function snapshot(plugin, file, id)
     local at = M.position(plugin, file)
     if at then
@@ -277,6 +270,7 @@ local function check(plugin, otherwise)
             waiting = false
             if before then
                 guarded("compare", compare, plugin, file, id, before)
+                guarded("compare", refresh, plugin, file, id)
             elseif otherwise and ready(plugin) then
                 guarded("send", otherwise)
             end
@@ -313,6 +307,10 @@ function M.left(plugin)
         local at = snapshot(plugin, file, id)
         if at and ready(plugin) then
             push(plugin, file, id, at, at.time)
+        end
+        if ready(plugin) then
+            local ok, _body, code = Notes.push(plugin, file, id, M.QUICK)
+            answered(ok, code)
         end
     end)
     plugin:save()

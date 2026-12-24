@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
@@ -11,6 +12,7 @@ const QUOTE: usize = 100;
 const SOUGHT: usize = 40;
 const DISTINCT: usize = 20;
 const AROUND: usize = 40;
+const HIDDEN: usize = 3;
 const INLINE: &[&str] = &[
     "a", "abbr", "acronym", "audio", "b", "bdi", "bdo", "big", "br", "button", "cite", "code",
     "data", "del", "dfn", "em", "font", "i", "img", "image", "input", "ins", "kbd", "label",
@@ -41,7 +43,7 @@ pub struct Spot {
 pub struct Places {
     epub: Epub,
     loaded: Option<(usize, Elem)>,
-    words: Option<(usize, Rc<Words>)>,
+    words: HashMap<usize, Rc<Words>>,
 }
 
 fn is_empty(text: &str) -> bool {
@@ -150,6 +152,11 @@ fn is_ink(c: &char) -> bool {
             c,
             '\u{ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'
         )
+}
+
+fn is_within(ink: &[char], all: &[char]) -> bool {
+    let mut rest = all.iter();
+    ink.iter().all(|c| rest.any(|there| there == c))
 }
 
 #[derive(Default)]
@@ -335,7 +342,7 @@ struct Cfi {
     offset: Option<usize>,
 }
 
-fn parse_cfi(text: &str) -> Option<Cfi> {
+fn parse_cfi(text: &str, end: bool) -> Option<Cfi> {
     let inner = text.strip_prefix("epubcfi(")?.strip_suffix(')')?;
     let mut parts = vec![String::new()];
     let mut quoted = false;
@@ -354,10 +361,13 @@ fn parse_cfi(text: &str) -> Option<Cfi> {
         }
         parts.last_mut()?.push(c);
     }
-    let start: String = parts.into_iter().take(2).collect();
+    if end && parts.len() == 3 {
+        parts.remove(1);
+    }
+    let side: String = parts.into_iter().take(2).collect();
     let mut cfi = Cfi::default();
     let mut indirect = false;
-    let mut chars = start.chars().peekable();
+    let mut chars = side.chars().peekable();
     let number = |chars: &mut std::iter::Peekable<std::str::Chars>| {
         let mut digits = String::new();
         while let Some(c) = chars.next_if(char::is_ascii_digit) {
@@ -435,12 +445,12 @@ impl Places {
         Ok(Places {
             epub: Epub::open(path)?,
             loaded: None,
-            words: None,
+            words: HashMap::new(),
         })
     }
 
     pub fn find_cfi(&mut self, cfi: &str) -> Option<Spot> {
-        let place = self.at_cfi(cfi)?;
+        let place = self.at_cfi(cfi, false)?;
         self.spot(&place)
     }
 
@@ -517,16 +527,46 @@ impl Places {
     }
 
     pub fn range(&mut self, spot: &Spot, text: &str) -> Option<String> {
-        let start = self.at_cfi(&spot.cfi)?;
+        let start = self.at_cfi(&spot.cfi, false)?;
         let words = self.words(start.section)?;
         let at = words.index(&start);
         let ink: Vec<char> = text.chars().filter(is_ink).collect();
-        if !words.ink[at..].starts_with(&ink) {
-            return None;
+        words.ink[at..]
+            .starts_with(&ink)
+            .then(|| self.write_range(start.section, at..at + ink.len()))?
+    }
+
+    pub fn between(&mut self, from: &str, to: &str, text: &str) -> Option<String> {
+        let (start, end) = (self.at_xpointer(from), self.at_xpointer(to));
+        if let (Some(start), Some(end)) = (start, end)
+            && start.section == end.section
+        {
+            let words = self.words(start.section)?;
+            let range = words.index(&start)..words.index(&end);
+            let ink: Vec<char> = text.chars().filter(is_ink).collect();
+            if words
+                .ink
+                .get(range.clone())
+                .is_some_and(|all| all.len() <= HIDDEN * ink.len() && is_within(&ink, all))
+            {
+                return self.write_range(start.section, range);
+            }
         }
-        let mut end = words.place(start.section, at + ink.len().checked_sub(1)?);
+        let spot = self.find_xpointer(from, text)?;
+        self.range(&spot, text)
+    }
+
+    pub fn end(&mut self, cfi: &str) -> Option<String> {
+        let place = self.at_cfi(cfi, true)?;
+        self.write_xpointer(place)
+    }
+
+    fn write_range(&mut self, section: usize, range: Range<usize>) -> Option<String> {
+        let words = self.words(section)?;
+        let last = range.clone().next_back()?;
+        let mut end = words.place(section, last);
         end.offset = end.offset.map(|offset| offset + 1);
-        let from = self.write_cfi(&words.place(start.section, at))?;
+        let from = self.write_cfi(&words.place(section, range.start))?;
         let to = self.write_cfi(&end)?;
         let (item, from) = from.strip_suffix(')')?.split_once('!')?;
         let (_, to) = to.strip_suffix(')')?.split_once('!')?;
@@ -534,12 +574,12 @@ impl Places {
     }
 
     fn words(&mut self, section: usize) -> Option<Rc<Words>> {
-        if self.words.as_ref().is_none_or(|(at, _)| *at != section) {
+        if !self.words.contains_key(&section) {
             let root = self.load(section)?;
             let words = Rc::new(Words::of(root, body_of(root)?));
-            self.words = Some((section, words));
+            self.words.insert(section, words);
         }
-        self.words.as_ref().map(|(_, words)| words.clone())
+        self.words.get(&section).cloned()
     }
 
     fn spot(&mut self, place: &Place) -> Option<Spot> {
@@ -690,8 +730,8 @@ impl Places {
         Some(out)
     }
 
-    fn at_cfi(&mut self, text: &str) -> Option<Place> {
-        let cfi = parse_cfi(text)?;
+    fn at_cfi(&mut self, text: &str, end: bool) -> Option<Place> {
+        let cfi = parse_cfi(text, end)?;
         let target = &cfi.package[1];
         let refs = &self.epub.refs;
         let section = refs
@@ -920,7 +960,7 @@ mod tests {
             let place = places.at_xpointer(&full).unwrap();
             assert_eq!(text_at(&mut places, &place), text, "{xpointer}");
             assert_eq!(places.write_cfi(&place).unwrap(), whole, "{xpointer}");
-            assert_eq!(places.at_cfi(&whole).unwrap(), place, "{cfi}");
+            assert_eq!(places.at_cfi(&whole, false).unwrap(), place, "{cfi}");
             let back = places.write_xpointer(place.clone()).unwrap();
             assert_eq!(back, full.replace("text().", "text()[1]."), "{cfi}");
             assert_eq!(places.at_xpointer(&back).unwrap(), place);
@@ -1111,6 +1151,8 @@ mod tests {
         }
         let range = places.range(&spot, "then bold").unwrap();
         assert_eq!(range, "epubcfi(/6/6[r^[1^]]!,/4/6/3:1,/4/6/4/1:4)");
+        let end = "/body/DocFragment[2]/body/p[2]/b[1]/text()[1].4";
+        assert_eq!(places.end(&range).as_deref(), Some(end));
         assert_eq!(places.find_cfi(&range), Some(spot.clone()));
         assert_eq!(places.range(&spot, "bold"), None);
         assert_eq!(places.range(&spot, " "), None);
@@ -1118,6 +1160,30 @@ mod tests {
         assert_eq!(end.after, "b");
         assert_eq!(places.find_locator("three.xhtml", 0.0, ""), None);
         assert_eq!(places.find_locator("cover.svg", 0.0, ""), None);
+    }
+
+    #[test]
+    fn a_highlight_is_a_range_in_the_book() {
+        let body = "<p>shown <b>hidden</b> again</p><p>and more words of the same book</p>";
+        let (_dir, mut places) = places(&format!("<html><body>{body}</body></html>"));
+        let at = |rest: &str| format!("/body/DocFragment[2]/body/{rest}");
+        let range = |rest: &str| Some(format!("epubcfi(/6/6[r^[1^]]!,{rest})"));
+        let (from, to) = (at("p[1]/text()[1].0"), at("p[1]/text()[2].6"));
+        let whole = range("/4/2/1:0,/4/2/3:6");
+        assert_eq!(places.between(&from, &to, "shown hidden again"), whole);
+        assert_eq!(places.between(&from, &to, "shown again"), whole);
+        assert_eq!(places.between(&from, &to, "other words"), None);
+        let moved = "more words of the same book";
+        let there = range("/4/4/1:4,/4/4/1:31");
+        assert_eq!(places.between(&from, &to, moved), there);
+        assert_eq!(places.between(&from, "", moved), there);
+        assert_eq!(places.between(&to, &from, "shown again"), None);
+        let end = places.end(&there.unwrap());
+        assert_eq!(end, Some(at("p[2]/text()[1].31")));
+        assert_eq!(
+            places.end("epubcfi(/6/6!/4/2/1:3)"),
+            Some(at("p[1]/text()[1].3"))
+        );
     }
 
     #[test]

@@ -360,6 +360,13 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         let mut changed = 0;
         for (a, created, updated) in found {
+            if a.position.starts_with("epubcfi(") {
+                tx.execute(
+                    "UPDATE annotation SET position = ?3
+                     WHERE id = ?1 AND user_id = ?2 AND position LIKE 'koreader:%'",
+                    params![a.id, user, a.position],
+                )?;
+            }
             changed += tx.execute(
                 &format!(
                     "INSERT INTO annotation
@@ -368,7 +375,8 @@ impl ReadingStore {
                      WHERE NOT EXISTS (SELECT 1 FROM annotation_gone
                                        WHERE id = ?1 AND updated >= {CHANGED})
                      ON CONFLICT(id) DO UPDATE SET
-                       position = excluded.position,
+                       position = CASE WHEN excluded.position LIKE 'koreader:%'
+                                       THEN annotation.position ELSE excluded.position END,
                        text = excluded.text,
                        note = excluded.note,
                        color = excluded.color,
@@ -2198,6 +2206,35 @@ mod tests {
     }
 
     #[test]
+    fn a_device_hears_of_the_highlights_in_its_books() {
+        let (_dir, s) = store();
+        let mark = Annotation { kind: AnnotationKind::Bookmark, ..annotation("mark", 7, "") };
+        s.sync_annotation(1, &mark, DAY).unwrap();
+        for n in 0..250 {
+            let created = "2026-01-01T00:00:10.000Z";
+            s.sync_annotation(1, &annotation(&format!("n{n}"), 7 + n % 2, created), DAY + n).unwrap();
+        }
+        s.sync_annotation(2, &annotation("theirs", 7, ""), DAY).unwrap();
+        s.sync_deletion(1, "n0", DAY + 300).unwrap();
+        let ask = |books: &[(BookId, i64)]| s.highlights_since(1, &books.iter().copied().collect()).unwrap();
+
+        let one = ask(&[(7, 0)]);
+        assert_eq!((one.notes.len(), one.more), (125, false));
+        assert_eq!((one.notes[0].id.as_str(), one.notes[0].created), ("n2", 1_767_225_610));
+        let gone = one.notes.last().unwrap();
+        assert_eq!((gone.id.as_str(), gone.note.is_none(), gone.at), ("n0", true, DAY + 300));
+        assert!(ask(&[(7, one.cursor)]).notes.is_empty());
+        assert!(ask(&[]).notes.is_empty());
+        assert_eq!(ask(&[(7, one.cursor), (8, 0)]).notes.len(), 125);
+        assert_eq!(ask(&[(7, one.cursor + 1)]).notes.len(), 125);
+
+        let first = ask(&[(7, 0), (8, 0)]);
+        assert_eq!((first.notes.len(), first.more), (200, true));
+        let rest = ask(&[(7, first.cursor), (8, first.cursor)]);
+        assert_eq!((rest.notes.len(), rest.more, rest.cursor), (50, false, one.cursor));
+    }
+
+    #[test]
     fn the_newest_change_of_a_note_or_status_wins() {
         let (_dir, s) = store();
         let note = |text: &str| Annotation {
@@ -2573,6 +2610,20 @@ mod tests {
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
         assert_eq!(mine[0].updated, mine[0].created);
+
+        let raw = |id: &str| Annotation { position: "koreader:/body".into(), ..note(id, "raw") };
+        let old = |position: &str| Annotation { position: position.into(), ..note("ko1-b", "raw") };
+        let position = |id: &str| {
+            let all = store.annotations(1, 4).unwrap();
+            all.iter().find(|a| a.id == id).unwrap().position.clone()
+        };
+        store.import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_000)]).unwrap();
+        assert_eq!(position("ko1-b"), "koreader:/body");
+        store.import_annotations(1, &[(old("epubcfi(/6/4)"), 1_700_000_000, 1_700_000_000)]).unwrap();
+        assert_eq!(position("ko1-b"), "epubcfi(/6/4)");
+        store.import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_001)]).unwrap();
+        assert_eq!(position("ko1-b"), "epubcfi(/6/4)");
+        store.delete_annotation(1, "ko1-b").unwrap();
 
         let edited = [(note("ko1-a", "one, edited"), 1_800_000_000, 1_800_000_060)];
         assert_eq!(store.import_annotations(1, &edited).unwrap(), 1);

@@ -4011,6 +4011,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
             "shelfmark.koplugin/shelfmark_log.lua",
+            "shelfmark.koplugin/shelfmark_notes.lua",
             "shelfmark.koplugin/shelfmark_positions.lua",
             "shelfmark.koplugin/shelfmark_ratings.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
@@ -4388,6 +4389,116 @@ async fn readers_sync_what_they_did_while_offline() {
     let hers = json!({"device": {"id": "phone", "name": "Mia's"}, "sentAt": now});
     let hers = rpc(&f.app, &mia, "sync", hers).await.json();
     assert_eq!((&hers["positions"], &hers["annotations"]), (&json!([]), &json!([])));
+}
+
+#[tokio::test]
+async fn highlights_go_both_ways_between_a_device_and_the_reader() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let (id, kindle) = link_device(&f, &ann, "Kindle", "koreader").await;
+    let (_, other) = link_device(&f, &ann, "Other", "koreader").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let uri = format!("/api/device/books/{book}/annotations");
+    let tell = async |token: &str, body: Value| {
+        let reply = send(&f.app, device("POST", &uri, token, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()["saved"].as_i64().unwrap()
+    };
+    let ask = async |token: &str, cursor: i64, now: i64| {
+        let mut books = serde_json::Map::new();
+        books.insert(book.to_string(), cursor.into());
+        let body = json!({"now": now, "books": books});
+        let reply = send(&f.app, device("POST", "/api/device/notes", token, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        let mut reply = reply.json();
+        let notes = reply["notes"].take().as_array().unwrap().clone();
+        (reply["cursor"].as_i64().unwrap(), notes)
+    };
+    let list = async || rpc(&f.app, &ann, "annotations", json!({"id": book})).await.json();
+    let web = async |more: Value| {
+        let mut note = json!({"book": book, "updated": now * 1000});
+        note.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let body = json!({
+            "device": {"id": "web", "name": "Browser"}, "sentAt": now * 1000, "annotations": [note],
+        });
+        let reply = rpc(&f.app, &ann, "sync", body).await.json();
+        assert_eq!(reply["refused"], json!([]));
+    };
+
+    let highlight = |text: &str, at: i64| {
+        json!({"now": now, "annotations": [{
+            "datetime": "2026-12-14 10:11:12",
+            "created": now - 900,
+            "updated": at,
+            "position": "/body/DocFragment[1]/body/p/text().2",
+            "text": text,
+        }]})
+    };
+    assert_eq!(tell(&kindle, highlight("rakis.", now - 900)).await, 1);
+    let mine = list().await[0].clone();
+    assert_eq!(mine["position"], "epubcfi(/6/2!,/4/4/1:2,/4/4/1:8)");
+    let own = mine["id"].as_str().unwrap().to_string();
+    let key = own.strip_prefix(&format!("ko{id}-")).unwrap().to_string();
+
+    let (cursor, notes) = ask(&other, 0, now).await;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0]["id"], own);
+    assert_eq!(notes[0]["text"], "rakis.");
+    assert_eq!(notes[0]["color"], "yellow");
+    assert_eq!(notes[0]["pos0"], "/body/DocFragment[1]/body/p[1]/text()[1].2");
+    assert_eq!(notes[0]["pos1"], "/body/DocFragment[1]/body/p[1]/text()[1].8");
+    assert_eq!((&notes[0]["created"], &notes[0]["updated"]), (&json!(now - 900), &json!(now - 900)));
+    assert!(notes[0].get("note").is_none());
+    assert!(ask(&other, cursor, now).await.1.is_empty());
+    let (_, slow) = ask(&other, 0, now - 7200).await;
+    assert!((slow[0]["updated"].as_i64().unwrap() - (now - 8100)).abs() < 30);
+
+    let mut edited = json!({"id": own, "text": "rakis.", "color": "pink", "note": "a planet"});
+    edited["cfi"] = mine["position"].clone();
+    edited["updated"] = ((now - 600) * 1000).into();
+    web(edited).await;
+    let (cursor, notes) = ask(&kindle, cursor, now).await;
+    assert_eq!(notes[0]["note"], "a planet");
+    assert_eq!((&notes[0]["color"], &notes[0]["updated"]), (&json!("pink"), &json!(now - 600)));
+    let mut stale = highlight("rakis.", now - 700);
+    assert_eq!(tell(&kindle, stale.clone()).await, 0);
+    stale["annotations"][0]["id"] = json!(own);
+    stale["annotations"][0]["updated"] = json!(now - 500);
+    assert_eq!(tell(&other, stale).await, 1);
+    let all = list().await;
+    assert_eq!(all.as_array().unwrap().len(), 1);
+    assert_eq!((&all[0]["note"], &all[0]["color"]), (&Value::Null, &json!("yellow")));
+
+    let gone = |key: &str, at: i64| json!({"now": now, "annotations": [], "deleted": [{"id": key, "at": at}]});
+    let key = format!("ko-{key}");
+    tell(&other, gone(&key, now)).await;
+    tell(&kindle, gone(&key, now - 550)).await;
+    assert_eq!(list().await.as_array().unwrap().len(), 1);
+    tell(&kindle, gone(&key, now - 400)).await;
+    assert_eq!(list().await, json!([]));
+    let (_, notes) = ask(&other, cursor, now).await;
+    let deleted = json!([{"id": own, "book": book, "updated": now - 400, "deleted": true}]);
+    assert_eq!(json!(notes), deleted);
+    assert_eq!(tell(&kindle, highlight("rakis.", now - 450)).await, 0);
+
+    let early = json!({"now": now - 86_400, "annotations": [{
+        "datetime": "2026-12-13 09:00:00", "created": now - 86_500, "position": "12", "text": "nowhere",
+    }]});
+    assert_eq!(tell(&kindle, early).await, 1);
+    let (_, notes) = ask(&other, 0, now).await;
+    let late = notes.last().unwrap();
+    assert!((late["updated"].as_i64().unwrap() - (now - 100)).abs() < 30);
+    assert_eq!((late.get("pos0"), &late["text"]), (None, &json!("nowhere")));
+
+    let wrong = json!({"now": now, "annotations": [{
+        "id": "no spaces", "datetime": "", "created": now, "position": "1", "text": "x",
+    }]});
+    let wrong = send(&f.app, device("POST", &uri, &kindle, wrong)).await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -5152,6 +5263,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
             "shelfmark_log.lua",
+            "shelfmark_notes.lua",
             "shelfmark_positions.lua",
             "shelfmark_ratings.lua",
             "shelfmark_screens.lua",

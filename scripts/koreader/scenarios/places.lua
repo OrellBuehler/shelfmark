@@ -2,27 +2,7 @@ return function()
     local Event = require("ui/event")
     local JSON = require("json")
     local UIManager = require("ui/uimanager")
-    local http = require("socket.http")
-    local ltn12 = require("ltn12")
-    local env = JSON.decode(read_file(RUN .. "/env.json"))
 
-    local function quick(op, body)
-        local text, out = JSON.encode(body), {}
-        http.request({
-            url = "http://127.0.0.1:18411/api/rpc/" .. op,
-            method = "POST",
-            headers = {
-                ["x-shelfmark"] = "1",
-                ["content-type"] = "application/json",
-                ["content-length"] = #text,
-                cookie = env.cookie,
-            },
-            source = ltn12.source.string(text),
-            sink = ltn12.sink.table(out),
-        })
-        local ok, answer = pcall(JSON.decode, table.concat(out))
-        return ok and val(answer) or nil
-    end
     local function web(id, cfi, progress)
         wait(0.002)
         quick("set_reading_state",

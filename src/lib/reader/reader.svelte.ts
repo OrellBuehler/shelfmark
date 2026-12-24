@@ -847,12 +847,12 @@ export class Reader {
 	}
 
 	#drawAnnotations(index: number) {
-		if (this.fixed) return;
 		for (const a of this.annotations)
 			if (a.kind === "highlight" && this.#indexOf(a) === index) this.#draw(a);
 	}
 
 	#draw(a: Annotation) {
+		if (this.fixed) return;
 		this.view?.addAnnotation({ value: a.position, color: a.color ?? "yellow" }).catch(() => {});
 	}
 

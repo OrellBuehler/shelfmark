@@ -414,6 +414,27 @@ def odd(_args):
     print(json.dumps(add_books(env["cookie"], [("odd.epub", data)])))
 
 
+def pdf(_args):
+    env = json.loads((RUN / "env.json").read_text())
+    text = b"BT /F1 24 Tf 60 700 Td (Words in a document) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(text), text),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    data, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    start = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+    print(json.dumps(add_books(env["cookie"], [("document.pdf", data)])))
+
+
 def wrap(args):
     title, author, series, index, tags = BOOKS[args.book - 1]
     data = epub(title, author, series, index, tags, markup=lambda _, body: f"<div><div>{body}</div></div>")
@@ -532,6 +553,7 @@ def main():
     sub.add_argument("prefix")
     sub.set_defaults(do=add)
     commands.add_parser("odd").set_defaults(do=odd)
+    commands.add_parser("pdf").set_defaults(do=pdf)
     sub = commands.add_parser("wrap")
     sub.add_argument("book", type=int)
     sub.add_argument("path")

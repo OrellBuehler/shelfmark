@@ -28,6 +28,7 @@ local Browser = require("shelfmark_browser")
 local Dictionaries = require("shelfmark_dictionaries")
 local Files = require("shelfmark_files")
 local Log = require("shelfmark_log")
+local Notes = require("shelfmark_notes")
 local Positions = require("shelfmark_positions")
 local Ratings = require("shelfmark_ratings")
 local Screens = require("shelfmark_screens")
@@ -38,8 +39,6 @@ local logger = Log.logger
 local AUTO_EVERY = 15 * 60
 local FILE_TOTAL = 10 * 60
 local OLD = { mobi = true, azw = true, azw3 = true, prc = true }
-local TEXT_CHARS = 20000
-local ANNOTATION_BYTES = 512 * 1024
 local DETAILS = 5
 
 local settings
@@ -152,9 +151,14 @@ function Shelfmark:onPageUpdate(at)
     if at ~= self.turned_to then
         self.turned_to, self.turned = at, os.time()
     end
+    Notes.turned(self)
 end
 
 Shelfmark.onPosUpdate = Shelfmark.onPageUpdate
+
+function Shelfmark:onAnnotationsModified(items)
+    Notes.modified(self, items)
+end
 
 function Shelfmark:onPowerOff()
     Log.finish()
@@ -234,10 +238,11 @@ local function stem(path)
 end
 
 function Shelfmark:unsent(id)
-    for _i, name in ipairs({ "sent", "seen", "read", "marks", "checked_progress", "checked_marks", "checked_finished",
-        "rated", "checked_ratings" }) do
+    for _i, name in ipairs({ "sent", "seen", "read", "checked_progress", "checked_notes", "checked_finished", "rated",
+        "checked_ratings" }) do
         self:table(name)[tostring(id)] = nil
     end
+    Notes.forget(id)
 end
 
 function Shelfmark:stamp(path)
@@ -743,6 +748,7 @@ end
 
 function Shelfmark:onReaderReady()
     self.turned = nil
+    Notes.opened(self)
     Positions.opened(self)
 end
 
@@ -758,120 +764,6 @@ function Shelfmark:onCloseDocument()
     UIManager:scheduleIn(3, function()
         self:sync(false)
     end)
-end
-
-local function epoch(datetime)
-    if type(datetime) ~= "string" then
-        return nil
-    end
-    local year, month, day, hour, min, sec = datetime:match("^(%d+)-(%d+)-(%d+) (%d+):(%d+):(%d+)")
-    if not year then
-        return nil
-    end
-    return os.time({
-        year = tonumber(year),
-        month = tonumber(month),
-        day = tonumber(day),
-        hour = tonumber(hour),
-        min = tonumber(min),
-        sec = tonumber(sec),
-    })
-end
-
-function Shelfmark:annotations(path)
-    local ui = self:isOpen(path)
-    if ui then
-        return ui.annotation and ui.annotation.annotations
-    end
-    if not DocSettings:hasSidecarFile(path) then
-        return nil
-    end
-    return DocSettings:open(path):readSetting("annotations")
-end
-
-local function clean(text)
-    if type(text) ~= "string" then
-        return nil
-    end
-    text = util.fixUtf8(text:sub(1, TEXT_CHARS * 4), "?"):gsub("[%z\1-\8\11-\31\127]", "")
-    local count = 0
-    for at in text:gmatch("()[^\128-\191]") do
-        count = count + 1
-        if count > TEXT_CHARS then
-            return text:sub(1, at - 1)
-        end
-    end
-    return text
-end
-
-function Shelfmark:sendAnnotations(result)
-    local marks = self:table("marks")
-    local checked = self:table("checked_marks")
-    for path, id in pairs(self:books()) do
-        local stamp = self:stamp(path)
-        if not stamp or checked[tostring(id)] ~= stamp then
-            local list = self:annotations(path)
-            local told = true
-            if type(list) == "table" then
-                local since = marks[tostring(id)] or 0
-                local newest = since
-                local bodies, parts, size = {}, {}, 0
-                local count = 0
-                local function close()
-                    if #parts > 0 then
-                        table.insert(bodies, '{"annotations":[' .. table.concat(parts, ",") .. "]}")
-                        parts, size = {}, 0
-                    end
-                end
-                for _i, a in ipairs(list) do
-                    local created = epoch(a.datetime)
-                    local updated = epoch(a.datetime_updated) or created
-                    local position = type(a.pos0) == "string" and a.pos0 or (a.page ~= nil and tostring(a.page)) or nil
-                    local text = created and updated > since and a.pos0 and position and clean(a.text)
-                    if text and text ~= "" then
-                        local encoded = JSON.encode({
-                            datetime = a.datetime,
-                            created = created,
-                            updated = updated,
-                            position = position,
-                            cfi = type(a.epubcfi) == "string" and a.epubcfi or nil,
-                            text = text,
-                            note = clean(a.note),
-                            chapter = clean(a.chapter),
-                            color = type(a.color) == "string" and a.color or nil,
-                        })
-                        if #parts == 200 or size + #encoded > ANNOTATION_BYTES then
-                            close()
-                        end
-                        table.insert(parts, encoded)
-                        size = size + #encoded + 1
-                        count = count + 1
-                        if updated > newest then
-                            newest = updated
-                        end
-                    end
-                end
-                close()
-                for _i, body in ipairs(bodies) do
-                    local ok, err, code = self:request("POST", "/api/device/books/" .. id .. "/annotations", body)
-                    if not ok and (not code or code == 401) then
-                        return false, err
-                    end
-                    told = told and (ok or code == 404)
-                end
-                if told then
-                    if count > 0 then
-                        Log.book("highlights", path, tostring(count))
-                    end
-                    marks[tostring(id)] = newest
-                else
-                    result.held[id] = true
-                end
-            end
-            checked[tostring(id)] = told and stamp or nil
-        end
-    end
-    return true
 end
 
 function Shelfmark:sendStats()
@@ -1900,7 +1792,7 @@ function Shelfmark:run(result)
         return false, err
     end
     Log.step("highlights")
-    ok, err = self:sendAnnotations(result)
+    ok, err = Notes.send(self, result)
     if not ok then
         return false, err
     end
@@ -1936,6 +1828,11 @@ function Shelfmark:run(result)
     end
     Log.step("receive")
     ok, err = self:receive(result)
+    if not ok then
+        return false, err
+    end
+    Log.step("notes")
+    ok, err = Notes.receive(self, result)
     if not ok then
         return false, err
     end
@@ -2079,6 +1976,7 @@ function Shelfmark:work(manual)
     end
     pcall(Files.save)
     self:hush()
+    Notes.apply(self)
     if (result.received > 0 or result.removed > 0 or result.moved) and FileManager.instance then
         FileManager.instance:onRefresh()
     end
