@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
 private val paper =
@@ -32,6 +34,35 @@ private val paper =
         background = 0xFCFEFDu,
         ink = 0x111E18u,
         link = 0x1F5FBFu,
+    )
+
+private val code =
+    listOf(
+        "META-INF/container.xml" to
+            """
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.trimIndent(),
+        "book.opf" to
+            """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="id">code</dc:identifier><dc:title>Code</dc:title><dc:language>en</dc:language>
+            </metadata>
+            <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/></spine>
+            </package>
+            """.trimIndent(),
+        "a.xhtml" to
+            """
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Code</title></head><body><pre>
+            <a href="#a">iiiiiiii</a>
+            <a href="#b">MMMMMMMM</a>
+            <i><a href="#c">iiiiiiii</a></i>
+            <i><a href="#d">MMMMMMMM</a></i>
+            </pre></body></html>
+            """.trimIndent(),
     )
 
 class PagesActivity : Activity() {
@@ -171,6 +202,22 @@ class PagesViewTest {
                 page = reader.nextPage(page)
             }
             note("${times.size} pages drawn in ${times.average().roundToInt()} ms each, slowest ${times.max()} ms")
+        }
+    }
+
+    @Test
+    fun codeUsesAFixedWidthFont() {
+        val file = File(tools.targetContext.cacheDir, "code.epub")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            code.forEach { (name, text) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+            }
+        }
+        EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
+            val widths = reader.links(reader.firstPage()).map { it.width }
+            assertEquals(4, widths.size)
+            widths.forEach { assertEquals("$widths", widths[0], it, 0.5f) }
         }
     }
 

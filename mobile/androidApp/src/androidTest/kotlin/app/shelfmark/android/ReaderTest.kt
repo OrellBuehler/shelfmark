@@ -66,6 +66,7 @@ class ReaderTest {
 
     private fun showControls() {
         repeat(10) {
+            if (device.hasObject(By.desc("Contents"))) return
             device.click(device.displayWidth / 2, device.displayHeight / 2)
             if (device.wait(Until.hasObject(By.desc("Contents")), 3_000)) return
         }

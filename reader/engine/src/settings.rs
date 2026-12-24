@@ -82,6 +82,7 @@ center,:is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td)[align=center i]{--align
 :is(div,p,h1,h2,h3,h4,h5,h6,tbody,thead,tr,th,td):is([align=left i],[align=justify i]){--align:start}\
 img,svg,video{max-width:100%!important;max-height:100vh;object-fit:contain}\
 figure img,figure svg{max-height:85vh}\
+div>:is(img,svg):only-child{vertical-align:bottom}\
 div,p,figure,section,article,aside,header,footer,blockquote,h1,h2,h3,h4,h5,h6{max-width:100%}\
 table[data-wide]{max-width:100%!important;font-size:.8em;overflow-wrap:anywhere}\
 html[data-vertical] body *{margin-left:0!important;margin-right:0!important}\
