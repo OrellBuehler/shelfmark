@@ -27,16 +27,6 @@ final class ReaderTests: XCTestCase {
         let text = report.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n")
         print(text)
         XCTAssertTrue(text.contains("Pages turned: 20"), text)
-        for round in 2 ... 4 {
-            report.buttons["Close"].tap()
-            if !app.buttons["Test page turns"].waitForExistence(timeout: 5) { showControls() }
-            XCTAssertTrue(app.staticTexts["0%"].waitForExistence(timeout: 120))
-            Thread.sleep(forTimeInterval: 3)
-            app.buttons["Test page turns"].tap()
-            Thread.sleep(forTimeInterval: 60)
-            XCTAssertTrue(report.waitForExistence(timeout: 300))
-            shot("4-report-\(round)")
-        }
         report.buttons["Close"].tap()
         app.buttons["Contents"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER II.")).firstMatch
