@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::contents::chapter;
 use crate::style::Token;
 
 const LEAST: usize = 5;
@@ -21,6 +22,7 @@ pub(crate) struct Label {
     pub(crate) from: u32,
     pub(crate) to: Option<u32>,
     end: Option<char>,
+    pub(crate) bold: bool,
     pub(crate) tokens: usize,
 }
 
@@ -30,6 +32,7 @@ pub(crate) struct Series(HashMap<String, Kind>);
 #[derive(Debug)]
 struct Kind {
     end: char,
+    bold: bool,
     one: String,
     several: String,
 }
@@ -75,6 +78,7 @@ impl Label {
         if !tokens.first()?.text.starts_with(char::is_uppercase) {
             return None;
         }
+        let bold = tokens[0].style.bold;
         let texts: Vec<&str> = tokens.iter().take(6).map(|t| t.text.as_str()).collect();
         let text = texts.join(" ");
         let found = LABEL.captures(&text)?;
@@ -92,6 +96,7 @@ impl Label {
             from,
             to: number(part(4)).filter(|&to| to > from),
             end: part(5).chars().next(),
+            bold,
             tokens,
         })
     }
@@ -121,64 +126,66 @@ impl Label {
 
 impl Series {
     pub(crate) fn find<'a>(texts: impl Iterator<Item = &'a [Token]>) -> Self {
-        let mut all: HashMap<String, Vec<(char, Label)>> = HashMap::new();
+        let mut labels: Vec<(String, char, Label)> = Vec::new();
         for tokens in texts {
-            for at in 0..tokens.len() {
+            for at in (0..tokens.len()).filter(|&at| starts(tokens, at)) {
                 if let Some(label) = Label::read(&tokens[at..])
                     && let Some(end) = label.end
+                    && chapter(&format!("{} 1", label.word)).is_none()
                 {
-                    all.entry(stem(&label.word)).or_default().push((end, label));
+                    labels.push((stem(&label.word), end, label));
                 }
             }
         }
-        let mut names: Vec<(usize, String)> = all
-            .iter()
-            .map(|(word, found)| (found.len(), word.clone()))
-            .collect();
-        names.sort_by(|a, b| b.cmp(a));
-        for (index, (_, word)) in names.iter().enumerate() {
-            let home = names[..index]
-                .iter()
-                .find(|(_, known)| all.contains_key(known) && close(word, known));
-            if let Some((_, home)) = home
-                && let Some(found) = all.remove(word)
-            {
-                all.entry(home.clone()).or_default().extend(found);
-            }
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for (word, ..) in &labels {
+            *counts.entry(word).or_default() += 1;
         }
+        let mut names: Vec<(usize, &str)> = counts.into_iter().map(|(w, n)| (n, w)).collect();
+        names.sort_by(|a, b| b.cmp(a));
+        let mut homes: HashMap<&str, &str> = HashMap::new();
+        for (index, &(_, word)) in names.iter().enumerate() {
+            let near = names[..index].iter().map(|name| name.1);
+            let home = near
+                .filter(|known| homes[known] == *known)
+                .find(|known| close(word, known));
+            homes.insert(word, home.unwrap_or(word));
+        }
+        let kind = |home: &str| {
+            let own = labels
+                .iter()
+                .filter(|(word, ..)| homes[word.as_str()] == home);
+            let own: Vec<&(String, char, Label)> = own.collect();
+            let count = |end: char| own.iter().filter(|label| label.1 == end).count();
+            let end = [':', '.', ')'].into_iter().max_by_key(|&end| count(end))?;
+            let same: Vec<&Label> = own.iter().filter(|l| l.1 == end).map(|l| &l.2).collect();
+            let different = same.iter().map(|l| l.from).collect::<HashSet<_>>().len();
+            let rising = same.windows(2).filter(|pair| pair[0].from < pair[1].from);
+            let name = |several: bool| {
+                let named = |l: &&&Label| l.to.is_some() == several && stem(&l.word) == home;
+                same.iter().find(named).map(|l| l.word.clone())
+            };
+            let one = name(false).or_else(|| name(true))?;
+            let sure = different >= LEAST && rising.count() * 3 >= same.len() * 2;
+            sure.then(|| Kind {
+                end,
+                bold: same.iter().filter(|label| label.bold).count() * 2 > same.len(),
+                several: name(true).unwrap_or_else(|| one.clone()),
+                one,
+            })
+        };
+        let found = homes.iter().filter(|(word, home)| word == home);
         Series(
-            all.into_iter()
-                .filter_map(|(word, found)| {
-                    let count = |end: char| found.iter().filter(|(e, _)| *e == end).count();
-                    let end = [':', '.', ')'].into_iter().max_by_key(|&end| count(end))?;
-                    let labels: Vec<&Label> = found
-                        .iter()
-                        .filter(|(e, _)| *e == end)
-                        .map(|(_, l)| l)
-                        .collect();
-                    let different = labels.iter().map(|l| l.from).collect::<HashSet<_>>().len();
-                    let rising = labels
-                        .windows(2)
-                        .filter(|pair| pair[0].from < pair[1].from)
-                        .count();
-                    let known = word.clone();
-                    let name = |several: bool| {
-                        labels
-                            .iter()
-                            .find(|l| l.to.is_some() == several && stem(&l.word) == known)
-                            .map(|l| l.word.clone())
-                    };
-                    let one = name(false).or_else(|| name(true))?;
-                    (different >= LEAST && rising * 3 >= labels.len() * 2).then(|| {
-                        let several = name(true).unwrap_or_else(|| one.clone());
-                        (word, Kind { end, one, several })
-                    })
-                })
+            found
+                .filter_map(|(_, home)| Some((home.to_string(), kind(home)?)))
                 .collect(),
         )
     }
 
     pub(crate) fn label(&self, tokens: &[Token], at: usize) -> Option<Label> {
+        if self.0.is_empty() || !starts(tokens, at) {
+            return None;
+        }
         let label = Label::read(&tokens[at..])?;
         let word = stem(&label.word);
         let near = |known: &&String| !label.short.is_empty() && close(&word, known);
@@ -186,13 +193,9 @@ impl Series {
             Some(found) => found,
             None => self.0.get_key_value(self.0.keys().find(near)?)?,
         };
-        let sure = match (label.end, at.checked_sub(1)) {
-            (Some(found), _) => found == kind.end,
-            (None, before) => {
-                let stops =
-                    before.is_none_or(|at| tokens[at].text.ends_with(['.', '!', '?', '”', '"']));
-                !label.short.is_empty() && stops && (at == 0 || tokens[at].style.bold)
-            }
+        let sure = match label.end {
+            Some(end) => end == kind.end,
+            None => !label.short.is_empty() && (at == 0 || label.bold),
         };
         let word = match (*known == word, label.to) {
             (true, _) => label.word.clone(),
@@ -202,9 +205,20 @@ impl Series {
         sure.then_some(Label {
             word,
             end: Some(kind.end),
+            bold: kind.bold,
             ..label
         })
     }
+}
+
+fn starts(tokens: &[Token], at: usize) -> bool {
+    at.checked_sub(1).is_none_or(|before| {
+        let before = &tokens[before];
+        let stops = before
+            .text
+            .ends_with(['.', '!', '?', '”', '"', '’', ')', ':', '•']);
+        stops || (tokens[at].style.bold && !before.style.bold)
+    })
 }
 
 pub(crate) fn mend(labels: &mut [&mut Label]) {

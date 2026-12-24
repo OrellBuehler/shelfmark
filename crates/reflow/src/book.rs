@@ -20,6 +20,7 @@ const LONG_WORD: usize = 14;
 const GAP: f32 = 1.8;
 const MISSED: f32 = 3.0;
 const STRIP_WORDS: usize = 5;
+const BAND_WORDS: usize = 6;
 const AND: [&str; 8] = ["and", "or", "und", "oder", "et", "ou", "y", "o"];
 const BULLETS: &str = "•●▪■◦▶►➤➢▸";
 const DOTS: &str = "•●▪■◦▶►➤➢▸·∙";
@@ -1043,7 +1044,34 @@ fn is_heading(draft: &Draft) -> bool {
         && !SENTENCES.is_match(&text)
 }
 
-fn set_headings(drafts: &mut Vec<Draft>, listed: bool) {
+fn open_bands(drafts: &mut [Draft], size: f32) {
+    for index in 0..drafts.len() {
+        let draft = &drafts[index];
+        let text = draft.text();
+        let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+        let near = [index.checked_sub(1), Some(index + 1)];
+        let lone = !near
+            .into_iter()
+            .flatten()
+            .any(|at| drafts.get(at).is_some_and(|other| other.boxed));
+        if draft.boxed
+            && lone
+            && draft.shape == Shape::Paragraph
+            && draft.label.is_none()
+            && draft.kind != Kind::Picture
+            && draft.tokens.len() <= BAND_WORDS
+            && letters > 2
+            && draft.size() < size * LARGE
+            && !text.contains(char::is_lowercase)
+        {
+            drafts[index].boxed = false;
+            drafts[index].kind = Kind::Heading;
+        }
+    }
+}
+
+fn set_headings(drafts: &mut Vec<Draft>, listed: bool, size: f32) {
+    open_bands(drafts, size);
     let mut index = 0;
     while index < drafts.len() {
         if is_heading(&drafts[index])
@@ -1114,7 +1142,7 @@ fn block(draft: Draft, size: f32) -> Block {
     let mut id = None;
     if let Some(label) = &draft.label {
         let style = Style {
-            bold: true,
+            bold: label.bold,
             ..tokens[0].style
         };
         text.push(Inline::Text(label.text(), style));
@@ -1285,7 +1313,7 @@ pub(crate) fn book(mut scans: Vec<Scan>) -> Book {
         }
         whole.extend(parts);
     }
-    set_headings(&mut whole, contents.is_some());
+    set_headings(&mut whole, contents.is_some(), fonts.size);
     let mut blocks: Vec<Block> = whole
         .into_iter()
         .map(|draft| block(draft, fonts.size))

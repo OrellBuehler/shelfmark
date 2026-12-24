@@ -620,6 +620,7 @@ pub(crate) fn plain(text: &str) -> Vec<Word> {
 }
 
 pub(crate) fn look(image: &RgbImage, rect: &Rect, text: &str) -> Look {
+    let text = &text.replace('•', " • ");
     let tokens: Vec<&str> = text.split_whitespace().collect();
     let crop = Crop::new(image, rect);
     let spans = crop
