@@ -156,6 +156,7 @@ export interface ReadingStats {
 		year: { seconds: number; books: number };
 	};
 	months: { month: string; seconds: number; pages: number; days: number }[];
+	devices: { device: string | null; seconds: number; pages: number; recent: number; last: string }[];
 	years: { year: number; seconds: number; pages: number; days: number; books: number }[];
 	finished: { bookId: BookId; title: string | null; authors: string[] | null; date: string }[];
 	books: { bookId: BookId; title: string; seconds: number; pages: number }[];

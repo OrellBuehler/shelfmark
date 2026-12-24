@@ -14,6 +14,7 @@ const TOP_BOOKS: usize = 10;
 const FINISHED_SHOWN: usize = 200;
 const MAX_FINISHED: usize = 2000;
 const DAY: i64 = 86_400;
+const RECENT_DAYS: i64 = 30;
 
 pub const GOALS: [(&str, &str, i64); 5] = [
     ("booksYear", "books_year", 365),
@@ -181,6 +182,26 @@ fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {
     (seconds > 0 || pages > 0).then(|| day.seconds >= seconds && day.pages >= pages)
 }
 
+fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<Vec<Value>> {
+    let names = crate::sync::names(state, open, user)?;
+    let mut named: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+    for target in open.reading.reading_targets(user).map_err(e)? {
+        named.entry(names.get(&target).cloned()).or_default().push(target);
+    }
+    let today = (now() + offset).div_euclid(DAY);
+    let since = (today + 1 - RECENT_DAYS) * DAY - offset;
+    let mut found = Vec::new();
+    for (name, targets) in named {
+        let read = open.reading.device_read(user, &targets, since, offset).map_err(e)?;
+        found.push((read.seconds, json!({
+            "device": name, "seconds": read.seconds, "pages": read.pages,
+            "recent": read.recent, "last": read.last,
+        })));
+    }
+    found.sort_by_key(|(seconds, _)| -seconds);
+    Ok(found.into_iter().map(|(_, device)| device).collect())
+}
+
 pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
     let open = state.current()?;
     let offset = offset.clamp(-MAX_OFFSET, MAX_OFFSET) * 60;
@@ -283,6 +304,7 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
             "year": { "seconds": year_seconds, "books": year_books },
         },
         "months": recent,
+        "devices": by_device(state, &open, user, offset)?,
         "years": years
             .iter()
             .rev()

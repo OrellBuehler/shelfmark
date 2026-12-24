@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use shelfmark_model::{
     Annotation, AnnotationKind, BookId, BookStatus, DiscoverItem, DiscoverMark, ReadStatus,
     ReadingState, RecentRead,
@@ -87,6 +88,14 @@ pub struct Session {
     pub start: i64,
     pub duration: i64,
     pub total_pages: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceRead {
+    pub seconds: i64,
+    pub pages: i64,
+    pub recent: i64,
+    pub last: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -924,6 +933,37 @@ impl ReadingStore {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn reading_targets(&self, user: i64) -> Result<Vec<String>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare("SELECT DISTINCT target FROM reading_session WHERE user_id = ?1")?;
+        let rows = stmt.query_map([user], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn device_read(&self, user: i64, targets: &[String], since: i64, offset: i64) -> Result<DeviceRead> {
+        let marks = vec!["?"; targets.len()].join(", ");
+        let values = [since, offset, user].map(Value::Integer);
+        let values = values.into_iter().chain(targets.iter().cloned().map(Value::Text));
+        Ok(self.conn()?.query_row(
+            &format!(
+                "SELECT COALESCE(SUM(duration), 0),
+                        COUNT(DISTINCT ((start + ?2) / 86400) || ':' || book_id || ':' || page),
+                        COALESCE(SUM(CASE WHEN start >= ?1 THEN duration END), 0),
+                        date(MAX(start) + ?2, 'unixepoch')
+                 FROM reading_session WHERE user_id = ?3 AND target IN ({marks})"
+            ),
+            params_from_iter(values),
+            |r| {
+                Ok(DeviceRead {
+                    seconds: r.get(0)?,
+                    pages: r.get(1)?,
+                    recent: r.get(2)?,
+                    last: r.get(3)?,
+                })
+            },
+        )?)
     }
 
     pub fn remove_finished(&self, user: i64, target: &str) -> Result<bool> {
@@ -2560,6 +2600,26 @@ mod tests {
         );
         assert_eq!(store.random_highlight(1).unwrap().unwrap().0, 4);
         assert_eq!(store.random_highlight(2).unwrap(), None);
+    }
+
+    #[test]
+    fn reading_is_told_apart_by_device() {
+        let (_dir, store) = store();
+        let at = |page, start| Session { book_id: 4, page, start, duration: 30, total_pages: 300 };
+        let day = 1_800_000_000 / 86400 * 86400;
+        store.add_sessions(1, "device:1", &[at(1, day), at(2, day + 30)]).unwrap();
+        store.add_sessions(1, "reader:a", &[at(2, day + 86400)]).unwrap();
+        store.add_sessions(2, "device:2", &[at(9, day)]).unwrap();
+        let mut targets = store.reading_targets(1).unwrap();
+        targets.sort();
+        assert_eq!(targets, ["device:1", "reader:a"]);
+        let read = |targets: &[String]| store.device_read(1, targets, day + 60, 0).unwrap();
+        let date = |date: &str| Some(date.to_string());
+        let kindle = DeviceRead { seconds: 60, pages: 2, recent: 0, last: date("2027-01-15") };
+        assert_eq!(read(&targets[..1]), kindle);
+        let both = DeviceRead { seconds: 90, pages: 3, recent: 30, last: date("2027-01-16") };
+        assert_eq!(read(&targets), both);
+        assert_eq!(read(&["device:2".into()]).last, None);
     }
 
     #[test]

@@ -333,7 +333,7 @@ fn told(books: &mut Books, names: &HashMap<String, String>, read: &ReadAt) -> R<
     }))
 }
 
-fn names(state: &AppState, open: &OpenLibrary, user: i64) -> R<HashMap<String, String>> {
+pub fn names(state: &AppState, open: &OpenLibrary, user: i64) -> R<HashMap<String, String>> {
     let readers = open.reading.reader_names(user).map_err(e)?;
     let mut names: HashMap<_, _> = readers
         .into_iter()
