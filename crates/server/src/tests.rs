@@ -4010,6 +4010,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
             "shelfmark.koplugin/shelfmark_log.lua",
+            "shelfmark.koplugin/shelfmark_ratings.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
         ]
@@ -4583,6 +4584,49 @@ async fn reading_goals_and_finished_books_sync_per_user() {
     assert_eq!(other["goals"]["booksYear"], 0);
 }
 
+#[tokio::test]
+async fn ratings_given_on_a_device_reach_its_owner() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let rate = async |ratings: Value| {
+        let body = json!({"ratings": ratings});
+        let reply = send(&f.app, device("POST", "/api/device/reading", &anns, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()["rated"].clone()
+    };
+    let status = async |cookie: &String| {
+        rpc(&f.app, cookie, "book_status", json!({"id": book})).await.json()
+    };
+
+    let first = json!([
+        {"book": book, "rating": 8.0, "initial": true},
+        {"book": 999, "rating": 8},
+        {"book": 0, "rating": 8},
+    ]);
+    assert_eq!(rate(first).await, 1);
+    assert_eq!(status(&ann).await, json!({"status": null, "rating": 8}));
+    assert_eq!(status(&mia).await, json!({"status": null, "rating": null}));
+
+    let set = json!({"id": book, "status": "read", "rating": 9});
+    assert_eq!(rpc(&f.app, &ann, "set_book_status", set).await.status, StatusCode::OK);
+    assert_eq!(rate(json!([{"book": book, "rating": 4, "initial": true}])).await, 0);
+    for wrong in [0.0, -2.0, 11.0, 400.0] {
+        assert_eq!(rate(json!([{"book": book, "rating": wrong}])).await, 0);
+    }
+    assert_eq!(status(&ann).await, json!({"status": "read", "rating": 9}));
+    assert_eq!(rate(json!([{"book": book, "rating": 4}])).await, 1);
+    assert_eq!(status(&ann).await, json!({"status": "read", "rating": 4}));
+
+    let many = vec![json!({"book": book, "rating": 2}); 2001];
+    let body = json!({"ratings": many});
+    let refused = send(&f.app, device("POST", "/api/device/reading", &anns, body)).await;
+    assert_ne!(refused.status, StatusCode::OK);
+    assert_eq!(status(&ann).await["rating"], 4);
+}
+
 fn eink(method: &str, uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
     let mut request = Request::builder()
         .method(method)
@@ -4896,6 +4940,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
             "shelfmark_log.lua",
+            "shelfmark_ratings.lua",
             "shelfmark_screens.lua",
             "shelfmark_dictionaries.lua",
             "README.txt"
