@@ -468,6 +468,24 @@ impl ReadingStore {
         Ok(changed > 0)
     }
 
+    pub fn rate(&self, user: i64, book: BookId, rating: u8, initial: bool) -> Result<bool> {
+        if !(1..=10).contains(&rating) {
+            return Err(Error::Invalid("rating must be between 1 and 10".into()));
+        }
+        let changed = self.conn()?.execute(
+            &format!(
+                "INSERT INTO book_status (user_id, book_id, rating, updated)
+                 VALUES (?1, ?2, ?3, {NOW})
+                 ON CONFLICT(user_id, book_id) DO UPDATE SET
+                   rating = excluded.rating, updated = excluded.updated
+                 WHERE book_status.rating IS NULL
+                   OR (NOT ?4 AND book_status.rating <> excluded.rating)"
+            ),
+            params![user, book, rating, initial],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn finished(&self, user: i64) -> Result<Vec<(BookId, String)>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
@@ -2354,6 +2372,27 @@ mod tests {
         assert_eq!(s.goals(3).unwrap().len(), 1);
         s.forget_user(1).unwrap();
         assert!(s.goals(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_rating_from_a_device_keeps_the_status_and_an_initial_one_gives_way() {
+        let dir = tempdir::Dir::new();
+        let s = ReadingStore::open(dir.path()).unwrap();
+        assert!(s.rate(1, 5, 8, true).unwrap());
+        assert_eq!(s.book_status(1, 5).unwrap(), BookStatus { status: None, rating: Some(8) });
+        assert!(!s.rate(1, 5, 4, true).unwrap());
+        assert!(!s.rate(1, 5, 8, false).unwrap());
+        assert!(s.finish(1, 5, "2026-03-04").unwrap());
+        assert!(s.rate(1, 5, 4, false).unwrap());
+        let status = s.book_status(1, 5).unwrap();
+        assert_eq!(status, BookStatus { status: Some(ReadStatus::Read), rating: Some(4) });
+        assert_eq!(s.finished(1).unwrap(), [(5, "2026-03-04".to_string())]);
+        assert_eq!(s.book_status(2, 5).unwrap(), BookStatus::default());
+        assert!(s.rate(1, 5, 0, false).is_err());
+        assert!(s.rate(1, 5, 11, false).is_err());
+        s.set_book_status(1, 6, Some(ReadStatus::Reading), None).unwrap();
+        assert!(s.rate(1, 6, 10, true).unwrap());
+        assert_eq!(s.book_status(1, 6).unwrap().status, Some(ReadStatus::Reading));
     }
 
     #[test]

@@ -202,7 +202,7 @@ struct Client {
 }
 
 const PLUGIN: &str = "shelfmark.koplugin";
-const PLUGIN_FILES: [(&str, &str, u32); 10] = [
+const PLUGIN_FILES: [(&str, &str, u32); 11] = [
     (
         "_meta.lua",
         include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
@@ -236,6 +236,11 @@ const PLUGIN_FILES: [(&str, &str, u32); 10] = [
     (
         "shelfmark_positions.lua",
         include_str!("../kindle/shelfmark.koplugin/shelfmark_positions.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_ratings.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_ratings.lua"),
         0o644,
     ),
     (

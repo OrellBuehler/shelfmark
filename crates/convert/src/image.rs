@@ -92,7 +92,7 @@ fn jpeg_info(data: &[u8]) -> JpegInfo {
     info
 }
 
-fn decode(data: &[u8]) -> Option<DynamicImage> {
+pub fn decode(data: &[u8]) -> Option<DynamicImage> {
     let (w, h) = dimensions(data)?;
     if w as u64 * h as u64 > MAX_DECODE_PIXELS {
         return None;
@@ -122,7 +122,7 @@ fn dimensions(data: &[u8]) -> Option<(u32, u32)> {
         .ok()
 }
 
-fn flatten(img: DynamicImage) -> DynamicImage {
+pub fn flatten(img: DynamicImage) -> DynamicImage {
     if !img.color().has_alpha() {
         return img;
     }
@@ -136,7 +136,7 @@ fn flatten(img: DynamicImage) -> DynamicImage {
     DynamicImage::ImageRgb8(out)
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+pub fn encode_jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let enc = JpegEncoder::new_with_quality(&mut out, quality);
     let img = match img {

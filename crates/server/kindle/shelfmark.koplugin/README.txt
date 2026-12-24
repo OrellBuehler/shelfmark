@@ -58,6 +58,15 @@ come from Shelfmark and were not matched only the times and page counts are
 sent, not which book it was. A book marked as finished is marked as read on
 the server, with the day it was finished.
 
+At the end of a book that has no rating yet the plugin asks for one to five
+stars. They are kept in KOReader's "Book status" as well and become your
+rating on the server at the next sync, also when the book was deleted in the
+meantime. Stars given or changed in "Book status" are sent the same way. Stars
+from before the plugin knew the book only fill in a missing rating. Taking
+stars away on the device does not clear the rating on the server. "Ask for a
+rating at the end of a book" in the menu switches the question off. It is not
+asked when KOReader is set to open "Book status" at the end of a book.
+
 Reading goals set in the SimpleUI plugin (books a year, time a month, time
 and pages a day, days a week) are kept the same on the device and on the
 server: a goal changed on either side is taken over by the other at the next

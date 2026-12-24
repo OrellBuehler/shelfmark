@@ -29,6 +29,7 @@ local Dictionaries = require("shelfmark_dictionaries")
 local Files = require("shelfmark_files")
 local Log = require("shelfmark_log")
 local Positions = require("shelfmark_positions")
+local Ratings = require("shelfmark_ratings")
 local Screens = require("shelfmark_screens")
 local Shelves = require("shelfmark_shelves")
 
@@ -132,6 +133,7 @@ function Shelfmark:init()
             logger.warn("Shelfmark: could not finish moving a book:", trouble)
         end
     end
+    Ratings.hook(self)
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
 end
@@ -232,7 +234,8 @@ local function stem(path)
 end
 
 function Shelfmark:unsent(id)
-    for _i, name in ipairs({ "sent", "seen", "read", "marks", "checked_progress", "checked_marks", "checked_finished" }) do
+    for _i, name in ipairs({ "sent", "seen", "read", "marks", "checked_progress", "checked_marks", "checked_finished",
+        "rated", "checked_ratings" }) do
         self:table(name)[tostring(id)] = nil
     end
 end
@@ -531,6 +534,7 @@ function Shelfmark:link(path, id)
     end
     books[path] = id
     matched[path] = nil
+    Ratings.begin(self, path, id)
     settings:flush()
 end
 
@@ -991,7 +995,8 @@ function Shelfmark:syncReading(result)
     for _i, done in ipairs(result.finishing) do
         paths[done.book], done.path = done.path, nil
     end
-    local body = { finished = result.finishing }
+    result.rating = Ratings.collect(self)
+    local body = { finished = result.finishing, ratings = Ratings.body(result.rating) }
     local device = {}
     if store then
         local changed = {}
@@ -1023,6 +1028,9 @@ function Shelfmark:syncReading(result)
             for _i, done in ipairs(body.finished or {}) do
                 result.held[done.book] = true
             end
+            for _i, rated in ipairs(result.rating) do
+                result.held[rated.book] = true
+            end
         end
         return true
     end
@@ -1032,6 +1040,9 @@ function Shelfmark:syncReading(result)
         Log.book("finished", paths[done.book], done.date)
     end
     local found = self:decode(answer)
+    if found and found.rated then
+        Ratings.sent(self, result.rating)
+    end
     if not store or not found or type(found.goals) ~= "table" then
         return true
     end
@@ -1905,8 +1916,10 @@ function Shelfmark:run(result)
     ran, sent, err = pcall(self.syncReading, self, result)
     if not ran then
         logger.warn("Shelfmark: could not sync the reading goals:", sent)
-        for _i, done in ipairs(result.finishing or {}) do
-            result.held[done.book] = true
+        for _i, list in ipairs({ result.finishing or {}, result.rating or {} }) do
+            for _j, done in ipairs(list) do
+                result.held[done.book] = true
+            end
         end
     elseif not sent then
         return false, err
@@ -2237,6 +2250,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     settings:flipNilOrTrue("report_files")
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Ask for a rating at the end of a book"),
+                checked_func = function()
+                    return settings:nilOrTrue("ask_rating")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("ask_rating")
                     settings:flush()
                 end,
             },
