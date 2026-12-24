@@ -59,7 +59,7 @@
 					role="option"
 					aria-selected={selected}
 					data-book-id={book.id}
-					class={cn("absolute top-0 left-0 flex w-full items-center gap-3 border-b border-border/50 px-3 text-left outline-none", selected ? "bg-brand/15" : "active:bg-accent/60")}
+					class={cn("absolute top-0 left-0 flex w-full items-center gap-3 border-b border-border/50 px-3 text-left outline-none", selected ? "bg-soft" : "active:bg-accent/60")}
 					style="height:{ROW}px;transform:translateY({row.start}px)"
 					onclick={() => lib.showDetails(row.index)}
 				>

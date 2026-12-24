@@ -163,7 +163,7 @@
 									aria-pressed={active}
 									class={cn(
 										"flex h-[26px] w-full items-center gap-2 rounded-md pr-2 pl-6 text-left text-[13px] phone:mt-0.5 phone:h-10 phone:text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
-										active ? "bg-brand/25 font-medium text-foreground dark:bg-brand/20" : "hover:bg-accent"
+										active ? "bg-soft font-medium text-soft-foreground" : "hover:bg-accent"
 									)}
 									onclick={(e) => pick(item, e.ctrlKey || e.metaKey)}
 								>

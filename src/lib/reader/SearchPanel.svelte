@@ -104,7 +104,7 @@
 								)}
 							>
 								<span class="text-muted-foreground">{hit.excerpt.pre}</span><mark
-									class="rounded-sm bg-amber-400/40 px-0.5 text-inherit">{hit.excerpt.match}</mark
+									class="rounded-sm bg-ribbon/30 px-0.5 text-inherit">{hit.excerpt.match}</mark
 								><span class="text-muted-foreground">{hit.excerpt.post}</span>
 							</button>
 						</li>

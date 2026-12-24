@@ -1,20 +1,18 @@
 <script lang="ts">
-	import { mode, setMode } from "mode-watcher";
 	import CircleUser from "@lucide/svelte/icons/circle-user";
 	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
 	import LogOut from "@lucide/svelte/icons/log-out";
-	import Monitor from "@lucide/svelte/icons/monitor";
-	import Moon from "@lucide/svelte/icons/moon";
+	import Palette from "@lucide/svelte/icons/palette";
 	import PanelLeft from "@lucide/svelte/icons/panel-left";
 	import PanelRight from "@lucide/svelte/icons/panel-right";
 	import Plus from "@lucide/svelte/icons/plus";
 	import Settings from "@lucide/svelte/icons/settings";
-	import Sun from "@lucide/svelte/icons/sun";
 	import Table2 from "@lucide/svelte/icons/table-2";
 	import Tablet from "@lucide/svelte/icons/tablet-smartphone";
 	import UserCog from "@lucide/svelte/icons/user-cog";
 	import { Button } from "#lib/components/ui/button";
 	import * as DropdownMenu from "#lib/components/ui/dropdown-menu";
+	import * as Popover from "#lib/components/ui/popover";
 	import { Slider } from "#lib/components/ui/slider";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
@@ -25,6 +23,7 @@
 	import ScopeSwitch from "./ScopeSwitch.svelte";
 	import SearchBar from "./SearchBar.svelte";
 	import SortMenu from "./SortMenu.svelte";
+	import ThemePicker from "./ThemePicker.svelte";
 
 	const inLibrary = $derived(lib.page === "library");
 </script>
@@ -106,18 +105,14 @@
 			aria-pressed={lib.page === "settings"}
 			onclick={() => (lib.page = lib.page === "settings" ? "library" : "settings")}
 		/>
-		<DropdownMenu.Root>
-			<DropdownMenu.Trigger>
+		<Popover.Root>
+			<Popover.Trigger>
 				{#snippet child({ props })}
-					<IconButton {...props} label="Theme" icon={mode.current === "dark" ? Moon : Sun} />
+					<IconButton {...props} label="Theme" icon={Palette} />
 				{/snippet}
-			</DropdownMenu.Trigger>
-			<DropdownMenu.Content align="end" class="w-36">
-				<DropdownMenu.Item onSelect={() => setMode("light")}><Sun />Light</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => setMode("dark")}><Moon />Dark</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => setMode("system")}><Monitor />System</DropdownMenu.Item>
-			</DropdownMenu.Content>
-		</DropdownMenu.Root>
+			</Popover.Trigger>
+			<Popover.Content align="end" class="w-72 p-3"><ThemePicker /></Popover.Content>
+		</Popover.Root>
 		{#if inLibrary}
 			<IconButton
 				label={lib.detailsOpen ? "Hide details" : "Show details"}

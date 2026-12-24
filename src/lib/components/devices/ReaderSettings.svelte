@@ -457,7 +457,7 @@
 	<div class="flex flex-wrap items-start gap-3">
 		<div class="min-w-0 flex-1 phone:basis-full">
 			<div class="flex items-center gap-2">
-				<SlidersHorizontal class="size-4 text-brand" />
+				<SlidersHorizontal class="size-4 text-primary" />
 				<h2 class="text-sm font-semibold">Reader settings</h2>
 			</div>
 			<p class="mt-1 max-w-2xl text-xs text-muted-foreground">
@@ -594,7 +594,7 @@
 															type="button"
 															class={cn(
 																"block h-32 w-24 overflow-hidden rounded-md border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
-																form.sleep.show === "wallpaper" && wallpaper === w.id && "ring-2 ring-brand"
+																form.sleep.show === "wallpaper" && wallpaper === w.id && "ring-2 ring-primary"
 															)}
 															title={w.name}
 															aria-pressed={form.sleep.show === "wallpaper" ? wallpaper === w.id : undefined}

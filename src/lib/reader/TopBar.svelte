@@ -43,7 +43,7 @@
 			pressed={!!reader.bookmarkHere}
 			onclick={() => reader.toggleBookmark()}
 		>
-			<Bookmark class={reader.bookmarkHere ? "fill-amber-500 text-amber-500" : ""} />
+			<Bookmark class={reader.bookmarkHere ? "fill-ribbon text-ribbon" : ""} />
 		</ToolButton>
 		<AppearanceMenu {reader} />
 		<ToolButton

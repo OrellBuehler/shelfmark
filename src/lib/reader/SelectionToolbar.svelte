@@ -76,7 +76,7 @@
 			title="Copy"
 			onclick={copy}
 		>
-			{#if copied}<Check class="size-4 text-green-600" />{:else}<Copy class="size-4" />{/if}
+			{#if copied}<Check class="size-4 text-primary" />{:else}<Copy class="size-4" />{/if}
 		</button>
 	</div>
 {/if}

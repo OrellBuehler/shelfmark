@@ -228,17 +228,17 @@
 		aria-checked={same(dest, target)}
 		class={cn(
 			"flex w-full items-center gap-3 rounded-lg border bg-card px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
-			same(dest, target) && "border-brand bg-brand/10"
+			same(dest, target) && "border-primary bg-soft/60"
 		)}
 		onclick={() => (target.kind === "root" ? (dest = target) : chooseFolder(target))}
 	>
-		<Icon class="size-4 shrink-0 text-brand" />
+		<Icon class="size-4 shrink-0 text-primary" />
 		<span class="min-w-0 flex-1">
 			<span class="block truncate text-sm font-medium">{title}</span>
 			<span class="block truncate font-mono text-[11px] text-muted-foreground">{sub}</span>
 		</span>
 		{#if note}<span class="shrink-0 text-[11px] text-muted-foreground">{note}</span>{/if}
-		{#if same(dest, target)}<Check class="size-4 shrink-0 text-brand" />{/if}
+		{#if same(dest, target)}<Check class="size-4 shrink-0 text-primary" />{/if}
 	</button>
 {/snippet}
 
@@ -269,7 +269,7 @@
 								disabled={adding}
 								onclick={addLibraryLocation}
 							>
-								{#if adding}<LoaderCircle class="size-4 shrink-0 animate-spin" />{:else}<LibraryBig class="size-4 shrink-0 text-brand" />{/if}
+								{#if adding}<LoaderCircle class="size-4 shrink-0 animate-spin" />{:else}<LibraryBig class="size-4 shrink-0 text-primary" />{/if}
 								<span class="min-w-0 flex-1">
 									<span class="block text-sm font-medium">Store audiobooks inside this library</span>
 									<span class="block text-xs text-muted-foreground">Creates an Audiobooks folder in your library folder.</span>
@@ -348,7 +348,7 @@
 							aria-checked={mode === "copy"}
 							class={cn(
 								"rounded-lg border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
-								mode === "copy" && "border-brand bg-brand/10"
+								mode === "copy" && "border-primary bg-soft/60"
 							)}
 							onclick={() => setMode("copy")}
 						>
@@ -362,7 +362,7 @@
 							disabled={dest?.kind === "folder"}
 							class={cn(
 								"rounded-lg border bg-card px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-								mode === "move" && "border-brand bg-brand/10"
+								mode === "move" && "border-primary bg-soft/60"
 							)}
 							onclick={() => setMode("move")}
 						>
@@ -389,7 +389,7 @@
 								aria-checked={verify === value}
 								class={cn(
 									"rounded-lg border bg-card px-3 py-1.5 text-left text-sm font-medium outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
-									verify === value && "border-brand bg-brand/10"
+									verify === value && "border-primary bg-soft/60"
 								)}
 								onclick={() => setVerify(value)}
 							>
@@ -439,9 +439,9 @@
 				{:else if result}
 					<div class="flex items-center gap-2.5">
 						{#if result.failed.length || result.cancelled}
-							<TriangleAlert class="size-5 shrink-0 text-brand" />
+							<TriangleAlert class="size-5 shrink-0 text-ribbon" />
 						{:else}
-							<CircleCheck class="size-5 shrink-0 text-brand" />
+							<CircleCheck class="size-5 shrink-0 text-primary" />
 						{/if}
 						<div>
 							<p class="text-sm font-semibold">{summary(result)}</p>

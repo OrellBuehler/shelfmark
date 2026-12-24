@@ -343,7 +343,7 @@
 
 {#snippet infoGrid(d: Device)}
 	{@const collapsible = d.info.length > 4}
-	<div class="border-brand/20 border-t px-3.5 py-2">
+	<div class="border-primary/20 border-t px-3.5 py-2">
 		{#if collapsible}
 			<button
 				type="button"
@@ -450,7 +450,7 @@
 						<div
 							class={cn(
 								"rounded-xl border transition-colors",
-								selectedId === d.id ? "border-brand bg-brand/10 ring-brand/30 ring-2" : "hover:bg-accent/50 border-border"
+								selectedId === d.id ? "border-primary bg-soft/60 ring-primary/30 ring-2" : "hover:bg-accent/50 border-border"
 							)}
 						>
 							<button
@@ -463,7 +463,7 @@
 									<div
 										class={cn(
 											"grid size-10 shrink-0 place-items-center rounded-lg",
-											selectedId === d.id ? "bg-brand text-brand-foreground" : "bg-muted text-muted-foreground"
+											selectedId === d.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
 										)}
 									>
 										<Icon class="size-5" />
@@ -522,7 +522,7 @@
 					<div class="shrink-0 border-b px-5 py-3">
 						<div class="flex items-center gap-2 text-sm font-medium">
 							{#if failed.length === 0}
-								<CircleCheckIcon class="size-4 text-green-600" />
+								<CircleCheckIcon class="size-4 text-primary" />
 								{report.kind === "send" ? "Sent" : "Added"}
 								{report.total}
 								{report.total === 1 ? "book" : "books"}{report.kind === "import" ? " to the library" : ""}
@@ -551,7 +551,7 @@
 												<span class="text-muted-foreground block break-words">{o.error}</span>
 											</span>
 										{:else}
-											<CircleCheckIcon class="mt-px size-3.5 shrink-0 text-green-600" />
+											<CircleCheckIcon class="mt-px size-3.5 shrink-0 text-primary" />
 											<span class="min-w-0 truncate" title={o.title}>{o.title}</span>
 											{#if o.note}
 												<span class="bg-secondary text-secondary-foreground shrink-0 rounded px-1.5 py-px text-[0.65rem] font-medium">
@@ -728,7 +728,7 @@
 			<footer class="border-t px-5 py-3">
 				{#if sending}
 					<div class="bg-muted mb-2.5 h-1 overflow-hidden rounded-full">
-						<div class="bg-brand h-full w-1/3 animate-pulse rounded-full"></div>
+						<div class="bg-primary h-full w-1/3 animate-pulse rounded-full"></div>
 					</div>
 				{/if}
 				{#if selectedIds.length > 0}

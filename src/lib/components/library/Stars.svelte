@@ -41,7 +41,7 @@
 					style="width:{size}px;height:{size}px"
 					class={cn(
 						"transition-colors",
-						n <= shown ? "fill-brand text-brand" : "text-muted-foreground/40"
+						n <= shown ? "fill-ribbon text-ribbon" : "text-muted-foreground/40"
 					)}
 				/>
 			</button>
@@ -52,7 +52,7 @@
 		{#each [1, 2, 3, 4, 5] as n (n)}
 			<Star
 				style="width:{size}px;height:{size}px"
-				class={n <= stars ? "fill-brand text-brand" : "text-muted-foreground/30"}
+				class={n <= stars ? "fill-ribbon text-ribbon" : "text-muted-foreground/30"}
 			/>
 		{/each}
 	</span>

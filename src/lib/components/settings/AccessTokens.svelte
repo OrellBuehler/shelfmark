@@ -104,7 +104,7 @@
 	<div class="flex flex-wrap items-start gap-3">
 		<div class="min-w-0 flex-1 phone:basis-full">
 			<div class="flex items-center gap-2">
-				<KeyRound class="size-4 text-brand" />
+				<KeyRound class="size-4 text-primary" />
 				<h2 class="text-sm font-semibold">Access tokens</h2>
 			</div>
 			<p class="mt-1 text-[13px] text-muted-foreground">
@@ -164,7 +164,7 @@
 
 	{#if created}
 		{@const made = created}
-		<div class="space-y-3 rounded-lg border border-brand/60 bg-card p-4 text-[13px]" role="status">
+		<div class="space-y-3 rounded-lg border border-primary/60 bg-card p-4 text-[13px]" role="status">
 			<p class="font-medium">{made.name} is ready. The token is shown only now:</p>
 			<div class="flex flex-wrap items-center gap-2">
 				<code class="rounded bg-muted px-2 py-1 font-mono text-xs break-all select-all">{made.token}</code>

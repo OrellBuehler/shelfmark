@@ -13,6 +13,7 @@
 	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import Trash from "@lucide/svelte/icons/trash";
 	import FileDown from "@lucide/svelte/icons/file-down";
+	import FileType from "@lucide/svelte/icons/file-type";
 	import { isAudioEntry } from "#lib/api";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
@@ -20,6 +21,7 @@
 	import * as ContextMenu from "#lib/components/ui/context-menu";
 	import { Skeleton } from "#lib/components/ui/skeleton";
 	import { phone } from "#lib/phone";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import BookGrid from "./BookGrid.svelte";
@@ -95,7 +97,7 @@
 				{#if !lib.filters.length}Clear search{:else if lib.appliedText.trim()}Clear search and filters{:else}Clear filters{/if}
 			</Button>
 		{:else if lib.scope === "audiobooks"}
-			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><Headphones class="size-5 text-brand-foreground dark:text-brand" /></div>
+			<div class="flex size-12 items-center justify-center rounded-full bg-soft"><Headphones class="size-5 text-soft-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">No audiobooks yet</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -104,7 +106,7 @@
 			</div>
 			<Button size="sm" onclick={() => lib.openSettings(session.isAdmin ? "audiobooks" : "audible")}><Settings />Open settings</Button>
 		{:else}
-			<div class="flex size-12 items-center justify-center rounded-full bg-brand/20"><BookPlus class="size-5 text-brand-foreground dark:text-brand" /></div>
+			<div class="flex size-12 items-center justify-center rounded-full bg-soft"><BookPlus class="size-5 text-soft-foreground" /></div>
 			<div>
 				<h2 class="text-base font-semibold">This library is empty</h2>
 				<p class="mt-1 max-w-sm text-sm text-muted-foreground">
@@ -170,6 +172,9 @@
 					</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.askDownloadMetadata()}><Sparkles />Download and apply metadata</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.embedSelected()}><FileDown />Embed metadata into files</ContextMenu.Item>
+					{#if single && first && converter.can(first)}
+						<ContextMenu.Item disabled={!!converter.job} onSelect={() => lib.askConvert(first)}><FileType />Convert PDF to EPUB</ContextMenu.Item>
+					{/if}
 				{/if}
 				{#if ebooks && platform.caps.devices}
 					<ContextMenu.Separator />

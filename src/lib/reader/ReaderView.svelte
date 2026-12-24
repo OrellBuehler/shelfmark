@@ -10,6 +10,7 @@
 	import X from "@lucide/svelte/icons/x";
 	import { mode } from "mode-watcher";
 	import { onDestroy, onMount, untrack } from "svelte";
+	import { appearance } from "#lib/appearance.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { platform } from "#lib/platform";
 	import { cn } from "#lib/utils.js";
@@ -19,7 +20,7 @@
 	import { Reader } from "./reader.svelte";
 	import SelectionToolbar from "./SelectionToolbar.svelte";
 	import SidePanel from "./SidePanel.svelte";
-	import { palettes } from "./themes";
+	import { appPalette, palettes, type Palette } from "./themes";
 	import TopBar from "./TopBar.svelte";
 
 	let { id, format, src }: { id: number; format: string | null; src: string | null } = $props();
@@ -35,7 +36,8 @@
 	const appDark = $derived(mode.current ? mode.current === "dark" : systemDark);
 	const appTheme = $derived<ThemeName>(appDark ? "dark" : "light");
 	const theme = $derived<ThemeName>(prefs.value.theme === "auto" ? appTheme : prefs.value.theme);
-	const palette = $derived(palettes[theme]);
+	let themed = $state.raw<Palette | null>(null);
+	const palette = $derived(themed ?? palettes[theme]);
 
 	function syncClasses() {
 		if (root.classList.contains("dark") !== (theme === "dark"))
@@ -44,17 +46,20 @@
 			root.classList.toggle("reader-sepia", theme === "sepia");
 	}
 
-	const classObserver = new MutationObserver(syncClasses);
-
-	$effect(() => {
-		void theme;
+	function sync() {
 		syncClasses();
-	});
+		themed = appearance.pages && prefs.value.theme === "auto" ? appPalette(theme) : null;
+	}
+
+	const rootObserver = new MutationObserver(sync);
+
+	$effect(sync);
 
 	$effect(() => {
 		const p = $state.snapshot(prefs.value);
 		const t = theme;
-		untrack(() => reader.applyPrefs(p, t));
+		const c = palette;
+		untrack(() => reader.applyPrefs(p, t, c));
 	});
 
 	$effect(() => {
@@ -62,13 +67,13 @@
 	});
 
 	onMount(() => {
-		classObserver.observe(root, { attributes: true, attributeFilter: ["class"] });
+		rootObserver.observe(root, { attributes: true, attributeFilter: ["class", "data-theme"] });
 		void reader.open(host!);
 	});
 
 	onDestroy(() => {
 		reader.destroy();
-		classObserver.disconnect();
+		rootObserver.disconnect();
 		root.classList.toggle("dark", appDark);
 		root.classList.remove("reader-sepia");
 		document.title = "Shelfmark";
@@ -120,7 +125,7 @@
 
 	{#if reader.bookmarkHere && !chromeShown}
 		<svg
-			class="pointer-events-none absolute top-0 right-6 z-10 h-9 w-5 text-amber-500 drop-shadow-sm"
+			class="pointer-events-none absolute top-0 right-6 z-10 h-9 w-5 text-ribbon drop-shadow-sm"
 			viewBox="0 0 20 36"
 			aria-hidden="true"
 		>
@@ -304,6 +309,10 @@
 		--accent-foreground: #4b3a28;
 		--border: #d9ccaa;
 		--input: #d9ccaa;
+		--ring: #8a4b1c;
+		--soft: #e6d9ba;
+		--soft-foreground: #4b3a28;
+		--ribbon: #b0551c;
 	}
 	.reader-invert :global(foliate-view::part(filter)) {
 		filter: invert(1) hue-rotate(180deg);

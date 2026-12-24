@@ -184,7 +184,7 @@
 					</span>
 				</div>
 				<div class="mt-0.5 h-1 rounded-full bg-muted" aria-hidden="true">
-					<div class={cn("h-full min-w-0.5 rounded-full", step.problems.length ? "bg-destructive" : "bg-brand")} style:width="{(step.ms / longest) * 100}%"></div>
+					<div class={cn("h-full min-w-0.5 rounded-full", step.problems.length ? "bg-destructive" : "bg-primary")} style:width="{(step.ms / longest) * 100}%"></div>
 				</div>
 				{#each step.problems as problem}
 					<p class="mt-1 text-destructive [overflow-wrap:anywhere]">{problem}</p>

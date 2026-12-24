@@ -14,6 +14,16 @@ from the menu and, unless switched off, when Wi-Fi connects. How each sync
 went is sent to the server, later if the server could not be reached: its
 steps with their time, requests and problems, and the books it changed.
 
+Closing the cover or a book sends the reading position right away when Wi-Fi
+is on. The position carries the time you read it, so pages read offline and
+sent later do not replace newer reading on another device. Opening a book or
+waking the device asks the server where you read last. If that is further on,
+the book goes there by itself, and KOReader's "Back" returns to the page
+before. If it is further back, or you have turned a page already, you are
+asked first. "Go to where you read last on another device" in the menu,
+switched off, always asks. "Sync when Wi-Fi connects", switched off, stops all
+of this until you sync yourself.
+
 The plugin writes down what it does in koreader/settings/shelfmark.log, which
 can be read over USB as well. When KOReader stopped without closing, because
 it crashed, hung or the battery ran out, the plugin notices at the next start.

@@ -281,6 +281,10 @@ pub fn reading_progress(state: &AppState, user: i64) -> R<HashMap<BookId, f64>> 
     state.current()?.reading.progress(user).map_err(e)
 }
 
+pub fn reading_recent(state: &AppState, user: i64) -> R<Vec<RecentRead>> {
+    state.current()?.reading.recent(user).map_err(e)
+}
+
 pub fn reading_state(state: &AppState, user: i64, id: BookId) -> R<Option<ReadingState>> {
     state.current()?.reading.state(user, id).map_err(e)
 }

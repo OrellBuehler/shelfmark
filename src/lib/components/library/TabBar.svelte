@@ -15,7 +15,7 @@
 			aria-current={on ? "page" : undefined}
 			class={cn(
 				"flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(max-height:32rem)]:flex-row [@media(max-height:32rem)]:gap-1.5",
-				on ? "text-foreground [&>svg]:text-brand" : "text-muted-foreground"
+				on ? "text-primary" : "text-muted-foreground"
 			)}
 			onclick={() => (lib.page = t.value)}
 		>

@@ -89,7 +89,7 @@
 									disabled={loading}
 									onclick={() => browse(d.path)}
 								>
-									<Folder class="size-4 shrink-0 text-brand" />
+									<Folder class="size-4 shrink-0 text-primary" />
 									<span class="min-w-0 flex-1 truncate text-sm" title={d.path}>{d.name}</span>
 									<ChevronRight class="size-4 shrink-0 text-muted-foreground" />
 								</button>

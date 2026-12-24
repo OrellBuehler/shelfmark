@@ -24,10 +24,11 @@
 	import TopBar from "#lib/components/library/TopBar.svelte";
 	import TransferDialog from "#lib/components/library/TransferDialog.svelte";
 	import Welcome from "#lib/components/library/Welcome.svelte";
-	import { isEditable, plural } from "#lib/format";
+	import { formatSize, isEditable, plural } from "#lib/format";
 	import { phone } from "#lib/phone";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { player } from "#lib/stores/player.svelte";
 
@@ -214,8 +215,8 @@
 
 	{#if lib.dragging}
 		<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
-			<div class="m-6 flex size-full max-h-[calc(100%-3rem)] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-brand">
-				<Upload class="size-8 text-brand" />
+			<div class="m-6 flex size-full max-h-[calc(100%-3rem)] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
+				<Upload class="size-8 text-primary" />
 				<p class="text-lg font-semibold">Drop e-books to add them</p>
 			</div>
 		</div>
@@ -250,6 +251,31 @@
 						lib.metaOpen = false;
 						void lib.downloadMetadataSelected();
 					}}>Download and apply</AlertDialog.Action>
+			</AlertDialog.Footer>
+		</AlertDialog.Content>
+	</AlertDialog.Root>
+
+	<AlertDialog.Root bind:open={lib.convertOpen}>
+		<AlertDialog.Content>
+			<AlertDialog.Header>
+				<AlertDialog.Title>Convert the PDF to EPUB?</AlertDialog.Title>
+				<AlertDialog.Description>
+					The pages of "{lib.convertBook?.title}" are read with text recognition and added to the book as an EPUB. The PDF
+					stays. For now the EPUB holds the text only, without pictures and formatting.
+					{#if converter.status.downloadSize}
+						The text recognition is downloaded first ({formatSize(converter.status.downloadSize)}).
+					{/if}
+					{#if lib.convertBook?.formats.includes("EPUB")}
+						<strong class="font-medium text-foreground">The EPUB this book already has will be replaced.</strong>
+					{/if}
+				</AlertDialog.Description>
+			</AlertDialog.Header>
+			<AlertDialog.Footer>
+				<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+				<AlertDialog.Action onclick={() => {
+						lib.convertOpen = false;
+						void lib.convertToEpub();
+					}}>{lib.convertBook?.formats.includes("EPUB") ? "Replace the EPUB" : "Convert"}</AlertDialog.Action>
 			</AlertDialog.Footer>
 		</AlertDialog.Content>
 	</AlertDialog.Root>

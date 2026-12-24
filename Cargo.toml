@@ -17,6 +17,7 @@ shelfmark-audio = { path = "crates/audio" }
 shelfmark-audible = { path = "crates/audible" }
 shelfmark-aax = { path = "crates/aax" }
 shelfmark-convert = { path = "crates/convert" }
+shelfmark-reflow = { path = "crates/reflow" }
 shelfmark-app = { path = "crates/app" }
 shelfmark-accounts = { path = "crates/accounts" }
 shelfmark-discover = { path = "crates/discover" }
@@ -28,12 +29,10 @@ thiserror = "2"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true
 
 [profile.server]
 inherits = "release"
-panic = "unwind"
 
 [profile.dev.package.argon2]
 opt-level = 3

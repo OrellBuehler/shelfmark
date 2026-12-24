@@ -144,7 +144,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center gap-2">
-		<Users class="size-4 text-brand" />
+		<Users class="size-4 text-primary" />
 		<h2 class="text-sm font-semibold">Users</h2>
 		{#if users}<span class="ml-auto text-xs text-muted-foreground tabular-nums">{plural(users.length, "user")}</span>{/if}
 	</div>

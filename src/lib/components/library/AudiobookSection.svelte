@@ -62,7 +62,7 @@
 					<DownloadStatus id={summary.audiobookId} part="action" />
 				{:else}
 					<p class="flex items-center gap-2 text-[13px]">
-						<Cloud class="size-4 shrink-0 text-sky-600 dark:text-sky-400" />In your Audible library, not downloaded
+						<Cloud class="size-4 shrink-0 text-primary" />In your Audible library, not downloaded
 					</p>
 				{/if}
 			{/if}

@@ -507,6 +507,7 @@ interface State {
 	annotations: Annotation[];
 	deviceFiles: Map<string, DeviceBook[]>;
 	audio: AudioMock;
+	converter?: boolean;
 }
 
 let state: State | null = null;
@@ -1170,6 +1171,31 @@ function clearRemote(au: AudioMock) {
 	au.links = au.links.filter((l) => !gone.has(l.audiobookId));
 }
 
+function startConversion(s: State, bookId: number, onEvent: (e: JobEvent<{ bookId: number }>) => void) {
+	const book = find(s, bookId);
+	const id = ++s.audio.nextJob;
+	const job = { cancelled: false };
+	s.audio.jobs.set(id, job);
+	void (async () => {
+		const phases = [{ phase: "downloading", total: s.converter ? 0 : 185330201 }, { phase: "reading", total: 200 }] as const;
+		for (const { phase, total } of phases.filter((p) => p.total)) {
+			for (let i = 0; i < 40; i++) {
+				if (job.cancelled) return onEvent({ event: "cancelled" });
+				onEvent({ event: "progress", phase, done: Math.round((total * i) / 40), total, current: null });
+				await sleep(80);
+			}
+		}
+		s.converter = true;
+		if (!book.formats.includes("EPUB")) {
+			book.formats.push("EPUB");
+			book.files.push({ format: "EPUB", fileName: `${book.title}.epub`, size: 420000 });
+			book.size += 420000;
+		}
+		onEvent({ event: "done", result: { bookId } });
+	})().finally(() => s.audio.jobs.delete(id));
+	return id;
+}
+
 function startSync(s: State, onEvent: (e: JobEvent<AudibleSyncResult>) => void) {
 	const au = s.audio;
 	if (au.audible.source === null) throw "Audible is not connected";
@@ -1446,6 +1472,10 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			}
 			return full(b);
 		}
+		case "converter_status":
+			return { supported: true, downloadSize: s.converter ? 0 : 185330201 };
+		case "pdf_to_epub":
+			return startConversion(s, a.id, a.onEvent);
 		case "remove_format": {
 			const b = find(s, a.id);
 			b.formats = b.formats.filter((f) => f !== a.format);
