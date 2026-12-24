@@ -2,14 +2,18 @@ use blitz_dom::{Attribute, BaseDocument, Node, NodeId, QualName, local_name, ns}
 
 const SPACED: &str = "=≠≈≡<>≤≥+−±∓×÷·∈∉⊂⊆∪∩→←↔⇒⇔∧∨∼≪≫∝";
 
-fn all(doc: &BaseDocument, selector: &str) -> Vec<NodeId> {
+pub fn all(doc: &BaseDocument, selector: &str) -> Vec<NodeId> {
     doc.query_selector_all(selector)
         .map(|found| found.to_vec())
         .unwrap_or_default()
 }
 
-fn name(local: &str) -> QualName {
+pub fn name(local: &str) -> QualName {
     QualName::new(None, ns!(), local.into())
+}
+
+pub fn element(local: &str) -> QualName {
+    QualName::new(None, ns!(html), local.into())
 }
 
 fn span(kind: &str) -> (QualName, Vec<Attribute>) {
@@ -17,10 +21,10 @@ fn span(kind: &str) -> (QualName, Vec<Attribute>) {
         name: name(kind),
         value: "".into(),
     };
-    (QualName::new(None, ns!(html), local_name!("span")), vec![attribute])
+    (element("span"), vec![attribute])
 }
 
-fn tag(node: &Node) -> &str {
+pub fn tag(node: &Node) -> &str {
     node.element_data().map_or("", |element| &element.name.local)
 }
 
@@ -28,11 +32,9 @@ pub fn apply(doc: &mut BaseDocument) {
     captions(doc);
     ruby(doc);
     math(doc);
-    lists(doc);
-    quotes(doc);
 }
 
-fn surround(doc: &mut BaseDocument, node: NodeId, before: &str, after: &str) {
+pub fn surround(doc: &mut BaseDocument, node: NodeId, before: &str, after: &str) {
     let first = doc.get_node(node).and_then(|node| node.children.first().copied());
     let mut mutator = doc.mutate();
     let before = mutator.create_text_node(before);
@@ -42,39 +44,6 @@ fn surround(doc: &mut BaseDocument, node: NodeId, before: &str, after: &str) {
         None => mutator.append_children(node, &[before]),
     }
     mutator.append_children(node, &[after]);
-}
-
-fn quotes(doc: &mut BaseDocument) {
-    for quote in all(doc, "q") {
-        let mut depth = 0;
-        let mut language = String::new();
-        let mut current = doc.get_node(quote);
-        while let Some(node) = current {
-            depth += usize::from(tag(node) == "q");
-            if language.is_empty() {
-                language = node.attr(local_name!("lang")).unwrap_or_default().to_lowercase();
-            }
-            current = node.parent_node();
-        }
-        let marks = match language.get(..2).unwrap_or_default() {
-            "de" | "cs" | "bg" => [("„", "“"), ("‚", "‘")],
-            "fr" => [("«\u{a0}", "\u{a0}»"), ("“", "”")],
-            "it" | "es" | "pt" | "ru" | "uk" | "el" => [("«", "»"), ("“", "”")],
-            "ja" => [("「", "」"), ("『", "』")],
-            _ => [("“", "”"), ("‘", "’")],
-        };
-        let (before, after) = marks[(depth + 1) % 2];
-        surround(doc, quote, before, after);
-    }
-}
-
-fn lists(doc: &mut BaseDocument) {
-    for list in all(doc, "ol[start]") {
-        let start = doc.get_node(list).and_then(|node| node.attr(local_name!("start")));
-        if start.is_some_and(|start| start.trim().parse() == Ok(0)) {
-            doc.mutate().clear_attribute(list, name("start"));
-        }
-    }
 }
 
 fn captions(doc: &mut BaseDocument) {
@@ -160,6 +129,41 @@ fn math(doc: &mut BaseDocument) {
     }
     for id in all(doc, "mfenced") {
         surround(doc, id, "(", ")");
+    }
+}
+
+pub fn style_drawings(doc: &mut BaseDocument, mut css: String) {
+    let mut drawings = all(doc, "svg");
+    drawings.retain(|id| {
+        let parent = doc.get_node(*id).and_then(Node::parent_node);
+        parent.is_none_or(|parent| tag(parent) != "svg")
+    });
+    if drawings.is_empty() {
+        return;
+    }
+    for sheet in all(doc, "style") {
+        css.extend(doc.get_node(sheet).map(Node::text_content));
+    }
+    if !["fill", "stroke", "stop-", "text-anchor"]
+        .iter()
+        .any(|word| css.contains(word))
+    {
+        return;
+    }
+    for drawing in drawings {
+        let first = doc.get_node(drawing).and_then(|node| node.children.first().copied());
+        let Some(first) = first else {
+            continue;
+        };
+        let mut mutator = doc.mutate();
+        let sheet = mutator.create_element(QualName::new(None, ns!(svg), "copied-style".into()), Vec::new());
+        let text = mutator.create_text_node(&css);
+        mutator.append_children(sheet, &[text]);
+        mutator.insert_nodes_before(first, &[sheet]);
+        drop(mutator);
+        if let Some(element) = doc.get_node_mut(sheet).and_then(|node| node.element_data_mut()) {
+            element.name.local = local_name!("style");
+        }
     }
 }
 

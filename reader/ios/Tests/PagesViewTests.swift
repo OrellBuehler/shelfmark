@@ -16,7 +16,7 @@ private let paper = Style(
 final class PagesViewTests: XCTestCase {
     private let size = CGSize(width: 402, height: 874)
 
-    private func book() throws -> EpubReader {
+    private func book(_ size: CGSize) throws -> EpubReader {
         let file = try XCTUnwrap(Bundle.module.url(forResource: "sample", withExtension: "epub"))
         let screen = Screen(width: UInt32(size.width * 3), height: UInt32(size.height * 3), density: 3)
         return try EpubReader.open(path: file.path, screen: screen, style: paper)
@@ -37,7 +37,7 @@ final class PagesViewTests: XCTestCase {
     }
 
     func testTurnsPagesWithoutLosingTaps() throws {
-        let reader = try book()
+        let reader = try book(size)
         XCTAssertEqual(reader.info().title, "The Light Behind the Breakwater")
         XCTAssertEqual(reader.contents().map(\.title), ["The Light", "Later that day", "The Notebook"])
 
@@ -81,8 +81,29 @@ final class PagesViewTests: XCTestCase {
         XCTAssertFalse(view.accessibilityElements?.isEmpty ?? true)
     }
 
+    func testShowsTwoPagesOnWideScreens() throws {
+        let size = CGSize(width: 1180, height: 820)
+        let reader = try book(size)
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        var shown: Page?
+        view.onPage = { page, _ in shown = page }
+        view.onError = { XCTFail("\($0)") }
+        view.open(reader, style: paper)
+        view.layoutIfNeeded()
+        let first = try reader.firstPage()
+        wait("the first two pages") { shown == first }
+        XCTAssertEqual(try reader.spread(page: first).count, 2)
+        shot(view, "5-wide")
+
+        view.tap(at: CGPoint(x: 1170, y: 400))
+        let next = try reader.nextPage(page: first)
+        XCTAssertNotEqual(next?.index, 1)
+        wait("the next two pages") { shown == next }
+    }
+
     func testDrawsAPageQuickly() throws {
-        let reader = try book()
+        let reader = try book(size)
         let page = try reader.firstPage()
         measure {
             _ = try? reader.render(page: page, marks: [])

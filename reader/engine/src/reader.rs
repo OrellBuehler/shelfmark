@@ -13,10 +13,11 @@ use crate::chapter::{self, Area, Chapter, Hit, Mark};
 use crate::error::{Error, Result};
 use crate::pages::page_at;
 use crate::settings::{Screen, Settings};
+use crate::spreads::{self, Seat};
 use crate::text::{ChapterText, fold};
 use crate::{cfi, container};
 
-const CACHED_CHAPTERS: usize = 4;
+const CACHED_CHAPTERS: usize = 6;
 const STACK_SIZE: usize = 16 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -137,12 +138,21 @@ struct Layout {
     settings: Settings,
     fonts: FontContext,
     workers: HashMap<usize, Worker>,
+    seats: HashMap<usize, Seat>,
     broken: HashSet<usize>,
     clock: u64,
 }
 
+impl Layout {
+    fn clear(&mut self) {
+        self.workers.clear();
+        self.seats.clear();
+    }
+}
+
 pub struct Reader {
     book: Arc<Book>,
+    seats: Vec<Seat>,
     layout: Mutex<Layout>,
 }
 
@@ -160,12 +170,14 @@ fn large_stack() -> thread::Builder {
 impl Reader {
     pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
         Self {
+            seats: spreads::plan(&book.package),
             book,
             layout: Mutex::new(Layout {
                 screen,
                 settings,
                 fonts: FontContext::new(),
                 workers: HashMap::new(),
+                seats: HashMap::new(),
                 broken: HashSet::new(),
                 clock: 0,
             }),
@@ -180,7 +192,7 @@ impl Reader {
         let mut layout = lock(&self.layout);
         if layout.screen != screen {
             layout.screen = screen;
-            layout.workers.clear();
+            layout.clear();
         }
     }
 
@@ -188,7 +200,7 @@ impl Reader {
         let mut layout = lock(&self.layout);
         if layout.settings != settings {
             layout.settings = settings;
-            layout.workers.clear();
+            layout.clear();
         }
     }
 
@@ -206,7 +218,83 @@ impl Reader {
             .collect()
     }
 
+    fn seat(&self, section: usize) -> Seat {
+        let planned = self.seats.get(section).copied().unwrap_or(Seat::Whole);
+        if planned == Seat::Whole {
+            return planned;
+        }
+        let (screen, settings) = {
+            let layout = lock(&self.layout);
+            if let Some(seat) = layout.seats.get(&section) {
+                return *seat;
+            }
+            (layout.screen, layout.settings.clone())
+        };
+        let sections = &self.book.package.sections;
+        let fits = |section: usize| {
+            spreads::fits(sections[section].spreads, screen, || {
+                let book = self.book.clone();
+                let read = move || chapter::read_size(&book, section, screen);
+                large_stack().spawn(read).ok()?.join().ok()?.ok()
+            })
+        };
+        let fits = match planned {
+            Seat::Columns { .. } => spreads::fits_text(sections[section].spreads, screen, &settings),
+            Seat::Half { partner, .. } => fits(section) && partner.is_none_or(fits),
+            Seat::Whole => false,
+        };
+        let seat = if fits { planned } else { Seat::Whole };
+        let mut layout = lock(&self.layout);
+        if layout.screen == screen && layout.settings == settings {
+            layout.seats.insert(section, seat);
+        }
+        seat
+    }
+
+    fn is_right(&self, page: Page) -> Option<bool> {
+        match self.seat(page.section) {
+            Seat::Whole => None,
+            Seat::Half { right, .. } => Some(right),
+            Seat::Columns { right } => Some(right ^ (page.index % 2 == 1)),
+        }
+    }
+
+    fn left(&self, page: Page) -> u32 {
+        let screen = lock(&self.layout).screen;
+        match self.is_right(page) {
+            Some(true) => screen.width - spreads::half(screen).width,
+            _ => 0,
+        }
+    }
+
+    pub fn spread(&self, page: Page) -> Result<Vec<Page>> {
+        let Some(right) = self.is_right(page) else {
+            return Ok(vec![page]);
+        };
+        let is_first = right == self.book.package.right_to_left();
+        let other = match self.seat(page.section) {
+            Seat::Half { partner, .. } => partner.map(|section| (section, 0)),
+            _ if is_first => Some((page.section, page.index + 1)).filter(|(_, index)| *index < page.count),
+            _ => page.index.checked_sub(1).map(|index| (page.section, index)),
+        };
+        let other = other.map(|(section, index)| self.page(section, index)).transpose()?;
+        let (first, second) = if is_first {
+            (Some(page), other)
+        } else {
+            (other, Some(page))
+        };
+        Ok(first.into_iter().chain(second).collect())
+    }
+
+    pub fn page_under(&self, page: Page, x: f32) -> Result<Page> {
+        let middle = lock(&self.layout).screen.width as f32 / 2.0;
+        let pages = self.spread(page)?;
+        let under = pages.iter().find(|page| (self.left(**page) > 0) == (x >= middle));
+        Ok(*under.unwrap_or(&page))
+    }
+
     fn worker(&self, section: usize) -> Result<Worker> {
+        let seat = self.seat(section);
         let mut layout = lock(&self.layout);
         layout.clock += 1;
         let clock = layout.clock;
@@ -224,11 +312,16 @@ impl Reader {
         let book = self.book.clone();
         let (screen, settings, fonts) = (layout.screen, layout.settings.clone(), layout.fonts.clone());
         let broken = layout.broken.contains(&section);
+        let (screen, align) = match seat {
+            Seat::Whole => (screen, 0.5),
+            Seat::Half { right, .. } => (spreads::half(screen), if right { 0.0 } else { 1.0 }),
+            Seat::Columns { .. } => (spreads::half(screen), 0.5),
+        };
         large_stack().spawn(move || {
             let mut chapter = None;
             for job in queue {
                 if chapter.is_none() {
-                    match Chapter::load(&book, section, screen, &settings, fonts.clone(), broken) {
+                    match Chapter::load(&book, section, screen, align, &settings, fonts.clone(), broken) {
                         Ok(loaded) => chapter = Some(loaded),
                         Err(error) => {
                             job(Err(error));
@@ -317,6 +410,7 @@ impl Reader {
     }
 
     pub fn next(&self, page: Page) -> Result<Option<Page>> {
+        let page = self.spread(page)?.pop().unwrap_or(page);
         if page.index + 1 < page.count {
             return self.page(page.section, page.index + 1).map(Some);
         }
@@ -326,12 +420,18 @@ impl Reader {
     }
 
     pub fn previous(&self, page: Page) -> Result<Option<Page>> {
-        if page.index > 0 {
-            return self.page(page.section, page.index - 1).map(Some);
-        }
+        let page = self.spread(page)?[0];
         let sections = &self.book.package.sections;
-        let previous = (0..page.section).rev().find(|index| sections[*index].linear);
-        previous.map(|section| self.page(section, usize::MAX)).transpose()
+        let previous = match page.index.checked_sub(1) {
+            Some(index) => Some((page.section, index)),
+            None => (0..page.section)
+                .rev()
+                .find(|index| sections[*index].linear)
+                .map(|section| (section, usize::MAX)),
+        };
+        previous
+            .map(|(section, index)| Ok(self.spread(self.page(section, index)?)?[0]))
+            .transpose()
     }
 
     pub fn first_page(&self) -> Result<Page> {
@@ -340,16 +440,47 @@ impl Reader {
     }
 
     pub fn render(&self, page: Page, marks: &[Mark]) -> Result<Vec<u8>> {
-        let marks = marks.to_vec();
-        self.with_chapter(page.section, move |chapter| chapter.render(last(chapter, page), &marks))
+        let draw = |page: Page| {
+            let marks: Vec<Mark> = marks.iter().filter(|m| m.section == page.section).cloned().collect();
+            self.with_chapter(page.section, move |chapter| {
+                let background = chapter.background().to_rgba8().to_u8_array();
+                (chapter.render(last(chapter, page), &marks), background)
+            })
+        };
+        if self.is_right(page).is_none() {
+            return Ok(draw(page)?.0);
+        }
+        let screen = lock(&self.layout).screen;
+        let row = screen.width as usize * 4;
+        let half = spreads::half(screen).width as usize * 4;
+        let mut spread = Vec::new();
+        for page in self.spread(page)? {
+            let (pixels, background) = draw(page)?;
+            if spread.is_empty() {
+                spread = background.repeat(screen.width as usize * screen.height as usize);
+            }
+            let left = self.left(page) as usize * 4;
+            for (to, from) in spread.chunks_exact_mut(row).zip(pixels.chunks_exact(half)) {
+                to[left..left + half].copy_from_slice(from);
+            }
+        }
+        Ok(spread)
+    }
+
+    fn moved(&self, page: Page, mut areas: Vec<Area>) -> Vec<Area> {
+        let left = self.left(page) as f32;
+        areas.iter_mut().for_each(|area| area.x += left);
+        areas
     }
 
     pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
+        let x = x - self.left(page) as f32;
         self.with_chapter(page.section, move |chapter| chapter.hit(last(chapter, page), x, y))
     }
 
     pub fn links(&self, page: Page) -> Result<Vec<Area>> {
-        self.with_chapter(page.section, move |chapter| chapter.links(last(chapter, page)))
+        let links = self.with_chapter(page.section, move |chapter| chapter.links(last(chapter, page)))?;
+        Ok(self.moved(page, links))
     }
 
     pub fn follow(&self, section: usize, href: &str) -> Option<Target> {
@@ -420,6 +551,7 @@ impl Reader {
     }
 
     pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<Range<usize>>> {
+        let x = x - self.left(page) as f32;
         self.with_chapter(page.section, move |chapter| {
             let index = last(chapter, page);
             match chapter.hit(index, x, y) {
@@ -433,13 +565,15 @@ impl Reader {
     }
 
     pub fn offset_near(&self, page: Page, x: f32, y: f32) -> Result<Option<usize>> {
+        let x = x - self.left(page) as f32;
         self.with_chapter(page.section, move |chapter| {
             chapter.offset_near(last(chapter, page), x, y)
         })
     }
 
     pub fn areas(&self, page: Page, range: Range<usize>) -> Result<Vec<Area>> {
-        self.with_chapter(page.section, move |chapter| chapter.areas(last(chapter, page), &range))
+        let areas = self.with_chapter(page.section, move |chapter| chapter.areas(last(chapter, page), &range))?;
+        Ok(self.moved(page, areas))
     }
 
     pub fn text(&self, section: usize, range: Range<usize>) -> Result<String> {
@@ -447,7 +581,10 @@ impl Reader {
     }
 
     pub fn page_blocks(&self, page: Page) -> Result<Vec<(Area, String)>> {
-        self.with_chapter(page.section, move |chapter| chapter.blocks(last(chapter, page)))
+        let left = self.left(page) as f32;
+        let mut blocks = self.with_chapter(page.section, move |chapter| chapter.blocks(last(chapter, page)))?;
+        blocks.iter_mut().for_each(|(area, _)| area.x += left);
+        Ok(blocks)
     }
 
     pub fn position(&self, section: usize, range: Range<usize>) -> Result<Position> {

@@ -434,6 +434,8 @@ pub const CASES: &[Case] = &[
         );
         assert!(close(word_gap(&view, "two", "three"), 20.0, 2.0));
         assert!(view.first().count(view.first().whole(), red) > 50);
+        let kerned = Epub::styled("b{font-weight:normal;margin-right:-1px}", "<p><b>w</b>ord</p>").view();
+        assert!(kerned.first().pixels == shot("p{margin:revert}", "<p>word</p>").pixels);
     }),
     ("css/tables", |_| {
         let css =
@@ -522,6 +524,12 @@ pub const CASES: &[Case] = &[
             "<p>one</p><p>two</p>",
             "",
             "<p>E. one</p><p>F. two</p>",
+        );
+        looks_like(
+            "div{counter-reset:i}p{counter-increment:i}p::before{content:counters(i,'.') ' '}",
+            "<div><p>a</p><section><div><p>b</p><p>c</p></div></section><p>d</p></div>",
+            "",
+            "<div><p>1 a</p><div><p>1.1 b</p><p>1.2 c</p></div><p>2 d</p></div>",
         );
     }),
     ("css/generated-content", |_| {
@@ -868,6 +876,11 @@ pub const CASES: &[Case] = &[
     ("css/first-line", |_| {
         let view = view("p::first-line{color:red}", &format!("<p>{LOREM}</p>"));
         assert!(red(view.color("The quick")) && !red(view.color("bright.")));
+        let css = "p{text-align:left}p::first-line{font-variant:small-caps;letter-spacing:4px}";
+        let lines = Epub::styled(css, &format!("<p>{LOREM}</p>"))
+            .view()
+            .paragraph("The quick", "bright.");
+        assert!(lines.len() > 3 && lines[1].1.width > 250.0, "{lines:?}");
     }),
     ("css/page-breaks", |_| {
         for css in [

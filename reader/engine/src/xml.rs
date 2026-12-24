@@ -1,7 +1,10 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use encoding_rs::{Encoding, UTF_8};
 use roxmltree::{Document, Node, ParsingOptions};
+
+const MAX_ENTITIES: usize = 1 << 20;
 
 pub fn decode(bytes: &[u8]) -> String {
     let encoding = Encoding::for_bom(bytes)
@@ -48,10 +51,11 @@ fn options<'a>() -> ParsingOptions<'a> {
 
 pub fn prepare(text: &str) -> Option<Cow<'_, str>> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    if Document::parse_with_options(text, options()).is_ok() {
-        return Some(Cow::Borrowed(text));
+    let text = own_entities(text).map_or(Cow::Borrowed(text), Cow::Owned);
+    if Document::parse_with_options(&text, options()).is_ok() {
+        return Some(text);
     }
-    let text = resolve_entities(text);
+    let text = resolve_entities(&text);
     Document::parse_with_options(&text, options())
         .is_ok()
         .then_some(Cow::Owned(text))
@@ -59,6 +63,61 @@ pub fn prepare(text: &str) -> Option<Cow<'_, str>> {
 
 pub fn parse(text: &str) -> Option<Document<'_>> {
     Document::parse_with_options(text, options()).ok()
+}
+
+fn own_entities(text: &str) -> Option<String> {
+    let doctype = text.find("<!DOCTYPE")?;
+    let open = doctype
+        + text[doctype..]
+            .find(['[', '>'])
+            .filter(|at| text[doctype + at..].starts_with('['))?;
+    let (close, _) = text[open..]
+        .match_indices(']')
+        .find(|(at, _)| text[open + at + 1..].trim_start().starts_with('>'))?;
+    let (rules, rest) = (&text[open + 1..open + close], &text[open + close + 1..]);
+    let mut entities = HashMap::new();
+    for rule in rules.split("<!ENTITY").skip(1) {
+        let Some((name, value)) = rule.trim_start().split_once(char::is_whitespace) else {
+            continue;
+        };
+        let value = value.trim_start();
+        let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            continue;
+        };
+        if let Some((value, _)) = value[1..].split_once(quote) {
+            entities.entry(name).or_insert_with(|| value.replace("&#38;", "&"));
+        }
+    }
+    if entities.is_empty() {
+        return None;
+    }
+    let mut out = text[..open].to_string();
+    let mut left = MAX_ENTITIES;
+    fill(&mut out, rest, &entities, &mut left, 0);
+    Some(out)
+}
+
+fn fill(out: &mut String, text: &str, entities: &HashMap<&str, String>, left: &mut usize, depth: usize) {
+    let mut parts = text.split('&');
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        match part
+            .split_once(';')
+            .and_then(|(name, rest)| Some((entities.get(name)?, rest)))
+        {
+            Some((value, rest)) => {
+                if depth < 16 && value.len() < *left {
+                    *left -= value.len() + 1;
+                    fill(out, value, entities, left, depth + 1);
+                }
+                out.push_str(rest);
+            }
+            None => {
+                out.push('&');
+                out.push_str(part);
+            }
+        }
+    }
 }
 
 fn resolve_entities(text: &str) -> String {
@@ -153,5 +212,27 @@ mod tests {
         let text = prepare("<a>x&nbsp;&amp;&eacute; R&D &bogus;</a>").unwrap();
         assert_eq!(parse(&text).unwrap().root_element().text(), Some("x\u{a0}&é R&D "));
         assert!(prepare("<a><b></a>").is_none());
+    }
+
+    #[test]
+    fn replaces_own_entities() {
+        let read = |rules: &str, text: &str| {
+            let text = format!("<!DOCTYPE a PUBLIC \"-//x\" \"x.dtd\" [{rules}] ><a>{text}</a>");
+            let text = prepare(&text).unwrap();
+            parse(&text)
+                .unwrap()
+                .root_element()
+                .text()
+                .unwrap_or_default()
+                .to_string()
+        };
+        let rules = "<!ENTITY a 'one'><!ENTITY b \"&a; two\"><!ENTITY a 'no'><!ENTITY and '&#38;#38;'>";
+        assert_eq!(read(rules, "&b; &and; &a;&eacute; &amp;"), "one two & oneé &");
+        assert_eq!(read("<!ENTITY a SYSTEM 'x.txt'><!ENTITY % b 'x'>", "x&a;"), "x");
+        assert_eq!(read("<!ENTITY a 'x&b;'><!ENTITY b 'y&a;'>", "&a;"), "xy".repeat(8));
+        let bomb: String = (1..16)
+            .map(|n| format!("<!ENTITY e{n} '{}'>", format!("&e{};", n - 1).repeat(10)))
+            .collect();
+        assert_eq!(read(&format!("<!ENTITY e0 ''>{bomb}"), "&e15;"), "");
     }
 }

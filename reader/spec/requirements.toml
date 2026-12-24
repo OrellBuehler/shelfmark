@@ -155,7 +155,7 @@ requirements = [
 [[section]]
 title = "Two pages side by side"
 requirements = [
-  { v33 = "spread", level = "MUST NOT", text = "Show single pages when the book asks for it", tests = ["lay-fxl-spread-none", "lay-pp-spread-none"] },
+  { v33 = "spread", level = "MUST NOT", text = "Show single pages when the book asks for it", tests = ["lay-fxl-spread-none", "lay-pp-spread-none", "layout/spread-overrides"] },
   { v33 = "spread", level = "MAY", text = "Decide freely when the book leaves it open", tests = ["lay-fxl-spread-auto", "lay-fxl-spread-default"] },
   { v33 = "spread", level = "SHOULD", text = "Show two pages in landscape format", tests = ["lay-fxl-spread-landscape"] },
   { v33 = "spread", level = "SHOULD", text = "Always show two pages when the book asks for it", tests = ["lay-fxl-spread-both", "layout/spread-portrait"] },
@@ -165,7 +165,7 @@ requirements = [
   { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Put pages on the right side", tests = ["lay-pp-page-spread-right", "lay-fxl-page-spread-right"] },
   { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Put single pages in the center", tests = ["fxl-page-spread-center"] },
   { at = "page-break-precedence", level = "MUST", text = "The side of a page wins over page breaks in CSS", tests = ["fxl-page-spread-break"] },
-  { at = "fxl-page-spread-combined", level = "SHOULD", text = "Join two pages that belong together", tests = ["lay-pp-page-spread-combined", "lay-fxl-page-spread-combined"] },
+  { at = "fxl-page-spread-combined", level = "SHOULD", text = "Join two pages that belong together", tests = ["lay-pp-page-spread-combined", "lay-fxl-page-spread-combined", "layout/spread-right-to-left"] },
   { v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Show the first page alone", tests = ["layout/first-page-alone"] },
   { v33 = "page-layout-both", level = "SHOULD", text = "Start adaptable text after a fixed page on a new page", tests = ["lay-page-layout-both"] },
   { v33 = "page-spread-flow", level = "MUST", text = "Put adaptable text on the side that the book names", tests = ["lay-page-layout-both-spread"] },

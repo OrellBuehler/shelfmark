@@ -1,24 +1,4 @@
 [[missing]]
-why = "Two pages side by side"
-tests = [
-  "fxl-page-spread-break",
-  "fxl-page-spread-center",
-  "lay-fxl-layout-pre-paginated-spreads",
-  "lay-fxl-page-spread-combined",
-  "lay-fxl-page-spread-left",
-  "lay-fxl-page-spread-right",
-  "lay-fxl-spread-both",
-  "lay-fxl-spread-landscape",
-  "lay-page-layout-both-spread",
-  "lay-pp-layout-pre-paginated-spreads",
-  "lay-pp-page-spread-combined",
-  "lay-pp-page-spread-left",
-  "lay-pp-page-spread-right",
-  "layout/first-page-alone",
-  "layout/spread-portrait",
-]
-
-[[missing]]
 why = "Scrolling instead of pages, also for webtoons"
 tests = [
   "lay-pkg-flow-scrolled-continuous",
@@ -83,39 +63,12 @@ why = "AVIF and JPEG XL pictures (new in EPUB 3.4)"
 tests = ["pub-cmt-avif", "pub-cmt-jxl"]
 
 [[missing]]
-why = "Parts of CSS"
-tests = [
-  "css/alternate-style-sheets",
-  "css/counters",
-  "css/direction-override",
-  "css/filters",
-  "css/first-letter",
-  "css/first-line",
-  "css/generated-pictures",
-  "css/inline-boxes",
-  "css/list-pictures",
-  "css/quotes",
-  "css/repeated-table-heads",
-  "css/selector-has",
-  "css/selector-lang",
-  "css/shapes",
-  "css/small-capitals",
-  "css/style-sheet-instruction",
-  "css/tabs",
-  "css/text-shadows",
-  "cnt-svg-css-inclusion",
-]
+why = "Text that flows around a shape (CSS)"
+tests = ["css/shapes"]
 
 [[missing]]
 why = "Parts of HTML"
-tests = [
-  "html/direction-override",
-  "html/media-fallback",
-  "html/numbers-of-list-items",
-  "html/objects",
-  "html/picture-sources",
-  "html/roman-numbers",
-]
+tests = ["html/media-fallback", "html/objects", "html/picture-sources"]
 
 [[missing]]
 why = "Parts of formulas (MathML)"
@@ -123,30 +76,15 @@ tests = ["math/fences", "math/growing-brackets", "math/scripts-before", "math/sc
 
 [[missing]]
 why = "Parts of drawings (SVG)"
-tests = ["svg/filters", "svg/html-inside", "svg/links", "svg/text-can-be-found"]
-
-[[missing]]
-why = "Direction of title and authors isn't passed to the app"
-tests = [
-  "pkg-dir-auto_root-rtl",
-  "pkg-dir-auto_root-unset",
-  "pkg-dir_creator-rtl",
-  "pkg-dir_rtl-root-ltr",
-  "pkg-dir_rtl-root-unset",
-  "pkg-dir_unset-root-rtl",
-  "pkg-dir_unset-root-unset",
-]
+tests = ["svg/html-inside", "svg/links", "svg/text-can-be-found"]
 
 [[missing]]
 why = "Single features"
 tests = [
-  "lay-fxl-orientation-landscape",
   "lay-reflow-align-x-center",
   "nav/other-lists",
   "package/dtbook",
   "package/identifier-type",
-  "package/prefix-expanded",
-  "xml/internal-entity",
 ]
 
 [[off]]

@@ -88,7 +88,6 @@ html[data-vertical] body *{margin-left:0!important;margin-right:0!important}\
 pre,code,kbd,samp,tt,address{text-align:var(--align);--hyphens:none}\
 pre{white-space:pre-wrap;overflow-wrap:anywhere}\
 sub,sup{line-height:0}\
-q::before,q::after{content:none!important}\
 rp{display:none}\
 rt{font-size:.5em}\
 span[data-ruby]{display:inline-block;position:relative;padding-top:.45em;line-height:1.1;text-align:center;text-indent:0}\
@@ -123,6 +122,24 @@ mtr{display:table-row}\
 mtd{display:table-cell;padding:.1em .4em;text-align:center}\
 mphantom{visibility:hidden}";
 
+const GENERATED: &str = "\
+*,::before,::after{transition:none!important}\
+[data-before]::before{content:attr(data-before)!important}\
+[data-after]::after{content:attr(data-after)!important}\
+[data-before-box]::before,[data-after-box]::after{content:none!important}\
+[data-underlined]{text-decoration-line:underline}\
+[data-underlined=dotted]{text-decoration-style:dotted}[data-underlined=dashed]{text-decoration-style:dashed}\
+small-capitals:not([data-off]){font-size:.8em;font-variant-caps:normal;text-transform:uppercase}\
+bdo,bdo[dir]{unicode-bidi:isolate-override}bdi{unicode-bidi:isolate}\
+[data-marked]{position:relative;list-style-type:none!important}\
+list-marker{position:absolute;top:0;white-space:nowrap}\
+list-marker[data-left]{right:100%;margin-right:.4em}\
+list-marker[data-right]{left:100%;margin-left:.4em}\
+list-marker[data-inside]{position:static;margin-right:.4em}\
+generated-content>img,list-marker>img{display:inline!important;float:none!important;position:static!important;\
+width:auto!important;height:auto!important;margin:0!important;padding:0!important;border:none!important}\
+list-marker>img{max-width:none!important}";
+
 const NAMESPACED: &str = "\
 @namespace o url(http://www.idpf.org/2007/ops);\
 o|case,o|trigger{display:none}\
@@ -138,7 +155,7 @@ impl Settings {
     }
 
     pub(crate) fn stylesheet(&self) -> String {
-        let mut css = format!("{NAMESPACED}{PROPERTIES}{BASE}{MATH}");
+        let mut css = format!("{NAMESPACED}{PROPERTIES}{GENERATED}{BASE}{MATH}");
         let Theme {
             background,
             text,
@@ -179,6 +196,6 @@ impl Settings {
     }
 
     pub(crate) fn fixed_stylesheet() -> String {
-        format!("{NAMESPACED}{PROPERTIES}{MATH}html{{color:#000;--hyphens:none}}")
+        format!("{NAMESPACED}{PROPERTIES}{GENERATED}{MATH}html{{color:#000;--hyphens:none}}")
     }
 }
