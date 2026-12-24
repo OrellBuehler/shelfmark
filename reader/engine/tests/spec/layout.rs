@@ -1,0 +1,115 @@
+use crate::Case;
+use crate::view::*;
+
+const FIXED: &str = r#"<meta property="rendition:layout">pre-paginated</meta>"#;
+const ROLL: &str = r#"<meta property="rendition:layout">roll</meta>"#;
+
+fn sized(viewport: &str, css: &str, body: &str) -> String {
+    page(
+        &format!(r#"<meta name="viewport" content="{viewport}"/><style>html,body{{margin:0}}{css}</style>"#),
+        body,
+    )
+}
+
+fn colors(width: u32, height: u32) -> Epub {
+    let mut book = Epub::new();
+    for (id, color) in [("a", "#f00"), ("b", "#080"), ("c", "#00f")] {
+        let css = format!("body{{width:{width}px;height:{height}px;background:{color}}}p{{margin:0}}");
+        book = book.chapter(
+            id,
+            &sized(&format!("width={width}, height={height}"), &css, "<p>text</p>"),
+        );
+    }
+    book
+}
+
+fn long() -> String {
+    (0..80)
+        .map(|n| format!("<p>Paragraph {n} says that the quick brown fox jumps over the lazy dog.</p>"))
+        .collect()
+}
+
+pub const CASES: &[Case] = &[
+    ("layout/fills-the-screen", |_| {
+        let shot = colors(200, 350).metadata(FIXED).view().first();
+        assert!(shot.share(shot.whole(), red) > 0.98);
+    }),
+    ("layout/background-fills-the-page", |_| {
+        let css = "body{background:#f00}p{margin:50px}";
+        let chapter = sized("width=200, height=350", css, "<p>text</p>");
+        let shot = Epub::new().metadata(FIXED).chapter("a", &chapter).view().first();
+        assert!(shot.share(shot.whole(), red) > 0.98);
+    }),
+    ("layout/keeps-the-ratio", |_| {
+        for (width, height, expected) in [(300, 300, (400.0, 400.0)), (100, 700, (100.0, 700.0))] {
+            let shot = colors(width, height).metadata(FIXED).view().first();
+            let area = shot.seen(red);
+            assert!(close(area.width, expected.0, 2.0) && close(area.height, expected.1, 2.0));
+            assert!(close(area.middle().0, 200.0, 2.0) && close(area.middle().1, 350.0, 2.0));
+        }
+    }),
+    ("layout/without-dimensions", |_| {
+        for viewport in ["", "width=abc, height=", "width=0, height=0", "user-scalable=no"] {
+            let markup = sized(viewport, "p{color:#f00;font-size:40px}", "<p>Shown</p>");
+            let view = Epub::new().metadata(FIXED).chapter("a", &markup).view();
+            assert_eq!(view.pages().len(), 1);
+            view.shows("Shown");
+            let shot = view.first();
+            assert!(shot.count(shot.whole(), red) > 50, "nothing is drawn with “{viewport}”");
+        }
+    }),
+    ("layout/first-page-alone", |_| {
+        let view = View::on(colors(400, 600).metadata(FIXED).book(), 800, 600);
+        let (one, two) = (view.shot(view.page(0)), view.shot(view.page(1)));
+        assert_eq!(one.count(one.whole(), green), 0);
+        assert!(green(two.at(200.0, 500.0)) && blue(two.at(600.0, 500.0)));
+    }),
+    ("layout/spread-portrait", |_| {
+        let spread = r#"<meta property="rendition:spread">portrait</meta>"#;
+        let view = View::on(colors(400, 600).metadata(FIXED).metadata(spread).book(), 400, 700);
+        let shot = view.shot(view.page(1));
+        let colors = [red as fn(Color) -> bool, green, blue].map(|c| (shot.count(shot.whole(), c) > 10_000) as u8);
+        assert_eq!(colors.iter().sum::<u8>(), 2);
+    }),
+    ("layout/roll-joins-pages", |_| {
+        let shot = colors(200, 100).metadata(ROLL).view().first();
+        assert!(red(shot.at(200.0, 195.0)) && green(shot.at(200.0, 205.0)));
+        assert!(green(shot.at(200.0, 395.0)) && blue(shot.at(200.0, 405.0)));
+    }),
+    ("layout/roll-ignores-overrides", |_| {
+        let mut book = colors(200, 100).metadata(ROLL);
+        book.spine =
+            r#"<spine><itemref idref="a"/><itemref idref="b" properties="rendition:layout-reflowable"/>"#.into();
+        assert!(book.book().package.sections.iter().all(|section| section.fixed));
+    }),
+    ("layout/reflowable-by-default", |_| {
+        let view = Epub::single(&long()).view();
+        assert!(view.page(0).count > 3);
+    }),
+    ("layout/pages-hold-everything", |_| {
+        let view = Epub::single(&long()).view();
+        let pages = view.pages();
+        for pair in pages.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+        for n in 0..80 {
+            let area = view.area(&format!("Paragraph {n} "));
+            assert!(area.y >= 19.0 && area.bottom() <= 681.0 && area.x >= 19.0 && area.right() <= 381.0);
+        }
+        for page in pages {
+            let shot = view.shot(page);
+            assert_eq!(shot.count(area(0.0, 0.0, 400.0, 18.0), dark), 0);
+            assert_eq!(shot.count(area(0.0, 683.0, 400.0, 17.0), dark), 0);
+        }
+    }),
+    ("layout/other-screen-sizes", |_| {
+        let book = Epub::single(&long()).book();
+        for (width, height) in [(200, 300), (320, 480), (700, 400), (1400, 1900)] {
+            let view = View::on(book.clone(), width, height);
+            for n in [0, 40, 79] {
+                let area = view.area(&format!("Paragraph {n} "));
+                assert!(area.right() <= width as f32 - 19.0 && area.bottom() <= height as f32 - 19.0);
+            }
+        }
+    }),
+];

@@ -33,6 +33,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core libfontconfig-dev
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked
+      - run: spec/fetch.sh
       - run: cargo test --workspace --locked
       - run: cargo run --locked --example check -- sample/sample.epub
 

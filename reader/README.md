@@ -17,6 +17,23 @@ cargo run --example check -- *.epub
 
 On Linux, install `libfontconfig-dev` first. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
 
+## Test against the EPUB spec
+
+[SPEC.md](SPEC.md) shows what the engine covers of the EPUB spec, what is missing and what is left out on purpose.
+
+```sh
+spec/fetch.sh
+cargo test --test spec
+cargo test --test spec -- css/ lay-fxl
+```
+
+- `spec/fetch.sh` loads the [test books of the W3C](https://github.com/w3c/epub-tests) into `spec/epub-tests`.
+- `spec/requirements.toml` lists each requirement of the spec with its tests. The tests are in `engine/tests/spec`.
+- `spec/gaps.toml` lists the tests that aren't expected to pass, with a reason. The build fails when another test fails, and also when one of these passes.
+- With `UPDATE=1`, the test writes `SPEC.md` again. Without it, an outdated `SPEC.md` fails the build.
+- With `SHOTS=folder`, each test saves the pages that it draws as PNG files.
+- `spec/statements.py` compares the list with the published spec. Run it when the W3C publishes a new draft of EPUB 3.4.
+
 ## Android
 
 Needs the Android SDK with an NDK, and `rustup target add aarch64-linux-android x86_64-linux-android`.
@@ -48,4 +65,4 @@ Books can't run scripts and can't reach the network or other files. Links to the
 
 ## Not supported yet
 
-Vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures, CSS counters.
+Two pages side by side, scrolling, vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures, CSS counters. [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

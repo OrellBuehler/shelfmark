@@ -1,3 +1,4 @@
 target/
 build/
 .gradle/
+spec/epub-tests/
