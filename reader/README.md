@@ -67,4 +67,4 @@ Books can't run scripts and can't reach the network or other files. Links to the
 
 ## Not supported yet
 
-Scrolling, vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures, CSS counters. [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.
+Scrolling, vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures. [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

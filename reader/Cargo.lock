@@ -2091,6 +2091,7 @@ dependencies = [
  "sha1",
  "skrifa",
  "stylo",
+ "stylo_static_prefs",
  "thiserror",
  "toml",
  "unicode-normalization",

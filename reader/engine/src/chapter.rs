@@ -15,17 +15,22 @@ use parley::{BreakReason, PositionedLayoutItem};
 use parley_web::Affinity;
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
 use style::properties::ComputedValues;
+use style::values::specified::box_::Display;
 
 use crate::book::Book;
+use crate::boxes;
 use crate::container;
 use crate::css::{self, Align, Uses};
 use crate::error::{Error, Result};
 use crate::fixes;
+use crate::generated;
+use crate::letters::{self, FirstLines};
 use crate::package::{self, SectionKind};
-use crate::pages::{Atom, Flow, Page};
+use crate::pages::{Atom, Flow, Head, Page};
 use crate::pictures::Pictures;
 use crate::settings::{Screen, Settings};
 use crate::text::ChapterText;
+use crate::tint::Tinted;
 use crate::xml;
 
 const MAX_DEPTH: usize = 256;
@@ -72,16 +77,11 @@ struct Files {
     requests: AtomicUsize,
     frames: AtomicUsize,
     uses: Mutex<Uses>,
+    sheets: Mutex<String>,
     waiting: Mutex<Vec<(Request, Box<dyn NetHandler>)>>,
 }
 
 impl Files {
-    fn note(&self, uses: Uses) -> Uses {
-        let mut known = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
-        *known = known.or(uses);
-        *known
-    }
-
     fn deliver(&self, skip: &HashSet<String>) {
         loop {
             let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
@@ -119,8 +119,13 @@ impl Files {
             return Some(bytes);
         }
         let text = xml::decode(&bytes).replacen("@charset", "@decoded", 1);
-        self.note(Uses::read(&text));
-        Some(css::rewrite(&text, self.align).into_owned().into_bytes())
+        let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
+        let css = css::rewrite(&text, self.align, &mut uses).into_owned();
+        self.sheets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_str(&css);
+        Some(css.into_bytes())
     }
 }
 
@@ -156,7 +161,11 @@ fn markup(book: &Book, index: usize) -> Result<(String, bool)> {
             let start = text
                 .find("<svg")
                 .or_else(|| text.find(":svg").and_then(|at| text[..at].rfind('<')));
-            (wrap("", start.map_or("", |start| &text[start..])), true)
+            let (before, drawing) = text.split_at(start.unwrap_or(text.len()));
+            let sheets = before
+                .split_inclusive("?>")
+                .filter_map(|part| part.find("<?xml-stylesheet").map(|at| &part[at..]));
+            (sheets.collect::<String>() + &wrap("", drawing), true)
         }
         SectionKind::Image => {
             let url = container::url(&section.href);
@@ -193,8 +202,8 @@ fn parse(
         _ if broken => (wrap("", UNSUPPORTED), true),
         markup => markup?,
     };
-    let uses = Uses::read(&text);
-    let text = css::rewrite_markup(&text, align);
+    let mut uses = Uses::default();
+    let text = css::rewrite_markup(&text, align, &mut uses);
     let config = DocumentConfig {
         base_url: Some(container::url(&book.package.sections[index].href).to_string()),
         ..config
@@ -258,6 +267,7 @@ impl Chapter {
             requests: AtomicUsize::new(0),
             frames: AtomicUsize::new(0),
             uses: Mutex::default(),
+            sheets: Mutex::default(),
             waiting: Mutex::default(),
         });
         let margins = settings.margins;
@@ -284,7 +294,9 @@ impl Chapter {
             html_parser_provider: Some(Arc::new(HtmlProvider)),
             ..Default::default()
         };
+        stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
         let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
+        *files.uses.lock().unwrap_or_else(PoisonError::into_inner) = uses;
         let mut chapter_scale = scale;
         let mut origin = (margins.left * density, margins.top * density);
         if fixed {
@@ -306,23 +318,51 @@ impl Chapter {
         let mut text = ChapterText::read(&doc);
         let (pictures, skip) = Pictures::find(&mut doc, book);
         fixes::apply(&mut doc);
+        files.deliver(&skip);
+        doc.handle_messages();
+        let uses = files.uses.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if uses.languages {
+            mark_languages(&mut doc);
+        }
+        let sheets = std::mem::take(&mut *files.sheets.lock().unwrap_or_else(PoisonError::into_inner));
+        fixes::style_drawings(&mut doc, sheets);
+        doc.resolve_stylist(0.0);
+        generated::apply(&mut doc, book);
+        boxes::apply(&mut doc, &text);
+        letters::override_directions(&mut doc);
+        letters::expand_tabs(&mut doc, &mut text);
         if !fixed {
-            files.deliver(&skip);
-            let uses = files.note(uses);
             if uses.vertical {
                 fixes::mark_vertical(&mut doc);
             }
             if settings.hyphenate {
-                if uses.hyphens {
-                    settle(&mut doc, &files, &skip);
-                }
-                hyphenate(&mut doc, &mut text, settings.language.as_deref(), uses.hyphens);
+                hyphenate(&mut doc, &mut text, settings.language.as_deref());
             }
         }
+        if !uses.first_letters.is_empty() {
+            letters::wrap_first_letters(&mut doc, &mut text, &uses.first_letters);
+        }
         settle(&mut doc, &files, &skip);
-        let changed = fixes::describe_missing_pictures(&mut doc);
-        if (!fixed && fixes::shrink_wide_tables(&mut doc)) || changed {
+        let mut changed = fixes::describe_missing_pictures(&mut doc);
+        changed |= !fixed && fixes::shrink_wide_tables(&mut doc);
+        if changed {
             settle(&mut doc, &files, &skip);
+        }
+        let mut lines = FirstLines::find(&mut doc, &mut text, &uses.first_lines);
+        if !lines.is_empty() {
+            settle(&mut doc, &files, &skip);
+        }
+        if letters::shrink_small_capitals(&mut doc, &mut text) {
+            settle(&mut doc, &files, &skip);
+        }
+        for _ in 0..4 {
+            if !lines.shorten(&mut doc, &text) {
+                break;
+            }
+            settle(&mut doc, &files, &skip);
+            if letters::restore_small_capitals(&mut doc) {
+                settle(&mut doc, &files, &skip);
+            }
         }
 
         let pages = if fixed {
@@ -331,6 +371,7 @@ impl Chapter {
                 bottom: doc.viewport().window_size.1 as f32 / chapter_scale,
                 start: 0,
                 end: text.len(),
+                head: None,
             }]
         } else {
             let mut walk = Walk {
@@ -366,17 +407,27 @@ impl Chapter {
         &self.doc
     }
 
+    fn top(&self, page: &Page) -> f32 {
+        self.origin.1 + (page.head_height() * self.scale).round()
+    }
+
     fn to_screen(&self, page: &Page, x: f32, y: f32) -> (f32, f32) {
         (
             self.origin.0 + x * self.scale,
-            self.origin.1 + (y - page.top) * self.scale,
+            self.top(page) + (y - page.top) * self.scale,
         )
     }
 
     fn on_page(&self, page: &Page, x: f32, y: f32) -> Option<(f32, f32)> {
         let x = (x - self.origin.0) / self.scale;
-        let y = (y - self.origin.1) / self.scale + page.top;
-        (y >= page.top && y < page.bottom).then_some((x, y))
+        let below = (y - self.top(page)) / self.scale;
+        let y = match page.head {
+            Some((_, bottom)) if below < 0.0 => bottom + below,
+            _ => page.top + below,
+        };
+        let inside = |top, bottom| y >= top && y < bottom;
+        let on_page = inside(page.top, page.bottom) || page.head.is_some_and(|(top, bottom)| inside(top, bottom));
+        on_page.then_some((x, y))
     }
 
     pub fn areas(&self, page: usize, range: &Range<usize>) -> Vec<Area> {
@@ -521,10 +572,8 @@ impl Chapter {
 
     pub fn offset_near(&self, page: usize, x: f32, y: f32) -> Option<usize> {
         let slice = &self.pages[page];
-        let y = y.clamp(
-            self.origin.1,
-            self.origin.1 + (slice.bottom - slice.top) * self.scale - 1.0,
-        );
+        let top = self.top(slice);
+        let y = y.clamp(top, top + (slice.bottom - slice.top) * self.scale - 1.0);
         let (x, y) = self.on_page(slice, x, y)?;
         self.offset_at(page, x, y).or_else(|| {
             let mut closest: Option<(f32, NodeId, f32)> = None;
@@ -604,15 +653,19 @@ impl Chapter {
             .map(|mark| (self.areas(page, &mark.range), mark.color))
             .collect();
         let (width, height) = (self.screen.width, self.screen.height);
-        let content = ((slice.bottom - slice.top) * self.scale).ceil();
-        let content = content.min(height as f32 - self.origin.1.min(height as f32));
+        let origin = (self.origin.0, self.top(&slice));
+        let space = height as f32 - origin.1.min(height as f32);
+        let content = if page + 1 == self.pages.len() && !self.fixed {
+            space
+        } else {
+            ((slice.bottom - slice.top) * self.scale).ceil().min(space)
+        };
         let background = self.background();
         let dark = {
             let [r, g, b, _] = background.to_rgba8().to_u8_array().map(u32::from);
             r * 299 + g * 587 + b * 114 < 128_000
         };
         let scale = self.scale;
-        let origin = self.origin;
         let hyphens = self.settings.hyphenate.then(|| self.hyphens(&slice));
         self.doc.set_viewport_scroll(blitz_dom::Point {
             x: 0.0,
@@ -624,15 +677,41 @@ impl Chapter {
             width - origin.0 as u32
         };
         let doc: &mut BaseDocument = &mut self.doc;
-        let shown = self
+        let mut shown = self
             .pictures
             .show(doc, &self.book, self.screen, slice.top, slice.bottom);
+        if let Some((top, bottom)) = slice.head {
+            shown.extend(self.pictures.show(doc, &self.book, self.screen, top, bottom));
+        }
+        let head_origin = self.origin.1;
         let mut buffer = vec![0; width as usize * height as usize * 4];
         VelloCpuImageRenderer::new(width, height).render(
             |scene| {
                 let screen = Rect::new(0.0, 0.0, width as f64, height as f64);
                 let aa = AntiAliasing::Enabled;
                 scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &screen, aa);
+                if let Some((from, _)) = slice.head {
+                    let (from_y, to_y) = (head_origin as f64, origin.1 as f64);
+                    let clip = Rect::new(0.0, from_y, width as f64, to_y);
+                    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                    let scroll = blitz_dom::Point { x: 0.0, y: from as f64 };
+                    let back = blitz_dom::Point {
+                        x: 0.0,
+                        y: slice.top as f64,
+                    };
+                    doc.set_viewport_scroll(scroll);
+                    blitz_paint::paint_scene(
+                        &mut Tinted::new(scene),
+                        doc,
+                        1.0,
+                        content_width,
+                        (to_y - from_y) as u32,
+                        origin.0 as u32,
+                        head_origin as u32,
+                    );
+                    doc.set_viewport_scroll(back);
+                    scene.pop_layer();
+                }
                 let top = origin.1 as f64;
                 let clip = if self.fixed {
                     let left = origin.0 as f64;
@@ -645,7 +724,7 @@ impl Chapter {
                     scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip, aa);
                 }
                 blitz_paint::paint_scene(
-                    scene,
+                    &mut Tinted::new(scene),
                     doc,
                     1.0,
                     content_width,
@@ -837,9 +916,9 @@ pub fn fragment(doc: &BaseDocument, text: &ChapterText, id: &str) -> Option<usiz
     text.element(node).map(|range| range.start)
 }
 
-struct InlineBox<'a> {
-    node: NodeId,
-    text: &'a TextLayout,
+pub struct InlineBox<'a> {
+    pub node: NodeId,
+    pub text: &'a TextLayout,
     x: f32,
     y: f32,
 }
@@ -861,7 +940,7 @@ impl<'a> InlineBox<'a> {
         })
     }
 
-    fn around(doc: &'a BaseDocument, node: NodeId) -> Option<Self> {
+    pub fn around(doc: &'a BaseDocument, node: NodeId) -> Option<Self> {
         let mut node = doc.get_node(node)?;
         if node.is_text_node() && node.layout_parent.get().is_none() {
             node = node.parent_node()?;
@@ -946,6 +1025,7 @@ impl Walk<'_> {
             }
         } else {
             let mut rows: HashMap<NodeId, (f32, f32)> = HashMap::new();
+            let mut head: Option<(f32, f32)> = None;
             for child in children.iter().filter_map(|id| self.doc.get_node(*id)) {
                 if child.is_out_of_flow() {
                     self.placed.push(child.id);
@@ -960,6 +1040,21 @@ impl Walk<'_> {
                     let row = rows.entry(row).or_insert((from, to));
                     *row = (row.0.min(from), row.1.max(to));
                 }
+            }
+            for (row, (_, to)) in &rows {
+                let group = self.doc.get_node(*row).and_then(Node::parent_node);
+                if group.is_some_and(|group| group.display_style() == Some(Display::TableHeaderGroup)) {
+                    head = Some((top, head.map_or(*to, |(_, last)| last.max(*to))));
+                }
+            }
+            if let Some((top, end_of_head)) = head {
+                let next = rows.values().map(|(from, _)| *from);
+                let next = next.filter(|from| *from > end_of_head - 1.0).fold(bottom, f32::min);
+                self.flow.heads.push(Head {
+                    top,
+                    bottom: next,
+                    end: bottom,
+                });
             }
             self.flow
                 .keep
@@ -1085,7 +1180,17 @@ fn language(doc: &BaseDocument, node: NodeId, known: &mut HashMap<NodeId, Option
     found
 }
 
-fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&str>, styled: bool) {
+fn mark_languages(doc: &mut BaseDocument) {
+    let mut known = HashMap::new();
+    let elements = doc.query_selector_all("*").map(|found| found.to_vec());
+    for id in elements.unwrap_or_default() {
+        if let Some(language) = language(doc, id, &mut known) {
+            doc.mutate().set_attribute(id, fixes::name("data-lang"), &language);
+        }
+    }
+}
+
+fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&str>) {
     let mut languages = HashMap::new();
     let mut manual = HashMap::new();
     let mut changes = Vec::new();
@@ -1095,25 +1200,9 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
             continue;
         };
         let skip = *manual.entry(parent).or_insert_with(|| {
-            if styled {
-                return doc
-                    .get_node(parent)
-                    .and_then(|node| custom(&*node.primary_styles()?, "hyphens"))
-                    .is_some_and(|value| !value.starts_with("auto"));
-            }
-            let mut current = doc.get_node(parent);
-            while let Some(node) = current {
-                if node.element_data().is_some_and(|element| {
-                    matches!(
-                        element.name.local.as_ref(),
-                        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "pre" | "code" | "kbd" | "samp" | "tt" | "address"
-                    )
-                }) {
-                    return true;
-                }
-                current = node.parent_node();
-            }
-            false
+            doc.get_node(parent)
+                .and_then(|node| custom(&*node.primary_styles()?, "hyphens"))
+                .is_some_and(|value| !value.starts_with("auto"))
         });
         if skip {
             continue;

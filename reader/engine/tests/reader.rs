@@ -269,6 +269,41 @@ fn changes_for_drawing_do_not_move_positions() {
 }
 
 #[test]
+fn rules_for_letters_and_lines_do_not_move_positions() {
+    let body = "<p class=\"a\">“When <i>the</i> considerably quick fox jumps over the lazy dog, it understands everything about international responsibilities.</p>\
+                <p class=\"b\">Quotes are <q>nice <q>things</q></q> with <b>names</b> and numbers.</p>\
+                <pre>one\ttwo\nthree\tfour</pre>";
+    let styled = single(&format!(
+        "<style>.a::first-letter{{font-size:3em;float:left}}.a::first-line{{font-variant:small-caps;letter-spacing:1px}}\
+         .b{{font-variant:small-caps}}b{{padding:0 1em;border:1px solid}}i{{margin:0 5px}}pre{{tab-size:12}}</style>{body}"
+    ));
+    let plain = single(&format!("<style>p{{margin:0}}</style>{body}"));
+    for word in [
+        "When",
+        "considerably",
+        "jumps",
+        "responsibilities",
+        "things",
+        "names",
+        "numbers",
+        "one",
+        "two",
+        "four",
+    ] {
+        let range = styled.search(0, word).unwrap().remove(0).range;
+        let (page, x, y) = center(&styled, 0, word);
+        assert_eq!(styled.word(page, x, y).unwrap(), Some(range.clone()), "{word}");
+        let position = styled.position(0, range.clone()).unwrap();
+        assert_eq!(position.cfi, plain.position(0, range.clone()).unwrap().cfi);
+        let located = styled.locate_range(&Locator {
+            cfi: Some(position.cfi),
+            ..Default::default()
+        });
+        assert_eq!(located, Some((0, range)), "{word}");
+    }
+}
+
+#[test]
 fn shows_pictures_and_describes_missing_ones() {
     let mut png = Cursor::new(Vec::new());
     image::RgbaImage::from_pixel(100, 60, image::Rgba([200, 10, 20, 255]))

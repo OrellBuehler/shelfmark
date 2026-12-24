@@ -7,11 +7,19 @@ pub struct Atom {
     pub offset: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Head {
+    pub top: f32,
+    pub bottom: f32,
+    pub end: f32,
+}
+
 #[derive(Debug, Default)]
 pub struct Flow {
     pub atoms: Vec<Atom>,
     pub keep: Vec<(f32, f32)>,
     pub breaks: Vec<f32>,
+    pub heads: Vec<Head>,
     pub height: f32,
 }
 
@@ -21,6 +29,13 @@ pub struct Page {
     pub bottom: f32,
     pub start: usize,
     pub end: usize,
+    pub head: Option<(f32, f32)>,
+}
+
+impl Page {
+    pub fn head_height(&self) -> f32 {
+        self.head.map_or(0.0, |(top, bottom)| bottom - top)
+    }
 }
 
 struct Intervals(Vec<(f32, f32)>);
@@ -74,7 +89,7 @@ impl Flow {
         let mut top = 0.0;
         let mut breaks = self.breaks.iter().copied().peekable();
         while top < end - SLACK {
-            let limit = top + height;
+            let limit = top + height - self.head_at(top, height).map_or(0.0, |(top, bottom)| bottom - top);
             while breaks.next_if(|b| *b <= top + SLACK).is_some() {}
             let first = match strong.covers(top) {
                 true => Some(top),
@@ -137,9 +152,18 @@ impl Flow {
                 bottom: slice.end,
                 start: if pages.is_empty() { 0 } else { start },
                 end: length,
+                head: self.head_at(slice.start, height),
             });
         }
         pages
+    }
+
+    fn head_at(&self, top: f32, height: f32) -> Option<(f32, f32)> {
+        self.heads
+            .iter()
+            .rfind(|head| head.bottom <= top + SLACK && top < head.end - SLACK)
+            .map(|head| (head.top, head.bottom))
+            .filter(|(top, bottom)| bottom - top <= height / 3.0)
     }
 
     fn next_atom(&self, top: f32) -> Option<f32> {
@@ -195,6 +219,28 @@ mod tests {
 
     fn cuts(pages: &[Page]) -> Vec<(f32, f32)> {
         pages.iter().map(|p| (p.top, p.bottom)).collect()
+    }
+
+    #[test]
+    fn repeats_table_heads() {
+        let mut flow = lines(30, 10.0);
+        flow.heads.push(Head {
+            top: 50.0,
+            bottom: 70.0,
+            end: 250.0,
+        });
+        let pages = flow.paginate(100.0, 300);
+        let slices: Vec<_> = pages.iter().map(|page| (page.top, page.bottom, page.head)).collect();
+        let head = Some((50.0, 70.0));
+        assert_eq!(
+            slices,
+            [
+                (0.0, 100.0, None),
+                (100.0, 180.0, head),
+                (180.0, 260.0, head),
+                (260.0, 300.0, None)
+            ]
+        );
     }
 
     #[test]

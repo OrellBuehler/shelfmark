@@ -39,15 +39,15 @@ fn push_step(out: &mut String, index: usize, id: Option<&str>) {
 
 fn content_path(text: &ChapterText, offset: usize) -> Option<(Vec<String>, String)> {
     let offset = offset.min(text.len());
-    let segment = text.segment_at(offset).filter(|s| offset <= s.start + s.len);
-    let (mut node, tail) = match (text.object_at(offset), segment) {
+    let source = text.source_at(offset).filter(|(_, range)| offset <= range.end);
+    let (mut node, tail) = match (text.object_at(offset), source) {
         (Some(object), _) => (object, String::new()),
-        (None, Some(segment)) => {
-            let parent = text.tree(segment.node)?.parent?;
+        (None, Some((source, range))) => {
+            let parent = text.tree(source)?.parent?;
             let mut elements = 0;
             let mut units = 0;
             for child in &text.tree(parent)?.children {
-                if *child == segment.node {
+                if *child == source {
                     break;
                 }
                 if text.tree(*child).is_some_and(|child| child.is_element) {
@@ -57,7 +57,7 @@ fn content_path(text: &ChapterText, offset: usize) -> Option<(Vec<String>, Strin
                     units += text.raw[range].encode_utf16().count();
                 }
             }
-            units += text.raw[segment.start..offset].encode_utf16().count();
+            units += text.raw[range.start..offset].encode_utf16().count();
             (parent, format!("/{}:{units}", 2 * elements + 1))
         }
         (None, None) => (text.body?, String::new()),

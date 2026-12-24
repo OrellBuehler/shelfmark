@@ -19,22 +19,22 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Fixed layout](#fixed-layout) | 15 | 14 |  | 1 |  |  |  |
 | [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
 | [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
-| [XHTML chapters](#xhtml-chapters) | 13 | 11 |  | 1 |  |  | 1 |
+| [XHTML chapters](#xhtml-chapters) | 13 | 12 |  |  |  |  | 1 |
 | [SVG chapters](#svg-chapters) | 4 | 2 | 1 |  | 1 |  |  |
-| [Styles (CSS)](#styles-css) | 18 | 8 | 3 | 7 |  |  |  |
+| [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 9 |  | 1 |  |  |  |
 | [Reading aloud](#reading-aloud) | 22 | 1 |  | 20 |  |  | 1 |
 | [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 4 |  | 1 |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
-| [HTML in detail](#html-in-detail) | 22 | 16 |  | 6 |  |  |  |
+| [HTML in detail](#html-in-detail) | 22 | 19 |  | 3 |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 13 | 9 |  | 4 |  |  |  |
-| [Drawings in detail](#drawings-in-detail) | 11 | 7 |  | 4 |  |  |  |
-| [CSS in detail](#css-in-detail) | 46 | 28 |  | 18 |  |  |  |
+| [Drawings in detail](#drawings-in-detail) | 11 | 8 |  | 3 |  |  |  |
+| [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 206 | 6 | 77 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 77 | 2 | 20 | 12 |  |  |
+| **All** | 327 | 228 | 4 | 57 | 20 | 5 | 13 |
+| **Only MUST and MUST NOT** | 111 | 79 | 1 | 19 | 12 |  |  |
 
 ## What is missing or left out
 
@@ -44,10 +44,10 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
 - AVIF and JPEG XL pictures (new in EPUB 3.4): `pub-cmt-avif`, `pub-cmt-jxl`
-- Parts of CSS: `css/alternate-style-sheets`, `css/counters`, `css/direction-override`, `css/filters`, `css/first-letter`, `css/first-line`, `css/generated-pictures`, `css/inline-boxes`, `css/list-pictures`, `css/quotes`, `css/repeated-table-heads`, `css/selector-has`, `css/selector-lang`, `css/shapes`, `css/small-capitals`, `css/style-sheet-instruction`, `css/tabs`, `css/text-shadows`, `cnt-svg-css-inclusion`
-- Parts of HTML: `html/direction-override`, `html/media-fallback`, `html/numbers-of-list-items`, `html/objects`, `html/picture-sources`, `html/roman-numbers`
+- Text that flows around a shape (CSS): `css/shapes`
+- Parts of HTML: `html/media-fallback`, `html/objects`, `html/picture-sources`
 - Parts of formulas (MathML): `math/fences`, `math/growing-brackets`, `math/scripts-before`, `math/scripts-together`
-- Parts of drawings (SVG): `svg/filters`, `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
+- Parts of drawings (SVG): `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
 - Direction of title and authors isn't passed to the app: `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset`, `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset`
 - Single features: `lay-fxl-orientation-landscape`, `lay-reflow-align-x-center`, `nav/other-lists`, `package/dtbook`, `package/identifier-type`, `package/prefix-expanded`, `xml/internal-entity`
 
@@ -73,23 +73,23 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 90 | 17 |
-| Apple Books, iOS | 161 | 110 | 98 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 85 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 88 | 17 |
-| Google Play Books, Android | 62 | 40 | 52 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 108 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 106 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 107 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 107 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 95 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 74 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 76 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 76 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 80 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 72 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 77 | 13 |
-| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 73 | 3 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 91 | 17 |
+| Apple Books, iOS | 161 | 110 | 99 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 86 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 89 | 17 |
+| Google Play Books, Android | 62 | 40 | 53 | 0 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 109 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 107 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 108 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 108 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 96 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 75 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 77 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 77 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 81 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 73 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 78 | 13 |
+| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 74 | 3 |
 
 ## Files of a book
 
@@ -289,7 +289,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ➖ | MAY | Draw Content MathML ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-mathml-rs-anno), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-mathml-rs-anno)) | permission only, the engine hides it |
 | ✅ | MUST | Show drawings in the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-embed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-embed)) | `cnt-svg-embedded` |
 | ✅ | MUST NOT | Don't use the styles of the chapter for separate SVG files ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-ref), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-ref)) | `cnt-svg-css-reference` |
-| ❌ | MUST | Use the styles of the chapter for drawings inside the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-inc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-inc)) | `cnt-svg-css-inclusion` |
+| ✅ | MUST | Use the styles of the chapter for drawings inside the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-inc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-inc)) | `cnt-svg-css-inclusion` |
 
 ## SVG chapters
 
@@ -305,8 +305,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Use the styles of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-css), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-css)) | `css/cascade`, `css/selectors` |
-| 🟡 | MUST | Support CSS as the W3C defines it (see “CSS in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-support), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-support)) | `css/cascade`, `css/selectors`, `css/imports`, `css/media`, `css/margins-and-padding`, `css/float`, `css/tables`, ❌ `css/counters`, ❌ `css/first-letter`, ❌ `css/first-line`, ❌ `css/inline-boxes` |
-| 🟡 | SHOULD | Support newer CSS modules ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-modules), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-modules)) | `css/flexible-boxes`, `css/grids`, `css/columns`, `css/transforms`, `css/gradients`, `css/variables-and-math`, ❌ `css/vertical-writing`, ❌ `css/text-shadows` |
+| ✅ | MUST | Support CSS as the W3C defines it (see “CSS in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-support), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-support)) | `css/cascade`, `css/selectors`, `css/imports`, `css/media`, `css/margins-and-padding`, `css/float`, `css/tables`, `css/counters`, `css/first-letter`, `css/first-line`, `css/inline-boxes` |
+| 🟡 | SHOULD | Support newer CSS modules ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-modules), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-modules)) | `css/flexible-boxes`, `css/grids`, `css/columns`, `css/transforms`, `css/gradients`, `css/variables-and-math`, ❌ `css/vertical-writing`, `css/text-shadows` |
 | ✅ | MUST | Use fonts of the book: OpenType, TrueType, WOFF, WOFF2 ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-fonts), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-fonts)) | `cnt-css-fonts_ot`, `cnt-css-fonts_tt`, `cnt-css-fonts_woff`, `cnt-css-fonts_woff2` |
 | ✅ | SHOULD | -epub-hyphens ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-hyphens` |
 | ❌ | SHOULD | -epub-line-break ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-line-break` |
@@ -318,7 +318,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ❌ | SHOULD | -epub-text-underline-position ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-text-underline-position` |
 | ✅ | SHOULD | -epub-word-break ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-word-break` |
 | ❌ | SHOULD | -epub-writing-mode ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-writing-mode` |
-| 🟡 | SHOULD | Use the style sheets as they are written ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-creator-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-creator-styles)) | `css/imports`, `css/charset`, ❌ `css/alternate-style-sheets`, ❌ `css/style-sheet-instruction` |
+| ✅ | SHOULD | Use the style sheets as they are written ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-creator-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-creator-styles)) | `css/imports`, `css/charset`, `css/alternate-style-sheets`, `css/style-sheet-instruction` |
 | ✅ | SHOULD | Use the usual look for HTML without styles ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-html-default), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-html-default)) | `html/headings`, `html/paragraphs`, `html/lists`, `html/definition-lists`, `html/quotations-and-figures`, `html/emphasis`, `html/sub-and-sup`, `html/small-and-mark`, `html/lines-in-text` |
 | ✅ | SHOULD NOT | Don't change the styles of the book without need ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-overrides)) | `css/font-size`, `css/line-height`, `css/margins-and-padding`, `css/colors` |
 | ✅ | MAY | Let users change size, font, colors, spacing and alignment ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-user-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-overrides)) | `reader/font-size`, `reader/font-family`, `reader/line-height`, `reader/colors`, `reader/margins`, `reader/alignment` |
@@ -420,15 +420,15 @@ Spec: <https://html.spec.whatwg.org/multipage/rendering.html>
 | ✅ | Headings | `html/headings` |
 | ✅ | Paragraphs and blocks | `html/paragraphs`, `html/sections`, `html/quotations-and-figures`, `html/breaks` |
 | ✅ | Lists | `html/lists`, `html/numbered-lists`, `html/definition-lists` |
-| ❌ | Roman numbers in lists | `html/roman-numbers` |
-| ❌ | Lists with their own or falling numbers | `html/numbers-of-list-items` |
+| ✅ | Roman numbers in lists | `html/roman-numbers` |
+| ✅ | Lists with their own or falling numbers | `html/numbers-of-list-items` |
 | ✅ | Tables | `html/tables` |
 | ✅ | Bold, italic, underlined, small, high and low text | `html/emphasis`, `html/lines-in-text`, `html/small-and-mark`, `html/sub-and-sup` |
 | ✅ | Quotation marks | `html/quotes` |
 | ✅ | Code and preformatted text | `html/preformatted` |
 | ✅ | Pronunciation marks above Asian characters (ruby) | `html/ruby` |
 | ✅ | Text from right to left | `html/direction` |
-| ❌ | Reversed text (bdo) | `html/direction-override` |
+| ✅ | Reversed text (bdo) | `html/direction-override` |
 | ✅ | Foldable text | `html/details` |
 | ✅ | Links in and between chapters | `html/links` |
 | ✅ | Pictures and their sizes | `html/pictures`, `html/large-pictures-fit`, `html/missing-pictures` |
@@ -473,7 +473,7 @@ Spec: <https://www.w3.org/TR/SVG2/>
 | ✅ | Reused parts | `svg/reuse` |
 | ✅ | Gradients and patterns | `svg/gradients`, `svg/patterns` |
 | ✅ | Clips and masks | `svg/clips-and-masks` |
-| ❌ | Filters | `svg/filters` |
+| ✅ | Filters | `svg/filters` |
 | ❌ | Links | `svg/links` |
 | ❌ | HTML inside drawings | `svg/html-inside` |
 | ✅ | Titles and data stay hidden | `svg/titles-stay-hidden` |
@@ -485,49 +485,49 @@ Spec: <https://www.w3.org/TR/CSS/>
 | | Requirement | Tests |
 | --- | --- | --- |
 | ✅ | Selectors | `css/selectors`, `css/nesting` |
-| ❌ | Selectors :lang() and :has() | `css/selector-lang`, `css/selector-has` |
+| ✅ | Selectors :lang() and :has() | `css/selector-lang`, `css/selector-has` |
 | ✅ | Order of rules and inheritance | `css/cascade` |
 | ✅ | Style sheets in files | `css/imports`, `css/charset` |
-| ❌ | Alternative style sheets stay off | `css/alternate-style-sheets` |
-| ❌ | Style sheets named by an XML instruction | `css/style-sheet-instruction` |
+| ✅ | Alternative style sheets stay off | `css/alternate-style-sheets` |
+| ✅ | Style sheets named by an XML instruction | `css/style-sheet-instruction` |
 | ✅ | Conditions: @media, @supports, @namespace | `css/media`, `css/supports`, `css/namespaces` |
 | ✅ | Variables, calculations and units | `css/variables-and-math`, `css/units` |
 | ✅ | Colors and transparency | `css/colors`, `css/opacity` |
 | ✅ | Backgrounds and gradients | `css/background-pictures`, `css/gradients`, `css/page-background` |
 | ✅ | Borders, corners, shadows and outlines | `css/borders`, `css/round-corners`, `css/shadows`, `css/outlines` |
 | ✅ | Margins, padding and sizes | `css/margins-and-padding`, `css/sizes`, `css/overflow` |
-| ❌ | Margins, padding and borders inside a line | `css/inline-boxes` |
+| ✅ | Margins, padding and borders inside a line | `css/inline-boxes` |
 | ✅ | Text around pictures (float) | `css/float`, `css/clear`, `css/drop-capitals` |
 | ❌ | Text along shapes | `css/shapes` |
 | ✅ | Positions and layers | `css/position`, `css/stacking` |
 | ✅ | Kinds of boxes | `css/display`, `css/visibility`, `css/inline-blocks` |
 | ✅ | Tables | `css/tables`, `css/table-parts` |
-| ❌ | Table heads on every page | `css/repeated-table-heads` |
+| ✅ | Table heads on every page | `css/repeated-table-heads` |
 | ✅ | List marks | `css/list-markers` |
-| ❌ | Pictures as list marks | `css/list-pictures` |
-| ❌ | Counters | `css/counters` |
+| ✅ | Pictures as list marks | `css/list-pictures` |
+| ✅ | Counters | `css/counters` |
 | ✅ | Generated text | `css/generated-content` |
-| ❌ | Generated pictures | `css/generated-pictures` |
-| ❌ | Own quotation marks | `css/quotes` |
+| ✅ | Generated pictures | `css/generated-pictures` |
+| ✅ | Own quotation marks | `css/quotes` |
 | ✅ | Font size, weight, style and family | `css/font-size`, `css/font-weight-and-style`, `css/font-families`, `css/font-face-ranges` |
 | ✅ | Font features | `css/font-features` |
-| ❌ | Small capitals | `css/small-capitals` |
+| ✅ | Small capitals | `css/small-capitals` |
 | ✅ | Spacing of letters, words and lines | `css/letter-and-word-spacing`, `css/line-height` |
 | ✅ | Indents and alignment | `css/text-indent`, `css/hanging-indent`, `css/text-align`, `css/vertical-align` |
 | ✅ | Underlines and other lines | `css/text-decoration` |
-| ❌ | Shadows of text | `css/text-shadows` |
+| ✅ | Shadows of text | `css/text-shadows` |
 | ✅ | Upper and lower case | `css/text-transform` |
 | ✅ | Spaces, long words and hyphens | `css/white-space`, `css/long-words`, `css/hyphens` |
-| ❌ | Width of tabs | `css/tabs` |
+| ✅ | Width of tabs | `css/tabs` |
 | ✅ | Text from right to left | `css/direction` |
-| ❌ | Reversed text | `css/direction-override` |
+| ✅ | Reversed text | `css/direction-override` |
 | ❌ | Vertical text | `css/vertical-writing` |
 | ❌ | Position of ruby | `css/ruby` |
-| ❌ | First letter and first line | `css/first-letter`, `css/first-line` |
+| ✅ | First letter and first line | `css/first-letter`, `css/first-line` |
 | ✅ | Page breaks | `css/page-breaks`, `css/pages-without-breaks`, `css/orphans-and-widows`, `css/cut-boxes` |
 | ✅ | Columns, flexible boxes and grids | `css/columns`, `css/flexible-boxes`, `css/grids` |
 | ✅ | Transforms, clips, blending and picture fitting | `css/transforms`, `css/clip-paths`, `css/blending`, `css/object-fit` |
-| ❌ | Filters | `css/filters` |
+| ✅ | Filters | `css/filters` |
 | ✅ | Dark mode | `css/dark-mode` |
 | ✅ | Animations stay still | `css/animations-rest` |
 
