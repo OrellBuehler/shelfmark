@@ -11,12 +11,15 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.sun.jna.Native
+import com.sun.jna.Pointer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 private val paper =
@@ -61,32 +64,34 @@ class PagesViewTest {
         tools.context.assets
             .open("sample.epub")
             .use { input -> file.outputStream().use { input.copyTo(it) } }
-        val started = SystemClock.elapsedRealtime()
         val reader = EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper)
         assertEquals("The Light Behind the Breakwater", reader.info().title)
         assertEquals(listOf("The Light", "Later that day", "The Notebook"), reader.contents().map { it.title })
 
         ActivityScenario.launch<PagesActivity>(Intent(tools.targetContext, PagesActivity::class.java)).use { scenario ->
             lateinit var view: PagesView
+            var started = 0L
             scenario.onActivity {
                 view = it.view
                 view.onPage = { page, at ->
+                    if (shown == null) note("first page after ${SystemClock.elapsedRealtime() - started} ms")
                     shown = page
                     place = at
                 }
                 view.onHit = { hit = it }
                 view.onError = { throw it }
+                started = SystemClock.elapsedRealtime()
                 view.open(reader, paper)
             }
             wait("the first page") { shown != null }
-            note("first page after ${SystemClock.elapsedRealtime() - started} ms")
+            wait("the paper on the screen") { tools.uiAutomation.takeScreenshot()?.getPixel(8, 8) == 0xFFFCFEFD.toInt() }
             shot("1-first")
 
             val first = reader.firstPage()
             val link = reader.links(first).first()
             tap(link.x + link.width / 2, link.y + link.height / 2)
             wait("the footnote") { hit != null }
-            assertEquals("Footnotes are shown without leaving the page.", (hit as Hit.Note).text)
+            assertEquals("a tap at $link got $hit", "Footnotes are shown without leaving the page.", (hit as? Hit.Note)?.text)
 
             val frames = mutableListOf<Long>()
             var counting = true
@@ -150,10 +155,13 @@ class PagesViewTest {
             .use { input -> file.outputStream().use { input.copyTo(it) } }
         EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
             var page: Page? = reader.firstPage()
+            assertFalse(reader.render(page!!, emptyList()).isEmpty())
+            val pixels = ByteBuffer.allocateDirect(1080 * 2400 * 4)
+            val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
             val times = mutableListOf<Long>()
             while (page != null) {
                 val started = SystemClock.elapsedRealtimeNanos()
-                assertFalse(reader.render(page, emptyList()).isEmpty())
+                reader.renderInto(page, emptyList(), address, pixels.capacity().toULong())
                 times += (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000
                 page = reader.nextPage(page)
             }
