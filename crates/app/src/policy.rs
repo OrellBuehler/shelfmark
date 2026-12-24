@@ -29,6 +29,8 @@ const MEMBER_OPS: &[&str] = &[
     "reading_recent",
     "reading_state",
     "set_reading_state",
+    "reading_position",
+    "sync",
     "annotations",
     "save_annotation",
     "delete_annotation",

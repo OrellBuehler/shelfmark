@@ -1,7 +1,6 @@
 <script lang="ts">
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import LogOut from "@lucide/svelte/icons/log-out";
-	import UserCog from "@lucide/svelte/icons/user-cog";
 	import { onMount } from "svelte";
 	import { toast } from "svelte-sonner";
 	import { MIN_PASSWORD, accounts, tooShort, type AccountSession } from "#lib/accounts";
@@ -92,11 +91,8 @@
 	}
 </script>
 
-<div class="space-y-6">
-	<div class="flex items-center gap-2">
-		<UserCog class="size-4 text-primary" />
-		<h2 class="text-sm font-semibold">Account</h2>
-	</div>
+<div class="space-y-7">
+	<h2 class="text-xl font-bold tracking-tight">Account</h2>
 	{#if session.user}
 		<div class="flex items-center gap-3">
 			<span class="min-w-0 truncate text-base font-semibold">{session.user.name}</span>
@@ -106,7 +102,7 @@
 
 	{#if !session.proxy}
 		<section class="space-y-3" aria-labelledby="account-password">
-			<h3 id="account-password" class="text-sm font-semibold">Change password</h3>
+			<h3 id="account-password" class="text-base font-semibold">Change password</h3>
 			<form class="grid max-w-md gap-3" onsubmit={changePassword}>
 				<div class="grid gap-2">
 					<Label for="account-current">Current password</Label>
@@ -136,14 +132,14 @@
 
 	{#if !session.proxy}
 		<section class="space-y-3" aria-labelledby="account-sessions">
-			<h3 id="account-sessions" class="text-sm font-semibold">Sessions</h3>
+			<h3 id="account-sessions" class="text-base font-semibold">Sessions</h3>
 			{#if listError}
 				<p class="text-[13px] text-destructive" role="alert">{listError}</p>
 			{/if}
 			{#if sorted}
 				<ul class="space-y-2">
 					{#each sorted as s (s.id)}
-						<li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+						<li class="flex items-center gap-3 rounded-xl bg-card px-4 py-3">
 							<div class="min-w-0 flex-1">
 								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 									<span class="truncate text-sm font-medium" title={s.agent}>{device(s.agent)}</span>
@@ -163,7 +159,7 @@
 					{/each}
 				</ul>
 			{:else if !listError}
-				<div class="h-14 animate-pulse rounded-lg bg-muted"></div>
+				<div class="h-14 animate-pulse rounded-xl bg-muted"></div>
 			{/if}
 		</section>
 	{/if}

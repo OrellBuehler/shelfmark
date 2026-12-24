@@ -42,32 +42,34 @@
 </script>
 
 <aside class="thin-scroll flex h-full flex-col overflow-y-auto bg-background text-sm" aria-label="Book details">
-	<div class="flex flex-col gap-5 p-4 select-text">
-		<div class="relative flex justify-center rounded-xl bg-muted/50 px-6 py-5 phone:bg-transparent phone:py-0">
-			<div class="w-full max-w-[200px] shadow-lg shadow-black/20 phone:max-w-[150px]">
-				<RemoteCover {item} eager />
-			</div>
-			{#if !phone.current}
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					class="absolute top-1.5 right-1.5"
-					aria-label="Close details"
-					onclick={() => discover.select(null)}
-				>
-					<X />
-				</Button>
-			{/if}
+	<div class="relative isolate flex shrink-0 justify-center overflow-hidden px-6 py-7 phone:py-6">
+		<div class="absolute inset-0 -z-10 scale-150 opacity-40 blur-3xl" aria-hidden="true">
+			<RemoteCover {item} eager class="aspect-auto size-full" />
 		</div>
-
+		<div class="w-45 rounded-lg shadow-2xl shadow-black/40 phone:w-38">
+			<RemoteCover {item} eager class="rounded-lg" />
+		</div>
+		{#if !phone.current}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class="absolute top-3 right-3 bg-background/80 hover:bg-background dark:hover:bg-background"
+				aria-label="Close details"
+				onclick={() => discover.select(null)}
+			>
+				<X />
+			</Button>
+		{/if}
+	</div>
+	<div class="flex flex-col gap-5 p-5 select-text">
 		<div>
-			<h2 class="text-lg leading-snug font-semibold text-balance">{item.title}</h2>
+			<h2 class="text-[22px] leading-tight font-bold tracking-tight text-balance">{item.title}</h2>
 			<p class="mt-1 text-[13px] text-muted-foreground">{item.authors.join(", ") || "Unknown author"}</p>
 			{#if item.narrators.length}
 				<p class="mt-0.5 text-[13px] text-muted-foreground">Narrated by {item.narrators.join(", ")}</p>
 			{/if}
 			{#if item.series}
-				<p class="mt-1 text-[13px] font-medium text-primary">
+				<p class="mt-1 text-[13px] text-muted-foreground">
 					{item.series}{#if item.seriesIndex !== null}&nbsp;<span class="tabular-nums">#{item.seriesIndex}</span>{/if}
 				</p>
 			{/if}
@@ -84,14 +86,14 @@
 		</div>
 
 		{#if item.owned !== null}
-			<p class="flex items-center gap-2 rounded-lg bg-soft px-3 py-2 text-[13px] text-soft-foreground">
+			<p class="flex items-center gap-2 rounded-xl bg-soft px-3 py-2.5 text-[13px] text-soft-foreground">
 				<Check class="size-4 shrink-0" />This book is in your library.
 			</p>
 		{/if}
 
 		{#if addable}
 			<div>
-				<Button class="w-full" variant="outline" disabled={discover.adding !== null} onclick={() => discover.add(item)}>
+				<Button class="h-11 w-full rounded-xl" variant="secondary" disabled={discover.adding !== null} onclick={() => discover.add(item)}>
 					<Download />{adding ? "Adding…" : "Add to library"}
 				</Button>
 				<p class="mt-1.5 text-xs text-muted-foreground">A free EPUB from Project Gutenberg. It is in the public domain in the USA.</p>
@@ -101,14 +103,14 @@
 		{#if item.mark === "hidden" || item.owned === null}
 			<div class="flex gap-2">
 				{#if item.mark === "hidden"}
-					<Button class="flex-1" variant="outline" onclick={() => discover.setMark(item, null)}><Undo2 />Suggest again</Button>
+					<Button class="h-11 flex-1 rounded-xl" variant="secondary" onclick={() => discover.setMark(item, null)}><Undo2 />Suggest again</Button>
 				{:else}
 					{#if item.mark === "want"}
-						<Button class="flex-1" variant="secondary" onclick={() => discover.setMark(item, null)}><BookmarkCheck />On your wishlist</Button>
+						<Button class="h-11 flex-1 rounded-xl bg-soft text-soft-foreground" variant="secondary" onclick={() => discover.setMark(item, null)}><BookmarkCheck />On your wishlist</Button>
 					{:else}
-						<Button class="flex-1" onclick={() => discover.setMark(item, "want")}><Bookmark />Want to read</Button>
+						<Button class="h-11 flex-1 rounded-xl" onclick={() => discover.setMark(item, "want")}><Bookmark />Want to read</Button>
 					{/if}
-					<Button variant="outline" onclick={() => discover.setMark(item, "hidden")}><EyeOff />Not interested</Button>
+					<Button class="h-11 rounded-xl" variant="secondary" onclick={() => discover.setMark(item, "hidden")}><EyeOff />Not interested</Button>
 				{/if}
 			</div>
 		{/if}
@@ -116,7 +118,7 @@
 		{#if item.subjects.length}
 			<div class="flex flex-wrap gap-1.5">
 				{#each item.subjects as subject (subject)}
-					<span class="rounded-full bg-secondary px-2.5 py-0.5 text-xs text-secondary-foreground">{subject}</span>
+					<span class="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">{subject}</span>
 				{/each}
 			</div>
 		{/if}
@@ -135,13 +137,13 @@
 
 		{#if item.links.length}
 			<section>
-				<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Find it</h3>
+				<h3 class="mb-2 text-sm font-semibold">Find it</h3>
 				<ul class="space-y-1">
 					{#each item.links as link (link.url)}
 						<li>
 							<button
 								type="button"
-								class="flex w-full items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+								class="flex w-full items-center gap-2 rounded-lg bg-card px-3 py-2 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
 								onclick={() => openLink(link.url)}
 							>
 								<span class="min-w-0 flex-1 truncate">{link.label}</span>

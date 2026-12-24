@@ -156,7 +156,7 @@
 [data-theme="eink"] {
 	--sidebar: #ffffff;
 	--background: #ffffff;
-	--card: #ffffff;
+	--card: #f0f0f0;
 	--foreground: #000000;
 	--muted-foreground: #3d3d3d;
 	--border: #000000;
@@ -170,10 +170,11 @@
 .dark[data-theme="eink"] {
 	--sidebar: #000000;
 	--background: #000000;
-	--card: #000000;
+	--card: #202020;
 	--foreground: #ffffff;
 	--muted-foreground: #c9c9c9;
 	--border: #ffffff;
+	--input: #8a8a8a;
 	--primary: #ffffff;
 	--primary-foreground: #000000;
 	--soft: #3a3a3a;

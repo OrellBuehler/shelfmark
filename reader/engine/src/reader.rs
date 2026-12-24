@@ -1,0 +1,708 @@
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+
+use blitz_dom::{BaseDocument, FontContext};
+use url::Url;
+
+use crate::book::Book;
+use crate::chapter::{self, Area, Chapter, Hit, Mark};
+use crate::error::{Error, Result};
+use crate::pages::page_at;
+use crate::settings::{Screen, Settings};
+use crate::spreads::{self, Seat};
+use crate::text::{ChapterText, fold};
+use crate::{cfi, container};
+
+const CACHED_CHAPTERS: usize = 6;
+const STACK_SIZE: usize = 16 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Place {
+    pub section: usize,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    pub section: usize,
+    pub index: usize,
+    pub count: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Page {
+    pub fn place(&self) -> Place {
+        Place {
+            section: self.section,
+            offset: self.start,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Position {
+    pub href: String,
+    pub title: Option<String>,
+    pub progress: f64,
+    pub total_progress: f64,
+    pub cfi: String,
+    pub text_before: String,
+    pub text: String,
+    pub text_after: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Locator {
+    pub href: Option<String>,
+    pub progress: Option<f64>,
+    pub total_progress: Option<f64>,
+    pub cfi: Option<String>,
+    pub text_before: Option<String>,
+    pub text: Option<String>,
+    pub text_after: Option<String>,
+}
+
+impl Locator {
+    fn quoted(&self, text: &ChapterText, near: usize) -> Option<Range<usize>> {
+        let quote = self.text.as_deref().filter(|quote| !fold(quote).is_empty())?;
+        let tail = |text: &str| -> Vec<char> { fold(text).chars().rev().take(12).collect() };
+        let before = tail(self.text_before.as_deref().unwrap_or_default());
+        text.find(quote).into_iter().min_by_key(|range| {
+            let found = tail(&text.quote(range.start, 40, 0).0);
+            let same = before.iter().zip(&found).take_while(|(a, b)| a == b).count();
+            (before.len() - same, range.start.abs_diff(near))
+        })
+    }
+
+    fn resolve(
+        &self,
+        path: Option<&(cfi::Path, Option<cfi::Path>)>,
+        doc: &BaseDocument,
+        text: &ChapterText,
+    ) -> Range<usize> {
+        if let Some((start, end)) = path
+            && let Some(from) = start.offset(doc, text)
+        {
+            let to = end.as_ref().and_then(|end| end.offset(doc, text)).unwrap_or(from);
+            let expected = self.text.as_deref().map(fold).unwrap_or_default();
+            let found = fold(&text.quote(from, 0, 40).1);
+            if expected.chars().zip(found.chars()).take(20).all(|(a, b)| a == b) {
+                return from..to.max(from);
+            }
+            return self.quoted(text, from).unwrap_or(from..to.max(from));
+        }
+        let near = self.progress.map(|progress| text.at_progress(progress));
+        self.quoted(text, near.unwrap_or(0)).unwrap_or_else(|| {
+            let fragment = self
+                .href
+                .as_deref()
+                .and_then(|href| href.split_once('#'))
+                .and_then(|(_, id)| chapter::fragment(doc, text, id));
+            let at = near.or(fragment).unwrap_or(0);
+            at..at
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    Place(Place),
+    External(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Match {
+    pub section: usize,
+    pub range: Range<usize>,
+    pub before: String,
+    pub text: String,
+    pub after: String,
+}
+
+type Job = Box<dyn FnOnce(Result<&mut Chapter>) + Send>;
+
+#[derive(Clone)]
+struct Worker {
+    jobs: Sender<Job>,
+    ready: Arc<AtomicBool>,
+    used: u64,
+}
+
+struct Layout {
+    screen: Screen,
+    settings: Settings,
+    fonts: FontContext,
+    workers: HashMap<usize, Worker>,
+    seats: HashMap<usize, Seat>,
+    broken: HashSet<usize>,
+    clock: u64,
+}
+
+impl Layout {
+    fn clear(&mut self) {
+        self.workers.clear();
+        self.seats.clear();
+    }
+}
+
+pub struct Reader {
+    book: Arc<Book>,
+    seats: Vec<Seat>,
+    layout: Mutex<Layout>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| {
+        mutex.clear_poison();
+        poisoned.into_inner()
+    })
+}
+
+fn large_stack() -> thread::Builder {
+    thread::Builder::new().stack_size(STACK_SIZE)
+}
+
+impl Reader {
+    pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
+        Self {
+            seats: spreads::plan(&book.package),
+            book,
+            layout: Mutex::new(Layout {
+                screen,
+                settings,
+                fonts: FontContext::new(),
+                workers: HashMap::new(),
+                seats: HashMap::new(),
+                broken: HashSet::new(),
+                clock: 0,
+            }),
+        }
+    }
+
+    pub fn book(&self) -> &Arc<Book> {
+        &self.book
+    }
+
+    pub fn set_screen(&self, screen: Screen) {
+        let mut layout = lock(&self.layout);
+        if layout.screen != screen {
+            layout.screen = screen;
+            layout.clear();
+        }
+    }
+
+    pub fn set_settings(&self, settings: Settings) {
+        let mut layout = lock(&self.layout);
+        if layout.settings != settings {
+            layout.settings = settings;
+            layout.clear();
+        }
+    }
+
+    pub fn add_font(&self, bytes: Vec<u8>) -> Vec<String> {
+        let bytes = blitz_dom::decode_font_bytes(&bytes).into_owned();
+        let mut layout = lock(&self.layout);
+        let families = layout
+            .fonts
+            .collection
+            .register_fonts(peniko::Blob::new(Arc::new(bytes)), None);
+        layout.workers.clear();
+        families
+            .iter()
+            .filter_map(|(id, _)| layout.fonts.collection.family_name(*id).map(str::to_string))
+            .collect()
+    }
+
+    fn seat(&self, section: usize) -> Seat {
+        let planned = self.seats.get(section).copied().unwrap_or(Seat::Whole);
+        if planned == Seat::Whole {
+            return planned;
+        }
+        let (screen, settings) = {
+            let layout = lock(&self.layout);
+            if let Some(seat) = layout.seats.get(&section) {
+                return *seat;
+            }
+            (layout.screen, layout.settings.clone())
+        };
+        let sections = &self.book.package.sections;
+        let fits = |section: usize| {
+            spreads::fits(sections[section].spreads, screen, || {
+                let book = self.book.clone();
+                let read = move || chapter::read_size(&book, section, screen);
+                large_stack().spawn(read).ok()?.join().ok()?.ok()
+            })
+        };
+        let fits = match planned {
+            Seat::Columns { .. } => spreads::fits_text(sections[section].spreads, screen, &settings),
+            Seat::Half { partner, .. } => fits(section) && partner.is_none_or(fits),
+            Seat::Whole => false,
+        };
+        let seat = if fits { planned } else { Seat::Whole };
+        let mut layout = lock(&self.layout);
+        if layout.screen == screen && layout.settings == settings {
+            layout.seats.insert(section, seat);
+        }
+        seat
+    }
+
+    fn is_right(&self, page: Page) -> Option<bool> {
+        match self.seat(page.section) {
+            Seat::Whole => None,
+            Seat::Half { right, .. } => Some(right),
+            Seat::Columns { right } => Some(right ^ (page.index % 2 == 1)),
+        }
+    }
+
+    fn left(&self, page: Page) -> u32 {
+        let screen = lock(&self.layout).screen;
+        match self.is_right(page) {
+            Some(true) => screen.width - spreads::half(screen).width,
+            _ => 0,
+        }
+    }
+
+    pub fn spread(&self, page: Page) -> Result<Vec<Page>> {
+        let Some(right) = self.is_right(page) else {
+            return Ok(vec![page]);
+        };
+        let is_first = right == self.book.package.right_to_left();
+        let other = match self.seat(page.section) {
+            Seat::Half { partner, .. } => partner.map(|section| (section, 0)),
+            _ if is_first => Some((page.section, page.index + 1)).filter(|(_, index)| *index < page.count),
+            _ => page.index.checked_sub(1).map(|index| (page.section, index)),
+        };
+        let other = other.map(|(section, index)| self.page(section, index)).transpose()?;
+        let (first, second) = if is_first {
+            (Some(page), other)
+        } else {
+            (other, Some(page))
+        };
+        Ok(first.into_iter().chain(second).collect())
+    }
+
+    pub fn page_under(&self, page: Page, x: f32) -> Result<Page> {
+        let middle = lock(&self.layout).screen.width as f32 / 2.0;
+        let pages = self.spread(page)?;
+        let under = pages.iter().find(|page| (self.left(**page) > 0) == (x >= middle));
+        Ok(*under.unwrap_or(&page))
+    }
+
+    fn worker(&self, section: usize) -> Result<Worker> {
+        let seat = self.seat(section);
+        let mut layout = lock(&self.layout);
+        layout.clock += 1;
+        let clock = layout.clock;
+        if let Some(worker) = layout.workers.get_mut(&section) {
+            worker.used = clock;
+            return Ok(worker.clone());
+        }
+        let (jobs, queue) = mpsc::channel::<Job>();
+        let ready = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            jobs,
+            ready: ready.clone(),
+            used: clock,
+        };
+        let book = self.book.clone();
+        let (screen, settings, fonts) = (layout.screen, layout.settings.clone(), layout.fonts.clone());
+        let broken = layout.broken.contains(&section);
+        let (screen, align) = match seat {
+            Seat::Whole => (screen, 0.5),
+            Seat::Half { right, .. } => (spreads::half(screen), if right { 0.0 } else { 1.0 }),
+            Seat::Columns { .. } => (spreads::half(screen), 0.5),
+        };
+        large_stack().spawn(move || {
+            let mut chapter = None;
+            for job in queue {
+                if chapter.is_none() {
+                    match Chapter::load(&book, section, screen, align, &settings, fonts.clone(), broken) {
+                        Ok(loaded) => chapter = Some(loaded),
+                        Err(error) => {
+                            job(Err(error));
+                            continue;
+                        }
+                    }
+                    ready.store(true, Ordering::Release);
+                }
+                if let Some(chapter) = &mut chapter {
+                    job(Ok(chapter));
+                }
+            }
+        })?;
+        layout.workers.insert(section, worker.clone());
+        while layout.workers.len() > CACHED_CHAPTERS {
+            let oldest = layout.workers.iter().min_by_key(|(_, worker)| worker.used);
+            if let Some(oldest) = oldest.map(|(section, _)| *section) {
+                layout.workers.remove(&oldest);
+            }
+        }
+        Ok(worker)
+    }
+
+    fn with_chapter<T: Send + 'static>(
+        &self,
+        section: usize,
+        work: impl Fn(&mut Chapter) -> T + Send + Sync + 'static,
+    ) -> Result<T> {
+        if section >= self.book.package.sections.len() {
+            return Err(Error::NoSection(section));
+        }
+        let work = Arc::new(work);
+        for _ in 0..2 {
+            let worker = self.worker(section)?;
+            let (reply, result) = mpsc::channel();
+            let work = work.clone();
+            let job: Job = Box::new(move |chapter| {
+                let _ = reply.send(chapter.map(|chapter| work(chapter)));
+            });
+            if worker.jobs.send(job).is_ok()
+                && let Ok(result) = result.recv()
+            {
+                return result;
+            }
+            let mut layout = lock(&self.layout);
+            layout.workers.remove(&section);
+            layout.broken.insert(section);
+        }
+        Err(Error::Broken(section))
+    }
+
+    fn with_text<T: Send + 'static>(
+        &self,
+        section: usize,
+        work: impl Fn(&BaseDocument, &ChapterText) -> T + Send + Sync + 'static,
+    ) -> Result<T> {
+        if section >= self.book.package.sections.len() {
+            return Err(Error::NoSection(section));
+        }
+        let ready = lock(&self.layout)
+            .workers
+            .get(&section)
+            .is_some_and(|worker| worker.ready.load(Ordering::Acquire));
+        if ready {
+            return self.with_chapter(section, move |chapter| work(chapter.document(), &chapter.text));
+        }
+        let book = self.book.clone();
+        large_stack()
+            .spawn(move || chapter::read_text(&book, section).map(|(doc, text)| work(&doc, &text)))?
+            .join()
+            .unwrap_or(Err(Error::Broken(section)))
+    }
+
+    pub fn prepare(&self, section: usize) -> Result<()> {
+        self.with_chapter(section, move |_| ())
+    }
+
+    pub fn page(&self, section: usize, index: usize) -> Result<Page> {
+        self.with_chapter(section, move |chapter| describe(section, chapter, index))
+    }
+
+    pub fn page_of(&self, place: Place) -> Result<Page> {
+        self.with_chapter(place.section, move |chapter| {
+            describe(place.section, chapter, page_at(&chapter.pages, place.offset))
+        })
+    }
+
+    pub fn next(&self, page: Page) -> Result<Option<Page>> {
+        let page = self.spread(page)?.pop().unwrap_or(page);
+        if page.index + 1 < page.count {
+            return self.page(page.section, page.index + 1).map(Some);
+        }
+        let sections = &self.book.package.sections;
+        let next = (page.section + 1..sections.len()).find(|index| sections[*index].linear);
+        next.map(|section| self.page(section, 0)).transpose()
+    }
+
+    pub fn previous(&self, page: Page) -> Result<Option<Page>> {
+        let page = self.spread(page)?[0];
+        let sections = &self.book.package.sections;
+        let previous = match page.index.checked_sub(1) {
+            Some(index) => Some((page.section, index)),
+            None => (0..page.section)
+                .rev()
+                .find(|index| sections[*index].linear)
+                .map(|section| (section, usize::MAX)),
+        };
+        previous
+            .map(|(section, index)| Ok(self.spread(self.page(section, index)?)?[0]))
+            .transpose()
+    }
+
+    pub fn first_page(&self) -> Result<Page> {
+        let sections = &self.book.package.sections;
+        self.page(sections.iter().position(|s| s.linear).unwrap_or(0), 0)
+    }
+
+    pub fn render(&self, page: Page, marks: &[Mark]) -> Result<Vec<u8>> {
+        let draw = |page: Page| {
+            let marks: Vec<Mark> = marks.iter().filter(|m| m.section == page.section).cloned().collect();
+            self.with_chapter(page.section, move |chapter| {
+                let background = chapter.background().to_rgba8().to_u8_array();
+                (chapter.render(last(chapter, page), &marks), background)
+            })
+        };
+        if self.is_right(page).is_none() {
+            return Ok(draw(page)?.0);
+        }
+        let screen = lock(&self.layout).screen;
+        let row = screen.width as usize * 4;
+        let half = spreads::half(screen).width as usize * 4;
+        let mut spread = Vec::new();
+        for page in self.spread(page)? {
+            let (pixels, background) = draw(page)?;
+            if spread.is_empty() {
+                spread = background.repeat(screen.width as usize * screen.height as usize);
+            }
+            let left = self.left(page) as usize * 4;
+            for (to, from) in spread.chunks_exact_mut(row).zip(pixels.chunks_exact(half)) {
+                to[left..left + half].copy_from_slice(from);
+            }
+        }
+        Ok(spread)
+    }
+
+    fn moved(&self, page: Page, mut areas: Vec<Area>) -> Vec<Area> {
+        let left = self.left(page) as f32;
+        areas.iter_mut().for_each(|area| area.x += left);
+        areas
+    }
+
+    pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
+        let x = x - self.left(page) as f32;
+        self.with_chapter(page.section, move |chapter| chapter.hit(last(chapter, page), x, y))
+    }
+
+    pub fn links(&self, page: Page) -> Result<Vec<Area>> {
+        let links = self.with_chapter(page.section, move |chapter| chapter.links(last(chapter, page)))?;
+        Ok(self.moved(page, links))
+    }
+
+    pub fn follow(&self, section: usize, href: &str) -> Option<Target> {
+        let from = self.book.package.sections.get(section)?;
+        let url = container::resolve(&from.href, href)?;
+        match container::path(&url) {
+            Some(path) => {
+                let fragment = url.fragment().map(str::to_string);
+                self.place_of(&path, fragment.as_deref()).map(Target::Place)
+            }
+            None => external(&url).map(Target::External),
+        }
+    }
+
+    pub fn open(&self, href: &str) -> Option<Place> {
+        let (path, fragment) = match href.split_once('#') {
+            Some((path, fragment)) => (path, Some(fragment)),
+            None => (href, None),
+        };
+        self.place_of(path, fragment)
+    }
+
+    fn place_of(&self, path: &str, fragment: Option<&str>) -> Option<Place> {
+        if let Some(cfi) = fragment.filter(|f| f.starts_with("epubcfi(")) {
+            return self.locate(&Locator {
+                cfi: Some(cfi.to_string()),
+                ..Default::default()
+            });
+        }
+        let path = self.book.container.find(path)?;
+        let section = self.book.package.section_of(path)?;
+        let offset = match fragment.filter(|f| !f.is_empty()) {
+            None => 0,
+            Some(fragment) => self
+                .with_text(section, {
+                    let fragment = fragment.to_string();
+                    move |doc, text| chapter::fragment(doc, text, &fragment)
+                })
+                .ok()
+                .flatten()
+                .unwrap_or(0),
+        };
+        Some(Place { section, offset })
+    }
+
+    pub fn note(&self, section: usize, href: &str) -> Option<String> {
+        let from = self.book.package.sections.get(section)?;
+        let url = container::resolve(&from.href, href)?;
+        let path = container::path(&url)?;
+        let section = self.book.package.section_of(self.book.container.find(&path)?)?;
+        let id = url.fragment()?.to_string();
+        self.with_text(section, move |doc, text| {
+            let mut node = doc.get_node(doc.get_fragment_target(&id)?)?;
+            while text
+                .element(node.id)
+                .is_some_and(|range| text.plain(range).chars().count() < 6)
+            {
+                node = node.parent_node()?;
+            }
+            let inline = |name: &str| matches!(name, "a" | "span" | "sup" | "sub" | "b" | "i" | "em" | "strong");
+            while node.element_data().is_some_and(|e| inline(&e.name.local)) {
+                node = node.parent_node()?;
+            }
+            text.element(node.id).map(|range| text.plain(range))
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<Range<usize>>> {
+        let x = x - self.left(page) as f32;
+        self.with_chapter(page.section, move |chapter| {
+            let index = last(chapter, page);
+            match chapter.hit(index, x, y) {
+                Some(Hit::Text { offset } | Hit::Link { offset, .. }) => {
+                    let offset = chapter.offset_near(index, x, y).unwrap_or(offset);
+                    chapter.text.word(offset)
+                }
+                _ => None,
+            }
+        })
+    }
+
+    pub fn offset_near(&self, page: Page, x: f32, y: f32) -> Result<Option<usize>> {
+        let x = x - self.left(page) as f32;
+        self.with_chapter(page.section, move |chapter| {
+            chapter.offset_near(last(chapter, page), x, y)
+        })
+    }
+
+    pub fn areas(&self, page: Page, range: Range<usize>) -> Result<Vec<Area>> {
+        let areas = self.with_chapter(page.section, move |chapter| chapter.areas(last(chapter, page), &range))?;
+        Ok(self.moved(page, areas))
+    }
+
+    pub fn text(&self, section: usize, range: Range<usize>) -> Result<String> {
+        self.with_text(section, move |_, text| text.plain(range.clone()))
+    }
+
+    pub fn page_blocks(&self, page: Page) -> Result<Vec<(Area, String)>> {
+        let left = self.left(page) as f32;
+        let mut blocks = self.with_chapter(page.section, move |chapter| chapter.blocks(last(chapter, page)))?;
+        blocks.iter_mut().for_each(|(area, _)| area.x += left);
+        Ok(blocks)
+    }
+
+    pub fn position(&self, section: usize, range: Range<usize>) -> Result<Position> {
+        let book = self.book.clone();
+        self.with_text(section, move |doc, text| {
+            let progress = range.start as f64 / text.len().max(1) as f64;
+            let (before, after) = text.quote(range.start, 40, 80);
+            let (text_quote, text_after) = if range.end > range.start {
+                (text.plain(range.clone()), text.quote(range.end, 0, 40).1)
+            } else {
+                (after, String::new())
+            };
+            let package = &book.package;
+            let title = book
+                .contents()
+                .into_iter()
+                .filter(|(_, link)| match (link.section, link.href.as_deref()) {
+                    (Some(at), Some(href)) if at == section => href
+                        .split_once('#')
+                        .and_then(|(_, id)| chapter::fragment(doc, text, id))
+                        .is_none_or(|offset| offset <= range.start),
+                    (Some(at), _) => at < section,
+                    _ => false,
+                })
+                .max_by_key(|(_, link)| link.section)
+                .map(|(_, link)| link.title.clone());
+            Position {
+                href: package.sections[section].href.clone(),
+                title,
+                progress,
+                total_progress: book.progress(section, progress),
+                cfi: cfi::write(package, section, text, &range).unwrap_or_default(),
+                text_before: before,
+                text: text_quote,
+                text_after,
+            }
+        })
+    }
+
+    pub fn locate(&self, locator: &Locator) -> Option<Place> {
+        let range = self.locate_range(locator)?;
+        Some(Place {
+            section: range.0,
+            offset: range.1.start,
+        })
+    }
+
+    pub fn locate_range(&self, locator: &Locator) -> Option<(usize, Range<usize>)> {
+        let package = &self.book.package;
+        let path = locator.cfi.as_deref().and_then(cfi::parse);
+        let section = path.as_ref().and_then(|(start, _)| start.section(package)).or_else(|| {
+            let href = locator.href.as_deref()?.split('#').next()?;
+            let path = container::path(&container::resolve("", href)?)?;
+            package
+                .section_of(self.book.container.find(&path)?)
+                .or_else(|| package.sections.iter().position(|s| s.href.ends_with(&path)))
+        });
+        let Some(section) = section else {
+            return self.at_total(locator.total_progress?);
+        };
+        let locator = locator.clone();
+        self.with_text(section, move |doc, text| locator.resolve(path.as_ref(), doc, text))
+            .ok()
+            .map(|range| (section, range))
+    }
+
+    fn at_total(&self, total: f64) -> Option<(usize, Range<usize>)> {
+        let sections = &self.book.package.sections;
+        let size: u64 = sections.iter().filter(|s| s.linear).map(|s| s.size).sum();
+        let mut left = total.clamp(0.0, 1.0) * size as f64;
+        let mut last = None;
+        for (index, section) in sections.iter().enumerate().filter(|(_, s)| s.linear) {
+            last = Some((index, (left / section.size as f64).min(1.0)));
+            if left < section.size as f64 {
+                break;
+            }
+            left -= section.size as f64;
+        }
+        let (section, progress) = last?;
+        let offset = self
+            .with_text(section, move |_, text| text.at_progress(progress))
+            .ok()?;
+        Some((section, offset..offset))
+    }
+
+    pub fn search(&self, section: usize, query: &str) -> Result<Vec<Match>> {
+        let query = query.to_string();
+        self.with_text(section, move |_, text| {
+            text.find(&query)
+                .into_iter()
+                .map(|range| Match {
+                    section,
+                    before: text.quote(range.start, 40, 0).0,
+                    text: text.plain(range.clone()),
+                    after: text.quote(range.end, 0, 60).1,
+                    range,
+                })
+                .collect()
+        })
+    }
+}
+
+fn last(chapter: &Chapter, page: Page) -> usize {
+    page.index.min(chapter.pages.len() - 1)
+}
+
+fn external(url: &Url) -> Option<String> {
+    matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then(|| url.to_string())
+}
+
+fn describe(section: usize, chapter: &Chapter, index: usize) -> Page {
+    let index = index.min(chapter.pages.len() - 1);
+    let page = &chapter.pages[index];
+    Page {
+        section,
+        index,
+        count: chapter.pages.len(),
+        start: page.start,
+        end: page.end,
+    }
+}

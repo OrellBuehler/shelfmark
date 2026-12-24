@@ -1,0 +1,14 @@
+[package]
+name = "shelfmark-reader-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "shelfmark_reader_ffi"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+shelfmark-reader = { path = "../engine" }
+thiserror = "2"
+uniffi = "0.33"

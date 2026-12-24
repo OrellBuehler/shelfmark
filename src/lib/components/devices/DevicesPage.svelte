@@ -165,21 +165,18 @@
 </script>
 
 <div class="thin-scroll h-full overflow-y-auto">
-	<div class="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+	<div class="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-8">
 		<div class="flex flex-wrap items-start gap-3">
 			<div class="min-w-60 flex-1 phone:basis-full">
-				<div class="flex items-center gap-2">
-					<Tablet class="size-4.5 text-primary" />
-					<h1 class="text-lg font-semibold">Devices</h1>
-				</div>
+				<h1 class="text-2xl font-bold tracking-tight">Devices</h1>
 				<p class="mt-1 max-w-2xl text-[13px] text-muted-foreground">
 					E-readers that fetch books from this server over Wi-Fi. Use "Send to Kindle" on a book, or have every new book sent automatically.
 				</p>
 			</div>
-			<Button variant="outline" size="sm" disabled={loading} onclick={load}>
+			<Button variant="secondary" class="rounded-lg px-3.5" disabled={loading} onclick={load}>
 				<RefreshCw class={cn(loading && "animate-spin")} />Refresh
 			</Button>
-			<Button size="sm" onclick={() => (adding = !adding)}><Plus />Add device</Button>
+			<Button class="rounded-lg px-3.5" onclick={() => (adding = !adding)}><Plus />Add device</Button>
 		</div>
 
 		{#if error}
@@ -191,11 +188,11 @@
 		{/if}
 
 		{#if !status}
-			{#if !loadError}<div class="h-32 animate-pulse rounded-lg bg-muted"></div>{/if}
+			{#if !loadError}<div class="h-32 animate-pulse rounded-2xl bg-muted"></div>{/if}
 		{:else}
 			{#if adding || (!devices.length && !created)}
-				<form class="space-y-3 rounded-lg border bg-card p-4" onsubmit={addDevice} aria-label="Add a device">
-					<h2 class="text-sm font-medium">Add a device</h2>
+				<form class="space-y-3 rounded-2xl bg-card p-5" onsubmit={addDevice} aria-label="Add a device">
+					<h2 class="text-base font-semibold">Add a device</h2>
 					<p class="text-xs text-muted-foreground">
 						For a jailbroken Kindle or any reader running KOReader. KOReader gets a plugin that fetches what you send as the original EPUB, syncs reading progress and highlights, and can browse the library as an OPDS catalog. The sync client is a KUAL extension for the Kindle's own reader. Each device signs in with its own token.
 					</p>
@@ -237,9 +234,9 @@
 					{#each devices as d (d.id)}
 						{@const s = d.state}
 						{@const rows = status.queue.filter((q) => q.target === d.target)}
-						<li class="flex flex-col gap-3 rounded-lg border bg-card p-4">
+						<li class="flex flex-col gap-3.5 rounded-2xl bg-card p-5">
 							<div class="flex items-start gap-3">
-								<span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-soft text-soft-foreground"><Tablet class="size-5" /></span>
+								<span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-soft text-soft-foreground"><Tablet class="size-5" /></span>
 								<div class="min-w-0 flex-1">
 									<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 										<DeviceName id={d.id} name={d.name} {busy} onchange={load} />

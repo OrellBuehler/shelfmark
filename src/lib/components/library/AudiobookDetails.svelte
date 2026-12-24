@@ -21,6 +21,7 @@
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import Cover from "./Cover.svelte";
+	import DetailsCover from "./DetailsCover.svelte";
 	import DownloadStatus from "./DownloadStatus.svelte";
 	import LinkEbookDialog from "./LinkEbookDialog.svelte";
 	import MyRating from "./MyRating.svelte";
@@ -61,6 +62,7 @@
 
 	const detail = $derived(info && info.id === id ? info : null);
 	const brief = $derived(entry.audio);
+	const progress = $derived(lib.progress[entry.id] ?? 0);
 	const audioState = $derived(brief?.state ?? detail?.state ?? "present");
 	const download = $derived(id === null ? null : (downloads.byId.get(id) ?? null));
 	const downloading = $derived(!!download && download.state !== "failed");
@@ -103,15 +105,10 @@
 	</div>
 {/snippet}
 
-<div class="flex flex-col gap-5 p-4 select-text">
-	<div class="flex justify-center rounded-xl bg-muted/50 px-6 py-5 phone:bg-transparent phone:py-0">
-		<div class="w-full max-w-[200px] shadow-lg shadow-black/20 phone:max-w-[150px]">
-			<Cover book={entry} width={600} eager />
-		</div>
-	</div>
-
+<DetailsCover book={entry} />
+<div class="flex flex-col gap-5 p-5 select-text">
 	<div>
-		<h2 class="text-lg leading-snug font-semibold text-balance">{entry.title}</h2>
+		<h2 class="text-[22px] leading-tight font-bold tracking-tight text-balance">{entry.title}</h2>
 		{#if detail?.subtitle}<p class="mt-0.5 text-[13px] text-muted-foreground">{detail.subtitle}</p>{/if}
 		<p class="mt-1 text-[13px] text-muted-foreground">
 			{#each entry.authors as a, i (a)}
@@ -150,18 +147,27 @@
 		</div>
 	</div>
 
+	{#if progress > 0 && brief}
+		<div class="flex items-center gap-3 text-[13px] font-medium tabular-nums">
+			<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/15">
+				<div class="h-full rounded-full bg-ribbon" style="width:{Math.round(progress * 100)}%"></div>
+			</div>
+			{progress < 0.99 ? `${formatDuration((1 - progress) * brief.durationMs)} left` : "Finished"}
+		</div>
+	{/if}
+
 	<div class="flex gap-2">
 		{#if audioState === "remote"}
 			{#if downloading}
 				<DownloadStatus {id} part="action" class="flex-1" />
 			{:else}
-				<Button class="flex-1" disabled={id === null} onclick={() => lib.downloadAudio(entry)}>
+				<Button class="h-11 flex-1 rounded-xl text-[15px]" disabled={id === null} onclick={() => lib.downloadAudio(entry)}>
 					<Download />{download ? "Try again" : "Download"}
 				</Button>
 			{/if}
 			<Button
-				variant="outline"
-				size="icon"
+				variant="secondary"
+				class="size-11 rounded-xl"
 				aria-label="Open on Audible"
 				title="Open on Audible"
 				disabled={!brief?.asin}
@@ -170,12 +176,12 @@
 				<ExternalLink />
 			</Button>
 		{:else}
-			<Button class="flex-1" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}>
-				<Play />Play
+			<Button class="h-11 flex-1 rounded-xl text-[15px]" disabled={audioState !== "present"} onclick={() => lib.playAudio(entry)}>
+				<Play />{progress > 0 && progress < 0.99 ? "Continue" : "Play"}
 			</Button>
 			<Button
-				variant="outline"
-				size="icon"
+				variant="secondary"
+				class="size-11 rounded-xl"
 				aria-label={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
 				title={platform.caps.externalPlayer ? "Open in another player" : "Download audiobook"}
 				disabled={audioState !== "present"}
@@ -185,8 +191,8 @@
 			</Button>
 			{#if platform.caps.revealInFolder}
 				<Button
-					variant="outline"
-					size="icon"
+					variant="secondary"
+					class="size-11 rounded-xl"
 					aria-label="Show in folder"
 					title="Show in folder"
 					disabled={audioState !== "present"}
@@ -197,8 +203,8 @@
 			{/if}
 			{#if session.isAdmin}
 				<Button
-					variant="outline"
-					size="icon"
+					variant="secondary"
+					class="size-11 rounded-xl"
 					aria-label="Copy or move"
 					title="Copy or move…"
 					onclick={() => lib.openTransfer([entry.audiobookId!])}
@@ -308,7 +314,7 @@
 	</dl>
 
 	<section>
-		<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Ebook</h3>
+		<h3 class="mb-2 text-sm font-semibold">Ebook</h3>
 		{#if !detail}
 			<div class="h-14 animate-pulse rounded-md bg-muted"></div>
 		{:else if detail.link}
@@ -365,13 +371,13 @@
 		<section>
 			<button
 				type="button"
-				class="mb-1.5 flex w-full items-center gap-1 rounded-sm text-xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				class="mb-1.5 flex w-full items-center gap-1 rounded-sm text-sm font-semibold outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				aria-expanded={chaptersShown}
 				onclick={() => (chaptersOpen = !chaptersShown)}
 			>
 				<ChevronRight class={cn("size-3.5 transition-transform", chaptersShown && "rotate-90")} />
 				Chapters
-				<span class="font-normal normal-case tabular-nums opacity-70">{chapters.length}</span>
+				<span class="font-normal text-muted-foreground tabular-nums">{chapters.length}</span>
 			</button>
 			{#if chaptersShown}
 				<ol class="space-y-0.5 text-[13px]">
@@ -398,13 +404,13 @@
 		<section>
 			<button
 				type="button"
-				class="mb-1.5 flex w-full items-center gap-1 rounded-sm text-xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+				class="mb-1.5 flex w-full items-center gap-1 rounded-sm text-sm font-semibold outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
 				aria-expanded={filesShown}
 				onclick={() => (filesOpen = !filesShown)}
 			>
 				<ChevronRight class={cn("size-3.5 transition-transform", filesShown && "rotate-90")} />
 				Files
-				<span class="font-normal normal-case tabular-nums opacity-70">{files.length}</span>
+				<span class="font-normal text-muted-foreground tabular-nums">{files.length}</span>
 			</button>
 			{#if filesShown}
 				<ul class="space-y-0.5 text-[13px]">

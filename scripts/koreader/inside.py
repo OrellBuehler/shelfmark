@@ -49,7 +49,49 @@ def paragraph(seed):
     return f"Paragraph {seed} begins here. " + " ".join(words).capitalize() + "."
 
 
-def epub(title, author, series=None, index=None, tags=(), chapters=6):
+ODD = [
+    """
+    <h1 id="start">Odd
+      markup</h1>
+    <p>
+      <i>Leading italics</i> and <b>bold</b>, then a
+      broken   line with    spaces.<!-- a note --> After the note.
+    </p>
+    <div>Loose words before
+      <p>an inner paragraph</p>
+      loose words between
+      <p>another inner paragraph</p>
+      loose words at the end
+    </div>
+    <p><span>One</span> <span>two</span><br/>
+      three<br/><br/>four</p>
+    <pre>  kept   spaces
+\tand a tab
+  in three lines</pre>
+    <ul>
+      <li>first point</li>
+      <li><p>second point</p> with a tail</li>
+    </ul>
+    <table><tr><td>left cell</td> <td>right cell</td></tr></table>
+    <blockquote>quoted &amp; escaped &lt;words&gt; &#160; hard&#160;space so&#173;ft hyphen \U0001f600 after it</blockquote>
+    <p><![CDATA[Raw words]]> and more</p>
+    <p></p><p> </p>
+    <section><h2>Inner heading</h2><figure><img src="none.png" alt=""/>
+      <figcaption>caption words</figcaption></figure></section>
+    <p>last <a href="#start">linked words</a>, <em> spaced </em> <ruby>\u6f22<rt>kan</rt></ruby> end</p>
+    """,
+    "<p>" + " ".join(f"word{number}" for number in range(4000)) + "</p>",
+    """
+    <p><span style="display: block">block span</span> after the span</p>
+    <div style="display: inline">inline division</div> bare text <b>in the body</b>
+    <span>before <p>paragraph in a span</p> tail of the span</span>
+    <p>shown <span style="display: none">hidden words</span> shown again</p>
+    <div> <span>first in a division</span> <p>then a paragraph</p> <span>and a span</span> </div>
+    """,
+]
+
+
+def epub(title, author, series=None, index=None, tags=(), chapters=6, markup=lambda number, body: body):
     identifier = "urn:check:" + "".join(c for c in title.lower() if c.isalnum())
     meta = [
         f'<dc:identifier id="id">{escape(identifier)}</dc:identifier>',
@@ -73,7 +115,7 @@ def epub(title, author, series=None, index=None, tags=(), chapters=6):
         body = "".join(f"<p>{paragraph(number * 100 + i)}</p>" for i in range(14))
         pages[f"OEBPS/c{number}.xhtml"] = (
             '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml">'
-            f"<head><title>Chapter {number}</title></head><body><h1>Chapter {number}</h1>{body}</body></html>"
+            f"<head><title>Chapter {number}</title></head><body>{markup(number, f'<h1>Chapter {number}</h1>{body}')}</body></html>"
         )
     pages["OEBPS/nav.xhtml"] = (
         '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" '
@@ -366,6 +408,39 @@ def add(args):
     print(json.dumps(add_books(env["cookie"], files)))
 
 
+def odd(_args):
+    env = json.loads((RUN / "env.json").read_text())
+    data = epub("Odd Markup", "Nobody", chapters=len(ODD), markup=lambda number, _: ODD[number - 1])
+    print(json.dumps(add_books(env["cookie"], [("odd.epub", data)])))
+
+
+def pdf(_args):
+    env = json.loads((RUN / "env.json").read_text())
+    text = b"BT /F1 24 Tf 60 700 Td (Words in a document) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(text), text),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    data, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    start = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+    print(json.dumps(add_books(env["cookie"], [("document.pdf", data)])))
+
+
+def wrap(args):
+    title, author, series, index, tags = BOOKS[args.book - 1]
+    data = epub(title, author, series, index, tags, markup=lambda _, body: f"<div><div>{body}</div></div>")
+    Path(args.path).write_bytes(data)
+
+
 def rpc(args):
     env = json.loads((RUN / "env.json").read_text())
     method, _, path = args.op.partition(" ")
@@ -477,6 +552,12 @@ def main():
     sub.add_argument("count", type=int)
     sub.add_argument("prefix")
     sub.set_defaults(do=add)
+    commands.add_parser("odd").set_defaults(do=odd)
+    commands.add_parser("pdf").set_defaults(do=pdf)
+    sub = commands.add_parser("wrap")
+    sub.add_argument("book", type=int)
+    sub.add_argument("path")
+    sub.set_defaults(do=wrap)
     sub = commands.add_parser("rpc")
     sub.add_argument("op")
     sub.add_argument("body", nargs="?")

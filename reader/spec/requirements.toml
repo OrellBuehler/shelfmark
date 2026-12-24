@@ -1,0 +1,456 @@
+[[section]]
+title = "Files of a book"
+requirements = [
+  { at = "confreq-rs-epub-pub-res", level = "MUST", text = "Show the files of a book", tests = ["cnt-xhtml-support"] },
+  { at = "confreq-rs-epub3-images", level = "MUST", text = "Show GIF, JPEG, PNG, SVG and WebP pictures", tests = ["pub-cmt-gif", "pub-cmt-jpeg", "pub-cmt-png", "pub-cmt-svg", "pub-cmt-webp"] },
+  { v34 = "confreq-rs-epub3-images", level = "MUST", text = "Show AVIF and JPEG XL pictures", tests = ["pub-cmt-avif", "pub-cmt-jxl"] },
+  { at = "confreq-rs-epub3-mp3-aac", level = "MUST", text = "Play MP3, AAC and Opus, if the reader can play sound at all", tests = ["pub-cmt-mp3", "pub-cmt-mp4", "pub-cmt-opus"] },
+  { at = "confreq-rs-foreign", level = "MAY", text = "Support other file types", tests = ["pub-foreign_image", "pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine"] },
+  { v33 = "confreq-rs-pkg-manifest-fallback", v34 = "confreq-rendition-rs-spine-fallback", level = "MUST", text = "Use the replacement that the book names for an unknown file type", tests = ["pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine", "html/picture-fallback", "lay-pp-images-in-spine", "lay-pp-images-mixed"] },
+  { v33 = "confreq-rs-pkg-manifest-fallback", v34 = "confreq-rs-pkg-manifest-fallback-order", level = "SHOULD", text = "Take the first replacement that works", tests = ["package/fallback-first-supported"] },
+  { v33 = "sec-pkg-doc-manifest", v34 = "sec-epub-rs-manifest-fallbacks", level = "MAY", text = "Choose the best version of a chapter", tests = ["scr-support-fallback"] },
+  { v33 = "confreq-rs-pkg-manifest-fallback", v34 = "confreq-rs-pkg-manifest-fallback-fail", level = "MUST", text = "Tell the user when nothing works", tests = ["pub-foreign_bad-fallback", "package/fallback-none"] },
+  { at = "confreq-rs-pkg-manifest-fallback-cycle", level = "MUST", text = "Stop when replacements point to each other", tests = ["package/fallback-loop"] },
+  { at = "confreq-rs-remote", level = "SHOULD", text = "Load files from the web", tests = ["resources/network-used"] },
+  { at = "sec-epub-rs-conf-remote-res", level = "SHOULD", text = "Load files from the web only over HTTPS", tests = ["resources/network-blocked"] },
+  { at = "confreq-rs-data-urls", level = "MUST", text = "Don't open data URLs as pages of their own", tests = ["pub-data-urls_browsing-context", "pub-data-urls_top-level-content", "resources/data-links", "resources/data-chapter", "resources/data-picture"] },
+  { at = "confreq-rs-file-urls", level = "MUST", text = "Keep the book away from files of the device", tests = ["pub-file-urls", "resources/file-links", "resources/files-blocked"] },
+]
+
+[[section]]
+title = "XML and languages"
+requirements = [
+  { at = "confreq-rs-xml-nval", level = "MUST", text = "Read XML the way the XML rules say", tests = ["pub-xml-non-validating_comment", "xml/cdata-and-comments", "xml/utf-16", "xml/byte-order-mark", "xml/html-entities"] },
+  { at = "confreq-rs-xml-nval", level = "MUST", text = "Replace entities that a chapter defines itself", tests = ["xml/internal-entity"] },
+  { at = "confreq-rs-xml-nval", level = "MUST", text = "Report XML errors", tests = ["pub-xml-non-validating_unclosed"] },
+  { at = "confreq-rs-xml-ns", level = "MUST", text = "Handle XML namespaces", tests = ["xml/namespace-prefixes"] },
+  { at = "confreq-rs-xml-ns", level = "MUST", text = "Report errors in XML namespaces", tests = ["pub-xml-names"] },
+  { at = "confreq-rs-xml-extid", level = "SHOULD NOT", text = "Don't load external parts of an XML file", tests = ["pub-xml-external-id", "xml/external-entity", "xml/external-dtd"] },
+  { at = "confreq-rs-pkg-dir-intro", level = "MUST", text = "Know the reading direction of title and authors", tests = ["pkg-dir_creator-rtl", "pkg-dir_rtl-root-ltr", "pkg-dir_rtl-root-unset", "pkg-dir_unset-root-rtl", "pkg-dir_unset-root-unset"] },
+  { at = "confreq-rs-pkg-lang-no-content", level = "MUST NOT", text = "Don't use language and direction of the package for the chapters", tests = ["pkg-lang_but_not_content", "pkg-dir_but_not_content"] },
+]
+
+[[section]]
+title = "Web"
+requirements = [
+  { at = "sec-epub-rs-network-access", level = "MAY", text = "Allow books to use the network", tests = ["resources/network-used"] },
+  { at = "sec-epub-rs-network-access", level = "SHOULD", text = "Tell the user about network use and let them turn it off", tests = ["resources/network-blocked"] },
+  { at = "sec-external-links-open", level = "SHOULD", text = "Recognize links to the web and hand them over", tests = ["resources/web-links"] },
+  { at = "sec-external-links-open", level = "SHOULD", text = "Ask before a link opens, and open it in the browser", tests = ["pub-external-links"] },
+  { at = "sec-external-links-consent", level = "SHOULD", text = "Ask before a link opens another app", tests = ["pub-external-links_consent"] },
+]
+
+[[section]]
+title = "EPUB file (container)"
+requirements = [
+  { at = "confreq-rs-epub3-ocf", level = "MUST", text = "Read the container of a book", tests = ["ocf-package_arbitrary", "container/zip-comment"] },
+  { at = "sec-container-iri-root", level = "MUST", text = "Resolve links from the root folder of the book", tests = ["ocf-url_link-relative", "ocf-url_manifest", "ocf-url_relative", "ocf-url_link-path-absolute", "ocf-url_link-leaking-relative", "container/urls-stay-inside"] },
+  { at = "sec-container-iri-root", level = "MUST", text = "Give each book an address of its own for scripts", tests = ["ocf-url_origin", "ocf-url_parse-path-absolute", "ocf-url_parse-leaking-relative"] },
+  { at = "sec-container-filenames", level = "SHOULD", text = "Accept unusual file names", tests = ["container/file-names"] },
+  { at = "container-default-rendition", level = "MUST", text = "Use the first package document", tests = ["ocf-package_multiple"] },
+  { at = "container-default-rendition", level = "MAY", text = "Offer other versions of the same book", why = "permission only" },
+  { at = "sec-container-metainf", level = "SHOULD", text = "Ignore metadata.xml with unknown content", tests = ["container/metadata-unknown"] },
+  { at = "sec-container-metainf", level = "MUST NOT", text = "Don't use the file list in META-INF/manifest.xml", tests = ["ocf-metainf-manifest"] },
+  { at = "sec-container-metainf", level = "MUST", text = "Decrypt before a signature is checked (signed books still open)", tests = ["container/signed"] },
+  { at = "sec-container-metainf", level = "MUST NOT", text = "Don't fail because of unknown files in META-INF", tests = ["ocf-metainf-inc"] },
+  { at = "confreq-zip-mult", level = "MUST", text = "Refuse files that are split into parts", tests = ["ocf-zip-mult"] },
+  { at = "confreq-zip-comp", level = "MUST", text = "Refuse other compression methods than Deflate", tests = ["ocf-zip-comp"] },
+  { at = "confreq-zip-64", level = "MUST", text = "Support ZIP64 for large files", tests = ["container/zip64"] },
+  { at = "confreq-zip-enc", level = "MUST", text = "Refuse files with a ZIP password", tests = ["container/zip-password", "container/zip-password-one-file"] },
+  { at = "confreq-zip-rootdir", level = "MAY", text = "Unpack the book into a folder", why = "permission only, the engine reads the file directly" },
+  { at = "confreq-zip-fld-version", level = "MUST", text = "Refuse unusual ZIP versions", tests = ["container/zip-version"] },
+  { at = "confreq-zip-fld-comp", level = "MUST", text = "Refuse unusual values for the compression method", tests = ["container/zip-compression-field"] },
+  { at = "confreq-zip-fld-er", level = "MUST", text = "Refuse files with extra ZIP records", tests = ["container/zip-extra-record"] },
+  { at = "confreq-ocf-fobfus", level = "SHOULD", text = "Read scrambled fonts", tests = ["ocf-font_obfuscation", "ocf-font_obfuscation_bis", "container/font-key"] },
+  { text = "Say so when a book is copy protected (our own rule)", tests = ["container/copy-protected"] },
+]
+
+[[section]]
+title = "Package document"
+requirements = [
+  { at = "confreq-rs-epub-pub", level = "MUST", text = "Read the package document", tests = ["pkg-meta-unknown", "package/cover"] },
+  { at = "confreq-rs-pkg-dir", level = "MUST", text = "Show title and authors in the direction that the book names", tests = ["pkg-dir_creator-rtl", "pkg-dir_rtl-root-ltr", "pkg-dir_rtl-root-unset", "pkg-dir_unset-root-rtl", "pkg-dir_unset-root-unset"] },
+  { at = "confreq-rs-pkg-dir-auto", level = "MUST", text = "Find the direction of title and authors from the text", tests = ["pkg-dir-auto_root-rtl", "pkg-dir-auto_root-unset"] },
+  { at = "confreq-rs-pkg-unique-id", level = "SHOULD NOT", text = "Don't mix up two books with the same identifier", tests = ["pkg-unique-id", "pkg-unique-id_duplicate"] },
+  { at = "confreq-rs-pkg-whitespace", level = "MUST", text = "Clean up spaces in title, authors and other data", tests = ["pkg-meta-whitespace", "package/whitespace"] },
+  { at = "sec-pkg-doc-metadata", level = "SHOULD", text = "Know what kind of number an identifier is (ISBN, DOI)", tests = ["package/identifier-type"] },
+  { at = "title-order", level = "MUST", text = "Use the first title", tests = ["pkg-title-order"] },
+  { at = "confreq-rs-pkg-creator-order", level = "MUST", text = "Keep the order of the authors", tests = ["pkg-creator-order"] },
+  { at = "confreq-rs-pkg-meta-unknown", level = "MUST NOT", text = "Don't fail because of unknown data", tests = ["pkg-meta-unknown", "package/unknown-metadata", "package/unknown-layout"] },
+  { at = "sec-pkg-doc-metadata", level = "SHOULD", text = "Treat values with an unknown scheme as text", tests = ["package/unknown-metadata"] },
+  { at = "sec-pkg-doc-metadata", level = "MAY", text = "Read linked records about the book", why = "permission only" },
+  { at = "sec-pkg-doc-metadata", text = "Prefer the data in the package over linked records", tests = ["pkg-linked-records"] },
+  { at = "confreq-rs-pkg-manifest-unknown", level = "MUST", text = "Ignore unknown properties of files", tests = ["pkg-manifest-unknown"] },
+  { at = "confreq-rendition-rs-manifest", level = "SHOULD NOT", text = "Don't show files that the book doesn't list", tests = ["pkg-manifest-unlisted-resource"] },
+  { at = "confreq-rs-pkg-collections-unknown", level = "MUST", text = "Ignore unknown collections", tests = ["pkg-collections-unknown"] },
+]
+
+[[section]]
+title = "Order of the chapters"
+requirements = [
+  { at = "confreq-rs-spine-order", level = "MUST", text = "Show the chapters in the order of the book", tests = ["pkg-spine-order", "pkg-spine-order-svg", "package/order-of-pages"] },
+  { at = "confreq-rendition-rs-spine-nonlinear", level = "MAY", text = "Skip chapters that aren't part of the main text", tests = ["package/order-of-pages"] },
+  { at = "confreq-rendition-rs-spine-nonlinear", level = "MUST", text = "Open such chapters when a link leads there", tests = ["pkg-spine-nonlinear-activation"] },
+  { at = "sec-pkg-doc-spine", text = "Turn pages in the direction of the book", tests = ["pkg-spine-progression_ltr", "pkg-spine-progression_rtl"] },
+  { at = "confreq-rs-spine-progression-default", level = "MUST", text = "Choose a direction when the book names none", tests = ["pkg-spine-progression-default"] },
+  { at = "confreq-rs-spine-progression-pre-paginated", level = "MUST", text = "Don't guess the direction from fixed pages", tests = ["pkg-spine-progression-pre-paginated"] },
+  { at = "confreq-rs-pkg-spine-unknown", level = "MUST", text = "Ignore unknown properties of chapters", tests = ["pkg-spine-unknown"] },
+  { at = "confreq-rs-pkg-duplicate-item-rendering", level = "MUST NOT", text = "Don't skip chapters that come twice", tests = ["pkg-spine-duplicate-item-rendering"] },
+  { at = "confreq-rs-pkg-duplicate-item-rendering", level = "MUST", text = "Keep positions in such chapters apart", tests = ["pkg-spine-duplicate-item-ui"] },
+  { at = "confreq-rs-pkg-duplicate-item-rendering", level = "MUST", text = "Follow links to the first of them", tests = ["pkg-spine-duplicate-item-hyperlink"] },
+  { at = "confreq-rs-pkg-spine-override", level = "MUST", text = "Let a chapter change the layout of the book", tests = ["fxl-spine-overrides_behave-as-global", "fxl-spine-overrides_behave-as-global-bis", "lay-pp-spine-overrides_behave-as-global", "lay-pp-spine-overrides_behave-as-global-bis", "lay-pp-spine-overrides_image-only-pp", "lay-pp-spine-overrides_image-only-reflow", "lay-pp-spine-overrides_image-spine-pp", "lay-pp-spine-overrides_image-spine-reflow"] },
+  { at = "confreq-rs-pkg-spine-override-first", level = "MUST", text = "Use only the first of two contradicting layouts", tests = ["fxl-spine-overrides_duplicate"] },
+]
+
+[[section]]
+title = "Old and new versions"
+requirements = [
+  { at = "confreq-rs-legacy", level = "MUST NOT", text = "Ignore the old table of contents in EPUB 3 books", tests = ["package/legacy-toc-ignored"] },
+  { at = "confreq-rs-legacy", level = "MUST NOT", text = "Ignore other EPUB 2 features in EPUB 3 books", tests = ["package/legacy-ignored"] },
+  { at = "confreq-rs-backward-epub", level = "MUST", text = "Open books of older versions", tests = ["pkg-version-backward", "package/version-2", "package/version-1"] },
+  { at = "confreq-rs-backward-conf", level = "SHOULD", text = "Show EPUB 2 books by the EPUB 2 rules", tests = ["package/version-2", "package/dtbook"] },
+  { at = "confreq-rs-forward-epubn", level = "SHOULD", text = "Try to open books of newer versions", tests = ["package/version-4"] },
+  { v34 = "sec-outdated", level = "MAY", text = "Support outdated features", tests = ["html/epub-switch"] },
+  { at = "confreq-rs-deprecated", level = "MAY", text = "Support features that are no longer recommended", tests = ["html/epub-switch"] },
+  { at = "sec-custom-properties", level = "MAY", text = "Support properties of other companies", why = "permission only" },
+]
+
+[[section]]
+title = "Reflowable layout"
+requirements = [
+  { v33 = "confreq-rs-epub3-presentational-meta", level = "SHOULD", text = "Follow the settings for text that adapts to the screen", tests = ["lay-pkg-flow-paginated", "lay-pkg-flow-scrolled-continuous", "lay-pkg-flow-scrolled-doc", "lay-reflow-align-x-center"] },
+  { v34 = "sec-reflowable-layouts", level = "MUST", text = "Support text that adapts to the screen", tests = ["layout/reflowable-by-default", "layout/pages-hold-everything", "layout/other-screen-sizes"] },
+  { at = "layout-default", level = "MUST", text = "Assume adaptable text when the book says nothing", tests = ["lay-pp-layout-default", "lay-fxl-layout-default", "layout/reflowable-by-default"] },
+  { v33 = "layout", v34 = "sec-reflowable-layouts", level = "MAY", text = "Split text into pages", tests = ["layout/pages-hold-everything"] },
+  { v33 = "paginated-dd", level = "SHOULD", text = "Split text into pages when the book asks for it", tests = ["lay-pkg-flow-paginated"] },
+  { v33 = "scrolled-continuous-dd", level = "SHOULD", text = "Scroll through the whole book when it asks for it", tests = ["lay-pkg-flow-scrolled-continuous"] },
+  { v33 = "scrolled-doc-dd", level = "SHOULD", text = "Scroll through each chapter when the book asks for it", tests = ["lay-pkg-flow-scrolled-doc"] },
+  { v33 = "flow", level = "MUST", text = "Scroll in the direction in which the text runs", tests = ["layout/scroll-direction"] },
+  { v33 = "flow", level = "MUST", text = "Ignore the scroll setting for fixed pages", tests = ["lay-rendition-flow-pre-pag"] },
+  { v33 = "flow", level = "MAY", text = "Let users choose between pages and scrolling", why = "permission only" },
+  { v33 = "align-x-center", level = "SHOULD", text = "Center the content when a chapter asks for it", tests = ["lay-reflow-align-x-center"] },
+  { v33 = "reflow-align-x-center", level = "MUST", text = "Then center every page", tests = ["lay-reflow-align-x-center"] },
+]
+
+[[section]]
+title = "Fixed layout"
+requirements = [
+  { at = "confreq-rs-epub3-fxl", level = "MUST", text = "Support fixed pages", tests = ["lay-pp-spread-none", "lay-fxl-spread-none", "lay-pp-embedded-images", "lay-pp-embedded-images-svg", "lay-pp-images-in-spine", "lay-pp-images-mixed"] },
+  { v33 = "layout", v34 = "def-layout-pre-paginated", level = "MUST", text = "Make exactly one page of each chapter", tests = ["lay-pp-layout-pre-paginated", "lay-fxl-layout-pre-paginated"] },
+  { v33 = "sec-fxl-viewport", v34 = "sec-pre-paginated-layouts", level = "SHOULD", text = "Use as much of the screen as possible, without extra borders", tests = ["layout/fills-the-screen", "layout/background-fills-the-page"] },
+  { at = "confreq-fxl-rs-xhtml-icb-def", level = "MUST", text = "Use the page size of the chapter and cut what is outside", tests = ["lay-pp-xhtml-icb", "lay-fxl-xhtml-icb", "lay-pp-xhtml-icb_multi", "lay-fxl-xhtml-icb_multi", "lay-fxl-xhtml-icb_device_sizes"] },
+  { at = "confreq-fxl-rs-xhtml-icb-units", level = "SHOULD", text = "Read page sizes with a unit, such as 500px", tests = ["lay-pp-xhtml-icb_units", "lay-fxl-xhtml-icb_units"] },
+  { at = "confreq-fxl-rs-xhtml-icb-units", level = "MUST", text = "Ignore page sizes that aren't numbers", tests = ["layout/without-dimensions"] },
+  { at = "confreq-fxl-rs-xhtml-icb_invalid_meta", level = "SHOULD", text = "Read page sizes with spelling mistakes", tests = ["lay-pp-xhtml-icb_invalid_meta", "lay-fxl-xhtml-icb_invalid_meta"] },
+  { at = "confreq-fxl-rs-xhtml-icb_repeated-in-meta", level = "MUST", text = "Use the first of several widths and heights", tests = ["lay-pp-xhtml-icb_repeated-in-meta", "lay-fxl-xhtml-icb_repeated-in-meta"] },
+  { at = "confreq-fxl-rs-xhtml-multiple-icb-def", level = "MUST", text = "Use the first of several page sizes", tests = ["lay-pp-xhtml-icb_multi_declarations", "lay-fxl-xhtml-icb_multi_declarations"] },
+  { at = "sec-fxl-dimensions", level = "MAY", text = "Choose a page size when the chapter has none", tests = ["layout/without-dimensions"] },
+  { at = "confreq-fxl-rs-xhtml-icb-ratio", level = "MAY", text = "Leave space around pages with another shape than the screen", tests = ["layout/keeps-the-ratio"] },
+  { at = "confreq-fxl-rs-svg", level = "MUST", text = "Use the page size of SVG chapters", tests = ["lay-pp-svg-icb_multi", "lay-fxl-svg-icb_multi"] },
+  { at = "viewport-meta-prop", level = "MUST", text = "Ignore everything else in the viewport tag", tests = ["lay-viewport-meta-prop"] },
+  { v33 = "fxl-orientation-default", level = "MUST", text = "Allow both orientations when the book names none", tests = ["lay-fxl-orientation-default"] },
+  { v33 = "orientation", level = "SHOULD", text = "Show pages in landscape or portrait format as the book asks", tests = ["lay-fxl-orientation-landscape"] },
+]
+
+[[section]]
+title = "Two pages side by side"
+requirements = [
+  { v33 = "spread", level = "MUST NOT", text = "Show single pages when the book asks for it", tests = ["lay-fxl-spread-none", "lay-pp-spread-none", "layout/spread-overrides"] },
+  { v33 = "spread", level = "MAY", text = "Decide freely when the book leaves it open", tests = ["lay-fxl-spread-auto", "lay-fxl-spread-default"] },
+  { v33 = "spread", level = "SHOULD", text = "Show two pages in landscape format", tests = ["lay-fxl-spread-landscape"] },
+  { v33 = "spread", level = "SHOULD", text = "Always show two pages when the book asks for it", tests = ["lay-fxl-spread-both", "layout/spread-portrait"] },
+  { at = "layout-pre-paginated", level = "MUST NOT", text = "Leave no gap between the two pages", tests = ["lay-pp-layout-pre-paginated-spreads", "lay-fxl-layout-pre-paginated-spreads"] },
+  { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Know on which side a page belongs", tests = ["package/spread-sides"] },
+  { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Put pages on the left side", tests = ["lay-pp-page-spread-left", "lay-fxl-page-spread-left"] },
+  { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Put pages on the right side", tests = ["lay-pp-page-spread-right", "lay-fxl-page-spread-right"] },
+  { v33 = "page-spread", v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Put single pages in the center", tests = ["fxl-page-spread-center"] },
+  { at = "page-break-precedence", level = "MUST", text = "The side of a page wins over page breaks in CSS", tests = ["fxl-page-spread-break"] },
+  { at = "fxl-page-spread-combined", level = "SHOULD", text = "Join two pages that belong together", tests = ["lay-pp-page-spread-combined", "lay-fxl-page-spread-combined", "layout/spread-right-to-left"] },
+  { v34 = "sec-synthetic-spreads", level = "SHOULD", text = "Show the first page alone", tests = ["layout/first-page-alone"] },
+  { v33 = "page-layout-both", level = "SHOULD", text = "Start adaptable text after a fixed page on a new page", tests = ["lay-page-layout-both"] },
+  { v33 = "page-spread-flow", level = "MUST", text = "Put adaptable text on the side that the book names", tests = ["lay-page-layout-both-spread"] },
+  { v33 = "page-spread-both-pre-pag", level = "SHOULD", text = "Start a fixed page after adaptable text on a new page", tests = ["lay-page-layout-both"] },
+]
+
+[[section]]
+title = "Webtoons (roll layout)"
+requirements = [
+  { v34 = "sec-roll-layouts", level = "SHOULD", text = "Show the pictures of a roll", tests = ["lay-roll-embedded-images", "lay-roll-embedded-images-svg", "lay-roll-images-in-spine", "lay-roll-images-mixed"] },
+  { v34 = "sec-roll-layouts", level = "MUST", text = "Join them without gaps", tests = ["layout/roll-joins-pages"] },
+  { v34 = "sec-roll-layouts", level = "MUST", text = "Ignore other layouts of single chapters", tests = ["layout/roll-ignores-overrides"] },
+]
+
+[[section]]
+title = "XHTML chapters"
+requirements = [
+  { at = "confreq-rs-epub3-xhtml", level = "MUST", text = "Show XHTML chapters", tests = ["cnt-xhtml-support"] },
+  { at = "confreq-html-rs-behavior", level = "MUST", text = "Follow the HTML rules (see “HTML in detail”)", tests = ["html/headings", "html/paragraphs", "html/lists", "html/tables", "html/pictures", "html/links", "html/unknown-elements"] },
+  { at = "sec-xhtml-rdfa", level = "MAY", text = "RDFa doesn't disturb", tests = ["html/rdfa"] },
+  { at = "sec-xhtml-microdata", level = "MAY", text = "Microdata don't disturb", tests = ["html/microdata"] },
+  { v34 = "sec-xhtml-its", level = "MAY", text = "Translation marks (ITS) don't disturb", tests = ["html/its"] },
+  { at = "sec-xhtml-custom-attributes", level = "MAY", text = "Attributes of other companies don't disturb", tests = ["html/custom-attributes"] },
+  { at = "sec-xhtml-forms", level = "MAY", text = "Forms are shown but can't send anything", tests = ["html/forms"] },
+  { at = "confreq-mathml-rs-behavior", level = "MUST", text = "Read formulas (see “Formulas in detail”)", tests = ["cnt-mathml-support"] },
+  { at = "confreq-mathml-rs-render", level = "MUST", text = "Draw formulas (see “Formulas in detail”)", tests = ["cnt-mathml-support"] },
+  { at = "confreq-mathml-rs-anno", level = "MAY", text = "Draw Content MathML", why = "permission only, the engine hides it" },
+  { at = "confreq-svg-rs-embed", level = "MUST", text = "Show drawings in the text", tests = ["cnt-svg-embedded"] },
+  { at = "confreq-svg-rs-css-embed-ref", level = "MUST NOT", text = "Don't use the styles of the chapter for separate SVG files", tests = ["cnt-svg-css-reference"] },
+  { at = "confreq-svg-rs-css-embed-inc", level = "MUST", text = "Use the styles of the chapter for drawings inside the text", tests = ["cnt-svg-css-inclusion"] },
+]
+
+[[section]]
+title = "SVG chapters"
+requirements = [
+  { at = "confreq-rs-epub3-svg", level = "MUST", text = "Show SVG chapters", tests = ["cnt-svg-support"] },
+  { at = "confreq-svg-rs-behavior", level = "MUST", text = "Follow the SVG rules (see “Drawings in detail”)", tests = ["cnt-svg-support", "svg/shapes", "svg/text", "svg/links"] },
+  { at = "confreq-svg-rs-css", level = "MUST", text = "Use CSS in drawings", tests = ["cnt-svg-css", "svg/own-styles"] },
+  { at = "confreq-svg-rs-script", level = "MUST", text = "Follow the script rules in SVG", tests = ["scr-readingsystem-support_svg"] },
+]
+
+[[section]]
+title = "Styles (CSS)"
+requirements = [
+  { at = "confreq-rs-epub3-css", level = "MUST", text = "Use the styles of the book", tests = ["css/cascade", "css/selectors"] },
+  { at = "confreq-css-rs-support", level = "MUST", text = "Support CSS as the W3C defines it (see “CSS in detail”)", tests = ["css/cascade", "css/selectors", "css/imports", "css/media", "css/margins-and-padding", "css/float", "css/tables", "css/counters", "css/first-letter", "css/first-line", "css/inline-boxes"] },
+  { at = "confreq-css-rs-modules", level = "SHOULD", text = "Support newer CSS modules", tests = ["css/flexible-boxes", "css/grids", "css/columns", "css/transforms", "css/gradients", "css/variables-and-math", "css/vertical-writing", "css/text-shadows"] },
+  { at = "confreq-css-rs-fonts", level = "MUST", text = "Use fonts of the book: OpenType, TrueType, WOFF, WOFF2", tests = ["cnt-css-fonts_ot", "cnt-css-fonts_tt", "cnt-css-fonts_woff", "cnt-css-fonts_woff2"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-hyphens", tests = ["css-epub-hyphens"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-line-break", tests = ["css-epub-line-break"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-align-last", tests = ["css-epub-text-align-last"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-combine-horizontal", tests = ["css-epub-text-combine-horizontal"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-emphasis", tests = ["css-epub-text-emphasis"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-orientation", tests = ["css-epub-text-orientation"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-transform", tests = ["css-epub-text-transform"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-text-underline-position", tests = ["css-epub-text-underline-position"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-word-break", tests = ["css-epub-word-break"] },
+  { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-writing-mode", tests = ["css-epub-writing-mode"] },
+  { at = "confreq-css-creator-styles", level = "SHOULD", text = "Use the style sheets as they are written", tests = ["css/imports", "css/charset", "css/alternate-style-sheets", "css/style-sheet-instruction"] },
+  { at = "confreq-css-rs-html-default", level = "SHOULD", text = "Use the usual look for HTML without styles", tests = ["html/headings", "html/paragraphs", "html/lists", "html/definition-lists", "html/quotations-and-figures", "html/emphasis", "html/sub-and-sup", "html/small-and-mark", "html/lines-in-text"] },
+  { v33 = "confreq-css-overrides", level = "SHOULD NOT", text = "Don't change the styles of the book without need", tests = ["css/font-size", "css/line-height", "css/margins-and-padding", "css/colors"] },
+  { v33 = "confreq-css-user-styles", v34 = "confreq-css-overrides", level = "MAY", text = "Let users change size, font, colors, spacing and alignment", tests = ["reader/font-size", "reader/font-family", "reader/line-height", "reader/colors", "reader/margins", "reader/alignment"] },
+]
+
+[[section]]
+title = "Scripts"
+requirements = [
+  { at = "confreq-rs-scripted", level = "SHOULD", text = "Run scripts", tests = ["scr-support", "scr-support_iframe", "scr-support_svg"] },
+  { at = "confreq-rs-scripted-reflow-support", level = "SHOULD", text = "Run scripts in frames of adaptable text", tests = ["scr-support_iframe"] },
+  { at = "confreq-rs-scripted-fxl-support", level = "SHOULD", text = "Run scripts in fixed pages", tests = ["scr-support_svg"] },
+  { at = "confreq-rs-scripted-scrolled", level = "SHOULD", text = "Run scripts in scrolled text", tests = ["scr-support_scrolled-continuous", "scr-support_scrolled-doc"] },
+  { at = "confreq-rs-scripted-optional-support", level = "MAY", text = "Run scripts elsewhere", why = "permission only" },
+  { at = "confreq-rs-scripted-ua", level = "MAY", text = "Behave like a browser with scripts", why = "permission only" },
+  { at = "confreq-rs-scripted-origin", level = "MUST", text = "Give the scripts of each book an origin of their own", tests = ["scr-support_origin", "scr-support_origin_unique"] },
+  { at = "confreq-rs-scripted-container", level = "MUST NOT", text = "Don't let frames change the page around them", tests = ["scr-not-support_ccscript-modify-host", "scr-not-support_ccscript-modify-size"] },
+  { at = "confreq-rs-scripted-limit", level = "MAY", text = "Limit what scripts can do", tests = ["sec-untrusted-consent_scripting"] },
+  { at = "confreq-rs-scripted-readingsystem-object", level = "MUST", text = "Offer the epubReadingSystem object to scripts", tests = ["scr-readingsystem-support", "scr-readingsystem-features"] },
+  { at = "confreq-rs-scripted-flbk", level = "MUST", text = "Show the replacement for scripted content when scripts are off", tests = ["scr-support-fallback", "html/scripts-and-templates"] },
+  { at = "confreq-rs-scripted-storage-block", level = "MAY", text = "Keep scripts from storing data", tests = ["scr-storage-delete"] },
+  { at = "confreq-rs-scripted-storage-delete", level = "SHOULD", text = "Let users delete stored data", tests = ["scr-storage-delete"] },
+  { at = "sec-scripted-content-events", level = "SHOULD", text = "Pass touches to scripts first", tests = ["scripts/events"] },
+  { at = "scripting-req-readingsystem", level = "MUST", text = "Offer the epubReadingSystem object in every scripted file", tests = ["scr-readingsystem-support_iframe", "scr-readingsystem-support_iframe_svg", "scr-readingsystem-support_svg"] },
+  { at = "app-ers-hasFeature-desc", level = "MUST", text = "Answer questions about features correctly", tests = ["scr-readingsystem-features"] },
+  { at = "scripting-req-readingsystem-features", level = "MUST", text = "Know the features that the spec lists", tests = ["scr-readingsystem-features"] },
+  { at = "app-ers-hasFeature-features", level = "MAY", text = "Add features of one's own", why = "permission only" },
+]
+
+[[section]]
+title = "Table of contents"
+requirements = [
+  { at = "sec-nav-rs-conf", level = "MUST", text = "Read the navigation document", tests = ["nav-spine_in-spine", "nav/many-levels", "nav/in-other-folder"] },
+  { at = "confreq-nav-toc-access", level = "MUST", text = "Offer all links and headings of the table of contents", tests = ["nav-access", "nav/headings-without-link", "nav/many-levels"] },
+  { at = "confreq-nav-alt-text", level = "SHOULD", text = "Use the description of pictures in the table of contents", tests = ["nav-non-text_img", "nav-non-text_img_title"] },
+  { at = "confreq-nav-pagelist-access", level = "SHOULD", text = "Know the page numbers of the printed book", tests = ["nav/page-list"] },
+  { at = "confreq-nav-landmarks-access", level = "MAY", text = "Know the important places of the book", tests = ["nav/landmarks"] },
+  { at = "confreq-nav-other-access", level = "MAY", text = "Offer other lists, such as figures", tests = ["nav/other-lists"] },
+  { at = "confreq-nav-activation", level = "MUST", text = "Jump to the place of a link", tests = ["nav-activation"] },
+  { at = "confreq-nav-ol-style", level = "MUST NOT", text = "Show no numbers that the book doesn't have", tests = ["nav-spine_in-spine-no-list-style"] },
+  { v33 = "confreq-nav-toc-access", v34 = "confreq-nav-hidden", level = "MUST", text = "Offer links that are hidden in the text", tests = ["nav-spine_in-spine-hidden-toc-html", "nav-spine_in-spine-hidden-toc-css", "nav/hidden-attribute"] },
+  { at = "confreq-nav-spine", level = "MUST", text = "All of this also when the contents are a page of the book", tests = ["nav-spine_in-spine", "nav-spine_not-in-spine", "nav/shown-in-the-spine"] },
+]
+
+[[section]]
+title = "Reading aloud"
+requirements = [
+  { v34 = "sec-tts", level = "MAY", text = "Read text with a computer voice", tests = ["speech/voice"] },
+  { v34 = "sec-tts", level = "SHOULD", text = "Skip, leave and mark text while the computer voice reads", tests = ["speech/voice"] },
+  { at = "confreq-rs-epub3-mo", level = "SHOULD", text = "Play recorded speech along with the text", tests = ["mol-support_xhtml", "mol-support_xhtml-fxl", "mol-css"] },
+  { at = "confreq-rs-epub3-mo-ignore", level = "MUST", text = "Ignore recorded speech when it isn't supported", tests = ["mol-ignore"] },
+  { at = "confreq-rs-loading-mol", level = "MUST", text = "Find the recordings of a chapter", tests = ["mol-support_xhtml", "mol-support_xhtml-fxl"] },
+  { at = "confreq-rs-xhtml-svg", level = "MUST", text = "Play recordings of XHTML chapters", tests = ["mol-support_xhtml", "mol-support_xhtml-fxl"] },
+  { at = "sec-behaviors-loading", level = "MUST", text = "Start at the right place and go on with the next chapter", tests = ["mol-support_xhtml-load", "mol-support_xhtml-load-fxl", "mol-support_xhtml-load-next", "mol-support_xhtml-load-next-fxl"] },
+  { at = "mol-timing-sync", level = "MUST", text = "Play the parts in the right order", tests = ["mol-timing-synchronization", "mol-timing-synchronization_fxl", "mol-timing-synchronization_svg", "mol-timing-synchronization_svg-fxl", "mol-timing-synchronization_multiple_audio", "mol-timing-synchronization_multiple_audio-fxl"] },
+  { at = "mol-audio", level = "MUST", text = "Play from the start to the end of a part", tests = ["mol-audio"] },
+  { at = "mol-audio-no-clipbegin", level = "MUST", text = "Start at zero when no start is named", tests = ["mol-audio-no-clipbegin"] },
+  { at = "mol-audio-no-clipend", level = "MUST", text = "Play to the end when no end is named", tests = ["mol-audio-no-clipend"] },
+  { at = "mol-audio-exceeding-clipend", level = "MUST", text = "Stop at the end of the recording", tests = ["mol-audio-exceeding-clipend"] },
+  { at = "sec-rsconf-rendering-audio", level = "SHOULD", text = "Change the speed without changing the pitch", tests = ["speech/speed"] },
+  { at = "mol-tts", level = "SHOULD", text = "Read parts without a recording with a computer voice", tests = ["mol-tts_single", "mol-tts_multi"] },
+  { v33 = "sec-text-to-speech", v34 = "sec-mo-tts", level = "SHOULD", text = "Use the pronunciation hints of the book", tests = ["speech/pronunciation"] },
+  { at = "sec-rsconf-rendering-text", level = "SHOULD", text = "Keep the spoken text on the screen", tests = ["mol-support_xhtml"] },
+  { at = "mol-rendering-with-styling", level = "SHOULD", text = "Mark the spoken text in the style of the book", tests = ["mol-css", "mol-timing-synchronization_svg"] },
+  { at = "sec-rsconf-rendering-text", level = "MAY", text = "Choose a style when the book has none", why = "permission only" },
+  { at = "mol-navigation", level = "MUST", text = "Go on at the new place after a jump", tests = ["mol-navigation"] },
+  { at = "mol-skipping-support", level = "SHOULD", text = "Offer to skip footnotes and page numbers", tests = ["speech/skipping"] },
+  { at = "mol-skipping-structure", level = "MUST", text = "Really skip them", tests = ["speech/skipping"] },
+  { at = "sec-escapability", level = "SHOULD", text = "Offer to leave tables and lists", tests = ["speech/leaving"] },
+]
+
+[[section]]
+title = "Meaning of text parts (epub:type)"
+requirements = [
+  { at = "confreq-rs-epub-epub-type", level = "MAY", text = "Use epub:type, for example for footnotes", tests = ["pss-support"] },
+  { at = "confreq-rs-epubtype-expand", level = "MAY", text = "Turn the values into full addresses", why = "permission only" },
+  { at = "confreq-rs-epubtype-ignore-element", level = "MUST", text = "Ignore epub:type where it isn't allowed", tests = ["pss-support_ignore-title"] },
+  { at = "confreq-rs-epubtype-beh", level = "MAY", text = "Show footnotes without leaving the page", tests = ["pss-support"] },
+  { at = "confreq-rs-epubtype-oth", level = "MAY", text = "Use values of other vocabularies", why = "permission only" },
+  { at = "confreq-rs-vocab-assoc", level = "MAY", text = "Understand prefixes that the book defines", tests = ["package/prefix-expanded"] },
+  { v33 = "sec-property-values", v34 = "sec-compact-url-values", level = "MAY", text = "Treat values with a prefix as text", tests = ["package/unknown-metadata"] },
+]
+
+[[section]]
+title = "Safety and privacy"
+requirements = [
+  { at = "security-privacy-recommendations", level = "SHOULD", text = "Tell users which data are collected and ask them", tests = ["app/data-collection"] },
+  { at = "security-privacy-recommendations", level = "SHOULD", text = "Keep stored data away from others", tests = ["app/data-storage"] },
+  { at = "security-privacy-recommendations", level = "SHOULD", text = "Collect only what is needed, without names", tests = ["app/data-collection"] },
+  { at = "security-privacy-recommendations-sideloaded-consent", level = "SHOULD", text = "Don't trust new books: no network and no scripts without asking", tests = ["sec-untrusted-consent_network", "sec-untrusted-consent_scripting", "resources/network-blocked"] },
+  { at = "security-privacy-recommendations", level = "SHOULD NOT", text = "Don't load external parts of XML files", tests = ["xml/external-entity", "xml/external-dtd"] },
+  { at = "security-privacy-recommendations", level = "SHOULD", text = "Survive XML files that try to use up the memory", tests = ["xml/entity-bomb"] },
+]
+
+[[section]]
+title = "HTML in detail"
+spec = "https://html.spec.whatwg.org/multipage/rendering.html"
+requirements = [
+  { text = "Headings", tests = ["html/headings"] },
+  { text = "Paragraphs and blocks", tests = ["html/paragraphs", "html/sections", "html/quotations-and-figures", "html/breaks"] },
+  { text = "Lists", tests = ["html/lists", "html/numbered-lists", "html/definition-lists"] },
+  { text = "Roman numbers in lists", tests = ["html/roman-numbers"] },
+  { text = "Lists with their own or falling numbers", tests = ["html/numbers-of-list-items"] },
+  { text = "Tables", tests = ["html/tables"] },
+  { text = "Bold, italic, underlined, small, high and low text", tests = ["html/emphasis", "html/lines-in-text", "html/small-and-mark", "html/sub-and-sup"] },
+  { text = "Quotation marks", tests = ["html/quotes"] },
+  { text = "Code and preformatted text", tests = ["html/preformatted"] },
+  { text = "Pronunciation marks above Asian characters (ruby)", tests = ["html/ruby"] },
+  { text = "Text from right to left", tests = ["html/direction"] },
+  { text = "Reversed text (bdo)", tests = ["html/direction-override"] },
+  { text = "Foldable text", tests = ["html/details"] },
+  { text = "Links in and between chapters", tests = ["html/links"] },
+  { text = "Pictures and their sizes", tests = ["html/pictures", "html/large-pictures-fit", "html/missing-pictures"] },
+  { text = "Pictures with several versions (picture, srcset)", tests = ["html/picture-sources"] },
+  { text = "Embedded pages (iframe)", tests = ["html/embedded-pages", "html/embedded-in-itself"] },
+  { text = "Embedded objects", tests = ["html/objects"] },
+  { text = "Replacement text of objects", tests = ["html/object-fallback"] },
+  { text = "Replacement text of video and sound", tests = ["html/media-fallback"] },
+  { text = "Hidden text, templates and scripts", tests = ["html/hidden", "html/scripts-and-templates"] },
+  { text = "Old attributes, such as align and font color", tests = ["html/old-attributes"] },
+]
+
+[[section]]
+title = "Formulas in detail"
+spec = "https://www.w3.org/TR/mathml3/"
+requirements = [
+  { text = "Fractions", tests = ["math/fraction"] },
+  { text = "Roots", tests = ["math/roots"] },
+  { text = "High and low signs", tests = ["math/scripts"] },
+  { text = "High and low signs above each other", tests = ["math/scripts-together"] },
+  { text = "High and low signs before a letter", tests = ["math/scripts-before"] },
+  { text = "Signs under and over sums", tests = ["math/under-and-over"] },
+  { text = "Tables and matrices", tests = ["math/tables"] },
+  { text = "Brackets with their own signs (mfenced)", tests = ["math/fences"] },
+  { text = "Brackets that grow with their content", tests = ["math/growing-brackets"] },
+  { text = "Upright names of functions", tests = ["math/italic-letters"] },
+  { text = "Space around signs", tests = ["math/spaces-around-signs"] },
+  { text = "Formulas on their own line", tests = ["math/displayed"] },
+  { text = "Notes for programs stay hidden", tests = ["math/annotations"] },
+]
+
+[[section]]
+title = "Drawings in detail"
+spec = "https://www.w3.org/TR/SVG2/"
+requirements = [
+  { text = "Shapes, lines and paths", tests = ["svg/shapes", "svg/transforms", "svg/scales"] },
+  { text = "Text", tests = ["svg/text"] },
+  { text = "Find and mark text in drawings", tests = ["svg/text-can-be-found"] },
+  { text = "Pictures in drawings", tests = ["svg/pictures"] },
+  { text = "Reused parts", tests = ["svg/reuse"] },
+  { text = "Gradients and patterns", tests = ["svg/gradients", "svg/patterns"] },
+  { text = "Clips and masks", tests = ["svg/clips-and-masks"] },
+  { text = "Filters", tests = ["svg/filters"] },
+  { text = "Links", tests = ["svg/links"] },
+  { text = "HTML inside drawings", tests = ["svg/html-inside"] },
+  { text = "Titles and data stay hidden", tests = ["svg/titles-stay-hidden"] },
+]
+
+[[section]]
+title = "CSS in detail"
+spec = "https://www.w3.org/TR/CSS/"
+requirements = [
+  { text = "Selectors", tests = ["css/selectors", "css/nesting"] },
+  { text = "Selectors :lang() and :has()", tests = ["css/selector-lang", "css/selector-has"] },
+  { text = "Order of rules and inheritance", tests = ["css/cascade"] },
+  { text = "Style sheets in files", tests = ["css/imports", "css/charset"] },
+  { text = "Alternative style sheets stay off", tests = ["css/alternate-style-sheets"] },
+  { text = "Style sheets named by an XML instruction", tests = ["css/style-sheet-instruction"] },
+  { text = "Conditions: @media, @supports, @namespace", tests = ["css/media", "css/supports", "css/namespaces"] },
+  { text = "Variables, calculations and units", tests = ["css/variables-and-math", "css/units"] },
+  { text = "Colors and transparency", tests = ["css/colors", "css/opacity"] },
+  { text = "Backgrounds and gradients", tests = ["css/background-pictures", "css/gradients", "css/page-background"] },
+  { text = "Borders, corners, shadows and outlines", tests = ["css/borders", "css/round-corners", "css/shadows", "css/outlines"] },
+  { text = "Margins, padding and sizes", tests = ["css/margins-and-padding", "css/sizes", "css/overflow"] },
+  { text = "Margins, padding and borders inside a line", tests = ["css/inline-boxes"] },
+  { text = "Text around pictures (float)", tests = ["css/float", "css/clear", "css/drop-capitals"] },
+  { text = "Text along shapes", tests = ["css/shapes"] },
+  { text = "Positions and layers", tests = ["css/position", "css/stacking"] },
+  { text = "Kinds of boxes", tests = ["css/display", "css/visibility", "css/inline-blocks"] },
+  { text = "Tables", tests = ["css/tables", "css/table-parts"] },
+  { text = "Table heads on every page", tests = ["css/repeated-table-heads"] },
+  { text = "List marks", tests = ["css/list-markers"] },
+  { text = "Pictures as list marks", tests = ["css/list-pictures"] },
+  { text = "Counters", tests = ["css/counters"] },
+  { text = "Generated text", tests = ["css/generated-content"] },
+  { text = "Generated pictures", tests = ["css/generated-pictures"] },
+  { text = "Own quotation marks", tests = ["css/quotes"] },
+  { text = "Font size, weight, style and family", tests = ["css/font-size", "css/font-weight-and-style", "css/font-families", "css/font-face-ranges"] },
+  { text = "Font features", tests = ["css/font-features"] },
+  { text = "Small capitals", tests = ["css/small-capitals"] },
+  { text = "Spacing of letters, words and lines", tests = ["css/letter-and-word-spacing", "css/line-height"] },
+  { text = "Indents and alignment", tests = ["css/text-indent", "css/hanging-indent", "css/text-align", "css/vertical-align"] },
+  { text = "Underlines and other lines", tests = ["css/text-decoration"] },
+  { text = "Shadows of text", tests = ["css/text-shadows"] },
+  { text = "Upper and lower case", tests = ["css/text-transform"] },
+  { text = "Spaces, long words and hyphens", tests = ["css/white-space", "css/long-words", "css/hyphens"] },
+  { text = "Width of tabs", tests = ["css/tabs"] },
+  { text = "Text from right to left", tests = ["css/direction"] },
+  { text = "Reversed text", tests = ["css/direction-override"] },
+  { text = "Vertical text", tests = ["css/vertical-writing"] },
+  { text = "Position of ruby", tests = ["css/ruby"] },
+  { text = "First letter and first line", tests = ["css/first-letter", "css/first-line"] },
+  { text = "Page breaks", tests = ["css/page-breaks", "css/pages-without-breaks", "css/orphans-and-widows", "css/cut-boxes"] },
+  { text = "Columns, flexible boxes and grids", tests = ["css/columns", "css/flexible-boxes", "css/grids"] },
+  { text = "Transforms, clips, blending and picture fitting", tests = ["css/transforms", "css/clip-paths", "css/blending", "css/object-fit"] },
+  { text = "Filters", tests = ["css/filters"] },
+  { text = "Dark mode", tests = ["css/dark-mode"] },
+  { text = "Animations stay still", tests = ["css/animations-rest"] },
+]
+
+[[section]]
+title = "Positions (EPUB CFI)"
+spec = "https://idpf.org/epub/linking/cfi/epub-cfi.html"
+requirements = [
+  { at = "sec-path-examples", text = "The examples of the spec", tests = ["cfi/spec-examples", "cfi/spec-image", "cfi/spec-range"] },
+  { at = "sec-path-child-ref", text = "Count elements and text", tests = ["cfi/without-ids", "cfi/comments-dont-count"] },
+  { at = "sec-path-terminating-char", text = "Count characters like the spec", tests = ["cfi/characters-outside-the-first-plane"] },
+  { at = "sec-path-xmlid", text = "Correct a position with the names in the book", tests = ["cfi/ids-correct-the-path"] },
+  { at = "sec-path-text-location", text = "Accept notes about the text around", tests = ["cfi/text-assertion", "cfi/side-bias"] },
+  { at = "sec-epubcfi-escaping", text = "Special characters", tests = ["cfi/escaped-characters"] },
+  { at = "sec-epubcfi-syntax", text = "Ignore broken positions", tests = ["cfi/broken"] },
+  { at = "sec-epubcfi-intro", text = "Write positions that lead back to the same place", tests = ["cfi/written-and-read-back", "cfi/pictures-as-chapters"] },
+  { at = "sec-path-res", text = "Links with a position", tests = ["cfi/links-with-a-cfi"] },
+]
+
+[[section]]
+title = "Rules for books, not for reader apps"
+requirements = [
+  { text = "A chapter has only one layout (for programs that check books)", tests = ["fxl-layout-duplication", "lay-pp-layout-duplication"] },
+]

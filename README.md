@@ -6,16 +6,16 @@
 
 **A fast, modern ebook library manager that opens your calibre library in place.**
 
-[![Release](https://img.shields.io/github/v/release/OrellBuehler/shelfmark?color=F2B632&label=release)](https://github.com/OrellBuehler/shelfmark/releases)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-C8321E)](LICENSE)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-23201A)
-![Built with](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Svelte-F2B632)
+[![Release](https://img.shields.io/github/v/release/OrellBuehler/shelfmark?color=0D5E42&label=release)](https://github.com/OrellBuehler/shelfmark/releases)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-EB6528)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111E18)
+![Built with](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Svelte-0D5E42)
 
 [Website](https://orellbuehler.github.io/shelfmark/) · [Download](https://github.com/OrellBuehler/shelfmark/releases) · [Report a bug](https://github.com/OrellBuehler/shelfmark/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp">
-  <img src="docs/screenshots/library-light.webp" alt="Shelfmark library with a cover grid, tag browser and book details panel">
+  <img src="docs/screenshots/library-light.webp" alt="Shelfmark library with a cover grid, side menu and book details panel">
 </picture>
 
 </div>
@@ -38,7 +38,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, copy books from a device back into the library |
 | **Scanned PDFs** | Turn a PDF, scanned or not, into an EPUB with text that fits any screen, using text recognition that runs on your own computer |
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
-| **Reading** | Reading time, pages, streaks and finished books on the Reading page, with goals for books a year, time a month, time and pages a day and days a week |
+| **Reading** | Reading time, pages, streaks and finished books on the Reading page, in total and by device, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
 
 <table>
@@ -65,9 +65,15 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | <kbd>Space</kbd> | Play or pause the audiobook player |
 | <kbd>E</kbd> | Edit metadata |
 | <kbd>I</kbd> | Toggle the details panel |
-| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Toggle the sidebar |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse the side menu |
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Delete</kbd> | Delete the selected books |
+
+### Reading
+
+A book opens where you read last, on whichever device that was, and the reader says so: "Continued from Kindle", with a button back to where this browser was. A tab you left open catches up when you return to it. Without a connection, positions, reading time, highlights and bookmarks wait in the browser and are sent once the server can be reached again; they count for the time you read. Highlights and notes are the same in every browser and in KOReader.
+
+Time in the reader counts on the Reading page by KOReader's rules: a page counts from 5 seconds up to 2 minutes. Pages are those of your Kindle for the same book, or 1,500 characters each. A book you start is marked as reading, and on the last page you can mark it as read and rate it.
 
 ## Audiobooks
 
@@ -84,11 +90,11 @@ Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browse
 
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 
-Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
+Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the side menu. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
 
 ## Converting PDFs to EPUB
 
-Choose **Convert to EPUB** in the details panel, or **Convert PDF to EPUB** in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. The PDF stays. For now the EPUB holds the text and the cover only, without the other pictures and the formatting.
+Choose **Convert to EPUB** in the details panel, or **Convert PDF to EPUB** in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. Chapters get headings and a table of contents, and bold, italic and colored text, lists, numbered items, boxes and tables stay as they are in the book. Photos, drawings and charts are cut out and kept with their captions. The PDF stays.
 
 Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): [ONNX Runtime](https://onnxruntime.ai) and the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models. A conversion needs about 2 GB of free memory, and a book of 200 pages takes several minutes. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.
 
@@ -96,7 +102,7 @@ Everything runs on your own computer and no page leaves it. The first conversion
 
 Installers for Windows, macOS and Linux, plus a portable Windows build, are attached to each [release](https://github.com/OrellBuehler/shelfmark/releases).
 
-Shelfmark checks the GitHub releases for a new version on startup and offers to install it. Click the version number in the status bar to check by hand. The portable Windows build cannot replace itself and links to the download page instead.
+Shelfmark checks the GitHub releases for a new version on startup and offers to install it. To check by hand, open Settings and click **Check for updates**. The portable Windows build cannot replace itself and links to the download page instead.
 
 To use Google Books as a metadata source, set `SHELFMARK_GOOGLE_BOOKS_KEY` to your API key.
 
@@ -187,9 +193,9 @@ The server can get books onto a Kindle without a cable, in several ways. Each pe
 
 **The KOReader plugin** is for a jailbroken Kindle, or any other reader, running [KOReader](https://koreader.rocks). Add a device of the type "KOReader", download the plugin, unzip it into `koreader/plugins` once over USB and restart KOReader; it is under Tools, Shelfmark. It syncs from the menu and whenever Wi-Fi connects. Books arrive untouched, as the EPUB in the library (or the PDF when there is no EPUB), in the folder `Shelfmark` of KOReader's home folder. For the books it fetched, and for files already on the device that are linked to a library book (see Files on the device below), the plugin also:
 
-- sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. Closing the cover or the book sends it right away while Wi-Fi is on. What you read last counts, not what was sent last: pages read offline and sent later do not replace newer reading elsewhere;
-- goes to where you read last on another device when you open the book or wake the device and Wi-Fi is on. It moves forward by itself, and KOReader's "Back" returns to the page before. Before going back, or when you have turned a page already, it asks. "Go to where you read last on another device" in the plugin's menu makes it always ask;
-- sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device;
+- sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same sentence. Closing the cover or the book sends it right away while Wi-Fi is on. What you read last counts, not what was sent last: pages read offline and sent later do not replace newer reading elsewhere;
+- goes to where you read last on another device when you open the book or wake the device and Wi-Fi is on. An EPUB opens at the same sentence as in the browser. If the file on the device differs from the one in the library, the sentence is searched for, and the percentage decides if it is not found. The device moves forward by itself, and KOReader's "Back" returns to the page before. Before going back, or when you have turned a page already, it asks. "Go to where you read last on another device" in the plugin's menu makes it always ask;
+- keeps highlights and notes the same on both sides: what you mark, change or delete in KOReader or in Shelfmark's reader arrives on the other side, and the newest change wins. An open book takes them over when it is opened, when the device wakes and at a sync. KOReader's bookmarks stay on the device;
 - sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks. Time spent in other books on the device is sent too, without saying which book it was;
 - asks for one to five stars when you reach the end of a book you have not rated yet, and sets them as your rating in Shelfmark at the next sync. Stars given in KOReader's "Book status" are sent too. A rating changed on the device replaces the one in Shelfmark; stars from before the plugin knew the book only fill in a missing one, and taking stars away on the device, or changing the rating in Shelfmark, changes nothing on the other side. "Ask for a rating at the end of a book" in the plugin's menu switches the question off;
 - keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page;

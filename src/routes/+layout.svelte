@@ -13,6 +13,7 @@
 	import UpdateDialog from "#lib/components/update/UpdateDialog.svelte";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
+	import { start as startSync } from "#lib/reader/sync";
 	import { updater } from "#lib/updater.svelte";
 
 	let { children } = $props();
@@ -21,8 +22,22 @@
 
 	onMount(() => void platform.init().then(() => updater.init(), () => (failed = true)));
 
+	onMount(() => {
+		const root = document.documentElement;
+		const meta = document.querySelector('meta[name="theme-color"]');
+		const paint = () => meta?.setAttribute("content", getComputedStyle(root).getPropertyValue("--background"));
+		const observer = new MutationObserver(paint);
+		observer.observe(root, { attributes: true, attributeFilter: ["class", "data-theme"] });
+		paint();
+		return () => observer.disconnect();
+	});
+
 	$effect(() => {
 		if (session.started) appearance.init();
+	});
+
+	$effect(() => {
+		if (session.started) startSync();
 	});
 </script>
 

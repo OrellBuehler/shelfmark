@@ -3,6 +3,7 @@ local DocSettings = require("docsettings")
 local Event = require("ui/event")
 local JSON = require("json")
 local Log = require("shelfmark_log")
+local Notes = require("shelfmark_notes")
 local NetworkMgr = require("ui/network/manager")
 local Notification = require("ui/widget/notification")
 local UIManager = require("ui/uimanager")
@@ -63,11 +64,23 @@ function M.unsent(plugin, id, at, time)
     return time > 0 and plugin:table("sent")[tostring(id)] ~= M.marker(at)
 end
 
+local function words(document, position)
+    local ok, text = pcall(function()
+        local page = document:getPageFromXPointer(position)
+        return page < document:getPageCount()
+            and document:getTextFromXPointers(position, document:getPageXPointer(page + 1))
+    end)
+    return ok and type(text) == "string" and text or ""
+end
+
 function M.send(plugin, path, id, at, time, timeout)
+    local ui = plugin:isOpen(path)
+    local text = ui and ui.rolling and words(ui.document, at.position):sub(1, 400) or ""
     local ok, body, code = plugin:request("PUT", "/api/device/books/" .. id .. "/progress", JSON.encode({
         fraction = at.fraction,
         position = at.position and tostring(at.position) or nil,
         cfi = type(at.cfi) == "string" and at.cfi ~= "" and at.cfi or nil,
+        text = text:gsub("[\192-\255][\128-\191]*$", ""),
         at = time,
         now = os.time(),
     }), timeout)
@@ -111,23 +124,32 @@ local function push(plugin, file, id, at, time)
     return answered(ok, code)
 end
 
-local function exact(ui, position)
-    if ui.paging and tonumber(position) then
-        return Event:new("GotoPage", tonumber(position))
+local function exact(ui, remote)
+    local position = remote.position
+    if ui.paging then
+        return tonumber(position)
     end
     if type(position) ~= "string" or position:sub(1, 1) ~= "/" or not ui.rolling then
         return nil
     end
+    local text = type(remote.text) == "string" and Notes.ink(remote.text) or ""
+    local ok, found = true, true
     if ui.document.isXPointerInDocument then
-        local ok, found = pcall(ui.document.isXPointerInDocument, ui.document, position)
-        if ok and not found then
-            return nil
+        ok, found = pcall(ui.document.isXPointerInDocument, ui.document, position)
+    end
+    if found or not ok then
+        local there = Notes.ink(words(ui.document, position))
+        local shared = math.min(#there, #text)
+        if there:sub(1, shared) == text:sub(1, shared) then
+            return position
         end
     end
-    return Event:new("GotoXPointer", position)
+    local hit = #text >= 20
+        and Notes.search(ui.document, remote.text, remote.fraction * ui.document:getPageCount())
+    return hit and hit.start or nil
 end
 
-local function go(plugin, file, id, remote)
+local function go(plugin, file, id, remote, spot)
     local ui = plugin:isOpen(file)
     if not ui then
         return
@@ -135,7 +157,11 @@ local function go(plugin, file, id, remote)
     if ui.link then
         ui.link:addCurrentLocationToStack()
     end
-    ui:handleEvent(exact(ui, remote.position) or Event:new("GotoPercent", remote.fraction * 100))
+    if spot then
+        ui:handleEvent(Event:new(ui.paging and "GotoPage" or "GotoXPointer", spot))
+    else
+        ui:handleEvent(Event:new("GotoPercent", remote.fraction * 100))
+    end
     local at = M.position(plugin, file)
     if at then
         plugin:table("sent")[tostring(id)] = M.marker(at)
@@ -168,26 +194,43 @@ local function compare(plugin, file, id, before)
     if not at or remote.position == tostring(at.position) then
         return
     end
-    local ahead = remote.fraction - at.fraction
-    if math.abs(ahead) < 0.01 and not (ahead > 0 and exact(ui, remote.position)) then
+    local spot = exact(ui, remote)
+    local ahead = remote.fraction > at.fraction
+    if spot and ui.rolling then
+        if ui.document:isXPointerInCurrentPage(spot) then
+            return
+        end
+        ahead = ui.document:compareXPointers(at.position, spot) == 1
+    end
+    local close = math.abs(remote.fraction - at.fraction) < 0.01
+    if close and not (spot and ahead) then
         return
     end
-    if ahead > 0 and place(at) == place(before) and plugin:setting("follow") ~= false then
-        go(plugin, file, id, remote)
+    if ahead and place(at) == place(before) and plugin:setting("follow") ~= false then
+        go(plugin, file, id, remote, spot)
         UIManager:show(Notification:new{
-            text = T(_("Shelfmark: went from %1 % to %2 %"), percent(at.fraction), percent(remote.fraction)),
+            text = close and _("Shelfmark: went on to where you read last")
+                or T(_("Shelfmark: went from %1 % to %2 %"), percent(at.fraction), percent(remote.fraction)),
             timeout = 5,
         })
         return
     end
     UIManager:show(ConfirmBox:new{
-        text = T(_("Shelfmark has this book at %1 %, here it is at %2 %. Go there?"),
-            percent(remote.fraction), percent(at.fraction)),
+        text = close and _("Shelfmark has this book a little further on. Go there?")
+            or T(_("Shelfmark has this book at %1 %, here it is at %2 %. Go there?"),
+                percent(remote.fraction), percent(at.fraction)),
         ok_text = _("Go there"),
         ok_callback = function()
-            go(plugin, file, id, remote)
+            go(plugin, file, id, remote, spot)
         end,
     })
+end
+
+local function refresh(plugin, file, id)
+    if plugin:isOpen(file) and ready(plugin) then
+        local ok, _body, code = Notes.refresh(plugin, file, id, M.QUICK)
+        answered(ok, code)
+    end
 end
 
 local function snapshot(plugin, file, id)
@@ -227,6 +270,7 @@ local function check(plugin, otherwise)
             waiting = false
             if before then
                 guarded("compare", compare, plugin, file, id, before)
+                guarded("compare", refresh, plugin, file, id)
             elseif otherwise and ready(plugin) then
                 guarded("send", otherwise)
             end
@@ -263,6 +307,10 @@ function M.left(plugin)
         local at = snapshot(plugin, file, id)
         if at and ready(plugin) then
             push(plugin, file, id, at, at.time)
+        end
+        if ready(plugin) then
+            local ok, _body, code = Notes.push(plugin, file, id, M.QUICK)
+            answered(ok, code)
         end
     end)
     plugin:save()

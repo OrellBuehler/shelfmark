@@ -4,12 +4,16 @@ local Geom = require("ui/geometry")
 local JSON = require("json")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
+local http = require("socket.http")
+local ltn12 = require("ltn12")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
 NetworkMgr.runWhenOnline = function(_, callback)
     callback()
 end
+
+local env
 
 RUN = os.getenv("DRIVER_DIR")
 HOME = RUN .. "/books"
@@ -150,7 +154,7 @@ function quote(text)
     return "'" .. (text:gsub("'", "'\\''")) .. "'"
 end
 
-local function inside(...)
+function inside(...)
     local command = { "python3 -I /check/inside.py" }
     for _, part in ipairs({ ... }) do
         table.insert(command, quote(part))
@@ -184,6 +188,25 @@ function must(op, body)
         say("FAIL", "the server refused", op, status, type(answer) == "string" and answer or JSON.encode(answer))
     end
     return answer
+end
+
+function quick(op, body)
+    env = env or JSON.decode(read_file(RUN .. "/env.json"))
+    local text, out = JSON.encode(body), {}
+    http.request({
+        url = "http://127.0.0.1:18411/api/rpc/" .. op,
+        method = "POST",
+        headers = {
+            ["x-shelfmark"] = "1",
+            ["content-type"] = "application/json",
+            ["content-length"] = #text,
+            cookie = env.cookie,
+        },
+        source = ltn12.source.string(text),
+        sink = ltn12.sink.table(out),
+    })
+    local ok, answer = pcall(JSON.decode, table.concat(out))
+    return ok and val(answer) or nil
 end
 
 function add_books(count, prefix)

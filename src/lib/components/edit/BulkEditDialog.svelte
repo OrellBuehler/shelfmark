@@ -203,8 +203,8 @@
 {#snippet card(field: Field, title: string, body: import("svelte").Snippet)}
 	<section
 		class={cn(
-			"rounded-xl border transition-colors",
-			on[field] ? "bg-card border-foreground/15 shadow-xs" : "bg-muted/25 border-transparent"
+			"rounded-xl border bg-card transition-colors",
+			on[field] ? "border-primary" : "border-transparent"
 		)}
 	>
 		<div class="flex items-center gap-3 px-4 py-3">
@@ -249,11 +249,11 @@
 
 {#snippet tagsBody()}
 	<div>
-		<p class="text-muted-foreground mb-1.5 text-xs font-medium">Add</p>
+		<p class="mb-1.5 text-[13px] font-medium">Add</p>
 		<ChipsInput bind:value={tagsAdd} options={completions.tags} placeholder="Tags to add" />
 	</div>
 	<div class={cn(tagsClear && "pointer-events-none opacity-50")}>
-		<p class="text-muted-foreground mb-1.5 text-xs font-medium">Remove</p>
+		<p class="mb-1.5 text-[13px] font-medium">Remove</p>
 		<ChipsInput bind:value={tagsRemove} options={completions.tags} placeholder="Tags to remove" />
 	</div>
 	<div class="flex items-center gap-2.5">
@@ -294,9 +294,9 @@
 	<Dialog.Content
 		class="flex h-[min(90vh,760px)] w-[880px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[880px] phone:h-dvh phone:w-full phone:max-w-none phone:rounded-none"
 	>
-		<header class="border-b py-3.5 pr-14 pl-6 phone:pl-4">
-			<Dialog.Title class="text-base font-semibold">Editing {count} {noun}</Dialog.Title>
-			<Dialog.Description class="text-muted-foreground mt-0.5 text-xs">
+		<header class="border-b py-4 pr-14 pl-6 phone:pl-4">
+			<Dialog.Title>Editing {count} {noun}</Dialog.Title>
+			<Dialog.Description class="text-muted-foreground mt-0.5 text-[13px]">
 				Switch on a field to change it for every selected book. Everything else stays as it is.
 			</Dialog.Description>
 		</header>
@@ -312,8 +312,8 @@
 				{@render card("rating", "Rating", ratingBody)}
 			</div>
 
-			<aside class="bg-muted/30 flex min-h-0 flex-col border-l phone:hidden">
-				<div class="flex items-center gap-3 border-b px-5 py-4">
+			<aside class="bg-card flex min-h-0 flex-col phone:hidden">
+				<div class="flex items-center gap-3 px-5 pt-5 pb-1">
 					<div class="bg-soft text-soft-foreground grid size-9 place-items-center rounded-lg">
 						<BooksIcon class="size-4.5" />
 					</div>
@@ -324,13 +324,13 @@
 				</div>
 				<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 					{#if changes.length === 0}
-						<p class="text-muted-foreground text-xs leading-relaxed">
+						<p class="text-muted-foreground text-[13px] leading-relaxed">
 							No changes yet. Switch on a field on the left to start.
 						</p>
 					{:else}
 						<ul class="space-y-2.5">
 							{#each changes as change, i (i)}
-								<li class="flex gap-2 text-xs leading-snug">
+								<li class="flex gap-2 text-[13px] leading-snug">
 									{#if change.problem}
 										<TriangleAlertIcon class="text-destructive mt-px size-3.5 shrink-0" />
 										<span>

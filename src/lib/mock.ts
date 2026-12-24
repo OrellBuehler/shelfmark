@@ -26,6 +26,7 @@ import type {
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
+	ReadAt,
 	ReadStatus,
 	ReadingState,
 	RootPatch,
@@ -36,6 +37,7 @@ import type {
 	SendOutcome,
 	SortField,
 	SourceResult,
+	SyncRequest,
 	TransferPlan,
 	TransferPlanItem,
 	TransferResult
@@ -504,6 +506,7 @@ interface State {
 	saved: SavedSearch[];
 	progress: Record<string, number>;
 	reading: Map<number, ReadingState>;
+	reads: ReadAt[];
 	annotations: Annotation[];
 	deviceFiles: Map<string, DeviceBook[]>;
 	audio: AudioMock;
@@ -572,6 +575,7 @@ function init(): State {
 		],
 		progress,
 		reading: new Map(),
+		reads: [],
 		annotations: [],
 		deviceFiles: new Map([
 			["kobo-libra", dev("kobo")],
@@ -1647,26 +1651,54 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		}
 		case "reading_progress":
 			return s.progress;
+		case "reading_recent": {
+			const seen = s.audio.books.filter((b) => b.state === "present").slice(0, 2);
+			for (const b of seen) s.progress[-b.id] ??= 0.4 + (b.id % 5) / 10;
+			const now = Date.now();
+			const time = (id: number) =>
+				new Date(s.reads.find((r) => r.book === id)?.at ?? now - (id < 0 ? 5 - id : (id * 7919) % 400) * 3_600_000).toISOString();
+			return Object.entries(s.progress)
+				.map(([id, progress]) => ({ id: Number(id), progress, updated: time(Number(id)) }))
+				.sort((a, b) => b.updated.localeCompare(a.updated));
+		}
 		case "reading_state":
 			return s.reading.get(a.id) ?? null;
 		case "set_reading_state": {
 			const st = a.state as ReadingState;
-			s.reading.set(st.bookId, st);
+			s.reading.set(st.bookId, { ...st, updated: new Date().toISOString() });
 			s.progress[st.bookId] = st.progress;
 			return null;
 		}
 		case "annotations":
 			return s.annotations.filter((x) => x.bookId === a.id);
-		case "save_annotation": {
-			const an = a.annotation as Annotation;
-			const i = s.annotations.findIndex((x) => x.id === an.id);
-			if (i >= 0) s.annotations[i] = an;
-			else s.annotations.push(an);
-			return null;
+		case "reading_position":
+			return s.reads.filter((r) => r.book === a.id).sort((x, y) => y.at - x.at);
+		case "sync": {
+			const sent = args as unknown as SyncRequest;
+			const source = `reader:${sent.device.id}`;
+			for (const p of sent.positions) {
+				s.reads = s.reads.filter((r) => r.book !== p.book || r.source !== source);
+				s.reads.push({ ...p, source, device: sent.device.name, page: null });
+				s.progress[p.book] = p.fraction;
+			}
+			for (const { book, status, rating } of sent.statuses) {
+				const b = statusOwner(s, book);
+				b.status = status;
+				b.myRating = rating || b.myRating;
+			}
+			for (const { book, cfi, updated, deleted, ...rest } of sent.annotations) {
+				const old = s.annotations.find((x) => x.id === rest.id);
+				s.annotations = s.annotations.filter((x) => x.id !== rest.id);
+				if (!deleted)
+					s.annotations.push({
+						...rest,
+						bookId: book,
+						position: cfi ?? old?.position ?? "",
+						updated: new Date(updated).toISOString()
+					});
+			}
+			return { cursor: "0", more: false, positions: [], annotations: [], statuses: [], refused: [] };
 		}
-		case "delete_annotation":
-			s.annotations = s.annotations.filter((x) => x.id !== a.id);
-			return null;
 		case "audio_status":
 			return audioStatus(s);
 		case "audio_add_root": {

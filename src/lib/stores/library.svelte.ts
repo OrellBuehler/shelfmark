@@ -12,6 +12,7 @@ import {
 	type Category,
 	type CategoryItem,
 	type LibraryInfo,
+	type RecentReading,
 	type ReadStatus,
 	type SavedSearch,
 	type Scope,
@@ -53,6 +54,7 @@ function localCountry() {
 }
 
 const PREFS_KEY = "shelfmark:prefs";
+const FINISHED = 0.99;
 
 const FIELD_LABELS: Record<string, string> = {
 	authors: "Author",
@@ -161,6 +163,7 @@ class LibraryState {
 	loading = $state(false);
 	categories = $state.raw<Category[]>([]);
 	progress = $state.raw<Record<string, number>>({});
+	recent = $state.raw<RecentReading[]>([]);
 	savedSearches = $state.raw<SavedSearch[]>([]);
 	totalBooks = $state(0);
 
@@ -185,7 +188,7 @@ class LibraryState {
 	detailsSheet = $state(false);
 	sidebarSize = $state(defaultPane(paneSizes.sidebar));
 	detailsSize = $state(defaultPane(paneSizes.details));
-	collapsed = $state.raw<Record<string, boolean>>({ tags: false, audio: false, status: false });
+	category = $state<string | null>(null);
 	columnWidths = $state.raw<Record<string, number>>({});
 
 	selected = $state.raw<Set<number>>(new Set());
@@ -245,6 +248,23 @@ class LibraryState {
 		if (t) parts.push(/\bor\b/i.test(t) && parts.length ? `(${t})` : t);
 		return parts.join(" and ");
 	}
+
+	continuing = $derived.by(() => {
+		if (this.query || this.statusFilter) return [];
+		const byAudio = new Map(this.rows.filter((b) => b.audiobookId !== null).map((b) => [b.audiobookId, b]));
+		const byId = new Map(this.rows.map((b) => [b.id, b]));
+		const out: { book: BookSummary; audio: boolean; progress: number }[] = [];
+		for (const { id, progress } of this.recent) {
+			const audio = id < 0;
+			const book = audio ? byAudio.get(-id) : byId.get(id);
+			if (!book || book.status === "read" || progress <= 0 || progress >= FINISHED) continue;
+			if (audio && (this.scope === "ebooks" || book.audio?.state !== "present")) continue;
+			if (!audio && this.scope === "audiobooks") continue;
+			out.push({ book, audio, progress });
+			if (out.length === 5) break;
+		}
+		return out;
+	});
 
 	indexById = $derived(new Map(this.books.map((b, i) => [b.id, i])));
 
@@ -312,6 +332,7 @@ class LibraryState {
 			const raw = localStorage.getItem(cacheKey(PREFS_KEY));
 			this.cachedPrefs = raw !== null;
 			if (!raw && window.innerWidth < 1200 && !phone.current) this.detailsOpen = false;
+			if (!raw && window.innerWidth < 960) this.sidebarOpen = false;
 			this.applyPrefs(JSON.parse(raw ?? "{}"));
 		} catch {
 			/* ignore */
@@ -346,7 +367,6 @@ class LibraryState {
 		if (typeof p.sortBy === "string") this.sortBy = p.sortBy as SortField;
 		if (typeof p.descending === "boolean") this.descending = p.descending;
 		if (p.scope === "all" || p.scope === "ebooks" || p.scope === "audiobooks") this.scopePref = p.scope;
-		if (p.collapsed && typeof p.collapsed === "object") this.collapsed = { audio: false, status: false, ...p.collapsed };
 		if (p.columnWidths && typeof p.columnWidths === "object") this.columnWidths = p.columnWidths;
 		if (typeof p.discoverCountry === "string" && /^[a-z]{2}$/.test(p.discoverCountry)) this.discoverCountry = p.discoverCountry;
 	}
@@ -362,7 +382,6 @@ class LibraryState {
 			sortBy: this.sortBy,
 			descending: this.descending,
 			scope: this.scopePref,
-			collapsed: this.collapsed,
 			columnWidths: this.columnWidths,
 			discoverCountry: this.discoverCountry
 		};
@@ -428,7 +447,9 @@ class LibraryState {
 		converter.reset();
 		this.rows = [];
 		this.categories = [];
+		this.category = null;
 		this.progress = {};
+		this.recent = [];
 		this.loaded = false;
 		this.filters = [];
 		this.text = "";
@@ -511,10 +532,15 @@ class LibraryState {
 
 	async loadProgress() {
 		try {
-			this.progress = await api.readingProgress();
+			[this.progress, this.recent] = await Promise.all([api.readingProgress(), api.readingRecent()]);
 		} catch (e) {
 			this.fail("Could not load reading progress", e);
 		}
+	}
+
+	setProgress(id: number, progress: number) {
+		this.progress = { ...this.progress, [id]: progress };
+		this.recent = [{ id, progress, updated: new Date().toISOString() }, ...this.recent.filter((r) => r.id !== id)];
 	}
 
 	async reload() {

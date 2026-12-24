@@ -6,7 +6,8 @@
 	import TriangleAlertIcon from "@lucide/svelte/icons/triangle-alert";
 	import { tick, untrack } from "svelte";
 	import { toast } from "svelte-sonner";
-	import { api, coverUrl, type Book, type BookPatch } from "#lib/api";
+	import { api, type Book, type BookPatch } from "#lib/api";
+	import { coverSrc } from "#lib/covers";
 	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { Input } from "#lib/components/ui/input/index.js";
@@ -315,7 +316,7 @@
 		identifiers: idRecord(form.identifiers),
 		comments: form.comments,
 		rating: form.rating,
-		coverSrc: pendingCover ?? (book?.hasCover && platform.kind !== "mock" ? coverUrl(book, 120) : null)
+		coverSrc: pendingCover ?? (book?.hasCover ? coverSrc(book, 120) : null)
 	});
 
 	function startDownload() {
@@ -327,9 +328,9 @@
 </script>
 
 {#snippet label(text: string, forId: string, hint?: string)}
-	<label for={forId} class="text-muted-foreground mb-1.5 flex items-baseline gap-2 text-xs font-medium">
+	<label for={forId} class="mb-1.5 flex items-baseline gap-2 text-[13px] font-medium">
 		{text}
-		{#if hint}<span class="font-normal opacity-70">{hint}</span>{/if}
+		{#if hint}<span class="text-muted-foreground text-xs font-normal">{hint}</span>{/if}
 	</label>
 {/snippet}
 
@@ -377,12 +378,12 @@
 		class="flex h-[min(90vh,820px)] w-[900px] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[900px] phone:h-dvh phone:w-full phone:max-w-none phone:rounded-none"
 		onOpenAutoFocus={(e) => e.preventDefault()}
 	>
-		<header class="flex items-center gap-3 border-b py-3.5 pr-14 pl-6 phone:pl-4">
+		<header class="flex items-center gap-3 border-b py-4 pr-14 pl-6 phone:pl-4">
 			<div class="min-w-0 flex-1">
-				<Dialog.Title class="text-base font-semibold">
+				<Dialog.Title>
 					{view === "download" ? "Download metadata" : "Edit metadata"}
 				</Dialog.Title>
-				<Dialog.Description class="text-muted-foreground mt-0.5 truncate text-xs">
+				<Dialog.Description class="text-muted-foreground mt-0.5 truncate text-[13px]">
 					{#if book}
 						{book.title}{book.authors.length ? ` · ${book.authors.join(", ")}` : ""}
 					{:else}
@@ -391,15 +392,15 @@
 				</Dialog.Description>
 			</div>
 			{#if view === "edit"}
-				<Button variant="outline" size="sm" onclick={startDownload} disabled={!book}>
+				<Button variant="secondary" class="rounded-lg px-3" onclick={startDownload} disabled={!book}>
 					<CloudDownloadIcon />
-					Download <span class="phone:hidden">metadata</span>
+					<span>Download <span class="phone:hidden">metadata</span></span>
 				</Button>
 			{/if}
 		</header>
 
 		{#if loading}
-			<div class="grid flex-1 grid-cols-[13rem_1fr] gap-6 p-6 phone:grid-cols-1 phone:content-start phone:p-4">
+			<div class="grid flex-1 grid-cols-[15.5rem_1fr] gap-6 p-6 phone:grid-cols-1 phone:content-start phone:p-4">
 				<div class="space-y-3 phone:hidden">
 					<Skeleton class="aspect-[2/3] w-full" />
 					<Skeleton class="h-8 w-full" />
@@ -423,8 +424,8 @@
 				<Button variant="outline" size="sm" onclick={() => bookId !== null && load(bookId)}>Try again</Button>
 			</div>
 		{:else if book}
-			<div class={cn("min-h-0 flex-1 grid-cols-[13rem_1fr] gap-7 overflow-y-auto p-6 phone:grid-cols-1 phone:content-start phone:gap-5 phone:p-4", view === "edit" ? "grid" : "hidden")}>
-				<aside class="space-y-6 self-start phone:grid phone:grid-cols-[10rem_1fr] phone:gap-4 phone:space-y-0">
+			<div class={cn("min-h-0 flex-1 grid-cols-[15.5rem_1fr] overflow-y-auto phone:grid-cols-1 phone:content-start", view === "edit" ? "grid" : "hidden")}>
+				<aside class="bg-card space-y-6 p-6 phone:grid phone:grid-cols-[9rem_1fr] phone:gap-4 phone:space-y-0 phone:p-4">
 					<CoverPicker
 						{book}
 						pendingUrl={pendingCover}
@@ -432,7 +433,7 @@
 						ondiscardpending={() => (pendingCover = null)}
 					/>
 					<div>
-						<h3 class="text-muted-foreground mb-2 text-xs font-medium">Formats</h3>
+						<h3 class="mb-2 text-[13px] font-medium">Formats</h3>
 						<FormatsList
 							{book}
 							onchanged={(b) => {
@@ -443,10 +444,10 @@
 					</div>
 				</aside>
 
-				<div class="min-w-0 space-y-5 pb-2">
+				<div class="min-w-0 space-y-5 p-6 phone:p-4">
 					<div>
 						{@render label("Title", "em-title")}
-						<Input id="em-title" bind:value={form.title} bind:ref={titleEl} class="h-10 text-base font-medium" />
+						<Input id="em-title" bind:value={form.title} bind:ref={titleEl} class="h-11 text-base font-semibold" />
 						{@render sortRow("Title sort", "em-title-sort", titleSortAuto, effTitleSort, (v) => {
 							form.titleSort = v;
 							titleSortAuto = false;

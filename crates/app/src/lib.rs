@@ -19,6 +19,7 @@ mod reflow;
 mod send_rules;
 mod service;
 mod state;
+mod sync;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

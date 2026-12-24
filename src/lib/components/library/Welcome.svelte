@@ -39,7 +39,7 @@
 
 			{#if lib.recents.length}
 				<section class="w-full">
-					<h2 class="mb-2 px-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Recent</h2>
+					<h2 class="mb-2 px-1 text-[13px] font-medium">Recent</h2>
 					<ul class="overflow-hidden rounded-xl border bg-card">
 						{#each lib.recents as r (r.path)}
 							<li class="border-b last:border-b-0">

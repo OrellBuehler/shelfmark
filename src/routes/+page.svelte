@@ -9,8 +9,10 @@
 	import ReadingPage from "#lib/components/reading/ReadingPage.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
+	import Activity from "#lib/components/library/Activity.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import BookCount from "#lib/components/library/BookCount.svelte";
+	import Browse from "#lib/components/library/Browse.svelte";
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
 	import PhoneBar from "#lib/components/library/PhoneBar.svelte";
@@ -18,10 +20,9 @@
 	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
 	import KindleSendDialog from "#lib/components/library/KindleSendDialog.svelte";
 	import SettingsPage from "#lib/components/settings/SettingsPage.svelte";
-	import Sidebar from "#lib/components/library/Sidebar.svelte";
-	import StatusBar from "#lib/components/library/StatusBar.svelte";
+	import SideMenu from "#lib/components/library/SideMenu.svelte";
 	import TabBar from "#lib/components/library/TabBar.svelte";
-	import TopBar from "#lib/components/library/TopBar.svelte";
+	import Toolbar from "#lib/components/library/Toolbar.svelte";
 	import TransferDialog from "#lib/components/library/TransferDialog.svelte";
 	import Welcome from "#lib/components/library/Welcome.svelte";
 	import { formatSize, isEditable, plural } from "#lib/format";
@@ -62,6 +63,12 @@
 		const overlay = document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]');
 		if (overlay) return;
 
+		if (mod && key === "b") {
+			e.preventDefault();
+			lib.sidebarOpen = !lib.sidebarOpen;
+			return;
+		}
+
 		if (lib.page !== "library") {
 			const el = e.target instanceof HTMLElement ? e.target : null;
 			if (e.key === " " && !mod && !editable && player.entry && !el?.closest("button, a, [role='option'], [role='slider']")) {
@@ -75,11 +82,6 @@
 			e.preventDefault();
 			lib.searchEl?.focus();
 			lib.searchEl?.select();
-			return;
-		}
-		if (mod && key === "b") {
-			e.preventDefault();
-			lib.sidebarOpen = !lib.sidebarOpen;
 			return;
 		}
 		if (editable || e.altKey) return;
@@ -136,8 +138,12 @@
 	const detailsShown = $derived(lib.detailsSheet && lib.selected.size > 0);
 	const sidebarMin = pct(200);
 	const sidebarMax = pct(460);
-	const detailsMin = pct(280);
-	const detailsMax = pct(560);
+	const detailsMin = pct(360);
+	const detailsMax = pct(700);
+	const PAGES = { discover: DiscoverArea, reading: ReadingPage, devices: DevicesPage, settings: SettingsPage };
+	const Page = $derived(lib.page === "library" ? null : PAGES[lib.page]);
+	const SHEET = "overflow-hidden rounded-2xl border bg-background";
+	const GAP = "w-2.5 bg-transparent after:inset-y-[45%] after:rounded-full after:transition-colors hover:after:bg-foreground/25 data-[active]:after:bg-primary";
 </script>
 
 <svelte:window {onkeydown} />
@@ -147,35 +153,36 @@
 {:else if !lib.info}
 	<Welcome />
 {:else}
-	<div class="flex h-dvh flex-col">
-		{#if phone.current}<PhoneBar />{:else}<TopBar />{/if}
-		{#if lib.page === "discover"}
-			<div class="min-h-0 flex-1"><DiscoverArea /></div>
-		{:else if lib.page === "settings"}
-			<div class="min-h-0 flex-1"><SettingsPage /></div>
-		{:else if lib.page === "reading" && platform.caps.kindle}
-			<div class="min-h-0 flex-1"><ReadingPage /></div>
-		{:else if lib.page === "devices" && platform.caps.kindle}
-			<div class="min-h-0 flex-1"><DevicesPage /></div>
-		{:else if phone.current}
-			<main class="flex min-h-0 flex-1 flex-col">
-				<FilterChips />
-				<div class="min-h-0 flex-1"><BookArea /></div>
-			</main>
-			<PhoneSheet open={lib.filterSheet} title="Filter" onclose={() => (lib.filterSheet = false)} class="h-[85dvh]!">
-				<div class="min-h-0 flex-1"><Sidebar /></div>
-				<p class="border-t bg-sidebar px-4 py-2.5 text-center text-xs text-muted-foreground"><BookCount /></p>
-			</PhoneSheet>
-			<PhoneSheet
-				open={detailsShown}
-				title={lib.selected.size > 1 ? "Selected books" : "Book details"}
-				onclose={() => lib.closeDetails()}
-				class="h-[calc(100dvh-1.5rem)]!"
-			>
-				<DetailsPanel />
-			</PhoneSheet>
-		{:else}
-			<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
+	{#if phone.current}
+		<div class="flex h-dvh flex-col">
+			<PhoneBar />
+			{#if Page}
+				<div class="min-h-0 flex-1"><Page /></div>
+			{:else}
+				<main class="flex min-h-0 flex-1 flex-col">
+					<FilterChips />
+					<div class="min-h-0 flex-1"><BookArea /></div>
+				</main>
+				<PhoneSheet open={lib.filterSheet} title="Filter" onclose={() => (lib.filterSheet = false)} class="h-[85dvh]!">
+					<div class="min-h-0 flex-1 bg-sidebar p-2 pb-0"><Browse /></div>
+					<p class="border-t bg-sidebar px-4 py-2.5 text-center text-xs text-muted-foreground"><BookCount /></p>
+				</PhoneSheet>
+				<PhoneSheet
+					open={detailsShown}
+					title={lib.selected.size > 1 ? "Selected books" : "Book details"}
+					onclose={() => lib.closeDetails()}
+					class="h-[calc(100dvh-1.5rem)]!"
+				>
+					<DetailsPanel />
+				</PhoneSheet>
+			{/if}
+			<PlayerBar />
+			<Activity />
+			<TabBar />
+		</div>
+	{:else}
+		<div class="h-dvh bg-sidebar p-2.5">
+			<Resizable.PaneGroup direction="horizontal">
 				{#if lib.sidebarOpen}
 					<Resizable.Pane
 						order={1}
@@ -184,34 +191,44 @@
 						maxSize={sidebarMax}
 						onResize={(s) => (lib.sidebarSize = Math.round(s * 10) / 10)}
 					>
-						<Sidebar />
+						<SideMenu />
 					</Resizable.Pane>
-					<Resizable.Handle />
+					<Resizable.Handle class={GAP} aria-label="Resize the menu" />
+				{:else}
+					<div class="mr-2.5 w-10 shrink-0"><SideMenu /></div>
 				{/if}
-				<Resizable.Pane order={2} minSize={30}>
-					<main class="flex h-full min-w-0 flex-col bg-background">
-						<FilterChips />
-						<div class="min-h-0 flex-1"><BookArea /></div>
-					</main>
+				<Resizable.Pane order={2} minSize={30} class="flex flex-col gap-2.5">
+					{#if Page}
+						<div class="{SHEET} min-h-0 flex-1"><Page /></div>
+					{:else}
+						<Resizable.PaneGroup direction="horizontal" class="min-h-0 flex-1">
+							<Resizable.Pane order={1} minSize={30} class={SHEET}>
+								<main class="flex h-full min-w-0 flex-col">
+									<Toolbar />
+									<FilterChips />
+									<div class="min-h-0 flex-1"><BookArea /></div>
+								</main>
+							</Resizable.Pane>
+							{#if lib.detailsOpen}
+								<Resizable.Handle class={GAP} aria-label="Resize the details" />
+								<Resizable.Pane
+									order={2}
+									defaultSize={lib.detailsSize}
+									minSize={detailsMin}
+									maxSize={detailsMax}
+									onResize={(s) => (lib.detailsSize = Math.round(s * 10) / 10)}
+									class={SHEET}
+								>
+									<DetailsPanel />
+								</Resizable.Pane>
+							{/if}
+						</Resizable.PaneGroup>
+					{/if}
+					<PlayerBar />
 				</Resizable.Pane>
-				{#if lib.detailsOpen}
-					<Resizable.Handle />
-					<Resizable.Pane
-						order={3}
-						defaultSize={lib.detailsSize}
-						minSize={detailsMin}
-						maxSize={detailsMax}
-						onResize={(s) => (lib.detailsSize = Math.round(s * 10) / 10)}
-					>
-						<DetailsPanel />
-					</Resizable.Pane>
-				{/if}
 			</Resizable.PaneGroup>
-		{/if}
-		<PlayerBar />
-		<StatusBar />
-		{#if phone.current}<TabBar />{/if}
-	</div>
+		</div>
+	{/if}
 
 	{#if lib.dragging}
 		<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
@@ -261,7 +278,7 @@
 				<AlertDialog.Title>Convert the PDF to EPUB?</AlertDialog.Title>
 				<AlertDialog.Description>
 					The pages of "{lib.convertBook?.title}" are read with text recognition and added to the book as an EPUB. The PDF
-					stays. For now the EPUB holds the text only, without pictures and formatting.
+					stays.
 					{#if converter.status.downloadSize}
 						The text recognition is downloaded first ({formatSize(converter.status.downloadSize)}).
 					{/if}

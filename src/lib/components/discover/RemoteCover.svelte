@@ -24,7 +24,7 @@
 </script>
 
 <div
-	class={cn("@container relative aspect-[2/3] w-full overflow-hidden rounded-[3px] bg-muted", className)}
+	class={cn("@container relative aspect-[2/3] w-full overflow-hidden rounded-sm bg-muted", className)}
 	style={showImage ? undefined : `--h:${hue}`}
 >
 	{#if showImage}
@@ -65,5 +65,5 @@
 			<span class="line-clamp-2 text-[6.5cqw] tracking-wider uppercase opacity-80">{item.authors[0] ?? ""}</span>
 		</div>
 	{/if}
-	<div class="pointer-events-none absolute inset-0 rounded-[3px] ring-1 ring-black/10 ring-inset dark:ring-white/10"></div>
+	<div class="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-black/10 ring-inset dark:ring-white/10"></div>
 </div>

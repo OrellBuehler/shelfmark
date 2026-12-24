@@ -4,7 +4,8 @@
 	import Trash2Icon from "@lucide/svelte/icons/trash-2";
 	import XIcon from "@lucide/svelte/icons/x";
 	import { toast } from "svelte-sonner";
-	import { api, coverUrl, type Book } from "#lib/api";
+	import { api, type Book } from "#lib/api";
+	import { coverSrc } from "#lib/covers";
 	import { platform } from "#lib/platform";
 	import { Button } from "#lib/components/ui/button/index.js";
 
@@ -23,7 +24,7 @@
 	let busy = $state(false);
 	let failed = $state<string | null>(null);
 
-	const src = $derived(pendingUrl ?? (book.hasCover && platform.kind !== "mock" ? coverUrl(book, 600) : null));
+	const src = $derived(pendingUrl ?? (book.hasCover ? coverSrc(book, 600) : null));
 	const hasImage = $derived(!!src && failed !== src);
 
 	async function choose() {
@@ -59,7 +60,7 @@
 
 <div class="space-y-3">
 	<div
-		class="bg-muted ring-foreground/10 relative aspect-[2/3] w-full overflow-hidden rounded-lg shadow-md ring-1"
+		class="bg-muted ring-foreground/10 relative aspect-[2/3] w-full overflow-hidden rounded-lg shadow-lg ring-1"
 	>
 		{#if hasImage}
 			<img
@@ -91,7 +92,7 @@
 		{/if}
 	</div>
 	<div class="grid gap-1.5">
-		<Button variant="outline" size="sm" onclick={choose} disabled={busy}>
+		<Button variant="secondary" size="sm" onclick={choose} disabled={busy}>
 			<ImagePlusIcon />
 			Choose file…
 		</Button>

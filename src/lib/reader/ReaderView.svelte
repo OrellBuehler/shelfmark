@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
+	import BookCheck from "@lucide/svelte/icons/book-check";
 	import BookX from "@lucide/svelte/icons/book-x";
 	import ChevronDown from "@lucide/svelte/icons/chevron-down";
 	import ChevronUp from "@lucide/svelte/icons/chevron-up";
@@ -11,6 +12,7 @@
 	import { mode } from "mode-watcher";
 	import { onDestroy, onMount, untrack } from "svelte";
 	import { appearance } from "#lib/appearance.svelte";
+	import RatingStars from "#lib/components/edit/RatingStars.svelte";
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { platform } from "#lib/platform";
 	import { cn } from "#lib/utils.js";
@@ -95,8 +97,9 @@
 		}
 	}
 
-	function flushOnHide() {
-		if (document.visibilityState === "hidden") void reader.flush();
+	function onVisibility() {
+		if (document.visibilityState === "hidden") reader.pause();
+		else void reader.resume();
 	}
 
 	const chromeShown = $derived(reader.chromeVisible || reader.status !== "ready");
@@ -106,10 +109,9 @@
 
 <svelte:window
 	onkeydown={(e) => reader.onKey(e)}
-	onpagehide={() => reader.flush()}
-	onbeforeunload={() => reader.flush()}
+	onpagehide={() => reader.pause()}
 />
-<svelte:document onvisibilitychange={flushOnHide} />
+<svelte:document onvisibilitychange={onVisibility} />
 
 <div
 	class="reader-root fixed inset-0 overflow-hidden select-none"
@@ -202,6 +204,46 @@
 						class="rounded-full"
 						aria-label="Clear search"
 						onclick={() => reader.clearSearch()}><X /></Button
+					>
+				</div>
+			{/if}
+			{#if reader.finished}
+				<div
+					class="bg-popover text-popover-foreground ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-2xl py-2 pr-2 pl-4 text-sm shadow-lg ring-1"
+				>
+					<span class="font-medium">Finished?</span>
+					<RatingStars bind:value={reader.rating} />
+					<span class="flex items-center">
+						<Button size="sm" class="rounded-full" onclick={() => reader.markRead()}>
+							<BookCheck /> Mark as read
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							class="rounded-full"
+							aria-label="Dismiss"
+							onclick={() => reader.dismissFinished()}><X /></Button
+						>
+					</span>
+				</div>
+			{/if}
+			{#if reader.resumed}
+				<div
+					class="bg-popover text-popover-foreground ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto flex max-w-full items-center rounded-2xl py-1 pr-1 pl-4 text-sm shadow-lg ring-1"
+					role="status"
+				>
+					<span class="mr-1 line-clamp-2 min-w-0 text-balance">Continued from {reader.resumed.from}</span>
+					{#if reader.resumed.back}
+						<Button variant="ghost" size="sm" class="rounded-full" onclick={() => reader.goBack()}>
+							<Undo2 /> Go back to {Math.round(reader.resumed.back.fraction * 100)}%
+						</Button>
+					{/if}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="rounded-full"
+						aria-label="Dismiss"
+						onclick={() => (reader.resumed = null)}><X /></Button
 					>
 				</div>
 			{/if}

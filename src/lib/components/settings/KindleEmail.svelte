@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Mail from "@lucide/svelte/icons/mail";
 	import { onMount } from "svelte";
 	import { toast } from "svelte-sonner";
 	import AutoSend from "#lib/components/devices/AutoSend.svelte";
@@ -54,10 +53,7 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex items-center gap-2">
-		<Mail class="size-4 text-primary" />
-		<h2 class="text-sm font-semibold">Send to Kindle email</h2>
-	</div>
+	<h2 class="text-xl font-bold tracking-tight">Send to Kindle email</h2>
 	<p class="text-[13px] text-muted-foreground">
 		Mail books to your <code>@kindle.com</code> address; Amazon delivers them to any Kindle. A jailbroken Kindle can fetch books straight from this server instead: set that up under
 		<button type="button" class="font-medium text-foreground underline underline-offset-2" onclick={() => (lib.page = "devices")}>Devices</button>.
@@ -73,13 +69,13 @@
 	{/if}
 
 	{#if !status}
-		{#if !loadError}<div class="h-16 animate-pulse rounded-lg bg-muted"></div>{/if}
+		{#if !loadError}<div class="h-16 animate-pulse rounded-2xl bg-muted"></div>{/if}
 	{:else if !status.smtp}
-		<p class="rounded-lg border bg-card p-3.5 text-[13px] text-muted-foreground">
+		<p class="rounded-2xl bg-card p-4 text-[13px] text-muted-foreground">
 			This server has no mail server set up. An admin sets <code>SHELFMARK_SMTP_HOST</code> and <code>SHELFMARK_SMTP_FROM</code> to turn this on.
 		</p>
 	{:else}
-		<div class="space-y-3 rounded-lg border bg-card p-3.5">
+		<div class="space-y-3 rounded-2xl bg-card p-4">
 			<form class="space-y-3" onsubmit={saveEmail} aria-label="Send to Kindle email">
 				<div class="grid gap-2">
 					<Label for="kindle-address">Your Kindle address</Label>
@@ -101,8 +97,8 @@
 		</div>
 
 		{#if sent.length}
-			<div class="space-y-2 rounded-lg border bg-card p-3.5">
-				<h3 class="text-sm font-medium">Sent by email</h3>
+			<div class="space-y-2 rounded-2xl bg-card p-4">
+				<h3 class="text-base font-semibold">Sent by email</h3>
 				<SentBooks rows={sent} {busy} {run} />
 			</div>
 		{/if}

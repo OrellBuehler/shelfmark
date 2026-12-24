@@ -25,7 +25,7 @@
 	}
 </script>
 
-<div class="space-y-2 rounded-lg border border-primary/60 bg-card p-4 text-[13px]" role="status" {@attach (node) => node.scrollIntoView({ block: "nearest" })}>
+<div class="space-y-2 rounded-2xl border border-primary bg-card p-5 text-[13px]" role="status" {@attach (node) => node.scrollIntoView({ block: "nearest" })}>
 	<p class="font-medium [overflow-wrap:anywhere]">{made.name} {renewed ? "has a new token. It" : "is linked. Its token"} is shown only now:</p>
 	<div class="flex flex-wrap items-center gap-2">
 		<code class="rounded bg-muted px-2 py-1 font-mono text-sm break-all select-all">{made.token}</code>

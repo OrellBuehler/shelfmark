@@ -283,7 +283,7 @@ class Player {
 		const progress = Math.min(1, position / this.duration);
 		api
 			.setReadingState({ bookId: -id, format: "AUDIO", position: String(position), progress, updated: "" })
-			.then(() => (lib.progress = { ...lib.progress, [-id]: progress }))
+			.then(() => lib.setProgress(-id, progress))
 			.catch(() => {});
 	}
 

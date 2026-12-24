@@ -54,7 +54,7 @@ return {
         synced()
         local first = newest()
         eq(names(first.detail.steps), "prepare state files progress highlights statistics reading remove inventory"
-            .. " receive inventory settings dictionaries shelves files quote screens update", "a sync tells its steps")
+            .. " receive notes inventory settings dictionaries shelves files quote screens update", "a sync tells its steps")
         check(first.detail.ms > 0, "and how long it took")
         eq(first.detail.plugin, dofile(PLUGIN .. "/_meta.lua").version, "with the version of the plugin")
         local receive = step(first, "receive")

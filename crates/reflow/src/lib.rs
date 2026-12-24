@@ -1,8 +1,15 @@
+mod book;
+mod contents;
 mod engine;
 mod epub;
 mod error;
 mod files;
+mod look;
 mod pdf;
+mod pictures;
+mod series;
+mod style;
+mod table;
 mod text;
 
 #[cfg(test)]
@@ -40,11 +47,11 @@ pub fn pdf_to_epub(
             cover = Some(pdf::jpeg(&image)?);
         }
     }
-    let pages = text::pages(scans);
-    if pages.iter().all(|page| page.blocks.is_empty()) {
+    let book = book::book(scans);
+    if book.blocks.iter().all(book::Block::is_empty) {
         return Err(Error::NoText);
     }
-    epub::write(dst, meta, &pages, cover.as_deref())?;
+    epub::write(dst, meta, &book, cover.as_deref())?;
     progress(total as u64, total as u64);
     Ok(())
 }

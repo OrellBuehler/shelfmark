@@ -15,7 +15,7 @@
 </script>
 
 {#if lib.audioSource}
-	<div class="flex items-center rounded-md bg-muted/70 p-0.5 phone:h-9 phone:items-stretch" role="group" aria-label="Show">
+	<div class="flex items-center h-8 shrink-0 items-stretch rounded-lg bg-secondary p-0.5 phone:h-9" role="group" aria-label="Show">
 		{#each options as o (o.value)}
 			{@const on = lib.scope === o.value}
 			<IconButton
@@ -23,11 +23,11 @@
 				icon={o.icon}
 				size="xs"
 				variant={on ? "secondary" : "ghost"}
-				class={cn("phone:h-auto phone:flex-1 phone:text-[13px]", on && "bg-background shadow-xs hover:bg-background")}
+				class={cn("h-auto px-2.5 text-[13px] phone:flex-1", on && "bg-background shadow-xs hover:bg-background")}
 				aria-pressed={on}
 				onclick={() => lib.setScope(o.value)}
 			>
-				<span class="hidden lg:inline phone:inline">{o.label}</span>
+				<span class="@max-xl:hidden">{o.label}</span>
 			</IconButton>
 		{/each}
 	</div>

@@ -250,14 +250,14 @@
 		escapeKeydownBehavior={step === "running" ? "ignore" : "close"}
 	>
 		<header class="border-b py-3.5 pr-14 pl-6">
-			<Dialog.Title class="text-base font-semibold">Copy or move audiobooks</Dialog.Title>
+			<Dialog.Title>Copy or move audiobooks</Dialog.Title>
 			<Dialog.Description class="mt-0.5 text-xs text-muted-foreground">{plural(ids.length, "audiobook")} selected</Dialog.Description>
 		</header>
 
 		{#if step === "setup"}
 			<div class="thin-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
 				<section class="space-y-2">
-					<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Destination</h3>
+					<h3 class="text-[13px] font-medium">Destination</h3>
 					<div role="radiogroup" aria-label="Destination" class="space-y-1.5">
 						{#each targets as r (r.id)}
 							{@render destRow({ kind: "root", id: r.id }, FolderOpen, r.label ?? baseName(r.path), path(r))}
@@ -295,7 +295,7 @@
 
 				{#if dest}
 					<section class="space-y-2.5">
-						<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Plan</h3>
+						<h3 class="text-[13px] font-medium">Plan</h3>
 						{#if planning}
 							<div class="h-16 animate-pulse rounded-lg bg-muted"></div>
 						{:else if planError}
@@ -340,7 +340,7 @@
 				{/if}
 
 				<section class="space-y-2">
-					<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">What to do</h3>
+					<h3 class="text-[13px] font-medium">What to do</h3>
 					<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Copy or move">
 						<button
 							type="button"
@@ -380,7 +380,7 @@
 				</section>
 
 				<section class="space-y-2">
-					<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Verification</h3>
+					<h3 class="text-[13px] font-medium">Verification</h3>
 					<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Verification">
 						{#each [["quick", "Quick"], ["full", "Full"]] as const as [value, label] (value)}
 							<button
@@ -454,7 +454,7 @@
 					</div>
 					{#if result.failed.length}
 						<section>
-							<h3 class="mb-1.5 text-xs font-medium tracking-wide text-destructive uppercase">Failed ({result.failed.length})</h3>
+							<h3 class="mb-1.5 text-[13px] font-medium text-destructive">Failed ({result.failed.length})</h3>
 							<ul class="thin-scroll max-h-44 space-y-1 overflow-y-auto">
 								{#each result.failed as n (n.audiobookId)}
 									<li class="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs">
@@ -467,7 +467,7 @@
 					{/if}
 					{#if result.skipped.length}
 						<section>
-							<h3 class="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">Skipped ({result.skipped.length})</h3>
+							<h3 class="mb-1.5 text-[13px] font-medium">Skipped ({result.skipped.length})</h3>
 							<ul class="thin-scroll max-h-44 space-y-1 overflow-y-auto">
 								{#each result.skipped as n (n.audiobookId)}
 									<li class="rounded-md border bg-card px-2.5 py-1.5 text-xs">

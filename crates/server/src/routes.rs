@@ -202,7 +202,7 @@ struct Client {
 }
 
 const PLUGIN: &str = "shelfmark.koplugin";
-const PLUGIN_FILES: [(&str, &str, u32); 11] = [
+const PLUGIN_FILES: [(&str, &str, u32); 12] = [
     (
         "_meta.lua",
         include_str!("../kindle/shelfmark.koplugin/_meta.lua"),
@@ -231,6 +231,11 @@ const PLUGIN_FILES: [(&str, &str, u32); 11] = [
     (
         "shelfmark_log.lua",
         include_str!("../kindle/shelfmark.koplugin/shelfmark_log.lua"),
+        0o644,
+    ),
+    (
+        "shelfmark_notes.lua",
+        include_str!("../kindle/shelfmark.koplugin/shelfmark_notes.lua"),
         0o644,
     ),
     (
@@ -474,6 +479,10 @@ pub fn router(server: Server) -> Router {
         .route(
             "/api/device/books/{id}/annotations",
             post(device_annotations).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
+        )
+        .route(
+            "/api/device/notes",
+            post(device_notes).layer(DefaultBodyLimit::max(DEVICE_LIMIT)),
         )
         .route("/api/device/highlight", get(device_highlight))
         .route(
@@ -1357,6 +1366,15 @@ async fn device_annotations(
     body: Bytes,
 ) -> Reply {
     let call = DeviceCall::Annotations(id, parse(&body)?);
+    Ok(device_call(server, linked, call).await)
+}
+
+async fn device_notes(
+    State(server): State<Server>,
+    Extension(linked): Extension<DeviceAuthed>,
+    body: Bytes,
+) -> Reply {
+    let call = DeviceCall::Notes(parse(&body)?);
     Ok(device_call(server, linked, call).await)
 }
 
