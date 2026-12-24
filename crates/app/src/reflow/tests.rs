@@ -38,14 +38,27 @@ const PAGES: [&[(u32, u32, &str)]; 2] = [
     ],
 ];
 
+const UNREADABLE: &str =
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfrange <41> <7A> <E000> endbfrange
+endcmap end end";
+
 fn pdf() -> Vec<u8> {
+    let font = |rest: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/{rest}>>");
     let mut objects = vec![
         "<</Type/Catalog/Pages 2 0 R>>".to_string(),
-        "<</Type/Pages/Kids[5 0 R 7 0 R]/Count 2>>".to_string(),
-        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_string(),
-        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>".to_string(),
+        "<</Type/Pages/Kids[8 0 R 10 0 R]/Count 2>>".to_string(),
+        font("Helvetica"),
+        font("Helvetica-Bold"),
+        font("Helvetica/ToUnicode 7 0 R"),
+        font("Helvetica-Bold/ToUnicode 7 0 R"),
+        format!(
+            "<</Length {}>>\nstream\n{UNREADABLE}\nendstream",
+            UNREADABLE.len()
+        ),
     ];
-    for page in PAGES {
+    for (page, fonts) in PAGES.iter().zip(["/F 3 0 R/B 4 0 R", "/F 5 0 R/B 6 0 R"]) {
         let mut text: String = page
             .iter()
             .map(|(size, y, text)| {
@@ -53,7 +66,7 @@ fn pdf() -> Vec<u8> {
                 format!("BT /F {size} Tf {x} {y} Td ({text}) Tj ET\n")
             })
             .collect();
-        if objects.len() > 5 {
+        if objects.len() > 8 {
             for at in 0..600 {
                 let (x, y) = (90 + at % 30 * 10, 300 + at / 30 * 10);
                 let shade = at * 37 % 19 * 5;
@@ -62,7 +75,7 @@ fn pdf() -> Vec<u8> {
         }
         let contents = objects.len() + 2;
         objects.push(format!(
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {contents} 0 R/Resources<</Font<</F 3 0 R/B 4 0 R>>>>>>"
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {contents} 0 R/Resources<</Font<<{fonts}>>>>>>"
         ));
         objects.push(format!(
             "<</Length {}>>\nstream\n{text}endstream",

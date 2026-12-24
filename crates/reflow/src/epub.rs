@@ -11,7 +11,7 @@ use zip::{CompressionMethod, ZipWriter};
 use crate::Result;
 use crate::book::{Block, Book, Figure, Inline, Shape};
 use crate::review::{SAVED, Saved, digest};
-use crate::style::Style;
+use crate::style::{Script, Style};
 
 const PART: usize = 120_000;
 const NAMED_LEVELS: u8 = 3;
@@ -83,6 +83,11 @@ fn marked(text: &str, style: Style) -> String {
     }
     if style.italic {
         tags.push("i");
+    }
+    match style.script {
+        Script::Raised => tags.push("sup"),
+        Script::Lowered => tags.push("sub"),
+        Script::Line => {}
     }
     if tags.is_empty() && style.color.is_some() {
         tags.push("span");

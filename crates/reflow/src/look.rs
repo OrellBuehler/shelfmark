@@ -1,5 +1,6 @@
 use image::RgbImage;
 
+use crate::digital::Face;
 use crate::text::Rect;
 
 const CONTRAST: i32 = 60;
@@ -21,6 +22,8 @@ pub(crate) struct Word {
     pub(crate) color: [u8; 3],
     pub(crate) seams: Vec<(f32, f32)>,
     pub(crate) source: usize,
+    pub(crate) face: Option<Face>,
+    pub(crate) glued: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -67,6 +70,10 @@ pub(crate) fn paper(image: &RgbImage) -> [u8; 3] {
         .map(|(x, y)| image.get_pixel(x, y).0)
         .collect();
     middle(&ring)
+}
+
+pub(crate) fn paper_at(image: &RgbImage, rect: &Rect) -> [u8; 3] {
+    Crop::new(image, rect).map_or([255; 3], |crop| crop.paper)
 }
 
 impl Crop {
@@ -221,8 +228,7 @@ impl Crop {
             slant: self.slant(from, to, top, bottom),
             base: self.top + bottom as f32 - if is_deep(text) { size * 0.2 } else { 0.0 },
             color,
-            seams: Vec::new(),
-            source: 0,
+            ..Word::default()
         })
     }
 

@@ -14,6 +14,21 @@ const SAME_COLOR: i32 = 130;
 const COLOR_WORDS: usize = 5;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Script {
+    #[default]
+    Line,
+    Raised,
+    Lowered,
+}
+
+impl Script {
+    fn is_line(&self) -> bool {
+        *self == Script::Line
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct Style {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -22,6 +37,8 @@ pub(crate) struct Style {
     pub(crate) italic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<usize>,
+    #[serde(skip_serializing_if = "Script::is_line")]
+    pub(crate) script: Script,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -33,6 +50,8 @@ pub(crate) struct Token {
     pub(crate) pages: Vec<usize>,
     pub(crate) seams: Vec<(f32, f32)>,
     pub(crate) sources: Vec<usize>,
+    pub(crate) exact: bool,
+    pub(crate) glued: bool,
 }
 
 #[derive(Debug, Default)]
@@ -80,9 +99,9 @@ fn ink(word: &Word, paper: [u8; 3]) -> Option<[u8; 3]> {
     if chroma(paper) > 40 || paper.iter().any(|&c| c < 100) || word.size == 0.0 {
         return None;
     }
-    let color = [0, 1, 2].map(|i| {
-        let clean = u32::from(word.color[i]) * 255 / u32::from(paper[i]);
-        clean.min(255) as u8
+    let color = [0, 1, 2].map(|i| match word.face {
+        Some(_) => word.color[i],
+        None => (u32::from(word.color[i]) * 255 / u32::from(paper[i])).min(255) as u8,
     });
     let [r, g, b] = color.map(u32::from);
     let light = (r * 3 + g * 6 + b) / 10;
@@ -101,7 +120,9 @@ impl Fonts {
         for row in pieces.flat_map(|piece| &piece.rows) {
             for word in row.words.iter().filter(|word| word.size > 0.0) {
                 sizes.push((word.size, says(&word.text)));
-                weights.push((word.weight, says(&word.text)));
+                if word.face.is_none() {
+                    weights.push((word.weight, says(&word.text)));
+                }
                 let Some(color) = ink(word, row.paper) else {
                     continue;
                 };
@@ -141,11 +162,17 @@ impl Fonts {
         let stems = |c: char| "bdfhijklmnpquBDEFHIJKLMNPRTU".contains(c);
         let mut bold: Vec<Option<bool>> = words
             .iter()
-            .map(|(word, ..)| known(word).then_some(word.weight > self.weight * BOLD))
+            .map(|(word, ..)| match word.face {
+                Some(face) => Some(face.bold),
+                None => known(word).then_some(word.weight > self.weight * BOLD),
+            })
             .collect();
         let mut italic: Vec<Option<bool>> = words
             .iter()
             .map(|(word, ..)| {
+                if let Some(face) = word.face {
+                    return Some(face.italic);
+                }
                 let sure = SLANT.contains(&word.slant) || word.slant.abs() < UPRIGHT;
                 let sure = sure && known(word) && word.text.chars().any(stems);
                 sure.then(|| SLANT.contains(&word.slant))
@@ -153,8 +180,44 @@ impl Fonts {
             .collect();
         let mut color: Vec<Option<Option<usize>>> = words
             .iter()
-            .map(|(word, paper, _)| known(word).then(|| self.color(word, *paper)))
+            .map(|(word, paper, _)| {
+                (word.face.is_some() || known(word)).then(|| self.color(word, *paper))
+            })
             .collect();
+        if !words.iter().all(|(word, ..)| word.face.is_some()) {
+            self.settle(&words, rows, tinted, &mut bold, &mut italic, &mut color);
+        }
+        words
+            .iter()
+            .enumerate()
+            .map(|(index, (word, _, ends_row))| Token {
+                text: word.text.clone(),
+                style: Style {
+                    bold: bold[index].unwrap_or_default(),
+                    italic: italic[index].unwrap_or_default(),
+                    color: color[index].unwrap_or_default(),
+                    script: word.face.unwrap_or_default().script,
+                },
+                size: word.size,
+                ends_row: *ends_row,
+                pages: Vec::new(),
+                seams: word.seams.clone(),
+                sources: vec![word.source],
+                exact: word.face.is_some(),
+                glued: word.glued,
+            })
+            .collect()
+    }
+
+    fn settle(
+        &self,
+        words: &[(&Word, [u8; 3], bool)],
+        rows: &[(&[Word], [u8; 3])],
+        tinted: bool,
+        bold: &mut [Option<bool>],
+        italic: &mut [Option<bool>],
+        color: &mut [Option<Option<usize>>],
+    ) {
         let lengths: Vec<usize> = words.iter().map(|(word, ..)| says(&word.text)).collect();
         let sizes = words.iter().zip(&lengths);
         let mut sizes: Vec<(f32, usize)> = sizes.map(|((w, ..), &count)| (w.size, count)).collect();
@@ -164,7 +227,7 @@ impl Fonts {
             let all: usize = lengths.iter().sum();
             let heavy: usize = lengths
                 .iter()
-                .zip(&bold)
+                .zip(bold.iter())
                 .filter(|(_, bold)| **bold == Some(true))
                 .map(|(length, _)| length)
                 .sum();
@@ -173,7 +236,7 @@ impl Fonts {
                 bold.fill(Some(share > 0.4));
             }
         }
-        for run in runs(&color) {
+        for run in runs(color) {
             let all: usize = lengths[run.clone()].iter().sum();
             let heavy: usize = run
                 .clone()
@@ -201,26 +264,9 @@ impl Fonts {
             words[index].0.text.starts_with(char::is_uppercase) || index > 0 && words[index - 1].2
         };
         let leads: Vec<bool> = (0..words.len()).map(leads).collect();
-        settle(&mut bold, &lengths, &leads);
-        settle(&mut italic, &lengths, &leads);
-        settle(&mut color, &lengths, &leads);
-        words
-            .iter()
-            .enumerate()
-            .map(|(index, (word, _, ends_row))| Token {
-                text: word.text.clone(),
-                style: Style {
-                    bold: bold[index].unwrap_or_default(),
-                    italic: italic[index].unwrap_or_default(),
-                    color: color[index].unwrap_or_default(),
-                },
-                size: word.size,
-                ends_row: *ends_row,
-                pages: Vec::new(),
-                seams: word.seams.clone(),
-                sources: vec![word.source],
-            })
-            .collect()
+        settle(bold, &lengths, &leads);
+        settle(italic, &lengths, &leads);
+        settle(color, &lengths, &leads);
     }
 
     fn color(&self, word: &Word, paper: [u8; 3]) -> Option<usize> {

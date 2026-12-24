@@ -266,7 +266,6 @@ fn run(
             "There is not enough free memory. Converting a PDF needs about 2 GB.".into(),
         ));
     }
-    reporter.progress("starting", 0, 0, None);
     let engine = Engine::load(&dir)?;
     let out = state.cache_dir.join("convert").join(format!("{id}.epub"));
     std::fs::create_dir_all(out.with_file_name("")).map_err(e)?;

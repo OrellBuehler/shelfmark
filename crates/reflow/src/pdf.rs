@@ -9,6 +9,7 @@ use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{FilterType, resize};
 
+use crate::digital::{self, Fonts, Text};
 use crate::{Error, Result};
 
 const DPI: f32 = 300.0;
@@ -34,6 +35,16 @@ impl Pdf {
 
     pub(crate) fn len(&self) -> usize {
         self.0.pages().len()
+    }
+
+    pub(crate) fn fonts(&self) -> Fonts {
+        Fonts::new(&self.0)
+    }
+
+    pub(crate) fn text(&self, index: usize, fonts: &Fonts, image: &RgbImage) -> Text {
+        let page = &self.0.pages()[index];
+        let (width, height) = page.render_dimensions();
+        digital::text(digital::letters(page, scale(width, height), fonts), image)
     }
 
     pub(crate) fn render(&self, index: usize) -> RgbImage {

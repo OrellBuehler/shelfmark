@@ -1,5 +1,6 @@
 mod book;
 mod contents;
+mod digital;
 mod engine;
 mod epub;
 mod error;
@@ -37,6 +38,8 @@ pub fn pdf_to_epub(
 ) -> Result<()> {
     let pdf = pdf::Pdf::open(src)?;
     let total = pdf.len();
+    let fonts = pdf.fonts();
+    let mut trust = engine::Trust::default();
     let mut cover = None;
     let mut scans = Vec::with_capacity(total);
     for index in 0..total {
@@ -45,7 +48,11 @@ pub fn pdf_to_epub(
         }
         progress(index as u64, total as u64);
         let image = pdf.render(index);
-        scans.push(engine.read(&image)?);
+        let mut text = pdf.text(index, &fonts, &image);
+        if !engine.trusts(&mut trust, &image, &text)? {
+            text = digital::Text::default();
+        }
+        scans.push(engine.read(&image, text)?);
         if index == 0 {
             cover = Some(pdf::cover(&image)?);
         }

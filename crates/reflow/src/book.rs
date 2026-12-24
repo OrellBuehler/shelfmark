@@ -153,14 +153,27 @@ const NOWHERE: Rect = Rect {
     y1: 0.0,
 };
 
+fn together<'a>(texts: impl Iterator<Item = (&'a str, bool)>) -> String {
+    let mut out = String::new();
+    for (text, glued) in texts {
+        if !out.is_empty() && !glued {
+            out.push(' ');
+        }
+        out.push_str(text);
+    }
+    out
+}
+
 fn words(tokens: &[Token]) -> String {
-    let texts: Vec<&str> = tokens.iter().map(|t| t.text.as_str()).collect();
-    texts.join(" ")
+    together(tokens.iter().map(|t| (t.text.as_str(), t.glued)))
+}
+
+pub(crate) fn line_text(words: &[Word]) -> String {
+    together(words.iter().map(|w| (w.text.as_str(), w.glued)))
 }
 
 fn row_text(row: &Row) -> String {
-    let texts: Vec<&str> = row.words.iter().map(|w| w.text.as_str()).collect();
-    texts.join(" ")
+    line_text(&row.words)
 }
 
 fn middle(mut values: Vec<f32>) -> f32 {
@@ -236,7 +249,7 @@ struct Furniture {
 }
 
 fn at_edge(piece: &Piece, height: f32) -> bool {
-    let (_, y) = piece.rect.center();
+    let (_, y) = piece.rows[0].rect.center();
     piece.rows.len() == 1 && (y < height * EDGE || y > height * (1.0 - EDGE))
 }
 
@@ -424,7 +437,7 @@ fn spaced(tokens: Vec<Token>) -> Vec<Token> {
     for token in tokens {
         match TIGHT
             .find(&token.text)
-            .filter(|_| !token.text.contains(['/', '@']))
+            .filter(|_| !token.exact && !token.text.contains(['/', '@']))
         {
             Some(found) => {
                 let first = found.as_str().char_indices().nth(2).map_or(0, |(at, _)| at);
@@ -495,7 +508,7 @@ fn drafts(sheet: &Sheet, fonts: &Fonts, lead: f32) -> Vec<Draft> {
             let mut tokens = spaced(fonts.tokens(&rows, boxed));
             if tokens
                 .iter()
-                .filter(|token| token.text == ">" || is_dot(token))
+                .filter(|token| !token.exact && (token.text == ">" || is_dot(token)))
                 .count()
                 > 1
             {
@@ -918,7 +931,7 @@ fn unglued(tokens: Vec<Token>, known: &Known) -> Vec<Token> {
 
 fn cuts(token: &Token, known: &Known) -> Option<Vec<String>> {
     let chars: Vec<char> = token.text.chars().collect();
-    let capitals = chars.len() > 6 && !chars.iter().any(|c| c.is_lowercase());
+    let capitals = !token.exact && chars.len() > 6 && !chars.iter().any(|c| c.is_lowercase());
     let own = known
         .get(&bare(&token.text).to_lowercase())
         .copied()
@@ -966,6 +979,13 @@ fn cuts(token: &Token, known: &Known) -> Option<Vec<String>> {
             || ".,:;!?&".contains(left) && right.is_alphabetic()
             || left == '"'
             || right == '"';
+        let border = match token.exact {
+            true => {
+                border && (right.is_uppercase() || ",;".contains(left))
+                    || ".,:;".contains(left) && "“‘«„".contains(right)
+            }
+            false => border,
+        };
         let seam = token.seams.iter().any(|&(at, gap)| {
             gap >= wide && (at - before / total).abs() * length <= 1.0 + length * 0.04
         });
@@ -1011,7 +1031,8 @@ fn cuts(token: &Token, known: &Known) -> Option<Vec<String>> {
     let humps = humps
         .count()
         .saturating_sub(usize::from(chars[0].is_uppercase()));
-    let whole = whole + humps as f32 * 1.5;
+    let exact = if token.exact { 0.5 } else { 0.0 };
+    let whole = whole + humps as f32 * 1.5 + exact;
     best[to].filter(|(cost, _)| *cost < whole + strong.len() as f32 * MISSED)?;
     let mut parts = Vec::new();
     while to > 0 {
@@ -1029,7 +1050,7 @@ fn known_quote(drafts: &[Vec<Draft>], quote: &str) -> bool {
 }
 
 fn typographic(tokens: &mut [Token]) {
-    for token in tokens {
+    for token in tokens.iter_mut().filter(|token| !token.exact) {
         let text = token.text.replace('\'', "’");
         let mut out = String::with_capacity(text.len());
         for (index, c) in text.char_indices() {
@@ -1080,15 +1101,16 @@ fn inlines(tokens: &[Token]) -> Vec<Inline> {
     let mut out: Vec<Inline> = Vec::new();
     for token in tokens {
         out.extend(token.pages.iter().map(|&page| Inline::Page(page)));
+        let space = if token.glued { "" } else { " " };
         match out.last_mut() {
             Some(Inline::Text(text, style)) if *style == token.style => {
-                text.push(' ');
+                text.push_str(space);
                 text.push_str(&token.text);
                 continue;
             }
-            Some(Inline::Text(text, style)) if *style == Style::default() => text.push(' '),
+            Some(Inline::Text(text, style)) if *style == Style::default() => text.push_str(space),
             Some(_) => {
-                out.push(Inline::Text(format!(" {}", token.text), token.style));
+                out.push(Inline::Text(format!("{space}{}", token.text), token.style));
                 continue;
             }
             None => {}
@@ -1514,8 +1536,10 @@ fn foreign(scans: &mut [Scan]) {
         .sum();
     if strange * 50 < all {
         for scan in scans {
-            scan.lines
-                .retain(|line| !line.words.iter().any(|word| word.text.contains(odd)));
+            scan.lines.retain(|line| {
+                let odd = |word: &Word| word.face.is_none() && word.text.contains(odd);
+                !line.words.iter().any(odd)
+            });
         }
     }
 }
@@ -1524,11 +1548,10 @@ fn numbered(scans: &mut [Scan]) -> Vec<Source> {
     let mut sources = Vec::new();
     for (page, scan) in scans.iter_mut().enumerate() {
         for line in &mut scan.lines {
-            let texts: Vec<&str> = line.words.iter().map(|w| w.text.as_str()).collect();
             let source = Source {
                 page,
                 rect: line.rect,
-                text: texts.join(" "),
+                text: line_text(&line.words),
                 confidence: line.confidence,
             };
             for word in &mut line.words {
@@ -1574,15 +1597,23 @@ pub(crate) fn book(mut scans: Vec<Scan>) -> Book {
     }
     let numbers: Vec<Option<u32>> = sheets
         .iter()
-        .map(|sheet| {
-            let mut pieces = sheet
-                .pieces
-                .iter()
-                .filter(|piece| piece.kind == Kind::Number);
-            pieces.find_map(|piece| row_text(&piece.rows[0]).trim().parse().ok())
+        .zip(&heights)
+        .map(|(sheet, height)| {
+            let read = |piece: &Piece| row_text(&piece.rows[0]).trim().parse().ok();
+            let named = sheet.pieces.iter().filter(|p| p.kind == Kind::Number);
+            let edge = sheet.pieces.iter().filter(|p| at_edge(p, *height));
+            named.chain(edge).find_map(read)
         })
         .collect();
     let offset = offset(&numbers);
+    for ((page, sheet), height) in sheets.iter_mut().enumerate().zip(&heights) {
+        let number = offset.map(|offset| (page as i64 + offset).to_string());
+        for piece in &mut sheet.pieces {
+            if at_edge(piece, *height) && Some(row_text(&piece.rows[0])) == number {
+                piece.kind = Kind::Number;
+            }
+        }
+    }
     let last = sheets.len() as i64 + offset.unwrap_or(0);
     let all: Vec<Vec<Piece>> = sheets.iter().map(|sheet| sheet.pieces.clone()).collect();
     let mut furniture = Furniture::find(&all, &heights);

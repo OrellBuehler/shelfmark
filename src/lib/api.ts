@@ -524,6 +524,7 @@ export interface InlineStyle {
 	bold?: boolean;
 	italic?: boolean;
 	color?: number;
+	script?: "raised" | "lowered";
 }
 
 export type Inline = { text: [string, InlineStyle] } | { page: number } | "break";
@@ -594,7 +595,7 @@ export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishin
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "starting" | DownloadPhase;
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | DownloadPhase;
 			done: number;
 			total: number;
 			current: string | null;

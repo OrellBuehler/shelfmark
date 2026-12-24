@@ -3,10 +3,13 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::look::Word;
+use crate::style::Script;
 use crate::text::{Piece, Rect};
 
 const FIRST_SHEETS: usize = 40;
 const LEAST: usize = 3;
+const LONGEST: usize = 250;
 
 static CHAPTER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -60,8 +63,9 @@ fn whole_rows(pieces: &[Piece]) -> Vec<(Rect, String)> {
         .iter()
         .flat_map(|piece| &piece.rows)
         .map(|row| {
-            let words: Vec<&str> = row.words.iter().map(|w| w.text.as_str()).collect();
-            (row.rect, words.join(" "))
+            let level = |word: &&Word| word.face.unwrap_or_default().script == Script::Line;
+            let words = row.words.iter().filter(level).map(|w| w.text.as_str());
+            (row.rect, words.collect::<Vec<_>>().join(" "))
         })
         .collect();
     rows.sort_by(|a, b| a.0.center().1.total_cmp(&b.0.center().1));
@@ -166,7 +170,9 @@ pub(crate) fn find(
         .map(|(index, pieces)| (index, entries(pieces, 1, last)))
         .find(|(_, (entries, named))| {
             let least = if *named { 2 } else { LEAST };
-            paged(entries) >= least && paged(entries) * 2 > entries.len()
+            paged(entries) >= least
+                && paged(entries) * 2 > entries.len()
+                && entries.iter().all(|entry| entry.title.len() < LONGEST)
         })?;
     let mut end = first + 1;
     while let Some(pieces) = sheets.get(end) {

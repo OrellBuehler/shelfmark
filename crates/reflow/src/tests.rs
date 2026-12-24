@@ -8,10 +8,11 @@ use sha2::{Digest, Sha256};
 use shelfmark_model::Metadata;
 use zip::ZipArchive;
 
-use crate::book::{Block, Book, Figure, Inline, Shape, book};
+use crate::book::{Block, Book, Figure, Inline, Shape, book, line_text};
+use crate::digital::Text;
 use crate::look::{Look, Word, look};
 use crate::review::{review, revise};
-use crate::style::Style;
+use crate::style::{Script, Style};
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
 use crate::unread::unread;
 use crate::{Error, epub, files, pdf, pictures};
@@ -57,6 +58,7 @@ const NORMAL: Style = Style {
     bold: false,
     italic: false,
     color: None,
+    script: Script::Line,
 };
 const STRONG: Style = Style {
     bold: true,
@@ -90,8 +92,7 @@ fn styled(parts: &[(&str, Ink)], x: f32, y: f32) -> Line {
                 slant: ink.slant,
                 base: y + ink.size,
                 color: ink.color,
-                seams: Vec::new(),
-                source: 0,
+                ..Word::default()
             });
             at += width + ink.size * 0.3;
         }
@@ -1590,18 +1591,25 @@ fn files_that_are_not_a_pdf_are_named_as_such() {
     assert!(matches!(pdf::Pdf::open(&path), Err(Error::Damaged)));
 }
 
-fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let draw = "q 200 0 0 300 0 0 cm /Im Do Q";
+fn file(draw: &str, jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
     let image = format!(
         "<</Type/XObject/Subtype/Image/Width {width}/Height {height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length {}>>\nstream\n",
         jpeg.len()
     );
-    let objects: [Vec<u8>; 5] = [
+    let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfrange <41> <7A> <E000> endbfrange\nendcmap end end";
+    let stream = |text: &str| format!("<</Length {}>>\nstream\n{text}\nendstream", text.len());
+    let font = |name: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/{name}>>");
+    let objects: [Vec<u8>; 10] = [
         b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
         b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
-        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>>>>>".to_vec(),
-        format!("<</Length {}>>\nstream\n{draw}\nendstream", draw.len()).into_bytes(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>/Font<</F 6 0 R/B 7 0 R/I 8 0 R/U 9 0 R>>>>>>".to_vec(),
+        stream(draw).into_bytes(),
         [image.as_bytes(), jpeg, b"\nendstream"].concat(),
+        font("Helvetica").into_bytes(),
+        font("Helvetica-Bold").into_bytes(),
+        font("Helvetica-Oblique").into_bytes(),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 10 0 R>>".to_vec(),
+        stream(map).into_bytes(),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
     for (index, object) in objects.iter().enumerate() {
@@ -1609,8 +1617,141 @@ fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
         out.extend(object);
         out.extend(b"\nendobj\n");
     }
-    out.extend(b"trailer\n<</Size 6/Root 1 0 R>>\n%%EOF\n");
+    out.extend(b"trailer\n<</Size 11/Root 1 0 R>>\n%%EOF\n");
     out
+}
+
+fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
+    file("q 200 0 0 300 0 0 cm /Im Do Q", jpeg, width, height)
+}
+
+fn digital(draw: &str) -> Text {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("digital.pdf");
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]));
+    fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
+    let pdf = pdf::Pdf::open(&path).unwrap();
+    pdf.text(0, &pdf.fonts(), &pdf.render(0))
+}
+
+fn rows(text: &Text) -> Vec<String> {
+    text.lines
+        .iter()
+        .map(|line| line_text(&line.words))
+        .collect()
+}
+
+#[test]
+fn letters_are_read_from_a_digital_pdf_with_their_look() {
+    let text = digital(
+        "BT /F 10 Tf 20 200 Td (The ) Tj /B 10 Tf (strong) Tj /F 10 Tf ( and ) Tj /I 10 Tf (slanted) Tj /F 10 Tf (, then ) Tj 0.8 0.1 0.1 rg (red) Tj ET
+         BT 0 g /F 10 Tf 20 180 Td (Water is H) Tj /F 6 Tf -2 Ts (2) Tj 0 Ts /F 10 Tf (O and a note) Tj /F 6 Tf 4 Ts (12) Tj ET",
+    );
+    assert_eq!(
+        rows(&text),
+        [
+            "The strong and slanted, then red",
+            "Water is H2O and a note12"
+        ]
+    );
+    assert!(!text.missing);
+    let words: Vec<&Word> = text.lines.iter().flat_map(|line| &line.words).collect();
+    let find = |wanted: &str| {
+        let word = words.iter().find(|word| word.text == wanted).unwrap();
+        (word.face.unwrap(), word.color, word.glued)
+    };
+    assert!(find("strong").0.bold && !find("strong").0.italic);
+    assert!(find("slanted").0.italic && !find("slanted").0.bold);
+    assert_eq!(find("red").1, [204, 26, 26]);
+    assert!(!find(",").0.italic && find(",").2);
+    assert_eq!(find("2").0.script, Script::Lowered);
+    assert_eq!(find("12").0.script, Script::Raised);
+    assert!(find("12").2 && !find("note").2);
+}
+
+#[test]
+fn spaced_letters_columns_and_large_initials_are_put_together() {
+    let text = digital(
+        "BT /F 10 Tf 20 280 Td 4 Tc (CHAPTER ONE) Tj ET
+         BT 0 Tc /F 8 Tf 20 250 Td (Left column) Tj ET BT /F 8 Tf 110 250 Td (Right column) Tj ET
+         BT /F 40 Tf 20 180 Td (T) Tj ET
+         BT /F 10 Tf 45 200 Td (he lamp was lit) Tj 0 -12 Td (by the keeper) Tj ET
+         BT /F 10 Tf 20 100 Td [(No)-250(space)-250(sign)] TJ ET",
+    );
+    let mut found = rows(&text);
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "CHAPTER ONE",
+            "Left column",
+            "No space sign",
+            "Right column",
+            "The lamp was lit",
+            "by the keeper",
+        ]
+    );
+    let first = text.lines.iter().find(|line| line.words[0].text == "by");
+    assert!(first.unwrap().rect.x0 < 100.0);
+}
+
+#[test]
+fn words_from_a_digital_pdf_stay_as_they_are() {
+    let page = |draw: &str| {
+        let mut scan = sheet(digital(draw).lines);
+        (scan.width, scan.height) = (833.0, 1250.0);
+        scan.areas[0].rect = rect(0.0, 0.0, 833.0, 1100.0);
+        scan
+    };
+    let first = page(
+        "BT /F 10 Tf 20 200 Td (The newBook of H) Tj /F 6 Tf -2 Ts (2) Tj 0 Ts /F 10 Tf (O was his,) Tj 0 -12 Td (\"it's 5 > 4\", and he read) Tj /F 6 Tf 4 Ts (7) Tj /I 10 Tf 0 Ts 0 -12 Td (Rain) Tj /F 10 Tf (.) Tj ET
+         BT /F 8 Tf 95 10 Td (4) Tj ET",
+    );
+    let second =
+        page("BT /F 10 Tf 20 200 Td (Then it was late.) Tj ET BT /F 8 Tf 95 10 Td (5) Tj ET");
+    let book = book(vec![first, second]);
+    let text = |text: &str| Inline::Text(text.into(), NORMAL);
+    let script = |text: &str, script: Script| Inline::Text(text.into(), Style { script, ..NORMAL });
+    assert_eq!(
+        book.blocks[1].text,
+        [
+            text("The newBook of H"),
+            script("2", Script::Lowered),
+            text("O was his, \"it’s 5 > 4\", and he read"),
+            script("7", Script::Raised),
+            Inline::Text(
+                " Rain".into(),
+                Style {
+                    italic: true,
+                    ..NORMAL
+                }
+            ),
+            text("."),
+        ]
+    );
+    assert_eq!(texts(&book)[2..], ["[5]", "Then it was late."]);
+}
+
+#[test]
+fn text_that_a_page_does_not_show_is_left_out() {
+    let text = digital(
+        "BT /F 10 Tf 20 250 Td 3 Tr (Hidden words) Tj ET
+         BT 0 Tr 1 g /F 10 Tf 20 220 Td (White words) Tj ET
+         BT 0 g /F 10 Tf 20 100 Td (Covered words) Tj ET
+         q 200 0 0 60 0 80 cm /Im Do Q
+         BT /F 10 Tf 20 20 Td (Shown words) Tj ET",
+    );
+    assert_eq!(rows(&text), ["Shown words"]);
+    assert!(!text.missing);
+}
+
+#[test]
+fn a_line_with_letters_that_have_no_meaning_is_left_to_the_text_recognition() {
+    let text = digital(
+        "BT /F 10 Tf 20 250 Td (Known words) Tj ET BT /U 10 Tf 20 220 Td (Other words) Tj ET",
+    );
+    assert_eq!(rows(&text), ["Known words"]);
+    assert!(text.missing);
 }
 
 #[test]
