@@ -186,9 +186,13 @@ impl Settings {
         }
         if let Some(family) = &self.font_family {
             let family: String = family.chars().filter(|c| !matches!(c, '"' | '\\' | '\n')).collect();
+            let family = match family.as_str() {
+                "serif" | "sans-serif" | "monospace" | "system-ui" => family,
+                _ => format!("\"{family}\",serif"),
+            };
             let _ = write!(
                 css,
-                "body{{font-family:\"{family}\",serif!important}}\
+                "body{{font-family:{family}!important}}\
                  body *:not(pre):not(code):not(kbd):not(samp):not(tt){{font-family:inherit!important}}"
             );
         }
