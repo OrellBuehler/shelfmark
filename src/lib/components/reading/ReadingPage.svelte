@@ -245,6 +245,22 @@
 				<p class="rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">No reading time yet. It appears once you read a book in Shelfmark or a KOReader device with the Shelfmark plugin has synced.</p>
 			{/if}
 
+			{#if stats.devices.length}
+				<section class="space-y-2 rounded-lg border bg-card p-3.5" aria-labelledby="devices-title">
+					<h2 id="devices-title" class="text-sm font-semibold">Devices</h2>
+					<table class="w-full text-left text-[13px]">
+						<thead class="text-xs text-muted-foreground">
+							<tr><th class="py-1 font-normal">Read on</th><th class="py-1 pl-2 text-right font-normal">Last {SHOWN} days</th><th class="py-1 pl-2 text-right font-normal">Total</th><th class="py-1 pl-2 text-right font-normal">Pages</th><th class="hidden py-1 pl-2 text-right font-normal sm:table-cell">Last read</th></tr>
+						</thead>
+						<tbody class="divide-y">
+							{#each stats.devices as d (d.device)}
+								<tr><td class="max-w-0 w-2/5 truncate py-1 pr-2">{d.device ?? "Removed devices"}</td><td class="py-1 pl-2 text-right whitespace-nowrap tabular-nums">{d.recent ? duration(d.recent) : "–"}</td><td class="py-1 pl-2 text-right whitespace-nowrap tabular-nums">{duration(d.seconds)}</td><td class="py-1 pl-2 text-right tabular-nums">{d.pages.toLocaleString()}</td><td class="hidden py-1 pl-2 text-right whitespace-nowrap tabular-nums sm:table-cell">{label(d.last)}</td></tr>
+							{/each}
+						</tbody>
+					</table>
+				</section>
+			{/if}
+
 			{#if stats.years.length}
 				<section class="space-y-2 rounded-lg border bg-card p-3.5" aria-labelledby="years-title">
 					<h2 id="years-title" class="text-sm font-semibold">Years</h2>

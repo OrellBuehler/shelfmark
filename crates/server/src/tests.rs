@@ -4331,7 +4331,12 @@ async fn readers_sync_what_they_did_while_offline() {
     assert_eq!(kinds, ["position", "position", "span", "annotation"]);
     sync("phone", sent).await;
     let stats = rpc(&f.app, &ann, "reading_stats", json!({"offset": 0})).await;
-    assert_eq!(stats.json()["progress"]["year"]["seconds"], 60);
+    let stats = stats.json();
+    assert_eq!(stats["progress"]["year"]["seconds"], 60);
+    let on = &stats["devices"];
+    assert_eq!(on.as_array().unwrap().len(), 1);
+    assert_eq!(on[0]["device"], "Ann's phone");
+    assert_eq!((&on[0]["seconds"], &on[0]["recent"]), (&json!(60), &json!(60)));
 
     let tablet = sync("tablet", json!({})).await;
     let there = &tablet["positions"][0];
