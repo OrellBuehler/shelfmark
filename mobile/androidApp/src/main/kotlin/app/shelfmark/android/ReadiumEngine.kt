@@ -1,12 +1,17 @@
 package app.shelfmark.android
 
+import androidx.lifecycle.lifecycleScope
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
 import app.shelfmark.reader.ReaderEngine
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.input.InputListener
@@ -20,8 +25,11 @@ import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Url
+import kotlin.math.abs
+import kotlin.math.sign
 
 private const val EDGE = 0.3f
+private const val TURN = 2_000L
 
 @OptIn(ExperimentalReadiumApi::class)
 class ReadiumEngine(
@@ -34,6 +42,8 @@ class ReadiumEngine(
     private val links = publication.tableOfContents.flatMap { it.flatten(0) }
     override val chapters = links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) }
     override val place get() = navigator.currentLocator.value.toPlace()
+    private var turns = 0
+    private var moving: Job? = null
     val places: Flow<Place> = navigator.currentLocator.map { it.toPlace() }
 
     init {
@@ -41,15 +51,34 @@ class ReadiumEngine(
     }
 
     override fun turn(forward: Boolean) {
-        if (forward) navigator.goForward(slide) else navigator.goBackward(slide)
+        turns += if (forward) 1 else -1
+        if (moving?.isActive == true) return
+        moving =
+            navigator.lifecycleScope.launch {
+                while (turns != 0) {
+                    val step = turns.sign
+                    val before = navigator.currentLocator.value
+                    val animated = slide && abs(turns) == 1
+                    turns -= step
+                    if (step > 0) navigator.goForward(animated) else navigator.goBackward(animated)
+                    withTimeoutOrNull(TURN) { navigator.currentLocator.first { it != before } } ?: run { turns = 0 }
+                }
+            }
     }
 
     override fun goTo(place: Place) {
+        stop()
         publication.locator(place)?.let { navigator.go(it) }
     }
 
     override fun goTo(chapter: Chapter) {
+        stop()
         links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> navigator.go(link) }
+    }
+
+    private fun stop() {
+        moving?.cancel()
+        turns = 0
     }
 
     override fun apply(look: Look) {
