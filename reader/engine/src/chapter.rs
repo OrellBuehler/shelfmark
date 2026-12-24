@@ -468,6 +468,36 @@ impl Chapter {
         self.offset_at(page, x, y).map(|offset| Hit::Text { offset })
     }
 
+    pub fn links(&self, page: usize) -> Vec<Area> {
+        let slice = &self.pages[page];
+        let find = |selector: &str| {
+            let found = self.doc.query_selector_all(selector);
+            found.map(|found| found.to_vec()).unwrap_or_default()
+        };
+        let ranges = find("a[href]")
+            .into_iter()
+            .filter_map(|id| self.text.element(id))
+            .filter(|range| range.start < slice.end && range.end > slice.start);
+        let mut areas: Vec<Area> = ranges.flat_map(|range| self.areas(page, &range)).collect();
+        for node in ["a[href] img", "a[href] svg"]
+            .into_iter()
+            .flat_map(find)
+            .filter_map(|id| self.doc.get_node(id))
+        {
+            let (position, size) = (node.absolute_position(0.0, 0.0), node.final_layout().size);
+            if position.y < slice.bottom && position.y + size.height > slice.top {
+                let (x, y) = self.to_screen(slice, position.x, position.y);
+                areas.push(Area {
+                    x,
+                    y,
+                    width: size.width * self.scale,
+                    height: size.height * self.scale,
+                });
+            }
+        }
+        areas
+    }
+
     pub fn offset_near(&self, page: usize, x: f32, y: f32) -> Option<usize> {
         let slice = &self.pages[page];
         let y = y.clamp(

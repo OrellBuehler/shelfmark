@@ -412,6 +412,11 @@ impl EpubReader {
         Ok(())
     }
 
+    pub fn links(&self, page: Page) -> Result<Vec<Area>> {
+        let areas = self.reader.links(to_page(page))?;
+        Ok(areas.into_iter().map(from_area).collect())
+    }
+
     pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
         let section = page.section as usize;
         let Some(hit) = self.reader.hit(to_page(page), x, y)? else {

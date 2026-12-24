@@ -1,0 +1,219 @@
+package app.shelfmark.epub
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.WindowManager
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.roundToInt
+
+private val paper =
+    Style(
+        fontSize = 18f,
+        marginTop = 48f,
+        marginRight = 24f,
+        marginBottom = 40f,
+        marginLeft = 24f,
+        background = 0xFCFEFDu,
+        ink = 0x111E18u,
+        link = 0x1F5FBFu,
+    )
+
+class PagesActivity : Activity() {
+    lateinit var view: PagesView
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        view = PagesView(this)
+        setContentView(view)
+    }
+}
+
+class PagesViewTest {
+    private val tools = InstrumentationRegistry.getInstrumentation()
+    private val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+
+    @Volatile
+    private var shown: Page? = null
+
+    @Volatile
+    private var place: Locator? = null
+
+    @Volatile
+    private var hit: Hit? = null
+
+    @Test
+    fun turnsPagesWithoutLosingTaps() {
+        val file = File(tools.targetContext.cacheDir, "sample.epub")
+        tools.context.assets
+            .open("sample.epub")
+            .use { input -> file.outputStream().use { input.copyTo(it) } }
+        val started = SystemClock.elapsedRealtime()
+        val reader = EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper)
+        assertEquals("The Light Behind the Breakwater", reader.info().title)
+        assertEquals(listOf("The Light", "Later that day", "The Notebook"), reader.contents().map { it.title })
+
+        ActivityScenario.launch<PagesActivity>(Intent(tools.targetContext, PagesActivity::class.java)).use { scenario ->
+            lateinit var view: PagesView
+            scenario.onActivity {
+                view = it.view
+                view.onPage = { page, at ->
+                    shown = page
+                    place = at
+                }
+                view.onHit = { hit = it }
+                view.onError = { throw it }
+                view.open(reader, paper)
+            }
+            wait("the first page") { shown != null }
+            note("first page after ${SystemClock.elapsedRealtime() - started} ms")
+            shot("1-first")
+
+            val first = reader.firstPage()
+            val link = reader.links(first).first()
+            tap(link.x + link.width / 2, link.y + link.height / 2)
+            wait("the footnote") { hit != null }
+            assertEquals("Footnotes are shown without leaving the page.", (hit as Hit.Note).text)
+
+            val frames = mutableListOf<Long>()
+            var counting = true
+            scenario.onActivity {
+                val clock = Choreographer.getInstance()
+                clock.postFrameCallback(
+                    object : Choreographer.FrameCallback {
+                        override fun doFrame(at: Long) {
+                            frames += at
+                            if (counting) clock.postFrameCallback(this)
+                        }
+                    },
+                )
+            }
+            var expected = first
+            repeat(10) {
+                tap(view.width * 0.95f, view.height / 2f)
+                expected = reader.nextPage(expected)!!
+            }
+            wait("ten pages later") { shown == expected }
+            scenario.onActivity { counting = false }
+            val gaps = frames.zipWithNext { a, b -> (b - a) / 1e6 }
+            note("${frames.size} frames during ten quick turns, longest gap ${gaps.max().roundToInt()} ms")
+            SystemClock.sleep(600)
+            shot("2-later")
+
+            swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
+            expected = reader.previousPage(expected)!!
+            wait("one page back") { shown == expected }
+
+            val kept = place!!
+            shown = null
+            scenario.onActivity {
+                view.restyle(
+                    paper.copy(background = 0x111916u, ink = 0xEBF2EFu, link = 0x8AB4F8u, bookColors = false, fontSize = 24f),
+                )
+            }
+            wait("the new look") { shown != null }
+            val start = reader.findLocator(kept)!!.start
+            assertTrue(shown!!.start <= start && start < shown!!.end)
+            shot("3-dark")
+
+            scenario.onActivity { view.goTo("OPS/two.xhtml") }
+            wait("the second chapter") { shown?.section == 1u }
+            shot("4-chapter")
+
+            val word = reader.search(1u, "Japanese").first().range
+            assertNotNull(reader.locator(word).cfi)
+            scenario.onActivity { view.marks = listOf(Mark(word, 0xFFE066u)) }
+            SystemClock.sleep(600)
+            shot("5-mark")
+        }
+        reader.close()
+    }
+
+    @Test
+    fun drawsPagesQuickly() {
+        val file = File(tools.targetContext.cacheDir, "sample.epub")
+        tools.context.assets
+            .open("sample.epub")
+            .use { input -> file.outputStream().use { input.copyTo(it) } }
+        EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
+            var page: Page? = reader.firstPage()
+            val times = mutableListOf<Long>()
+            while (page != null) {
+                val started = SystemClock.elapsedRealtimeNanos()
+                assertFalse(reader.render(page, emptyList()).isEmpty())
+                times += (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000
+                page = reader.nextPage(page)
+            }
+            note("${times.size} pages drawn in ${times.average().roundToInt()} ms each, slowest ${times.max()} ms")
+        }
+    }
+
+    private fun wait(
+        what: String,
+        done: () -> Boolean,
+    ) {
+        val end = SystemClock.elapsedRealtime() + 30_000
+        while (!done()) {
+            check(SystemClock.elapsedRealtime() < end) { "still waiting for $what, at $shown" }
+            SystemClock.sleep(10)
+        }
+    }
+
+    private fun touch(
+        action: Int,
+        down: Long,
+        x: Float,
+        y: Float,
+    ) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        tools.sendPointerSync(event)
+        event.recycle()
+    }
+
+    private fun tap(
+        x: Float,
+        y: Float,
+    ) {
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, down, x, y)
+        touch(MotionEvent.ACTION_UP, down, x, y)
+    }
+
+    private fun swipe(
+        from: Float,
+        to: Float,
+        y: Float,
+    ) {
+        val down = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, down, from, y)
+        for (step in 1..10) touch(MotionEvent.ACTION_MOVE, down, from + (to - from) * step / 10, y)
+        touch(MotionEvent.ACTION_UP, down, to, y)
+    }
+
+    private fun note(text: String) {
+        Log.i("PagesViewTest", text)
+        output?.let { File(it).mkdirs() }
+        output?.let { File(it, "notes.txt").appendText("$text\n") }
+    }
+
+    private fun shot(name: String) {
+        SystemClock.sleep(300)
+        val image = tools.uiAutomation.takeScreenshot()
+        val folder = output ?: return
+        File(folder).mkdirs()
+        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}

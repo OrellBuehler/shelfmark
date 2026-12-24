@@ -177,6 +177,13 @@ fn follows_links_only_inside_the_book_or_to_the_web() {
         reader.note(2, &href).as_deref(),
         Some("A note that explains the thing.")
     );
+    let links = reader.links(page).unwrap();
+    assert_eq!(links.len(), 4);
+    assert!(
+        links
+            .iter()
+            .any(|l| x > l.x && x < l.x + l.width && y > l.y && y < l.y + l.height)
+    );
     let half = reader.open("OPS/a.xhtml#p30").unwrap();
     assert_eq!(reader.text(0, half.offset..half.offset + 10).unwrap(), "Number 30.");
     assert_eq!(reader.follow(2, "a.xhtml#p30"), Some(Target::Place(half)));
@@ -210,7 +217,7 @@ fn draws_marks_where_the_text_is() {
         )
         .unwrap();
     let mut changed = 0;
-    for (index, (a, b)) in plain.as_chunks::<4>().0.iter().zip(marked.chunks_exact(4)).enumerate() {
+    for (index, (a, b)) in plain.as_chunks::<4>().0.iter().zip(marked.as_chunks::<4>().0).enumerate() {
         if a != b {
             let (x, y) = ((index % 400) as f32, (index / 400) as f32);
             assert!(areas.iter().any(|area| {

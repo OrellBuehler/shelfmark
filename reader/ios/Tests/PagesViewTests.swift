@@ -1,0 +1,91 @@
+@testable import ShelfmarkReader
+import XCTest
+
+private let paper = Style(
+    fontSize: 18,
+    marginTop: 60,
+    marginRight: 24,
+    marginBottom: 40,
+    marginLeft: 24,
+    background: 0xFCFEFD,
+    ink: 0x111E18,
+    link: 0x1F5FBF
+)
+
+@MainActor
+final class PagesViewTests: XCTestCase {
+    private let size = CGSize(width: 402, height: 874)
+
+    private func book() throws -> EpubReader {
+        let file = try XCTUnwrap(Bundle.module.url(forResource: "sample", withExtension: "epub"))
+        let screen = Screen(width: UInt32(size.width * 3), height: UInt32(size.height * 3), density: 3)
+        return try EpubReader.open(path: file.path, screen: screen, style: paper)
+    }
+
+    private func wait(_ what: String, until done: @escaping () -> Bool) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in done() }, object: nil)
+        expectation.expectationDescription = what
+        wait(for: [expectation], timeout: 30)
+    }
+
+    private func shot(_ view: UIView, _ name: String) {
+        let image = UIGraphicsImageRenderer(bounds: view.bounds).image { view.layer.render(in: $0.cgContext) }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testTurnsPagesWithoutLosingTaps() throws {
+        let reader = try book()
+        XCTAssertEqual(reader.info().title, "The Light Behind the Breakwater")
+        XCTAssertEqual(reader.contents().map(\.title), ["The Light", "Later that day", "The Notebook"])
+
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        var shown: Page?
+        var place: Locator?
+        view.onPage = { shown = $0; place = $1 }
+        view.onError = { XCTFail("\($0)") }
+        view.open(reader, style: paper)
+        view.layoutIfNeeded()
+        wait("the first page") { shown != nil }
+        shot(view, "1-first")
+
+        var expected = try reader.firstPage()
+        for _ in 0 ..< 10 {
+            view.tap(at: CGPoint(x: 390, y: 400))
+            expected = try XCTUnwrap(reader.nextPage(page: expected))
+        }
+        wait("ten pages later") { shown == expected }
+        shot(view, "2-later")
+
+        let kept = try XCTUnwrap(place)
+        var dark = paper
+        dark.background = 0x111916
+        dark.ink = 0xEBF2EF
+        dark.bookColors = false
+        dark.fontSize = 24
+        shown = nil
+        view.restyle(dark)
+        wait("the new look") { shown != nil }
+        let page = try XCTUnwrap(shown)
+        let start = try XCTUnwrap(reader.findLocator(locator: kept)).start
+        XCTAssertTrue(page.start <= start && start < page.end)
+        shot(view, "3-dark")
+
+        shown = nil
+        view.go(to: "OPS/two.xhtml")
+        wait("the second chapter") { shown?.section == 1 }
+        shot(view, "4-chapter")
+        XCTAssertFalse(view.accessibilityElements?.isEmpty ?? true)
+    }
+
+    func testDrawsAPageQuickly() throws {
+        let reader = try book()
+        let page = try reader.firstPage()
+        measure {
+            _ = try? reader.render(page: page, marks: [])
+        }
+    }
+}

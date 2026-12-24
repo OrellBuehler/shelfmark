@@ -3,6 +3,7 @@ package_name = "app.shelfmark.epub"
 cdylib_name = "shelfmark_reader_ffi"
 generate_immutable_records = true
 android = true
+java_8_compatible = true
 
 [bindings.swift]
 module_name = "ShelfmarkReader"

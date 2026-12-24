@@ -348,6 +348,10 @@ impl Reader {
         self.with_chapter(page.section, move |chapter| chapter.hit(last(chapter, page), x, y))
     }
 
+    pub fn links(&self, page: Page) -> Result<Vec<Area>> {
+        self.with_chapter(page.section, move |chapter| chapter.links(last(chapter, page)))
+    }
+
     pub fn follow(&self, section: usize, href: &str) -> Option<Target> {
         let from = self.book.package.sections.get(section)?;
         let url = container::resolve(&from.href, href)?;

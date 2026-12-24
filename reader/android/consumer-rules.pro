@@ -1,0 +1,3 @@
+-keep class com.sun.jna.** { *; }
+-keep class app.shelfmark.epub.** { *; }
+-dontwarn java.awt.**

@@ -1,0 +1,102 @@
+name: reader
+
+on:
+  push:
+    branches: [main]
+    paths: [reader/**, .github/workflows/reader.yml]
+  pull_request:
+    paths: [reader/**, .github/workflows/reader.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reader-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: reader
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
+      - run: cargo run --locked --example check -- sample/sample.epub
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew ktlintCheck lintDebug assembleRelease assembleDebugAndroidTest
+        working-directory: reader/android
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          working-directory: reader/android
+          script: ./gradlew connectedDebugAndroidTest
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reader-android
+          path: |
+            reader/android/build/outputs/aar
+            reader/android/build/outputs/connected_android_test_additional_output
+            reader/android/build/outputs/androidTest-results
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: ios/build.sh
+      - run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | sort -V | tail -1)
+          xcodebuild test -scheme ShelfmarkReader -destination "platform=iOS Simulator,name=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: reader/ios
+      - if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reader-ios
+          path: ${{ runner.temp }}/screens
