@@ -21,8 +21,8 @@ Needs Xcode, a JDK, the Android SDK and `brew install xcodegen`.
 
 ## Page turn test
 
-Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one and 20 more quickly:
+Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one, then goes back and turns 19 with quick taps:
 
-- *Lost taps*: quick taps that turned no page
+- *Lost taps*: quick taps that turned no page. A number below zero means that one tap turned two pages.
 - *Tap to new page*: time until Readium reports the new page. On Android this includes a fixed 100 ms wait inside Readium.
 - *Missed frames*, *Longest frame*: measured on the app's main thread

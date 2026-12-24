@@ -17,6 +17,7 @@ private class FakeEngine(
     private val dropsWhileBusy: Boolean,
     private val jams: Boolean,
     private val queues: Boolean,
+    private val doubles: Boolean,
 ) : ReaderEngine {
     private var page = 0
     private var waiting = 0
@@ -32,7 +33,8 @@ private class FakeEngine(
         scope.launch {
             do {
                 delay(animation)
-                if (page < pages - 1) page++
+                val step = if (doubles && waiting > 1) 2 else 1
+                page = (page + step).coerceAtMost(pages - 1)
                 waiting--
             } while (queues && waiting > 0)
             busy = false
@@ -57,10 +59,11 @@ class PageTurnTestTest {
         drops: Boolean = false,
         jams: Boolean = false,
         queues: Boolean = false,
+        doubles: Boolean = false,
     ): PageTurnReport? {
         var found: PageTurnReport? = null
         runTest {
-            val engine = FakeEngine(this, pages, animation, drops, jams, queues)
+            val engine = FakeEngine(this, pages, animation, drops, jams, queues, doubles)
             found = PageTurnTest(engine, FrameMeter(), testTimeSource).run()
             if (!jams) assertEquals(0.0, engine.place.totalProgression)
         }
@@ -75,12 +78,17 @@ class PageTurnTestTest {
 
     @Test
     fun tapsDroppedDuringTheAnimationAreLost() {
-        assertEquals(10, report(drops = true)?.lostTaps)
+        assertEquals(9, report(drops = true)?.lostTaps)
     }
 
     @Test
     fun tapsThatWaitForTheirTurnAreNotLost() {
         assertEquals(0, report(animation = 500, queues = true)?.lostTaps)
+    }
+
+    @Test
+    fun tapsThatTurnTwoPagesAreBelowZero() {
+        assertEquals(-1, report(queues = true, doubles = true)?.lostTaps)
     }
 
     @Test

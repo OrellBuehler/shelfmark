@@ -108,6 +108,10 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
         let before = spot
         spot = await currentSpot()
+        if spot != nil, spot == before {
+            try? await Task.sleep(for: .milliseconds(100))
+            spot = await currentSpot()
+        }
         guard spot == nil || spot != before else { return false }
         turns -= turn
         return true

@@ -74,7 +74,7 @@ class PageTurnTest internal constructor(
         val missed = meter.missed
         val longest = meter.longest
 
-        val lost = lostTaps(stops)
+        val lost = if (done > 1) lostTaps(stops) else null
         engine.goTo(start)
         return PageTurnReport(
             turns = done,
@@ -94,13 +94,14 @@ class PageTurnTest internal constructor(
             delay(POLL)
         }
         settle()
-        val turns = stops.size - 1
-        repeat(turns) {
+        val taps = stops.size - 2
+        repeat(taps) {
             engine.turn(forward = true)
             delay(GAP)
         }
-        settle(QUIET) { closest(stops) == turns }
-        return closest(stops)?.let { turns - it }
+        settle(QUIET) { closest(stops) == taps }
+        settle()
+        return closest(stops)?.let { taps - it }
     }
 
     private fun closest(stops: List<Place>): Int? {
