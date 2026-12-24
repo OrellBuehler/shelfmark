@@ -5,6 +5,11 @@ import Shared
 import UIKit
 
 private let edge = 0.3
+private let spotScript = """
+[...document.querySelectorAll("head > style")].some(style => style.textContent.includes("--decoration-z-index"))
+    ? readium.link.href + " " + window.scrollX
+    : null
+"""
 
 @MainActor
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
@@ -18,7 +23,9 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private var turns = 0
     private var target: Locator?
     private var moving = false
-    private var loaded = false
+    private var spot: String?
+    private var answer: String?
+    private var question = 0
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -64,6 +71,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private func move() {
         guard !moving else { return }
         moving = true
+        spot = nil
         Task {
             var misses = 0
             while target != nil || turns != 0, misses < 120 {
@@ -84,7 +92,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         if let target {
             turns = 0
             guard await navigator.go(to: target) else { return false }
-            await load()
+            spot = await currentSpot()
             if self.target == target { self.target = nil }
             if let total = target.locations.totalProgression {
                 place = Place(
@@ -98,23 +106,27 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         let turn = turns.signum()
         let options = NavigatorGoOptions(animated: slide && abs(turns) == 1)
         guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
+        let before = spot
+        spot = await currentSpot()
+        guard spot == nil || spot != before else { return false }
         turns -= turn
-        await load()
         return true
     }
 
-    private func load() async {
-        loaded = false
-        Task {
-            for _ in 0 ..< 1000 {
-                if case .success = await navigator.evaluateJavaScript("0") { break }
-                try? await Task.sleep(for: .milliseconds(10))
+    private func currentSpot() async -> String? {
+        question += 1
+        answer = nil
+        let asked = question
+        for tick in 0 ..< 3000 where answer == nil {
+            if tick % 5 == 0 {
+                Task {
+                    let result = await navigator.evaluateJavaScript(spotScript)
+                    if asked == question, case let .success(value) = result, let spot = value as? String { answer = spot }
+                }
             }
-            loaded = true
-        }
-        for _ in 0 ..< 3000 where !loaded {
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return answer
     }
 
     func apply(look: Look) {
