@@ -55,8 +55,26 @@ impl Align {
     }
 }
 
-pub fn sets_hyphens(css: &str) -> bool {
-    css.contains("hyphen")
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Uses {
+    pub hyphens: bool,
+    pub vertical: bool,
+}
+
+impl Uses {
+    pub fn read(css: &str) -> Self {
+        Self {
+            hyphens: css.contains("hyphen"),
+            vertical: ["vertical-rl", "vertical-lr", "tb-rl"].iter().any(|mode| css.contains(mode)),
+        }
+    }
+
+    pub fn or(self, other: Self) -> Self {
+        Self {
+            hyphens: self.hyphens || other.hyphens,
+            vertical: self.vertical || other.vertical,
+        }
+    }
 }
 
 pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {

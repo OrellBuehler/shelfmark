@@ -169,7 +169,7 @@ fn draws_marks_where_the_text_is() {
     let plain = reader.render(page, &[]).unwrap();
     let marked = reader.render(page, &[Mark { range: found.range, color: 0xffee00 }]).unwrap();
     let mut changed = 0;
-    for (index, (a, b)) in plain.chunks_exact(4).zip(marked.chunks_exact(4)).enumerate() {
+    for (index, (a, b)) in plain.as_chunks::<4>().0.iter().zip(marked.chunks_exact(4)).enumerate() {
         if a != b {
             let (x, y) = ((index % 400) as f32, (index / 400) as f32);
             assert!(areas.iter().any(|area| {
@@ -223,7 +223,7 @@ fn shows_pictures_and_describes_missing_ones() {
     let page = reader.first_page().unwrap();
     for _ in 0..2 {
         let pixels = reader.render(page, &[]).unwrap();
-        let red = pixels.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 60).count();
+        let red = pixels.as_chunks::<4>().0.iter().filter(|p| p[0] > 150 && p[1] < 60).count();
         assert!((7_300..=7_900).contains(&red), "{red}");
     }
     let hit = reader.hit(page, 60.0, 60.0).unwrap();
@@ -274,5 +274,5 @@ fn dark_theme_has_light_text_on_dark_ground() {
     reader.set_settings(Settings { theme, ..Default::default() });
     let pixels = reader.render(reader.first_page().unwrap(), &[]).unwrap();
     assert_eq!(&pixels[..3], &[0x10, 0x10, 0x10]);
-    assert!(pixels.chunks_exact(4).any(|p| p[0] > 200));
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200));
 }

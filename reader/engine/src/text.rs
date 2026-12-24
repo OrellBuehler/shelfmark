@@ -22,7 +22,7 @@ impl Segment {
         local + SOFT_HYPHEN.len() * self.hyphens.partition_point(|at| *at < local)
     }
 
-    fn from_layout(&self, source: usize) -> usize {
+    fn source_of(&self, source: usize) -> usize {
         let mut offset = source;
         for (index, at) in self.hyphens.iter().enumerate() {
             let position = at + index * SOFT_HYPHEN.len();
@@ -93,11 +93,10 @@ impl ChapterText {
                     if let Some(range) = text.elements.get_mut(&id) {
                         range.end = end;
                     }
-                    if let Some(element) = doc.get_node(id).and_then(|n| n.element_data()) {
-                        if !is_inline(&element.name.local) {
+                    if let Some(element) = doc.get_node(id).and_then(|n| n.element_data())
+                        && !is_inline(&element.name.local) {
                             text.breaks.push(end);
                         }
-                    }
                     continue;
                 }
             };
@@ -191,7 +190,7 @@ impl ChapterText {
 
     pub fn offset(&self, node: NodeId, source: usize) -> Option<usize> {
         if let Some(index) = self.by_node.get(&node) {
-            return Some(self.segments[*index].from_layout(source));
+            return Some(self.segments[*index].source_of(source));
         }
         let range = self.elements.get(&node)?;
         Some(if source == 0 { range.start } else { range.end })
@@ -439,10 +438,10 @@ mod tests {
         assert!(with.contains('\u{ad}'));
         let segment = &text.segments[0];
         for at in 0..=segment.len {
-            assert_eq!(segment.from_layout(segment.to_layout(at)), at);
+            assert_eq!(segment.source_of(segment.to_layout(at)), at);
         }
         for (at, c) in with.char_indices() {
-            let raw = segment.from_layout(at);
+            let raw = segment.source_of(at);
             if c != '\u{ad}' {
                 assert!(text.raw[raw..].starts_with(c), "{at} {c} {raw}");
             }

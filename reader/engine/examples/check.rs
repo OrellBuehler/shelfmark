@@ -60,7 +60,7 @@ fn check(path: &PathBuf, folder: Option<&PathBuf>) -> Result<String, String> {
                 let pixels = reader.render(page, &[]).map_err(|e| e.to_string())?;
                 painting += started.elapsed();
                 painted += 1;
-                let blank = pixels.chunks_exact(4).all(|p| p == &pixels[..4]);
+                let blank = pixels.as_chunks::<4>().0.iter().all(|p| p == &pixels[..4]);
                 if blank && !reader.text(section, page.start..page.end).unwrap_or_default().is_empty() {
                     problems.push(format!("{} page {index} is blank", entry.href));
                 }

@@ -178,3 +178,22 @@ pub fn describe_missing_pictures(doc: &mut BaseDocument) -> bool {
     }
     !missing.is_empty()
 }
+
+pub fn shrink_wide_tables(doc: &mut BaseDocument) -> bool {
+    let width = doc.root_element().final_layout().size.width;
+    let mut wide = all(doc, "table");
+    wide.retain(|id| {
+        doc.get_node(*id)
+            .is_some_and(|table| table.absolute_position(0.0, 0.0).x + table.final_layout().size.width > width + 1.0)
+    });
+    let mut mutator = doc.mutate();
+    for id in &wide {
+        mutator.set_attribute(*id, name("data-wide"), "");
+    }
+    !wide.is_empty()
+}
+
+pub fn mark_vertical(doc: &mut BaseDocument) {
+    let root = doc.root_element().id;
+    doc.mutate().set_attribute(root, name("data-vertical"), "");
+}

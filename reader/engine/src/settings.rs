@@ -79,6 +79,9 @@ figure,tr,img,svg,hr{--break-inside:avoid}\
 figcaption,caption,th,td{text-align:start}\
 img,svg,video{max-width:100%!important;max-height:100vh;object-fit:contain}\
 figure img,figure svg{max-height:85vh}\
+div,p,figure,section,article,aside,header,footer,blockquote,h1,h2,h3,h4,h5,h6{max-width:100%}\
+table[data-wide]{max-width:100%!important;font-size:.8em;overflow-wrap:anywhere}\
+html[data-vertical] body *{margin-left:0!important;margin-right:0!important}\
 pre,code,kbd,samp,tt,address{text-align:start;--hyphens:none}\
 pre{white-space:pre-wrap;overflow-wrap:anywhere}\
 sub,sup{line-height:0}\
@@ -90,7 +93,7 @@ span[data-ruby]>rt{position:absolute;top:0;left:-1em;right:-1em;line-height:1;wh
 caption{display:block;text-align:center}\
 ol[type='a' s]{list-style-type:lower-alpha}ol[type='A' s]{list-style-type:upper-alpha}\
 ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-roman}\
-table[border]:not([border='0'])>*>tr>*{border:1px solid}\
+table[border]:not([border='0'])>*>tr>*,table[border]:not([border='0'])>tr>*{border:1px solid}\
 span[data-alt]{font-style:italic;border:1px solid;padding:.2em .4em}\
 iframe{max-width:100%!important;box-sizing:border-box}\
 audio,video,object,canvas{display:block}\
@@ -139,7 +142,7 @@ impl Settings {
             link,
             book_colors,
         } = self.theme;
-        let _ = write!(css, "html{{color:#{text:06x};background:#{background:06x}}}a[href]{{color:#{link:06x};text-decoration:none}}");
+        let _ = write!(css, "html{{color:#{text:06x}}}a[href]{{color:#{link:06x};text-decoration:none}}");
         if !book_colors {
             let _ = write!(
                 css,

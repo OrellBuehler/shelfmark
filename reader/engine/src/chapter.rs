@@ -18,7 +18,7 @@ use style::properties::ComputedValues;
 
 use crate::book::Book;
 use crate::container;
-use crate::css::{self, Align};
+use crate::css::{self, Align, Uses};
 use crate::error::{Error, Result};
 use crate::fixes;
 use crate::package::SectionKind;
@@ -68,11 +68,17 @@ struct Files {
     book: Arc<Book>,
     align: Option<Align>,
     requests: AtomicUsize,
-    hyphens: AtomicUsize,
+    uses: Mutex<Uses>,
     waiting: Mutex<Vec<(Request, Box<dyn NetHandler>)>>,
 }
 
 impl Files {
+    fn note(&self, uses: Uses) -> Uses {
+        let mut known = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
+        *known = known.or(uses);
+        *known
+    }
+
     fn deliver(&self, skip: &HashSet<String>) {
         loop {
             let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
@@ -110,9 +116,7 @@ impl Files {
             return Some(bytes);
         }
         let text = xml::decode(&bytes);
-        if css::sets_hyphens(&text) {
-            self.hyphens.fetch_add(1, Ordering::Relaxed);
-        }
+        self.note(Uses::read(&text));
         Some(css::rewrite(&text, self.align).into_owned().into_bytes())
     }
 }
@@ -180,13 +184,13 @@ fn parse(
     config: DocumentConfig,
     align: Option<Align>,
     broken: bool,
-) -> Result<(HtmlDocument, bool)> {
+) -> Result<(HtmlDocument, Uses)> {
     let (text, is_xml) = match markup(book, index) {
         Err(Error::Missing(_)) => (wrap("", UNSUPPORTED), true),
         _ if broken => (wrap("", UNSUPPORTED), true),
         markup => markup?,
     };
-    let hyphens = text.contains("hyphen");
+    let uses = Uses::read(&text);
     let text = css::rewrite_markup(&text, align);
     let config = DocumentConfig {
         base_url: Some(container::url(&book.package.sections[index].href).to_string()),
@@ -198,7 +202,7 @@ fn parse(
         HtmlDocument::from_html(&text, config)
     };
     limit_depth(&mut doc);
-    Ok((doc, hyphens))
+    Ok((doc, uses))
 }
 
 fn limit_depth(doc: &mut BaseDocument) {
@@ -243,7 +247,7 @@ impl Chapter {
             book: book.clone(),
             align: settings.align().filter(|_| !fixed),
             requests: AtomicUsize::new(0),
-            hyphens: AtomicUsize::new(0),
+            uses: Mutex::default(),
             waiting: Mutex::default(),
         });
         let margins = settings.margins;
@@ -272,7 +276,7 @@ impl Chapter {
             font_ctx: Some(fonts),
             ..Default::default()
         };
-        let (mut doc, hyphens) = parse(book, index, config, files.align, broken)?;
+        let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
         let mut chapter_scale = scale;
         let mut origin = (margins.left * density, margins.top * density);
         if fixed {
@@ -294,15 +298,22 @@ impl Chapter {
         let mut text = ChapterText::read(&doc);
         let (pictures, skip) = Pictures::find(&mut doc, book);
         fixes::apply(&mut doc);
-        if settings.hyphenate && !fixed {
-            let styled = hyphens || files.hyphens.load(Ordering::Relaxed) > 0;
-            if styled {
-                settle(&mut doc, &files, &skip);
+        if !fixed {
+            files.deliver(&skip);
+            let uses = files.note(uses);
+            if uses.vertical {
+                fixes::mark_vertical(&mut doc);
             }
-            hyphenate(&mut doc, &mut text, settings.language.as_deref(), styled);
+            if settings.hyphenate {
+                if uses.hyphens {
+                    settle(&mut doc, &files, &skip);
+                }
+                hyphenate(&mut doc, &mut text, settings.language.as_deref(), uses.hyphens);
+            }
         }
         settle(&mut doc, &files, &skip);
-        if fixes::describe_missing_pictures(&mut doc) {
+        let changed = fixes::describe_missing_pictures(&mut doc);
+        if (!fixed && fixes::shrink_wide_tables(&mut doc)) || changed {
             settle(&mut doc, &files, &skip);
         }
 
@@ -320,10 +331,12 @@ impl Chapter {
                 page: height / chapter_scale,
                 flow: Flow::default(),
                 keep_from: None,
+                placed: Vec::new(),
             };
             let root = doc.root_element();
             walk.flow.height = root.final_layout().size.height;
             walk.visit(root, 0.0);
+            walk.add_placed();
             walk.flow.paginate(height / chapter_scale, text.len())
         };
         pictures.hide_all(&mut doc);
@@ -352,7 +365,7 @@ impl Chapter {
         )
     }
 
-    fn from_screen(&self, page: &Page, x: f32, y: f32) -> Option<(f32, f32)> {
+    fn on_page(&self, page: &Page, x: f32, y: f32) -> Option<(f32, f32)> {
         let x = (x - self.origin.0) / self.scale;
         let y = (y - self.origin.1) / self.scale + page.top;
         (y >= page.top && y < page.bottom).then_some((x, y))
@@ -383,18 +396,21 @@ impl Chapter {
                 Cursor::from_byte_index(layout, end, parley::Affinity::Upstream),
             );
             let scale = layout.scale();
-            for (area, _) in selection.geometry(layout) {
+            for (area, line) in selection.geometry(layout) {
+                let line = layout.get(line).map(|line| *line.metrics());
+                let edge = |x: f64| line.map_or(x as f32, |line| (x as f32).clamp(line.inline_min_coord, line.inline_max_coord));
+                let (left, right) = (edge(area.x0), edge(area.x1));
                 let top = line_box.y + area.y0 as f32 / scale;
                 let bottom = line_box.y + area.y1 as f32 / scale;
                 let middle = (top + bottom) / 2.0;
                 if middle < page.top || middle > page.bottom {
                     continue;
                 }
-                let (x, y) = self.to_screen(page, line_box.x + area.x0 as f32 / scale, top);
+                let (x, y) = self.to_screen(page, line_box.x + left / scale, top);
                 let area = Area {
                     x,
                     y,
-                    width: (area.x1 - area.x0) as f32 / scale * self.scale,
+                    width: (right - left) / scale * self.scale,
                     height: (bottom - top) * self.scale,
                 };
                 match areas.last_mut() {
@@ -414,7 +430,7 @@ impl Chapter {
     }
 
     pub fn hit(&self, page: usize, x: f32, y: f32) -> Option<Hit> {
-        let (x, y) = self.from_screen(&self.pages[page], x, y)?;
+        let (x, y) = self.on_page(&self.pages[page], x, y)?;
         let hit = self.doc.hit(x, y);
         let mut node = hit.as_ref().and_then(|hit| self.doc.get_node(hit.node_id));
         while let Some(current) = node {
@@ -455,7 +471,7 @@ impl Chapter {
     pub fn offset_near(&self, page: usize, x: f32, y: f32) -> Option<usize> {
         let slice = &self.pages[page];
         let y = y.clamp(self.origin.1, self.origin.1 + (slice.bottom - slice.top) * self.scale - 1.0);
-        let (x, y) = self.from_screen(slice, x, y)?;
+        let (x, y) = self.on_page(slice, x, y)?;
         self.offset_at(page, x, y).or_else(|| {
             let mut closest: Option<(f32, NodeId, f32)> = None;
             for segment in self.text.segments_in(&(slice.start..slice.end)) {
@@ -787,6 +803,7 @@ struct Walk<'a> {
     page: f32,
     flow: Flow,
     keep_from: Option<f32>,
+    placed: Vec<NodeId>,
 }
 
 fn custom(styles: &ComputedValues, name: &str) -> Option<String> {
@@ -855,6 +872,7 @@ impl Walk<'_> {
             let mut rows: HashMap<NodeId, (f32, f32)> = HashMap::new();
             for child in children.iter().filter_map(|id| self.doc.get_node(*id)) {
                 if child.is_out_of_flow() {
+                    self.placed.push(child.id);
                     continue;
                 }
                 self.visit(child, top - node.scroll_offset().y as f32);
@@ -880,6 +898,21 @@ impl Walk<'_> {
             && let Some(atom) = self.flow.atoms.get(first_atom..).and_then(<[Atom]>::last)
         {
             self.keep_from = Some(atom.top);
+        }
+    }
+
+    fn add_placed(&mut self) {
+        let end = self.flow.atoms.iter().fold(self.flow.height, |end, atom| end.max(atom.bottom));
+        for node in std::mem::take(&mut self.placed) {
+            let Some(node) = self.doc.get_node(node) else {
+                continue;
+            };
+            let top = node.absolute_position(0.0, 0.0).y;
+            let bottom = top + node.final_layout().size.height;
+            if bottom > end + 1.0 && bottom < end + 20.0 * self.page {
+                let offset = self.text.element(node.id).map_or(0, |range| range.start);
+                self.flow.atoms.push(Atom { top: top.max(0.0), bottom, offset });
+            }
         }
     }
 
@@ -913,7 +946,9 @@ impl Walk<'_> {
             let Some(child) = self.doc.get_node(child) else {
                 continue;
             };
-            if !child.is_out_of_flow() && (tall || !text.is_inline_box_char(index)) {
+            if child.is_out_of_flow() {
+                self.placed.push(child.id);
+            } else if tall || !text.is_inline_box_char(index) {
                 let layout = node.final_layout();
                 self.visit(child, top - text.block_offset - layout.border.top - layout.padding.top);
             }
