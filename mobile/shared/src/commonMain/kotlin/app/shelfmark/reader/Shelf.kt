@@ -7,6 +7,7 @@ import kotlinx.io.readString
 import kotlinx.io.writeString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.random.Random
 
 data class Book(
     val title: String,
@@ -56,7 +57,7 @@ class Shelf(
         path: String,
         text: String,
     ) {
-        val next = Path("$path.new")
+        val next = Path("$path.${Random.nextLong()}.new")
         SystemFileSystem.sink(next).buffered().use { it.writeString(text) }
         SystemFileSystem.atomicMove(next, Path(path))
     }

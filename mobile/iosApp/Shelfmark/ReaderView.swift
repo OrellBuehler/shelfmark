@@ -1,6 +1,8 @@
 import Shared
 import SwiftUI
 
+private let saving = DispatchQueue(label: "app.shelfmark.saving", qos: .utility)
+
 struct ReaderView: View {
     let shelf: Shelf
     let book: Book
@@ -115,7 +117,7 @@ struct ReaderView: View {
 
     private func save(_ place: Place) {
         let (shelf, book) = (shelf, book)
-        DispatchQueue.global(qos: .utility).async { shelf.savePlace(book: book, place: place) }
+        saving.async { shelf.savePlace(book: book, place: place) }
     }
 
     private func test() {
