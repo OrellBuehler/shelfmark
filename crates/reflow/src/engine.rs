@@ -11,6 +11,7 @@ use oar_ocr::processors::BoundingBox;
 
 use crate::look::{look, paper};
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
+use crate::unread::unread;
 use crate::{Error, Result, files, pictures};
 
 const DETECTION_SIDE: u32 = 1600;
@@ -142,8 +143,10 @@ impl Engine {
             })
             .collect();
         let paper = paper(image);
+        let pictures = pictures::find(image, paper, &mut lines, &areas)?;
         Ok(Scan {
-            pictures: pictures::find(image, paper, &mut lines, &areas)?,
+            unread: unread(image, &lines, &areas, &pictures),
+            pictures,
             areas,
             lines,
             paper,

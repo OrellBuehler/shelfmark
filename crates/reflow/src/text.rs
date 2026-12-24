@@ -55,6 +55,7 @@ pub(crate) struct Scan {
     pub(crate) areas: Vec<Area>,
     pub(crate) lines: Vec<Line>,
     pub(crate) pictures: Vec<Picture>,
+    pub(crate) unread: Vec<Rect>,
     pub(crate) paper: [u8; 3],
     pub(crate) skew: f32,
     pub(crate) width: f32,

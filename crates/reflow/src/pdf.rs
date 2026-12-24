@@ -14,6 +14,7 @@ use crate::{Error, Result};
 const DPI: f32 = 300.0;
 const MAX_SIDE: f32 = 4000.0;
 const COVER_HEIGHT: u32 = 1400;
+const PREVIEW_HEIGHT: u32 = 2000;
 
 pub(crate) struct Pdf(hayro_syntax::Pdf);
 
@@ -57,14 +58,22 @@ impl Pdf {
             image::Rgb([pixel.r, pixel.g, pixel.b])
         })
     }
+
+    pub(crate) fn preview(&self, index: usize) -> Result<Vec<u8>> {
+        jpeg(&self.render(index), PREVIEW_HEIGHT)
+    }
 }
 
-pub(crate) fn jpeg(image: &RgbImage) -> Result<Vec<u8>> {
+pub(crate) fn cover(image: &RgbImage) -> Result<Vec<u8>> {
+    jpeg(image, COVER_HEIGHT)
+}
+
+fn jpeg(image: &RgbImage, height: u32) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     let small;
-    let image = if image.height() > COVER_HEIGHT {
-        let width = (image.width() * COVER_HEIGHT / image.height()).max(1);
-        small = resize(image, width, COVER_HEIGHT, FilterType::Triangle);
+    let image = if image.height() > height {
+        let width = (image.width() * height / image.height()).max(1);
+        small = resize(image, width, height, FilterType::Triangle);
         &small
     } else {
         image

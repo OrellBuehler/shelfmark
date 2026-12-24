@@ -5502,6 +5502,8 @@ dependencies = [
  "ort",
  "regex",
  "roxmltree",
+ "serde",
+ "serde_json",
  "sha2",
  "shelfmark-convert",
  "shelfmark-model",

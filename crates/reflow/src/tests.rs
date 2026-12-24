@@ -10,8 +10,10 @@ use zip::ZipArchive;
 
 use crate::book::{Block, Book, Figure, Inline, Shape, book};
 use crate::look::{Look, Word, look};
+use crate::review::{review, revise};
 use crate::style::Style;
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
+use crate::unread::unread;
 use crate::{Error, epub, files, pdf, pictures};
 
 const WHITE: [u8; 3] = [250, 250, 250];
@@ -89,6 +91,7 @@ fn styled(parts: &[(&str, Ink)], x: f32, y: f32) -> Line {
                 base: y + ink.size,
                 color: ink.color,
                 seams: Vec::new(),
+                source: 0,
             });
             at += width + ink.size * 0.3;
         }
@@ -118,11 +121,10 @@ fn scan(areas: Vec<Area>, lines: Vec<Line>) -> Scan {
     Scan {
         areas,
         lines,
-        pictures: Vec::new(),
         paper: WHITE,
-        skew: 0.0,
         width: 400.0,
         height: 600.0,
+        ..Scan::default()
     }
 }
 
@@ -829,6 +831,7 @@ fn long_book(count: usize) -> Book {
         large: false,
         boxed: false,
         id: None,
+        origins: Vec::new(),
     };
     let mut blocks = Vec::new();
     for n in 0..count {
@@ -840,9 +843,7 @@ fn long_book(count: usize) -> Book {
     }
     Book {
         blocks,
-        colors: Vec::new(),
-        pictures: Vec::new(),
-        listed: false,
+        ..Book::default()
     }
 }
 
@@ -864,6 +865,11 @@ fn read(path: &Path) -> HashMap<String, Vec<u8>> {
             (file.name().unwrap().to_string(), data)
         })
         .collect()
+}
+
+fn write(path: &Path, book: &Book, cover: Option<&[u8]>) {
+    let picture = &mut |at: usize| book.pictures[at].finished();
+    epub::write(path, &metadata(), book, cover, picture).unwrap();
 }
 
 fn metadata() -> Metadata {
@@ -899,13 +905,13 @@ fn check_links(files: &HashMap<String, Vec<u8>>) -> Vec<String> {
 fn the_epub_lists_its_parts_and_pages_and_converts_to_azw3() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let cover = pdf::jpeg(&image::RgbImage::from_pixel(
+    let cover = pdf::cover(&image::RgbImage::from_pixel(
         60,
         90,
         image::Rgb([200, 30, 30]),
     ))
     .unwrap();
-    epub::write(&path, &metadata(), &long_book(60), Some(&cover)).unwrap();
+    write(&path, &long_book(60), Some(&cover));
 
     let raw = fs::read(&path).unwrap();
     assert_eq!(&raw[30..58], b"mimetypeapplication/epub+zip");
@@ -929,7 +935,7 @@ fn the_epub_lists_its_parts_and_pages_and_converts_to_azw3() {
             "part4.xhtml"
         ]
     );
-    assert_eq!(files.len(), items.len() + 3);
+    assert_eq!(files.len(), items.len() + 4);
     let links = check_links(&files);
     assert_eq!(links.len(), 4 + 58);
     assert!(links[0].starts_with("Pages 1–"), "{links:?}");
@@ -948,6 +954,7 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
         large: false,
         boxed: false,
         id: None,
+        origins: Vec::new(),
     };
     let mut title = text("Chapter 1");
     title.push(Inline::Break);
@@ -994,13 +1001,13 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
             ),
             block(Shape::Heading(1), text("Dogs")),
         ],
-        pictures: Vec::new(),
         colors: vec![[210, 30, 40]],
         listed: true,
+        ..Book::default()
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    epub::write(&path, &metadata(), &book, None).unwrap();
+    write(&path, &book, None);
     let files = read(&path);
     assert_eq!(
         check_links(&files),
@@ -1083,13 +1090,16 @@ impl Sheet {
     }
 
     fn line(self, line: Line) -> Self {
-        let inked = line.words.iter().fold(self, |sheet, word| {
+        let mut inked = self.ink(&line, BLACK);
+        inked.lines.push(line);
+        inked
+    }
+
+    fn ink(self, line: &Line, color: [u8; 3]) -> Self {
+        line.words.iter().fold(self, |sheet, word| {
             let word = rect(word.x0, line.rect.y0, word.x1, line.rect.y1);
-            sheet.fill(word, |x, _| (x % 5 < 2).then_some(BLACK))
-        });
-        let mut lines = inked.lines;
-        lines.push(line);
-        Sheet { lines, ..inked }
+            sheet.fill(word, |x, _| (x % 5 < 2).then_some(color))
+        })
     }
 
     fn text(self, text: &str, x: f32, y: f32) -> Self {
@@ -1103,8 +1113,10 @@ impl Sheet {
 
     fn scan(mut self) -> Scan {
         let paper = crate::look::paper(&self.image);
+        let pictures = pictures::find(&self.image, paper, &mut self.lines, &self.areas).unwrap();
         Scan {
-            pictures: pictures::find(&self.image, paper, &mut self.lines, &self.areas).unwrap(),
+            unread: unread(&self.image, &self.lines, &self.areas, &pictures),
+            pictures,
             areas: self.areas,
             lines: self.lines,
             paper,
@@ -1387,7 +1399,7 @@ fn the_epub_shows_pictures_with_their_words() {
     let book = book(vec![cover(), strip.scan(), chart.scan()]);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    epub::write(&path, &metadata(), &book, None).unwrap();
+    write(&path, &book, None);
     let files = read(&path);
     let part = String::from_utf8(files["OEBPS/part1.xhtml"].clone()).unwrap();
     parse(&part);
@@ -1408,6 +1420,133 @@ fn the_epub_shows_pictures_with_their_words() {
     }
     let azw3 = dir.path().join("book.azw3");
     shelfmark_convert::epub_to_azw3(&path, &azw3, &metadata(), None).unwrap();
+}
+
+fn blurred() -> Line {
+    line("Nobody could read this caption", 60.0, 130.0)
+}
+
+fn unclear() -> Scan {
+    let red = rect(40.0, 100.0, 560.0, 170.0);
+    Sheet::new(WHITE)
+        .panel(rect(40.0, 40.0, 560.0, 52.0), BLACK)
+        .panel(red, RED)
+        .ink(&blurred(), WHITE)
+        .area(Kind::Text, red)
+        .photo(rect(100.0, 500.0, 500.0, 800.0), 1)
+        .line(sure("The first line was hard to raed", 60.0, 300.0, 0.7))
+        .line(sure("and so was the secomd line.", 60.0, 314.0, 0.8))
+        .text("This one was easy to read.", 60.0, 328.0)
+        .scan()
+}
+
+#[test]
+fn unsure_lines_and_text_that_was_not_read_are_marked() {
+    let book = book(vec![cover(), unclear()]);
+    let spots: Vec<&str> = book.spots.iter().map(|spot| spot.text.as_str()).collect();
+    let unsure = "The first line was hard to raed and so was the secomd line.";
+    assert_eq!(spots, ["", unsure]);
+    assert!(book.spots.iter().all(|spot| spot.page == 1 && !spot.done));
+    let [x0, y0, x1, y1] = book.spots[0].rect;
+    let found = rect(x0 * 600.0, y0 * 900.0, x1 * 600.0, y1 * 900.0);
+    assert!(is_near(&found, blurred().rect));
+    let read = book.blocks.iter().find(|block| !block.text.is_empty());
+    let [origin] = read.unwrap().origins.as_slice() else {
+        panic!("the text stands on one page");
+    };
+    assert_eq!(origin.page, 1);
+    assert_eq!(origin.rect[1], 0.3333);
+}
+
+#[test]
+fn a_corrected_book_is_written_without_reading_the_pdf_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (
+        dir.path().join("first.epub"),
+        dir.path().join("second.epub"),
+    );
+    write(
+        &first,
+        &book(vec![cover(), unclear(), prose()]),
+        Some(b"cover"),
+    );
+    let saved = serde_json::to_value(review(&first).unwrap().unwrap()).unwrap();
+    let blocks = saved["blocks"].as_array().unwrap();
+    let place = |wanted: &str| {
+        let texts = blocks.iter().map(|block| block["text"].to_string());
+        texts
+            .into_iter()
+            .position(|text| text.contains(wanted))
+            .unwrap()
+    };
+    let shown = blocks
+        .iter()
+        .position(|block| block["shape"]["pictures"].is_array());
+    let picture = shown.unwrap();
+    let mut fixed = blocks[place("raed")].clone();
+    fixed["text"] = serde_json::json!([
+        { "text": ["The first line was ", {}] },
+        { "text": ["easy", { "bold": true, "color": 7 }] },
+        { "page": 5 },
+        { "text": [" & short.", {}] },
+    ]);
+    let added = serde_json::json!({
+        "shape": { "heading": 9 },
+        "text": [{ "text": ["A new title", {}] }],
+        "large": false,
+        "boxed": false,
+        "id": "\" onload=\"",
+        "origins": [{ "page": 99, "rect": [0.0, 0.0, 1.0, 1.0] }],
+    });
+    let empty = serde_json::json!({
+        "shape": "bullet",
+        "text": [{ "text": ["  ", {}] }, { "page": 5 }, { "page": 6 }],
+        "large": false, "boxed": false, "id": null, "origins": [],
+    });
+    let changes = |version: &serde_json::Value| {
+        let blocks = serde_json::json!([added, fixed, empty, picture, picture, 9999]);
+        let changes = serde_json::json!({ "version": version, "blocks": blocks, "done": [1] });
+        serde_json::from_value(changes).unwrap()
+    };
+    revise(&first, &second, &metadata(), changes(&saved["version"])).unwrap();
+
+    let (before, files) = (read(&first), read(&second));
+    let body = std::str::from_utf8(&files["OEBPS/part1.xhtml"]).unwrap();
+    parse(body);
+    assert!(body.contains("<h4 id=\"h1\">A new title</h4>"));
+    assert!(body.contains("The first line was <b>easy</b><span epub:type=\"pagebreak\""));
+    assert!(body.contains("</span> &amp; short.</p>"));
+    assert!(body.contains("id=\"p6\""));
+    assert_eq!(body.matches("<img").count(), 1);
+    assert_eq!(files["OEBPS/images/1.jpg"], before["OEBPS/images/1.jpg"]);
+    assert_eq!(files["OEBPS/cover.jpg"], b"cover");
+    check_links(&files);
+
+    let again = review(&second).unwrap().unwrap();
+    assert_eq!(again.open_spots(), 1);
+    let again = serde_json::to_value(again).unwrap();
+    assert_ne!(again["version"], saved["version"]);
+    assert_eq!(again["blocks"].as_array().unwrap().len(), 4);
+    let late = revise(&second, &first, &metadata(), changes(&saved["version"]));
+    assert!(matches!(late, Err(Error::Changed)));
+}
+
+#[test]
+fn an_epub_that_was_edited_elsewhere_is_not_reviewed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write(&path, &long_book(2), None);
+    assert!(review(&path).unwrap().is_some());
+    let mut files = read(&path);
+    files.get_mut("OEBPS/part1.xhtml").unwrap().push(b' ');
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    for (name, data) in &files {
+        zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+    assert!(review(&path).unwrap().is_none());
 }
 
 #[test]
@@ -1482,7 +1621,7 @@ fn a_scanned_page_renders_its_picture() {
         true => image::Rgb([220, 20, 20]),
         false => image::Rgb([250, 250, 250]),
     });
-    fs::write(&path, scanned(&pdf::jpeg(&picture).unwrap(), 40, 60)).unwrap();
+    fs::write(&path, scanned(&pdf::cover(&picture).unwrap(), 40, 60)).unwrap();
     let pdf = pdf::Pdf::open(&path).unwrap();
     assert_eq!(pdf.len(), 1);
     let page = pdf.render(0);

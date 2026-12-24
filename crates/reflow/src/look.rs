@@ -20,6 +20,7 @@ pub(crate) struct Word {
     pub(crate) base: f32,
     pub(crate) color: [u8; 3],
     pub(crate) seams: Vec<(f32, f32)>,
+    pub(crate) source: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -221,6 +222,7 @@ impl Crop {
             base: self.top + bottom as f32 - if is_deep(text) { size * 0.2 } else { 0.0 },
             color,
             seams: Vec::new(),
+            source: 0,
         })
     }
 

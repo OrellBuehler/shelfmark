@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::look::{Word, distance};
 use crate::text::Piece;
 
@@ -11,10 +13,14 @@ const LIGHTEST: u32 = 150;
 const SAME_COLOR: i32 = 130;
 const COLOR_WORDS: usize = 5;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub(crate) struct Style {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) bold: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) italic: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<usize>,
 }
 
@@ -26,6 +32,7 @@ pub(crate) struct Token {
     pub(crate) ends_row: bool,
     pub(crate) pages: Vec<usize>,
     pub(crate) seams: Vec<(f32, f32)>,
+    pub(crate) sources: Vec<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -211,6 +218,7 @@ impl Fonts {
                 ends_row: *ends_row,
                 pages: Vec::new(),
                 seams: word.seams.clone(),
+                sources: vec![word.source],
             })
             .collect()
     }

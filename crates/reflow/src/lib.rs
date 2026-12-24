@@ -7,10 +7,12 @@ mod files;
 mod look;
 mod pdf;
 mod pictures;
+mod review;
 mod series;
 mod style;
 mod table;
 mod text;
+mod unread;
 
 #[cfg(test)]
 mod tests;
@@ -23,6 +25,7 @@ use shelfmark_model::Metadata;
 pub use engine::Engine;
 pub use error::{Error, Result};
 pub use files::{Download, install, missing, supported, sweep};
+pub use review::{Changes, Review, page, picture, review, revise};
 
 pub fn pdf_to_epub(
     src: &Path,
@@ -44,14 +47,15 @@ pub fn pdf_to_epub(
         let image = pdf.render(index);
         scans.push(engine.read(&image)?);
         if index == 0 {
-            cover = Some(pdf::jpeg(&image)?);
+            cover = Some(pdf::cover(&image)?);
         }
     }
     let book = book::book(scans);
     if book.blocks.iter().all(book::Block::is_empty) {
         return Err(Error::NoText);
     }
-    epub::write(dst, meta, &book, cover.as_deref())?;
+    let picture = &mut |at: usize| book.pictures[at].finished();
+    epub::write(dst, meta, &book, cover.as_deref(), picture)?;
     progress(total as u64, total as u64);
     Ok(())
 }
