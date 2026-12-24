@@ -1,0 +1,278 @@
+use std::io::{Cursor, Write};
+use std::sync::Arc;
+
+use shelfmark_reader::{Book, Direction, Hit, Locator, Mark, Page, Place, Reader, Screen, Settings, Target, Theme};
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
+
+const SCREEN: Screen = Screen {
+    width: 400,
+    height: 700,
+    density: 1.0,
+};
+
+const CONTAINER: &str = r#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+fn page(body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en"><head><title>t</title></head><body>{body}</body></html>"#
+    )
+}
+
+fn zip(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn book(manifest: &str, spine: &str, files: &[(&str, Vec<u8>)]) -> Arc<Book> {
+    let package = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:x</dc:identifier>
+<dc:title>  A   small
+book </dc:title><dc:creator>First</dc:creator><dc:creator>Second</dc:creator><dc:language>en</dc:language></metadata>
+<manifest>{manifest}</manifest>{spine}</package>"#
+    );
+    let mut all = vec![
+        ("mimetype", b"application/epub+zip".to_vec()),
+        ("META-INF/container.xml", CONTAINER.into()),
+        ("OPS/book.opf", package.into_bytes()),
+    ];
+    all.extend(files.iter().cloned());
+    Book::from_bytes(zip(&all)).unwrap()
+}
+
+fn single(body: &str) -> Reader {
+    let book = book(
+        r#"<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<spine><itemref idref="a"/></spine>"#,
+        &[("OPS/a.xhtml", page(body).into_bytes())],
+    );
+    Reader::new(book, SCREEN, Settings::default())
+}
+
+fn sample() -> Reader {
+    let words = "The quick brown fox jumps over the lazy dog and considerably enjoys international understanding. ";
+    let long: String = (0..60).map(|n| format!("<p id=\"p{n}\">Number {n}. {}</p>", words.repeat(3))).collect();
+    let nav = r#"<nav epub:type="toc"><ol><li><a href="a.xhtml">One</a><ol><li><a href="a.xhtml#p30">Half</a></li></ol></li><li><a href="b.xhtml">Two</a></li></ol></nav>"#;
+    let notes = r#"<p id="n">A note that explains the thing.</p>"#;
+    let second = r#"<h1>Two</h1><p>See <a epub:type="noteref" href="notes.xhtml#n">[1]</a> and <a href="a.xhtml#p30">back</a>, <a href="https://example.com/">web</a>, <a href="file:///etc/passwd">file</a>.</p>"#;
+    let book = book(
+        r#"<item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>
+<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+<item id="n" href="notes.xhtml" media-type="application/xhtml+xml"/>
+<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<spine page-progression-direction="rtl"><itemref idref="a"/><itemref idref="n" linear="no"/><itemref idref="b"/></spine>"#,
+        &[
+            ("OPS/nav.xhtml", page(nav).into_bytes()),
+            ("OPS/a.xhtml", page(&long).into_bytes()),
+            ("OPS/notes.xhtml", page(notes).into_bytes()),
+            ("OPS/b.xhtml", page(second).into_bytes()),
+        ],
+    );
+    Reader::new(book, SCREEN, Settings::default())
+}
+
+fn all_pages(reader: &Reader) -> Vec<Page> {
+    let mut pages = vec![reader.first_page().unwrap()];
+    while let Some(page) = reader.next(pages[pages.len() - 1]).unwrap() {
+        pages.push(page);
+    }
+    pages
+}
+
+fn center(reader: &Reader, section: usize, word: &str) -> (Page, f32, f32) {
+    let found = reader.search(section, word).unwrap().remove(0);
+    let page = reader.page_of(Place { section, offset: found.range.start }).unwrap();
+    let area = reader.areas(page, found.range).unwrap()[0];
+    (page, area.x + area.width / 2.0, area.y + area.height / 2.0)
+}
+
+#[test]
+fn reads_the_package() {
+    let reader = sample();
+    let package = &reader.book().package;
+    assert_eq!(package.metadata.title, "A small book");
+    assert_eq!(package.metadata.creators, ["First", "Second"]);
+    assert_eq!(package.direction, Direction::RightToLeft);
+    let contents: Vec<_> = reader.book().contents().iter().map(|(depth, link)| (*depth, link.title.clone())).collect();
+    assert_eq!(contents, [(0, "One".into()), (1, "Half".into()), (0, "Two".into())]);
+}
+
+#[test]
+fn turns_through_the_whole_book_and_back() {
+    let reader = sample();
+    let pages = all_pages(&reader);
+    assert!(pages.len() > 10);
+    assert!(pages.iter().all(|page| page.section != 1));
+    for pair in pages.windows(2) {
+        assert_eq!(reader.previous(pair[1]).unwrap(), Some(pair[0]));
+        if pair[0].section == pair[1].section {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+    }
+}
+
+#[test]
+fn keeps_the_place_when_the_layout_changes() {
+    let reader = sample();
+    let pages = all_pages(&reader);
+    let page = pages[pages.len() / 2];
+    let position = reader.position(page.section, page.start..page.start).unwrap();
+    assert!(position.cfi.starts_with("epubcfi(/6/2!/4/"));
+    assert!(position.total_progress > 0.3 && position.total_progress < 0.7);
+    reader.set_settings(Settings { font_size: 27.0, ..Default::default() });
+    reader.set_screen(Screen { width: 700, height: 400, density: 1.0 });
+    let locators = [
+        Locator { cfi: Some(position.cfi.clone()), ..Default::default() },
+        Locator {
+            href: Some(position.href.clone()),
+            progress: Some(position.progress),
+            text: Some(position.text.clone()),
+            text_before: Some(position.text_before.clone()),
+            ..Default::default()
+        },
+    ];
+    for locator in locators {
+        assert_eq!(reader.locate(&locator), Some(page.place()));
+    }
+    let moved = reader.page_of(page.place()).unwrap();
+    assert!(moved.start <= page.start && page.start < moved.end);
+}
+
+#[test]
+fn follows_links_only_inside_the_book_or_to_the_web() {
+    let reader = sample();
+    let (page, x, y) = center(&reader, 2, "[1]");
+    let Some(Hit::Link { href, note: true, .. }) = reader.hit(page, x, y).unwrap() else {
+        panic!("no note");
+    };
+    assert_eq!(reader.note(2, &href).as_deref(), Some("A note that explains the thing."));
+    let half = reader.open("OPS/a.xhtml#p30").unwrap();
+    assert_eq!(reader.text(0, half.offset..half.offset + 10).unwrap(), "Number 30.");
+    assert_eq!(reader.follow(2, "a.xhtml#p30"), Some(Target::Place(half)));
+    assert_eq!(reader.follow(2, "https://example.com/"), Some(Target::External("https://example.com/".into())));
+    assert_eq!(reader.follow(2, "file:///etc/passwd"), None);
+    assert_eq!(reader.follow(2, "javascript:alert(1)"), None);
+}
+
+#[test]
+fn draws_marks_where_the_text_is() {
+    let reader = sample();
+    let found = reader.search(0, "lazy dog").unwrap().remove(0);
+    let page = reader.page_of(Place { section: 0, offset: found.range.start }).unwrap();
+    let areas = reader.areas(page, found.range.clone()).unwrap();
+    let plain = reader.render(page, &[]).unwrap();
+    let marked = reader.render(page, &[Mark { range: found.range, color: 0xffee00 }]).unwrap();
+    let mut changed = 0;
+    for (index, (a, b)) in plain.chunks_exact(4).zip(marked.chunks_exact(4)).enumerate() {
+        if a != b {
+            let (x, y) = ((index % 400) as f32, (index / 400) as f32);
+            assert!(areas.iter().any(|area| {
+                x >= area.x - 1.0 && x <= area.x + area.width + 1.0 && y >= area.y - 1.0 && y <= area.y + area.height + 1.0
+            }));
+            changed += 1;
+        }
+    }
+    assert!(changed > 100);
+}
+
+#[test]
+fn finds_the_touched_word() {
+    let reader = sample();
+    let (page, x, y) = center(&reader, 0, "jumps");
+    let word = reader.word(page, x, y).unwrap().unwrap();
+    assert_eq!(reader.text(0, word).unwrap(), "jumps");
+}
+
+#[test]
+fn changes_for_drawing_do_not_move_positions() {
+    let body = r#"<table><caption>Title</caption><tr><td>cell</td></tr></table>
+<p>One <q>two <ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby> three</q> four</p>
+<p><math xmlns="http://www.w3.org/1998/Math/MathML"><mfenced><mi>a</mi></mfenced> <mo>=</mo> <mi>b</mi></math> five</p>"#;
+    let reader = single(body);
+    for word in ["Title", "cell", "three", "five"] {
+        let found = reader.search(0, word).unwrap().remove(0);
+        let position = reader.position(0, found.range.clone()).unwrap();
+        let located = reader.locate_range(&Locator { cfi: Some(position.cfi), ..Default::default() });
+        assert_eq!(located, Some((0, found.range.clone())));
+        let (page, x, y) = center(&reader, 0, word);
+        assert_eq!(reader.word(page, x, y).unwrap(), Some(found.range), "{word}");
+    }
+}
+
+#[test]
+fn shows_pictures_and_describes_missing_ones() {
+    let mut png = Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(100, 60, image::Rgba([200, 10, 20, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let book = book(
+        r#"<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="p" href="p.png" media-type="image/png"/>"#,
+        r#"<spine><itemref idref="a"/></spine>"#,
+        &[
+            ("OPS/a.xhtml", page(r#"<img src="p.png" alt="red"/><p>text</p><p><img src="no.png" alt="lost"/></p>"#).into_bytes()),
+            ("OPS/p.png", png.into_inner()),
+        ],
+    );
+    let reader = Reader::new(book, SCREEN, Settings::default());
+    let page = reader.first_page().unwrap();
+    for _ in 0..2 {
+        let pixels = reader.render(page, &[]).unwrap();
+        let red = pixels.chunks_exact(4).filter(|p| p[0] > 150 && p[1] < 60).count();
+        assert!((7_300..=7_900).contains(&red), "{red}");
+    }
+    let hit = reader.hit(page, 60.0, 60.0).unwrap();
+    assert_eq!(hit, Some(Hit::Image { path: "OPS/p.png".into(), alt: "red".into() }));
+}
+
+#[test]
+fn uses_fallbacks_for_unknown_and_scripted_content() {
+    let book = book(
+        r#"<item id="x" href="x.json" media-type="application/json" fallback="y"/>
+<item id="y" href="y.xhtml" properties="scripted" media-type="application/xhtml+xml" fallback="z"/>
+<item id="z" href="z.xhtml" media-type="application/xhtml+xml"/>
+<item id="l" href="l.json" media-type="application/json" fallback="l"/>"#,
+        r#"<spine><itemref idref="x"/><itemref idref="l"/></spine>"#,
+        &[
+            ("OPS/x.json", b"{}".to_vec()),
+            ("OPS/y.xhtml", page("<p>script</p>").into_bytes()),
+            ("OPS/z.xhtml", page("<p>plain</p>").into_bytes()),
+            ("OPS/l.json", b"{}".to_vec()),
+        ],
+    );
+    let reader = Reader::new(book, SCREEN, Settings::default());
+    assert_eq!(reader.search(0, "plain").unwrap().len(), 1);
+    assert_eq!(reader.open("OPS/x.json"), Some(Place { section: 0, offset: 0 }));
+    assert_eq!(reader.open("OPS/y.xhtml"), Some(Place { section: 0, offset: 0 }));
+    assert_eq!(reader.search(1, "can't be shown").unwrap().len(), 1);
+}
+
+#[test]
+fn survives_broken_markup() {
+    for body in [
+        "<p>open <b>never closed & <i>x",
+        "<table><td>x<tr></table></p></div>",
+        &"<div>".repeat(5000),
+        "",
+        "<style>p{font-size:1e30px;margin:-1e30px}</style><p>x</p>",
+    ] {
+        let reader = single(body);
+        let page = reader.first_page().unwrap();
+        assert_eq!(reader.render(page, &[]).unwrap().len(), 400 * 700 * 4);
+    }
+}
+
+#[test]
+fn dark_theme_has_light_text_on_dark_ground() {
+    let reader = sample();
+    let theme = Theme { background: 0x101010, text: 0xe0e0e0, link: 0x80b0ff, book_colors: false };
+    reader.set_settings(Settings { theme, ..Default::default() });
+    let pixels = reader.render(reader.first_page().unwrap(), &[]).unwrap();
+    assert_eq!(&pixels[..3], &[0x10, 0x10, 0x10]);
+    assert!(pixels.chunks_exact(4).any(|p| p[0] > 200));
+}

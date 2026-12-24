@@ -52,7 +52,7 @@ pub struct Section {
     pub media_type: String,
     pub(crate) step: usize,
     pub(crate) id: Option<String>,
-    pub(crate) replaces: Option<String>,
+    pub(crate) replaces: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -258,7 +258,11 @@ impl Package {
                 media_type: item.media_type.clone(),
                 step: 2 * (index + 1),
                 id: node.attribute("id").map(str::to_string),
-                replaces: (original.path != item.path).then(|| original.path.clone()),
+                replaces: chain(original, &items)
+                    .into_iter()
+                    .filter(|other| other.path != item.path)
+                    .map(|other| other.path.clone())
+                    .collect(),
             });
         }
         if sections.is_empty() {
@@ -351,7 +355,7 @@ impl Package {
         self.sections
             .iter()
             .position(|s| s.href == path)
-            .or_else(|| self.sections.iter().position(|s| s.replaces.as_deref() == Some(path)))
+            .or_else(|| self.sections.iter().position(|s| s.replaces.iter().any(|other| other == path)))
     }
 
     fn link(&self, base: &str, title: &str, href: Option<&str>) -> Link {
@@ -460,23 +464,24 @@ impl Package {
     }
 }
 
-fn supported<'a>(item: &'a Item, items: &'a HashMap<&str, Item>) -> &'a Item {
+fn chain<'a>(item: &'a Item, items: &'a HashMap<&str, Item>) -> Vec<&'a Item> {
+    let mut chain = vec![item];
     let mut seen = HashSet::new();
-    let mut current = item;
-    while kind(&current.media_type) == SectionKind::Unsupported
-        || (current.fallback.is_some() && current.is_scripted())
-    {
-        let next = current
-            .fallback
-            .as_deref()
-            .filter(|id| seen.insert(id.to_string()))
-            .and_then(|id| items.get(id));
-        let Some(next) = next else {
-            return item;
-        };
-        current = next;
+    let mut next = item.fallback.as_deref();
+    while let Some(item) = next.filter(|id| seen.insert(*id)).and_then(|id| items.get(id)) {
+        chain.push(item);
+        next = item.fallback.as_deref();
     }
-    current
+    chain
+}
+
+fn supported<'a>(item: &'a Item, items: &'a HashMap<&str, Item>) -> &'a Item {
+    chain(item, items)
+        .into_iter()
+        .find(|item| {
+            kind(&item.media_type) != SectionKind::Unsupported && !(item.fallback.is_some() && item.is_scripted())
+        })
+        .unwrap_or(item)
 }
 
 fn apple_fixed_layout(container: &Container) -> bool {
