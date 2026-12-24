@@ -32,8 +32,12 @@ impl Intervals {
         let mut merged: Vec<(f32, f32)> = Vec::with_capacity(intervals.len());
         for (top, bottom) in intervals {
             match merged.last_mut() {
-                Some(last) if top < last.1 - SLACK => last.1 = last.1.max(bottom),
-                _ => merged.push((top, bottom)),
+                Some(last) if top < last.1 - ROUNDING => last.1 = last.1.max(bottom),
+                Some(last) => {
+                    last.1 = last.1.min(top);
+                    merged.push((top, bottom));
+                }
+                None => merged.push((top, bottom)),
             }
         }
         Self(merged)
@@ -54,6 +58,7 @@ impl Intervals {
 }
 
 const SLACK: f32 = 0.05;
+const ROUNDING: f32 = 1.0;
 
 impl Flow {
     pub fn paginate(mut self, height: f32, length: usize) -> Vec<Page> {
@@ -190,6 +195,19 @@ mod tests {
 
     fn cuts(pages: &[Page]) -> Vec<(f32, f32)> {
         pages.iter().map(|p| (p.top, p.bottom)).collect()
+    }
+
+    #[test]
+    fn ignores_overlaps_from_rounding() {
+        let mut flow = lines(10, 20.0);
+        for atom in &mut flow.atoms[3..] {
+            atom.top -= 0.3;
+            atom.bottom -= 0.3;
+        }
+        flow.keep = vec![(20.0, 60.0), (59.7, 99.7)];
+        let pages = flow.paginate(70.0, 100);
+        assert_eq!(cuts(&pages)[0], (0.0, 59.7));
+        assert_eq!(pages[1].start, 30);
     }
 
     #[test]

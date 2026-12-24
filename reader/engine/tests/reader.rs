@@ -217,7 +217,13 @@ fn draws_marks_where_the_text_is() {
         )
         .unwrap();
     let mut changed = 0;
-    for (index, (a, b)) in plain.as_chunks::<4>().0.iter().zip(marked.as_chunks::<4>().0).enumerate() {
+    for (index, (a, b)) in plain
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(marked.as_chunks::<4>().0)
+        .enumerate()
+    {
         if a != b {
             let (x, y) = ((index % 400) as f32, (index / 400) as f32);
             assert!(areas.iter().any(|area| {

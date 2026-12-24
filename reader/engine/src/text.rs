@@ -246,13 +246,13 @@ impl ChapterText {
                 continue;
             };
             let word = &text[start..at];
-            if word.len() < 5 || word.contains(SOFT_HYPHEN) || (!capitals && word.starts_with(char::is_uppercase)) {
+            if word.len() < 7 || word.contains(SOFT_HYPHEN) || (!capitals && word.starts_with(char::is_uppercase)) {
                 continue;
             }
             let mut position = start;
             for syllable in hypher::hyphenate(word, lang) {
                 position += syllable.len();
-                if position < at {
+                if position >= start + 3 && position + 3 <= at {
                     hyphens.push(position);
                 }
             }
