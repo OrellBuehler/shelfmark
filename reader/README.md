@@ -15,7 +15,7 @@ cargo run --example pages -- book.epub pictures 0 8
 cargo run --example check -- *.epub
 ```
 
-On Linux, install `libfontconfig-dev` first. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
+Install `nasm` first if the computer or the target is x86_64, and `libfontconfig-dev` on Linux. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
 
 ## Test against the EPUB spec
 
@@ -37,13 +37,13 @@ cargo test --test spec -- css/ lay-fxl
 
 ## Android
 
-Needs the Android SDK with an NDK, and `rustup target add aarch64-linux-android x86_64-linux-android`.
+Needs the Android SDK with an NDK, `nasm` for the emulator on x86_64, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 
 `cd android && ./gradlew assembleRelease` builds the library. To use it in an app, add `includeBuild("../reader/android")` to its Gradle settings and depend on `app.shelfmark:reader`.
 
 ## iPhone
 
-Needs Xcode and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`.
+Needs Xcode, `brew install nasm` for the simulator on x86_64, and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`.
 
 `ios/build.sh` builds the framework and the Swift code. Set `TARGETS` to build only for some of them. Then add the folder `ios` to an app as a local package.
 
@@ -68,4 +68,4 @@ Books can't run scripts and can't reach the network or other files. Links to the
 
 ## Not supported yet
 
-Scrolling, vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures. [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.
+Scrolling, vertical writing (shown horizontally), audio, video and media overlays, and scripts (their fallback is shown). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

@@ -275,6 +275,56 @@ pub const CASES: &[Case] = &[
             .view();
         assert_eq!(view.first().seen(red).width, 100.0);
     }),
+    ("html/new-picture-formats", |_| {
+        for (name, kind, right_blue) in [
+            ("see-through", "avif", false),
+            ("ten-bits", "avif", true),
+            ("two-colors", "jxl", true),
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/tests/spec/pictures/{name}.{kind}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let media_type = format!("image/{kind}");
+            for body in [
+                format!(r#"<p><img src="p.{kind}" alt="x"/></p>"#),
+                format!(r#"<div style="width:40px;height:20px;background:url(p.{kind})"></div>"#),
+                format!(
+                    r#"<picture><source srcset="p.{kind}" type="{media_type}"/><img src="no.png" alt="x"/></picture>"#
+                ),
+                format!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><image href="p.{kind}" width="40" height="20"/></svg>"#
+                ),
+            ] {
+                let view = Epub::single(&body)
+                    .resource(&format!("p.{kind}"), &media_type, bytes.clone())
+                    .view();
+                let shot = view.first();
+                let left = shot.seen(red);
+                assert!(
+                    close(left.width, 20.0, 1.0) && close(left.height, 20.0, 1.0),
+                    "{body}: {left:?}"
+                );
+                let right = area(left.right() + 2.0, left.y + 2.0, 16.0, 16.0);
+                let share = if right_blue {
+                    shot.share(right, blue)
+                } else {
+                    shot.share(right, white)
+                };
+                assert!(share > 0.95, "{body}: {share}");
+            }
+            let view = Epub::new()
+                .resource("p", &media_type, bytes.clone())
+                .itemref("p", "")
+                .view();
+            assert!(view.first().seen(red).width > 100.0, "{name}");
+            let view = Epub::single(&format!(r#"<p>before <img src="p.{kind}" alt="x"/> after</p>"#))
+                .resource(&format!("p.{kind}"), &media_type, &bytes[..bytes.len() * 2 / 3])
+                .view();
+            view.shows("after");
+        }
+    }),
     ("html/hidden", |_| {
         let view = view("<p hidden=\"\">invisible</p><p>visible</p>");
         view.shows("visible");

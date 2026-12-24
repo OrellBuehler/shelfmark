@@ -169,7 +169,9 @@ pub fn kind(media_type: &str) -> SectionKind {
             SectionKind::Html
         }
         "image/svg+xml" => SectionKind::Svg,
-        "image/jpeg" | "image/jpg" | "image/png" | "image/gif" | "image/webp" => SectionKind::Image,
+        "image/jpeg" | "image/jpg" | "image/png" | "image/gif" | "image/webp" | "image/avif" | "image/jxl" => {
+            SectionKind::Image
+        }
         _ => SectionKind::Unsupported,
     }
 }

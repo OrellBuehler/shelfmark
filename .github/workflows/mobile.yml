@@ -35,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+      - run: sudo apt-get update && sudo apt-get install -y nasm
       - run: ./gradlew ktlintCheck :shared:testAndroidHostTest :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7
         with:
@@ -94,6 +95,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+      - run: brew install nasm
       - run: ../reader/ios/build.sh
         env:
           TARGETS: x86_64-apple-ios

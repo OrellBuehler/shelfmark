@@ -59,10 +59,6 @@ tests = [
 ]
 
 [[missing]]
-why = "AVIF and JPEG XL pictures (new in EPUB 3.4)"
-tests = ["pub-cmt-avif", "pub-cmt-jxl"]
-
-[[missing]]
 why = "Text that flows around a shape (CSS)"
 tests = ["css/shapes"]
 

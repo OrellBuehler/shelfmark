@@ -33,6 +33,10 @@ thiserror = "2"
 url = "2"
 usvg = { version = "0.51", default-features = false, features = ["text"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+avif-decode = { version = "3", default-features = false }
+avif-parse = "2"
+imgref = "1.12.3"
+jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 
 [dev-dependencies]
 png = "0.18"

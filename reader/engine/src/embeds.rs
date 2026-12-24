@@ -34,7 +34,7 @@ fn kind(doc: &BaseDocument, book: &Book, href: &str, named: Option<&str>) -> Sec
     match book.package.types.get(&path).map(String::as_str).or(named) {
         Some(known) => package::kind(known),
         None => match extension.as_str() {
-            "png" | "jpg" | "jpeg" | "gif" | "webp" => SectionKind::Image,
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "jxl" => SectionKind::Image,
             "svg" => SectionKind::Svg,
             "xhtml" | "html" | "htm" => SectionKind::Html,
             _ => SectionKind::Unsupported,

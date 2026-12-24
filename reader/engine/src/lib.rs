@@ -8,6 +8,7 @@ mod drawings;
 mod embeds;
 mod error;
 mod fixes;
+mod formats;
 mod generated;
 mod letters;
 mod math;

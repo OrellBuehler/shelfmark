@@ -30,7 +30,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
-      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core libfontconfig-dev
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core libfontconfig-dev nasm
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked
       - run: spec/fetch.sh
@@ -53,6 +53,7 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      - run: sudo apt-get update && sudo apt-get install -y nasm
       - run: ./gradlew ktlintCheck lintDebug assembleRelease assembleDebugAndroidTest
         working-directory: reader/android
       - run: |
@@ -92,6 +93,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+      - run: brew install nasm
       - run: ios/build.sh
         env:
           TARGETS: aarch64-apple-ios x86_64-apple-ios

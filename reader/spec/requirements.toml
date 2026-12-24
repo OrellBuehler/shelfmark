@@ -3,7 +3,7 @@ title = "Files of a book"
 requirements = [
   { at = "confreq-rs-epub-pub-res", level = "MUST", text = "Show the files of a book", tests = ["cnt-xhtml-support"] },
   { at = "confreq-rs-epub3-images", level = "MUST", text = "Show GIF, JPEG, PNG, SVG and WebP pictures", tests = ["pub-cmt-gif", "pub-cmt-jpeg", "pub-cmt-png", "pub-cmt-svg", "pub-cmt-webp"] },
-  { v34 = "confreq-rs-epub3-images", level = "MUST", text = "Show AVIF and JPEG XL pictures", tests = ["pub-cmt-avif", "pub-cmt-jxl"] },
+  { v34 = "confreq-rs-epub3-images", level = "MUST", text = "Show AVIF and JPEG XL pictures", tests = ["pub-cmt-avif", "pub-cmt-jxl", "html/new-picture-formats"] },
   { at = "confreq-rs-epub3-mp3-aac", level = "MUST", text = "Play MP3, AAC and Opus, if the reader can play sound at all", tests = ["pub-cmt-mp3", "pub-cmt-mp4", "pub-cmt-opus"] },
   { at = "confreq-rs-foreign", level = "MAY", text = "Support other file types", tests = ["pub-foreign_image", "pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine"] },
   { v33 = "confreq-rs-pkg-manifest-fallback", v34 = "confreq-rendition-rs-spine-fallback", level = "MUST", text = "Use the replacement that the book names for an unknown file type", tests = ["pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine", "html/picture-fallback", "lay-pp-images-in-spine", "lay-pp-images-mixed"] },

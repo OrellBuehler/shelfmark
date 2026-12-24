@@ -30,7 +30,7 @@ use crate::letters::{self, FirstLines};
 use crate::math;
 use crate::package::{self, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page};
-use crate::pictures::Pictures;
+use crate::pictures::{self, Pictures};
 use crate::settings::{self, Screen, Settings};
 use crate::text::ChapterText;
 use crate::tint::Tinted;
@@ -199,13 +199,7 @@ fn markup(book: &Book, index: usize) -> Result<(String, bool)> {
                 .container
                 .read(&section.href)
                 .ok()
-                .and_then(|bytes| {
-                    image::ImageReader::new(std::io::Cursor::new(bytes))
-                        .with_guessed_format()
-                        .ok()?
-                        .into_dimensions()
-                        .ok()
-                })
+                .and_then(|bytes| pictures::size(&bytes))
                 .map_or(String::new(), |(width, height)| {
                     format!("<meta name=\"viewport\" content=\"width={width}, height={height}\"/>")
                 });

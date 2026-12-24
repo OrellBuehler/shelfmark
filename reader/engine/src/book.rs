@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::container::{Container, Source};
 use crate::error::Result;
+use crate::formats;
 use crate::package::{Link, Package, flatten};
 
 pub struct Book {
@@ -22,6 +23,7 @@ impl Book {
     }
 
     fn read(source: Box<dyn Source>) -> Result<Arc<Self>> {
+        formats::register();
         let mut container = Container::open(source)?;
         let package = Package::read(&mut container)?;
         Ok(Arc::new(Self { package, container }))
