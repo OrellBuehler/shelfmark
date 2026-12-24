@@ -52,6 +52,7 @@ fn kind(element: &LayoutElementType) -> Kind {
         LayoutElementType::Number => Kind::Number,
         LayoutElementType::Header | LayoutElementType::Footer => Kind::Running,
         LayoutElementType::Table => Kind::Table,
+        LayoutElementType::Footnote => Kind::Note,
         LayoutElementType::FigureTitle
         | LayoutElementType::ChartTitle
         | LayoutElementType::FigureTableChartTitle => Kind::Caption,

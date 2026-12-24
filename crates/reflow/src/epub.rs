@@ -34,6 +34,8 @@ h2 { font-size: 1.35em; }
 h3 { font-size: 1.15em; }
 h4 { font-size: 1em; }
 p { margin: 0 0 0.8em; }
+pre { font-size: 0.85em; line-height: 1.35; margin: 0 0 1em; text-align: left; white-space: pre-wrap; }
+code { font-family: monospace; }
 .large { font-size: 1.3em; line-height: 1.3; }
 ul, ol { margin: 0 0 0.8em; padding-left: 1.4em; }
 li { margin: 0 0 0.3em; }
@@ -88,6 +90,9 @@ fn marked(text: &str, style: Style) -> String {
         Script::Raised => tags.push("sup"),
         Script::Lowered => tags.push("sub"),
         Script::Line => {}
+    }
+    if style.code {
+        tags.push("code");
     }
     if tags.is_empty() && style.color.is_some() {
         tags.push("span");
@@ -268,6 +273,11 @@ fn parts(book: &Book) -> Vec<Part> {
                 writeln!(part.body, "<h{level} id=\"{id}\">{text}</h{level}>")
             }
             Shape::Paragraph => writeln!(part.body, "<p{id}{class}>{text}</p>"),
+            Shape::Code => writeln!(
+                part.body,
+                "<pre{id}><code>{}</code></pre>",
+                text.replace("<br/>", "\n")
+            ),
             Shape::Bullet => writeln!(part.body, "<li{class}>{text}</li>"),
             Shape::Numbered(number) => {
                 writeln!(part.body, "<li value=\"{number}\"{class}>{text}</li>")

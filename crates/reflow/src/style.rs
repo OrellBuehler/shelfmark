@@ -39,6 +39,8 @@ pub(crate) struct Style {
     pub(crate) color: Option<usize>,
     #[serde(skip_serializing_if = "Script::is_line")]
     pub(crate) script: Script,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) code: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -197,6 +199,7 @@ impl Fonts {
                     italic: italic[index].unwrap_or_default(),
                     color: color[index].unwrap_or_default(),
                     script: word.face.unwrap_or_default().script,
+                    code: word.face.unwrap_or_default().mono,
                 },
                 size: word.size,
                 ends_row: *ends_row,

@@ -9,7 +9,7 @@ use hayro::hayro_interpret::{
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::{Array, Dict, Name, Object};
 use hayro::hayro_syntax::page::Page;
-use hayro::kurbo::{Affine, BezPath, Rect as Bounds};
+use hayro::kurbo::{Affine, BezPath, Point, Rect as Bounds, Shape};
 use hayro_font::{CharCode, FontCache, FontGlyph};
 use image::RgbImage;
 
@@ -34,6 +34,17 @@ const BOLD: [&str; 7] = ["bold", "black", "heavy", "demi", "extrabd", "-bd", "-b
 const ITALIC: [&str; 5] = ["italic", "oblique", "slanted", "kursiv", "ital"];
 const BOLD_TEX: [&str; 4] = ["cmbx", "cmssbx", "sfbx", "sfsx"];
 const ITALIC_TEX: [&str; 6] = ["cmti", "cmsl", "cmbxti", "cmssi", "sfti", "sfsl"];
+const MONO: [&str; 9] = [
+    "mono",
+    "courier",
+    "consol",
+    "menlo",
+    "typewriter",
+    "cmtt",
+    "sftt",
+    "inconsolata",
+    "sourcecode",
+];
 const SYMBOLS: [&str; 3] = ["dingbat", "wingding", "webding"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -41,6 +52,7 @@ pub(crate) struct Face {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
     pub(crate) script: Script,
+    pub(crate) mono: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -80,6 +92,7 @@ fn font(dict: &Dict) -> Font {
     let small = name.to_lowercase();
     let has = |parts: &[&str]| parts.iter().any(|part| small.contains(part));
     let starts = |parts: &[&str]| parts.iter().any(|part| small.starts_with(part));
+    let plain = small.replace("monotype", "");
     let flags = about.get::<u32>("Flags").unwrap_or(0);
     let weight = about.get::<f32>("FontWeight").unwrap_or(0.0);
     let end = name.rsplit(['-', ',']).next().unwrap_or_default();
@@ -96,6 +109,7 @@ fn font(dict: &Dict) -> Font {
                 || end.ends_with("It")
                 || flags >> 6 & 1 == 1,
             script: Script::Line,
+            mono: flags & 1 == 1 || MONO.iter().any(|part| plain.contains(part)),
         },
         symbols: has(&SYMBOLS),
     }
@@ -129,6 +143,23 @@ struct Reader<'f> {
     fonts: &'f Fonts,
     letters: Vec<Letter>,
     clear: Vec<bool>,
+    clips: Vec<Bounds>,
+}
+
+impl Reader<'_> {
+    fn cover(&mut self, bounds: Bounds, within: impl Fn(Point) -> bool) {
+        if self.clear.contains(&true) {
+            return;
+        }
+        let clips = &self.clips;
+        self.letters.retain(|letter| {
+            let middle = letter.middle();
+            let covered = bounds.contains(middle)
+                && clips.iter().all(|clip| clip.contains(middle))
+                && within(middle);
+            !covered
+        });
+    }
 }
 
 fn written(text: Option<BfString>, symbols: bool) -> String {
@@ -192,7 +223,7 @@ impl<'a> Device<'a> for Reader<'_> {
             };
             let font = font.unwrap_or_default();
             let wide = f64::from(wide.unwrap_or(0.0)) * a;
-            self.letters.push(Letter {
+            let letter = Letter {
                 text: written(glyph.as_unicode(), font.symbols),
                 x0: x as f32,
                 x1: (x + wide) as f32,
@@ -201,7 +232,11 @@ impl<'a> Device<'a> for Reader<'_> {
                 face: font.face,
                 color: [r, g, b],
                 ends: false,
-            });
+            };
+            let middle = letter.middle();
+            if self.clips.iter().all(|clip| clip.contains(middle)) {
+                self.letters.push(letter);
+            }
         }
     }
 
@@ -211,7 +246,7 @@ impl<'a> Device<'a> for Reader<'_> {
         };
         let dict = raster.stream().dict().clone();
         let masked = ["SMask", "Mask", "SMaskInData"];
-        if self.clear.contains(&true) || masked.iter().any(|&key| dict.contains_key(key)) {
+        if props.soft_mask.is_some() || masked.iter().any(|&key| dict.contains_key(key)) {
             return;
         }
         let whole = Bounds::new(
@@ -220,17 +255,7 @@ impl<'a> Device<'a> for Reader<'_> {
             f64::from(image.width()),
             f64::from(image.height()),
         );
-        let covered = props.transform.transform_rect_bbox(whole);
-        let covered = Rect {
-            x0: covered.x0 as f32,
-            y0: covered.y0 as f32,
-            x1: covered.x1 as f32,
-            y1: covered.y1 as f32,
-        };
-        self.letters.retain(|letter| {
-            let middle = (letter.x0 + letter.x1) / 2.0;
-            !covered.contains((middle, letter.base - letter.size * 0.3))
-        });
+        self.cover(props.transform.transform_rect_bbox(whole), |_| true);
     }
 
     fn push_transparency_group(
@@ -249,9 +274,27 @@ impl<'a> Device<'a> for Reader<'_> {
         self.clear.pop();
     }
 
-    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
-    fn push_clip_path(&mut self, _: &ClipPath) {}
-    fn pop_clip(&mut self) {}
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, mode: &DrawMode) {
+        let filled = matches!(mode, DrawMode::Fill(_) | DrawMode::FillAndStroke(..));
+        let solid = match &props.paint {
+            Paint::Color(color) => color.to_rgba().to_rgba8()[3] == 255,
+            Paint::Pattern(_) => false,
+        };
+        let plain = props.soft_mask.is_none() && matches!(props.blend_mode, BlendMode::Normal);
+        if filled && solid && plain && props.transform.determinant() != 0.0 {
+            let back = props.transform.inverse();
+            let bounds = props.transform.transform_rect_bbox(path.bounding_box());
+            self.cover(bounds, |point| path.winding(back * point) != 0);
+        }
+    }
+
+    fn push_clip_path(&mut self, clip: &ClipPath) {
+        self.clips.push(clip.path.bounding_box());
+    }
+
+    fn pop_clip(&mut self) {
+        self.clips.pop();
+    }
 }
 
 pub(crate) fn letters(page: &Page, scale: f32, fonts: &Fonts) -> Vec<Letter> {
@@ -271,12 +314,18 @@ pub(crate) fn letters(page: &Page, scale: f32, fonts: &Fonts) -> Vec<Letter> {
         fonts,
         letters: Vec::new(),
         clear: Vec::new(),
+        clips: Vec::new(),
     };
     interpret_page(page, &mut context, &mut reader);
     reader.letters
 }
 
 impl Letter {
+    fn middle(&self) -> Point {
+        let across = f64::from(self.x0 + self.x1) / 2.0;
+        Point::new(across, f64::from(self.base - self.size * 0.3))
+    }
+
     fn is_space(&self) -> bool {
         self.text.trim().is_empty()
     }

@@ -60,6 +60,7 @@ const NORMAL: Style = Style {
     italic: false,
     color: None,
     script: Script::Line,
+    code: false,
 };
 const STRONG: Style = Style {
     bold: true,
@@ -1811,11 +1812,14 @@ fn text_that_a_page_does_not_show_is_left_out() {
     let text = digital(
         "BT /F 10 Tf 20 250 Td 3 Tr (Hidden words) Tj ET
          BT 0 Tr 1 g /F 10 Tf 20 220 Td (White words) Tj ET
+         q 0 0 100 100 re W n BT 0 g /F 10 Tf 20 170 Td (Clipped words) Tj ET Q
+         BT 0 g /F 10 Tf 20 190 Td (Painted words) Tj ET
+         1 1 0 rg 10 180 100 30 re f 0 g BT /F 10 Tf 22 191 Td (Later words) Tj ET
          BT 0 g /F 10 Tf 20 100 Td (Covered words) Tj ET
          q 200 0 0 60 0 80 cm /Im Do Q
          BT /F 10 Tf 20 20 Td (Shown words) Tj ET",
     );
-    assert_eq!(rows(&text), ["Shown words"]);
+    assert_eq!(rows(&text), ["Later words", "Shown words"]);
     assert!(!text.missing);
 }
 

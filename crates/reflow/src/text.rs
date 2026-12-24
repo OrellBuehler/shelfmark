@@ -24,6 +24,7 @@ pub(crate) enum Kind {
     Picture,
     Chart,
     Caption,
+    Note,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -245,7 +245,7 @@ impl Check {
                     return Vec::new();
                 }
             }
-            Shape::Paragraph | Shape::Bullet | Shape::Numbered(_) => {}
+            Shape::Paragraph | Shape::Code | Shape::Bullet | Shape::Numbered(_) => {}
         }
         let says =
             |inline: &Inline| matches!(inline, Inline::Text(text, _) if !text.trim().is_empty());

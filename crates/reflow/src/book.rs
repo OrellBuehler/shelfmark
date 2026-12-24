@@ -6,6 +6,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::contents::{self, Contents, Entry, chapter, key};
+use crate::digital::Face;
 use crate::look::{Word, breadth, breaks, distance};
 use crate::outline::Mark;
 use crate::pictures::{Picture, is_light};
@@ -57,6 +58,7 @@ pub(crate) enum Shape {
     Page(usize),
     Heading(u8),
     Paragraph,
+    Code,
     Bullet,
     Numbered(u32),
     Table {
@@ -369,8 +371,94 @@ fn listed(rows: &[Row]) -> Vec<Option<u32>> {
     numbers
 }
 
-fn paragraphs(piece: &Piece, lead: f32) -> Vec<(Shape, Vec<&Row>)> {
-    let rows = &piece.rows;
+fn is_code(row: &Row) -> bool {
+    let count = |words: &mut dyn Iterator<Item = &Word>| -> usize {
+        words.map(|word| word.text.chars().count()).sum()
+    };
+    let mono = |word: &&Word| word.face.is_some_and(|face| face.mono);
+    let all = count(&mut row.words.iter());
+    row.words.first().is_some_and(|word| mono(&word))
+        && count(&mut row.words.iter().filter(mono)) * 10 >= all * 7
+}
+
+fn passages(piece: &Piece, lead: f32) -> Vec<(Shape, Vec<&Row>)> {
+    if piece.kind == Kind::Heading {
+        return paragraphs(&piece.rows, lead);
+    }
+    let mut runs: Vec<(bool, Range<usize>)> = Vec::new();
+    for run in piece.rows.chunk_by(|a, b| is_code(a) == is_code(b)) {
+        let from = runs.last().map_or(0, |(_, run)| run.end);
+        let to = from + run.len();
+        let code = is_code(&run[0]) && (run.len() > 1 || piece.rows.len() == 1);
+        match runs.last_mut() {
+            Some((last, all)) if *last == code => all.end = to,
+            _ => runs.push((code, from..to)),
+        }
+    }
+    let mut found = Vec::new();
+    for (code, run) in runs {
+        let rows = &piece.rows[run];
+        match code {
+            true => found.push((Shape::Code, rows.iter().collect())),
+            false => found.extend(paragraphs(rows, lead)),
+        }
+    }
+    found
+}
+
+fn listing(rows: &[&Row], tokens: &mut [Token]) {
+    let words = || rows.iter().flat_map(|row| &row.words);
+    let wide = |word: &Word| (word.x1 - word.x0) / word.text.chars().count().max(1) as f32;
+    let wide = middle(words().map(wide).collect()).max(1.0);
+    let left = rows.iter().map(|row| row.rect.x0).fold(f32::MAX, f32::min);
+    let line = |row: &Row| row.words[0].base;
+    let steps = rows.windows(2).map(|pair| line(pair[1]) - line(pair[0]));
+    let step = steps.fold(f32::MAX, f32::min).max(row_size(rows[0]) * 0.9);
+    let mut tokens = tokens.iter_mut();
+    for (index, row) in rows.iter().enumerate() {
+        let mut end = left;
+        for (at, word) in row.words.iter().enumerate() {
+            let Some(token) = tokens.next() else {
+                return;
+            };
+            let gap = ((word.x0 - end) / wide).round().max(0.0) as usize;
+            let gap = gap.max(usize::from(at > 0 && !word.glued));
+            let breaks = match index.checked_sub(1).filter(|_| at == 0) {
+                Some(above) => ((line(row) - line(rows[above])) / step)
+                    .round()
+                    .clamp(1.0, 3.0),
+                None => 0.0,
+            };
+            let (breaks, gap) = ("\n".repeat(breaks as usize), " ".repeat(gap));
+            token.text = format!("{breaks}{gap}{}", token.text);
+            token.glued = true;
+            end = word.x1;
+        }
+    }
+}
+
+fn whole_listings(pieces: &[Piece]) -> Vec<Piece> {
+    let mut whole: Vec<Piece> = Vec::new();
+    let code = |piece: &Piece| piece.kind != Kind::Heading && piece.rows.iter().all(is_code);
+    for piece in pieces {
+        let size = piece.rows.first().map_or(0.0, row_size);
+        match whole.last_mut() {
+            Some(last)
+                if code(last)
+                    && code(piece)
+                    && last.rect.shares_column(&piece.rect)
+                    && (-0.5..2.5).contains(&((piece.rect.y0 - last.rect.y1) / size.max(1.0))) =>
+            {
+                last.rect = last.rect.union(&piece.rect);
+                last.rows.extend(piece.rows.iter().cloned());
+            }
+            _ => whole.push(piece.clone()),
+        }
+    }
+    whole
+}
+
+fn paragraphs(rows: &[Row], lead: f32) -> Vec<(Shape, Vec<&Row>)> {
     let sizes: Vec<f32> = rows.iter().map(row_size).collect();
     let alike = |a: f32, b: f32| a > 0.0 && b > 0.0 && a.max(b) < a.min(b) * 1.3;
     let steps: Vec<f32> = rows
@@ -462,7 +550,7 @@ fn spaced(tokens: Vec<Token>) -> Vec<Token> {
 
 fn drafts(sheet: &Sheet, fonts: &Fonts, lead: f32) -> Vec<Draft> {
     let mut drafts = Vec::new();
-    for piece in &sheet.pieces {
+    for piece in &whole_listings(&sheet.pieces) {
         let boxed = boxed(piece, sheet.paper);
         let sure = |rows: &[&Row]| rows.iter().map(|row| row.confidence).fold(1.0, f32::min);
         let draft = |shape: Shape, tokens: Vec<Token>, rect: Rect, confidence: f32| Draft {
@@ -498,11 +586,12 @@ fn drafts(sheet: &Sheet, fonts: &Fonts, lead: f32) -> Vec<Draft> {
             drafts.push(table);
             continue;
         }
-        for (shape, rows) in paragraphs(piece, lead) {
+        for (shape, rows) in passages(piece, lead) {
             let rect = rows
                 .iter()
                 .fold(rows[0].rect, |all, row| all.union(&row.rect));
             let confidence = sure(&rows);
+            let lines = rows.clone();
             let rows: Vec<(&[Word], [u8; 3])> = rows
                 .iter()
                 .map(|row| (row.words.as_slice(), row.paper))
@@ -518,7 +607,10 @@ fn drafts(sheet: &Sheet, fonts: &Fonts, lead: f32) -> Vec<Draft> {
                     token.text = "•".to_string();
                 }
             }
-            if shape != Shape::Paragraph {
+            if shape == Shape::Code {
+                tokens = fonts.tokens(&rows, boxed);
+                listing(&lines, &mut tokens);
+            } else if shape != Shape::Paragraph {
                 let first = tokens[0]
                     .text
                     .trim_start_matches(|c| c == '>' || BULLETS.contains(c));
@@ -572,6 +664,10 @@ fn rejoined(drafts: Vec<Draft>) -> Vec<Draft> {
 fn labelled(drafts: Vec<Draft>, series: &Series) -> Vec<Draft> {
     let mut out = Vec::new();
     for draft in drafts {
+        if draft.shape == Shape::Code {
+            out.push(draft);
+            continue;
+        }
         let mut rest = draft.clone();
         rest.tokens.clear();
         let mut at = 0;
@@ -1161,22 +1257,33 @@ fn merged(sheets: Vec<Vec<Draft>>, offset: Option<i64>, known: &Known) -> Vec<Dr
             .and_then(|offset| usize::try_from(index as i64 + offset).ok())
             .filter(|&number| number > 0)
     };
+    let aside = |draft: &Draft| draft.is_picture() || draft.kind == Kind::Note;
+    let listed = |before: &Draft, after: &Draft| {
+        before.shape == Shape::Code && after.shape == Shape::Code && before.boxed == after.boxed
+    };
     let mut out: Vec<Draft> = Vec::new();
     let mut held: Vec<Draft> = Vec::new();
     for (index, drafts) in sheets.into_iter().enumerate() {
         held.extend(page(index).map(|number| Draft::new(Shape::Page(number), NOWHERE)));
+        let mut opens = true;
         for mut draft in drafts {
-            if draft.is_picture() {
+            if aside(&draft) {
                 held.push(draft);
                 continue;
             }
+            let opens = std::mem::take(&mut opens);
             let next = out.last().is_some_and(|last| !last.is_picture())
                 && !held.iter().any(Draft::is_picture);
-            let last = out.iter_mut().rfind(|draft| !draft.is_picture());
+            let last = out.iter_mut().rfind(|draft| !aside(draft));
             if let Some(last) = last
-                && (next && names(last, &draft) || continues(last, &draft))
+                && (next && names(last, &draft)
+                    || opens && listed(last, &draft)
+                    || continues(last, &draft))
             {
-                let pages = held.extract_if(.., |held| !held.is_picture());
+                if draft.shape == Shape::Code {
+                    draft.tokens[0].text.insert(0, '\n');
+                }
+                let pages = held.extract_if(.., |held| matches!(held.shape, Shape::Page(_)));
                 let pages = pages.filter_map(|page| match page.shape {
                     Shape::Page(number) => Some(number),
                     _ => None,
@@ -1195,7 +1302,7 @@ fn merged(sheets: Vec<Vec<Draft>>, offset: Option<i64>, known: &Known) -> Vec<Dr
         }
     }
     out.append(&mut held);
-    for draft in &mut out {
+    for draft in out.iter_mut().filter(|draft| draft.shape != Shape::Code) {
         let captions = draft.frames.iter_mut().map(|frame| &mut frame.caption);
         let cells = draft.cells.iter_mut().flatten();
         for tokens in std::iter::once(&mut draft.tokens)
@@ -1593,6 +1700,29 @@ fn figure(frame: &Frame) -> Figure {
     }
 }
 
+fn lines(text: Vec<Inline>) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for inline in text {
+        let Inline::Text(text, style) = inline else {
+            out.push(inline);
+            continue;
+        };
+        for (at, line) in text.split('\n').enumerate() {
+            if at > 0 {
+                out.push(Inline::Break);
+            }
+            if !line.is_empty() {
+                let style = Style {
+                    code: false,
+                    ..style
+                };
+                out.push(Inline::Text(line.to_string(), style));
+            }
+        }
+    }
+    out
+}
+
 fn block(draft: Draft, size: f32, sources: &[Source], sides: &[(f32, f32)]) -> Block {
     let origins = origins(&draft.sources(), draft.origin, sources, sides);
     let mut tokens = draft.tokens.as_slice();
@@ -1623,6 +1753,10 @@ fn block(draft: Draft, size: f32, sources: &[Source], sides: &[(f32, f32)]) -> B
     let heading = matches!(draft.shape, Shape::Heading(_));
     let own = middle(tokens.iter().map(|t| t.size).filter(|&s| s > 0.0).collect());
     let mut rest = inlines(tokens);
+    let code = draft.shape == Shape::Code;
+    if code {
+        rest = lines(rest);
+    }
     if heading {
         for inline in &mut rest {
             if let Inline::Text(_, style) = inline {
@@ -1651,7 +1785,7 @@ fn block(draft: Draft, size: f32, sources: &[Source], sides: &[(f32, f32)]) -> B
     Block {
         shape,
         text,
-        large: !heading && own > size * LARGE,
+        large: !heading && !code && own > size * LARGE,
         boxed: draft.boxed,
         id,
         origins,
@@ -1701,8 +1835,22 @@ fn numbered(scans: &mut [Scan]) -> Vec<Source> {
     sources
 }
 
+fn typewritten(scans: &mut [Scan]) {
+    let words = scans.iter_mut().flat_map(|scan| &mut scan.lines);
+    let mut faces: Vec<(&mut Face, usize)> = words
+        .flat_map(|line| &mut line.words)
+        .filter_map(|word| Some((word.face.as_mut()?, word.text.len())))
+        .collect();
+    let all: usize = faces.iter().map(|(_, count)| count).sum();
+    let mono = faces.iter().filter(|(face, _)| face.mono);
+    if mono.map(|(_, count)| count).sum::<usize>() * 2 > all {
+        faces.iter_mut().for_each(|(face, _)| face.mono = false);
+    }
+}
+
 pub(crate) fn book(mut scans: Vec<Scan>, marks: &[Mark]) -> Book {
     foreign(&mut scans);
+    typewritten(&mut scans);
     let sources = numbered(&mut scans);
     let sides: Vec<(f32, f32)> = scans.iter().map(|scan| (scan.width, scan.height)).collect();
     let mut unread: Vec<Vec<Rect>> = Vec::new();
@@ -1784,7 +1932,8 @@ pub(crate) fn book(mut scans: Vec<Scan>, marks: &[Mark]) -> Book {
     let known = vocabulary(&drafts);
     let curly = |quote: &str| known_quote(&drafts, quote);
     let typeset = curly("“") && !curly("„") && !curly("«");
-    for draft in drafts.iter_mut().flatten() {
+    let words = |draft: &&mut Draft| draft.shape != Shape::Code;
+    for draft in drafts.iter_mut().flatten().filter(words) {
         for tokens in std::iter::once(&mut draft.tokens).chain(draft.cells.iter_mut().flatten()) {
             *tokens = unglued(std::mem::take(tokens), &known);
             if typeset {
