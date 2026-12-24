@@ -1,0 +1,60 @@
+CREATE TABLE entry (
+  id INTEGER NOT NULL PRIMARY KEY,
+  answer TEXT NOT NULL
+);
+
+CREATE TABLE about (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  text TEXT NOT NULL
+);
+
+CREATE TABLE download (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  file TEXT NOT NULL
+);
+
+CREATE TABLE setting (
+  name TEXT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+entries:
+SELECT entry.answer, download.file
+FROM entry
+LEFT JOIN download ON download.entry = entry.id;
+
+addEntry:
+INSERT OR REPLACE INTO entry (id, answer) VALUES (?, ?);
+
+forgetEntries:
+DELETE FROM entry WHERE id NOT IN (SELECT entry FROM download);
+
+removeEntries:
+DELETE FROM entry;
+
+about:
+SELECT text FROM about WHERE entry = ?;
+
+setAbout:
+INSERT OR REPLACE INTO about (entry, text) VALUES (?, ?);
+
+removeAbouts:
+DELETE FROM about;
+
+addDownload:
+INSERT OR REPLACE INTO download (entry, file) VALUES (?, ?);
+
+removeDownload:
+DELETE FROM download WHERE entry = ?;
+
+removeDownloads:
+DELETE FROM download;
+
+setting:
+SELECT value FROM setting WHERE name = ?;
+
+setSetting:
+INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?);
+
+removeSettings:
+DELETE FROM setting;

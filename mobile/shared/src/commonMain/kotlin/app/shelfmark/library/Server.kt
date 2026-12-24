@@ -1,0 +1,212 @@
+package app.shelfmark.library
+
+import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.UserAgent
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.request
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentLength
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.http.setCookie
+import io.ktor.utils.io.exhausted
+import io.ktor.utils.io.readBuffer
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+private const val COOKIE = "shelfmark_session"
+private const val CHUNK = 64L * 1024
+
+enum class Problem {
+    Unreachable,
+    NotShelfmark,
+    Proxy,
+    NotSetUp,
+    WrongLogin,
+    TooManyTries,
+    SignedOut,
+    Failed,
+}
+
+internal class Refused(
+    val problem: Problem,
+) : Exception()
+
+@Serializable
+internal data class Session(
+    val auth: String,
+    val setup: Boolean = false,
+    val user: User? = null,
+)
+
+@Serializable
+internal data class User(
+    val id: Long,
+    val name: String,
+)
+
+internal class Books(
+    val tag: String?,
+    val answers: List<JsonElement>,
+)
+
+internal val json = Json { ignoreUnknownKeys = true }
+
+internal fun HttpClientConfig<*>.shelfmark(agent: String) {
+    install(UserAgent) { this.agent = agent }
+    install(HttpTimeout) {
+        connectTimeoutMillis = 10_000
+        socketTimeoutMillis = 30_000
+    }
+}
+
+internal class Server(
+    private val http: HttpClient,
+    private val address: String,
+    private val token: String? = null,
+) {
+    suspend fun session(): Pair<String, Session> =
+        send(HttpMethod.Get, SESSION, { timeout { requestTimeoutMillis = 15_000 } }) { response ->
+            val session = runCatching { json.decodeFromString<Session>(response.bodyAsText()) }.getOrNull()
+            if (session == null) throw Refused(Problem.NotShelfmark)
+            response.request.url
+                .toString()
+                .removeSuffix(SESSION) to session
+        }
+
+    suspend fun login(
+        name: String,
+        password: String,
+    ): String {
+        val login = JsonObject(mapOf("name" to JsonPrimitive(name), "password" to JsonPrimitive(password)))
+        return send(HttpMethod.Post, "/api/login", { json(login) }) { response ->
+            when {
+                response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.WrongLogin)
+                response.status == HttpStatusCode.TooManyRequests -> throw Refused(Problem.TooManyTries)
+                !response.status.isSuccess() -> throw Refused(Problem.Failed)
+            }
+            response.setCookie().firstOrNull { it.name == COOKIE }?.value ?: throw Refused(Problem.Failed)
+        }
+    }
+
+    suspend fun logout() = send(HttpMethod.Post, "/api/logout") {}
+
+    suspend fun books(known: String?): Books? =
+        call("list_books", mapOf("query" to JsonObject(mapOf("scope" to JsonPrimitive("ebooks")))), known) { response ->
+            if (response.status == HttpStatusCode.NotModified) {
+                null
+            } else {
+                Books(response.headers[HttpHeaders.ETag], json.parseToJsonElement(response.bodyAsText()).jsonArray)
+            }
+        }
+
+    suspend fun about(id: Long): String =
+        call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->
+            val book = json.parseToJsonElement(response.bodyAsText()).jsonObject
+            book["comments"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        }
+
+    @OptIn(ExperimentalUuidApi::class)
+    suspend fun save(
+        path: String,
+        target: Path,
+        onProgress: (Float) -> Unit = {},
+    ) = send(HttpMethod.Get, path) { response ->
+        check(response)
+        val part = Path("$target.${Uuid.random()}.part")
+        try {
+            val body = response.bodyAsChannel()
+            val total = response.contentLength()
+            var saved = 0L
+            SystemFileSystem.sink(part).buffered().use { sink ->
+                while (!body.exhausted()) {
+                    saved += body.readBuffer(CHUNK).transferTo(sink)
+                    if (total != null) onProgress(saved.toFloat() / total)
+                }
+            }
+            SystemFileSystem.atomicMove(part, target)
+        } finally {
+            SystemFileSystem.delete(part, mustExist = false)
+        }
+    }
+
+    private suspend fun <T> call(
+        op: String,
+        args: Map<String, JsonElement>,
+        known: String? = null,
+        read: suspend (HttpResponse) -> T,
+    ): T =
+        send(HttpMethod.Post, "/api/rpc/$op", {
+            json(JsonObject(args))
+            if (known != null) header(HttpHeaders.IfNoneMatch, known)
+        }) { response ->
+            check(response)
+            read(response)
+        }
+
+    private fun check(response: HttpResponse) =
+        when {
+            response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.SignedOut)
+            response.status == HttpStatusCode.NotModified || response.status.isSuccess() -> {}
+            else -> throw Refused(Problem.Failed)
+        }
+
+    private suspend fun <T> send(
+        method: HttpMethod,
+        path: String,
+        prepare: HttpRequestBuilder.() -> Unit = {},
+        read: suspend (HttpResponse) -> T,
+    ): T =
+        try {
+            http
+                .prepareRequest(address + path) {
+                    this.method = method
+                    header("X-Shelfmark", "1")
+                    if (token != null) header(HttpHeaders.Cookie, "$COOKIE=$token")
+                    prepare()
+                }.execute(read)
+        } catch (stopped: CancellationException) {
+            throw stopped
+        } catch (refused: Refused) {
+            throw refused
+        } catch (_: SerializationException) {
+            throw Refused(Problem.Failed)
+        } catch (_: Exception) {
+            throw Refused(Problem.Unreachable)
+        }
+
+    private fun HttpRequestBuilder.json(body: JsonElement) {
+        contentType(ContentType.Application.Json)
+        setBody(body.toString())
+    }
+
+    private companion object {
+        const val SESSION = "/api/session"
+    }
+}
