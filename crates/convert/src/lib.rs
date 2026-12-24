@@ -13,6 +13,7 @@ mod langtable;
 mod markup;
 mod pages;
 mod palmdoc;
+mod place;
 mod skeleton;
 mod tbs;
 mod util;
@@ -32,6 +33,7 @@ use shelfmark_model::Metadata;
 pub use dom::plain_text;
 pub use error::{Error, Result};
 pub use pages::{PagePictures, page_pictures};
+pub use place::{Places, Spot};
 
 pub fn can_convert(from: &str, to: &str) -> bool {
     let from = from.trim().trim_start_matches('.').to_ascii_lowercase();

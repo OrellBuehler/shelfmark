@@ -250,6 +250,7 @@ struct Parser<'a> {
     s: &'a str,
     pos: usize,
     html: bool,
+    chunks: bool,
     stack: Vec<Elem>,
     roots: Vec<Node>,
     seen_head: bool,
@@ -266,7 +267,7 @@ impl<'a> Parser<'a> {
     fn add_node(&mut self, node: Node) {
         match self.stack.last_mut() {
             Some(top) => match node {
-                Node::Text(t) => top.push_text(&t),
+                Node::Text(t) if !self.chunks => top.push_text(&t),
                 n => top.children.push(n),
             },
             None => match node {
@@ -667,11 +668,12 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn parse_nodes(s: &str, html: bool) -> PResult<Vec<Node>> {
+fn parse_nodes(s: &str, html: bool, chunks: bool) -> PResult<Vec<Node>> {
     let mut p = Parser {
         s,
         pos: 0,
         html,
+        chunks,
         stack: Vec::new(),
         roots: Vec::new(),
         seen_head: false,
@@ -682,14 +684,22 @@ fn parse_nodes(s: &str, html: bool) -> PResult<Vec<Node>> {
 }
 
 pub fn parse(bytes: &[u8]) -> Elem {
+    parse_as(bytes, false)
+}
+
+pub fn parse_chunks(bytes: &[u8]) -> Elem {
+    parse_as(bytes, true)
+}
+
+fn parse_as(bytes: &[u8], chunks: bool) -> Elem {
     let s = decode_bytes(bytes);
-    let strict = parse_nodes(&s, false).ok().filter(|nodes| {
+    let strict = parse_nodes(&s, false, chunks).ok().filter(|nodes| {
         nodes.iter().filter(|n| matches!(n, Node::Elem(_))).count() == 1
             && nodes.iter().all(|n| {
                 matches!(n, Node::Elem(_)) || matches!(n, Node::Text(t) if t.trim().is_empty())
             })
     });
-    let nodes = strict.unwrap_or_else(|| parse_nodes(&s, true).unwrap_or_default());
+    let nodes = strict.unwrap_or_else(|| parse_nodes(&s, true, chunks).unwrap_or_default());
     let mut elems: Vec<Node> = nodes
         .into_iter()
         .filter(|n| match n {

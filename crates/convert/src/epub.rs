@@ -46,11 +46,20 @@ pub struct EpubMeta {
     pub uuid: Option<String>,
 }
 
+#[derive(Clone, Debug)]
+pub struct SpineRef {
+    pub step: usize,
+    pub id: Option<String>,
+    pub item: usize,
+}
+
 pub struct Epub {
     zip: ZipArchive<File>,
     names: HashMap<String, usize>,
     pub items: Vec<Item>,
     pub spine: Vec<usize>,
+    pub spine_step: usize,
+    pub refs: Vec<SpineRef>,
     pub guide: Vec<GuideRef>,
     pub toc: Vec<TocNode>,
     pub meta: EpubMeta,
@@ -96,6 +105,8 @@ impl Epub {
             names,
             items: Vec::new(),
             spine: Vec::new(),
+            spine_step: 6,
+            refs: Vec::new(),
             guide: Vec::new(),
             toc: Vec::new(),
             meta: EpubMeta::default(),
@@ -232,14 +243,20 @@ impl Epub {
             self.rtl = spine
                 .attr("page-progression-direction")
                 .is_some_and(|d| d.eq_ignore_ascii_case("rtl"));
-            for r in spine.elements().filter(|e| e.is("itemref")) {
-                let Some(idref) = r.attr("idref") else {
+            self.spine_step = 2 * package.elements().take_while(|e| !e.is("spine")).count() + 2;
+            for (at, r) in spine.elements().enumerate() {
+                let Some(idref) = r.attr("idref").filter(|_| r.is("itemref")) else {
                     continue;
                 };
-                if let Some(i) = self.items.iter().position(|it| it.id == idref)
-                    && is_xhtml(&self.items[i].media_type)
-                    && !self.spine.contains(&i)
-                {
+                let Some(i) = self.items.iter().position(|it| it.id == idref) else {
+                    continue;
+                };
+                self.refs.push(SpineRef {
+                    step: 2 * at + 2,
+                    id: r.attr("id").map(String::from),
+                    item: i,
+                });
+                if is_xhtml(&self.items[i].media_type) && !self.spine.contains(&i) {
                     self.spine.push(i);
                 }
             }
