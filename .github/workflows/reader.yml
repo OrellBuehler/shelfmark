@@ -82,19 +82,19 @@ jobs:
             reader/android/build/outputs/androidTest-results
 
   ios:
-    runs-on: macos-latest
-    timeout-minutes: 50
+    runs-on: macos-26-intel
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+          targets: aarch64-apple-ios, x86_64-apple-ios
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
       - run: ios/build.sh
         env:
-          TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
+          TARGETS: aarch64-apple-ios x86_64-apple-ios
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | sort -V | tail -1)
