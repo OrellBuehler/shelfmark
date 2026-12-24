@@ -403,7 +403,7 @@
 	>
 		<header class="flex items-center gap-2 border-b py-3.5 pr-14 pl-6">
 			<div class="min-w-0 flex-1">
-				<Sheet.Title class="text-base font-semibold">Devices</Sheet.Title>
+				<Sheet.Title class="text-lg leading-tight font-bold tracking-tight">Devices</Sheet.Title>
 				<Sheet.Description class="text-muted-foreground mt-0.5 text-xs">
 					Send books to an e-reader or a folder, or copy them back into your library.
 				</Sheet.Description>

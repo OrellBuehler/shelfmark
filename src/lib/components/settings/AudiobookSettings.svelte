@@ -1,7 +1,6 @@
 <script lang="ts">
 	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import FolderSearch from "@lucide/svelte/icons/folder-search";
-	import Headphones from "@lucide/svelte/icons/headphones";
 	import LibraryBig from "@lucide/svelte/icons/library-big";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Plus from "@lucide/svelte/icons/plus";
@@ -74,10 +73,7 @@
 </script>
 
 <div class="space-y-4">
-	<div class="flex items-center gap-2">
-		<Headphones class="size-4 text-primary" />
-		<h2 class="text-sm font-semibold">Audiobooks</h2>
-	</div>
+	<h2 class="text-xl font-bold tracking-tight">Audiobooks</h2>
 
 	{#if !roots.length}
 		<p class="text-[13px] text-muted-foreground">
@@ -86,7 +82,7 @@
 		<div class="grid gap-3 sm:grid-cols-2">
 			<button
 				type="button"
-				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+				class="flex flex-col items-start gap-2 rounded-2xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 				disabled={adding}
 				onclick={addExisting}
 			>
@@ -98,7 +94,7 @@
 			</button>
 			<button
 				type="button"
-				class="flex flex-col items-start gap-2 rounded-xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+				class="flex flex-col items-start gap-2 rounded-2xl border bg-card p-4 text-left outline-none transition-colors hover:border-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 				disabled={adding}
 				onclick={addInLibrary}
 			>
@@ -144,7 +140,7 @@
 	{/if}
 
 	{#if audio.job}
-		<div class="space-y-2 rounded-lg border bg-muted/40 p-3" role="status" aria-live="polite">
+		<div class="space-y-2 rounded-2xl bg-card p-4" role="status" aria-live="polite">
 			<div class="flex items-center gap-2 text-[13px]">
 				<LoaderCircle class="size-3.5 shrink-0 animate-spin" />
 				<span class="font-medium">{progress ? phase(progress) : "Starting scan"}</span>
@@ -167,7 +163,7 @@
 	{#if roots.length}
 		<ul class="space-y-2.5">
 			{#each roots as r (r.id)}
-				<li class={cn("rounded-lg border bg-card p-3.5", !r.enabled && "opacity-80")}>
+				<li class={cn("rounded-2xl bg-card p-4", !r.enabled && "opacity-80")}>
 					<div class="flex items-start gap-3">
 						<FolderOpen class="mt-0.5 size-4 shrink-0 text-primary" />
 						<div class="min-w-0 flex-1">
@@ -286,7 +282,7 @@
 	{/if}
 
 	{#if issueCount}
-		<div class="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-[13px]">
+		<div class="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-3 text-[13px]">
 			<TriangleAlert class="size-4 shrink-0 text-muted-foreground" />
 			<span class="min-w-0 flex-1">{plural(issueCount, "issue")} found while scanning, such as duplicate copies.</span>
 			<Button size="xs" variant="outline" onclick={onissues}>Review</Button>

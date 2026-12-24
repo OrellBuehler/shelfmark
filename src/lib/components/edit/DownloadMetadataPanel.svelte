@@ -213,13 +213,6 @@
 		if (hasCover && checks.cover && selected.coverUrl) out.coverUrl = selected.coverUrl;
 		onapply(out);
 	}
-
-	function sourceColor(source: string) {
-		const hues = [250, 160, 30, 330, 200, 90];
-		let h = 0;
-		for (const c of source) h = (h * 31 + c.charCodeAt(0)) % hues.length;
-		return `color: oklch(0.5 0.14 ${hues[h]}); background: oklch(0.6 0.14 ${hues[h]} / 0.15)`;
-	}
 </script>
 
 {#snippet thumb(url: string | null, cls: string)}
@@ -300,25 +293,20 @@
 							<button
 								type="button"
 								class={cn(
-									"hover:bg-accent/60 flex w-full gap-3 rounded-lg p-2 text-left transition-colors",
-									picked === i && "bg-accent"
+									"hover:bg-card flex w-full gap-3 rounded-xl p-2 text-left transition-colors",
+									picked === i && "bg-card"
 								)}
 								aria-pressed={picked === i}
 								onclick={() => pick(i)}
 							>
 								{@render thumb(r.coverUrl, "h-[4.5rem] w-12 shrink-0 rounded")}
 								<div class="min-w-0 flex-1">
-									<p class="line-clamp-2 text-sm leading-snug font-medium">{r.metadata.title ?? "Untitled"}</p>
+									<p class="line-clamp-2 text-sm leading-snug font-semibold">{r.metadata.title ?? "Untitled"}</p>
 									<p class="text-muted-foreground mt-0.5 truncate text-xs">{r.metadata.authors.join(", ") || "Unknown author"}</p>
 									<p class="text-muted-foreground truncate text-xs">
 										{[r.metadata.publisher, r.metadata.pubdate?.slice(0, 4)].filter(Boolean).join(" · ")}
 									</p>
-									<span
-										class="mt-1 inline-block rounded px-1.5 py-px text-[0.65rem] font-semibold tracking-wide uppercase"
-										style={sourceColor(r.source)}
-									>
-										{r.source}
-									</span>
+									<span class="bg-soft text-soft-foreground mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] leading-none font-medium">{r.source}</span>
 								</div>
 							</button>
 						</li>
@@ -335,7 +323,7 @@
 					<div class="mb-4 flex items-start gap-4">
 						{@render thumb(selected.coverUrl, "h-28 w-[4.5rem] shrink-0 rounded-md shadow")}
 						<div class="min-w-0 flex-1">
-							<h3 class="text-base leading-snug font-semibold">{selected.metadata.title ?? "Untitled"}</h3>
+							<h3 class="text-lg leading-snug font-bold tracking-tight">{selected.metadata.title ?? "Untitled"}</h3>
 							<p class="text-muted-foreground mt-0.5 text-sm">{selected.metadata.authors.join(", ")}</p>
 							<p class="text-muted-foreground mt-1 text-xs">
 								from <span class="text-foreground font-medium">{selected.source}</span>
@@ -348,9 +336,9 @@
 
 					<p class="text-muted-foreground mb-2 text-xs">Choose what to take over. Nothing is saved until you save the book.</p>
 
-					<div class="divide-border border-border divide-y rounded-lg border text-sm">
+					<div class="bg-card divide-y rounded-xl text-sm">
 						{#if selected.coverUrl}
-							<label class="hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-3 py-2.5">
+							<label class="flex cursor-pointer items-center gap-3 px-4 py-3">
 								<Check bind:checked={checks.cover} disabled={!hasCover} />
 								<span class="text-muted-foreground w-20 shrink-0 text-xs font-medium">Cover</span>
 								<div class="flex min-w-0 flex-1 items-center gap-3">
@@ -366,8 +354,8 @@
 						{#each rows as row (row.key)}
 							<label
 								class={cn(
-									"flex items-start gap-3 px-3 py-2.5",
-									row.same ? "opacity-60" : "hover:bg-muted/40 cursor-pointer"
+									"flex items-start gap-3 px-4 py-3",
+									row.same ? "opacity-60" : "cursor-pointer"
 								)}
 							>
 								<Check class="mt-0.5" bind:checked={checks[row.key]} disabled={row.same} />

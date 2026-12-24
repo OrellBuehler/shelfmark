@@ -152,14 +152,14 @@
 	</div>
 {:else}
 	<div class="flex h-full min-h-0 flex-col md:flex-row">
-		<ul class="thin-scroll max-h-40 shrink-0 space-y-1 overflow-y-auto border-b p-2 md:max-h-none md:w-64 md:border-r md:border-b-0">
+		<ul class="thin-scroll max-h-40 shrink-0 space-y-1 overflow-y-auto border-b p-2 md:max-h-none md:w-64 md:border-r md:border-b-0 md:pt-6">
 			{#each items as item (item.key)}
 				<li>
 					<button
 						type="button"
 						class={cn(
-							"flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
-							selected?.key === item.key && "bg-accent"
+							"flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
+							selected?.key === item.key && "bg-soft text-soft-foreground hover:bg-soft"
 						)}
 						aria-current={selected?.key === item.key}
 						onclick={() => (selectedKey = item.key)}
@@ -182,10 +182,10 @@
 
 		{#if selected}
 			{@const item = selected}
-			<div class="thin-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-5">
+			<div class="thin-scroll min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto p-5 md:pt-7">
 				{#if item.kind === "error"}
 					<div>
-						<h3 class="text-sm font-semibold">This file could not be read</h3>
+						<h3 class="text-lg font-bold tracking-tight">This file could not be read</h3>
 						<p class="mt-1 font-mono text-[11px] break-all text-muted-foreground">{item.paths[0]}</p>
 					</div>
 					<p class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px]">{item.message}</p>
@@ -200,7 +200,7 @@
 					</div>
 				{:else}
 					<div>
-						<h3 class="text-sm font-semibold">{item.title}</h3>
+						<h3 class="text-lg font-bold tracking-tight">{item.title}</h3>
 						<p class="mt-1 text-[13px] text-muted-foreground">
 							This folder holds more than one copy of the same audiobook. Shelfmark uses one and ignores the rest. Choose which copy to use, delete the one you don't need, or keep them all.
 						</p>
@@ -218,7 +218,7 @@
 						<p class="text-xs text-muted-foreground">
 							{differences ? `${differences} of ${rows.length} details differ, highlighted below.` : "All details are identical."}
 						</p>
-						<div class="overflow-x-auto rounded-lg border">
+						<div class="overflow-x-auto rounded-xl border">
 							<table class="w-full border-collapse text-[13px]">
 								<thead>
 									<tr class="border-b bg-muted/40 align-top">

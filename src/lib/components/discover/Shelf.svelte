@@ -51,9 +51,9 @@
 </script>
 
 <section bind:this={section} aria-label={shelf.title} class={cn(spent && "hidden")}>
-	<div class="flex items-end gap-3 px-6 phone:px-4">
+	<div class="flex items-end gap-3 px-5 phone:px-4">
 		<div class="min-w-0 flex-1">
-			<h2 class="truncate text-base leading-tight font-semibold">{shelf.title}</h2>
+			<h2 class="truncate text-lg leading-tight font-bold tracking-tight">{shelf.title}</h2>
 			{#if shelf.reason}<p class="mt-0.5 truncate text-xs text-muted-foreground">{shelf.reason}</p>{/if}
 		</div>
 		{#if items.length}
@@ -65,28 +65,28 @@
 	</div>
 
 	{#if !current || current.status === "loading"}
-		<div class="mt-2 flex gap-1 overflow-hidden px-4.5 phone:px-2.5" aria-hidden="true">
+		<div class="mt-2 flex gap-1 overflow-hidden px-3.5 phone:px-2.5" aria-hidden="true">
 			{#each { length: 12 } as _, i (i)}
 				<div class="w-[8.75rem] shrink-0 p-1.5">
-					<div class="aspect-[2/3] animate-pulse rounded-[4px] bg-muted"></div>
+					<div class="aspect-[2/3] animate-pulse rounded-lg bg-muted"></div>
 					<div class="mt-2 h-3 w-4/5 animate-pulse rounded bg-muted"></div>
 					<div class="mt-1.5 h-2.5 w-1/2 animate-pulse rounded bg-muted"></div>
 				</div>
 			{/each}
 		</div>
 	{:else if current.status === "error"}
-		<div class="mx-6 mt-3 phone:mx-4 flex items-center gap-3 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+		<div class="mx-5 mt-3 phone:mx-4 flex items-center gap-3 rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">
 			<span class="min-w-0 flex-1">This list could not be loaded. {current.message}</span>
 			<Button variant="outline" size="sm" onclick={() => discover.loadShelf(shelf.id, true)}>Try again</Button>
 		</div>
 	{:else if !items.length}
-		<p class="mx-6 mt-3 phone:mx-4 rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+		<p class="mx-5 mt-3 phone:mx-4 rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">
 			Nothing new here. Everything on this list is already in your library or hidden.
 		</p>
 	{:else}
 		<div
 			bind:this={row}
-			class="mt-2 flex snap-x scroll-px-4.5 gap-1 overflow-x-auto px-4.5 pb-1 phone:scroll-px-2.5 phone:px-2.5 [scrollbar-width:none]"
+			class="mt-2 flex snap-x scroll-px-3.5 gap-1 overflow-x-auto px-3.5 pb-1 phone:scroll-px-2.5 phone:px-2.5 [scrollbar-width:none]"
 			onscroll={measure}
 		>
 			{#each items as item (item.key)}

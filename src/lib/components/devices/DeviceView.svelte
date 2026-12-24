@@ -84,7 +84,7 @@
 <Dialog.Root open onOpenChange={(o) => !o && onclose()}>
 	<Dialog.Content class="flex max-h-[min(94dvh,920px)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl [@media(max-height:34rem)]:block [@media(max-height:34rem)]:overflow-y-auto">
 		<header class="space-y-1 border-b py-3 pr-14 pl-4">
-			<Dialog.Title class="truncate text-base font-semibold">Screen of {device.name}</Dialog.Title>
+			<Dialog.Title class="truncate">Screen of {device.name}</Dialog.Title>
 			<Dialog.Description class="text-xs text-muted-foreground">
 				{#if data?.at}
 					As reported {formatTimestamp(data.at)}.

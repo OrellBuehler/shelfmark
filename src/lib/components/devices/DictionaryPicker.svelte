@@ -171,7 +171,7 @@
 <Dialog.Root open onOpenChange={(o) => !o && onclose()}>
 	<Dialog.Content class="flex h-[min(90dvh,720px)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
 		<header class="space-y-1 border-b py-3 pr-14 pl-4">
-			<Dialog.Title class="text-base font-semibold">Add dictionary</Dialog.Title>
+			<Dialog.Title>Add dictionary</Dialog.Title>
 			<Dialog.Description class="text-xs text-muted-foreground">Installed on {device}, or from KOReader's download list.</Dialog.Description>
 		</header>
 
@@ -208,7 +208,7 @@
 
 		<div class="thin-scroll min-h-0 flex-1 overflow-y-auto">
 			<section aria-label="Installed on {device}">
-				<h3 class="sticky top-0 z-10 border-b bg-popover px-4 py-1.5 text-xs font-semibold">Installed on {device}</h3>
+				<h3 class="sticky top-0 z-10 border-b bg-background px-4 py-1.5 text-xs font-semibold">Installed on {device}</h3>
 				{#if !installed}
 					<p class="px-4 py-3 text-xs text-muted-foreground">{device} has not reported its dictionaries yet. They show here after its next sync.</p>
 				{:else if !shownLocal.length}
@@ -219,7 +219,7 @@
 			</section>
 
 			<section aria-label="KOReader's download list">
-				<h3 class="sticky top-0 z-10 border-y bg-popover px-4 py-1.5 text-xs font-semibold">
+				<h3 class="sticky top-0 z-10 border-y bg-background px-4 py-1.5 text-xs font-semibold">
 					KOReader's download list
 					{#if listed.length}
 						<span class="font-normal text-muted-foreground tabular-nums">

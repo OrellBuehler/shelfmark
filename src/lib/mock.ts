@@ -1655,7 +1655,8 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			const seen = s.audio.books.filter((b) => b.state === "present").slice(0, 2);
 			for (const b of seen) s.progress[-b.id] ??= 0.4 + (b.id % 5) / 10;
 			const now = Date.now();
-			const time = (id: number) => s.reading.get(id)?.updated || new Date(now - (id < 0 ? 5 - id : (id * 7919) % 400) * 3_600_000).toISOString();
+			const time = (id: number) =>
+				new Date(s.reads.find((r) => r.book === id)?.at ?? now - (id < 0 ? 5 - id : (id * 7919) % 400) * 3_600_000).toISOString();
 			return Object.entries(s.progress)
 				.map(([id, progress]) => ({ id: Number(id), progress, updated: time(Number(id)) }))
 				.sort((a, b) => b.updated.localeCompare(a.updated));

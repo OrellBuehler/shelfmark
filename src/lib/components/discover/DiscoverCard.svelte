@@ -18,19 +18,18 @@
 	type="button"
 	aria-pressed={selected}
 	class={cn(
-		"group/card flex flex-col rounded-lg p-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-		selected ? "bg-soft" : "hover:bg-accent/70",
+		"group/card flex flex-col rounded-xl p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
 		className
 	)}
 	onclick={() => discover.select(selected ? null : item)}
 >
 	<div
 		class={cn(
-			"relative rounded-[4px] shadow-sm transition-shadow duration-150 group-hover/card:shadow-md",
-			selected && "ring-2 ring-primary ring-offset-2 ring-offset-background"
+			"relative rounded-lg shadow-md transition-shadow duration-150 group-hover/card:shadow-lg",
+			selected && "ring-3 ring-primary ring-offset-3 ring-offset-background"
 		)}
 	>
-		<RemoteCover {item} />
+		<RemoteCover {item} class="rounded-lg" />
 		{#if item.owned !== null}
 			<span class={cn(badge, "top-1.5 right-1.5 bg-primary text-primary-foreground")} title="In your library"><Check /></span>
 		{:else if item.mark === "want"}
@@ -45,8 +44,8 @@
 			<span class={cn(badge, "bottom-1.5 left-1.5 bg-black/65 text-white backdrop-blur-sm")} title="Audiobook"><Headphones /></span>
 		{/if}
 	</div>
-	<div class="mt-2 min-w-0 px-0.5">
-		<div class="truncate text-[13px] leading-tight font-medium" title={item.title}>{item.title}</div>
-		<div class="mt-0.5 truncate text-xs text-muted-foreground">{item.authors.join(", ") || "Unknown"}</div>
+	<div class="mt-2.5 min-w-0">
+		<div class="truncate text-sm leading-tight font-semibold" title={item.title}>{item.title}</div>
+		<div class="mt-0.5 truncate text-[13px] text-muted-foreground">{item.authors.join(", ") || "Unknown"}</div>
 	</div>
 </button>

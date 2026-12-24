@@ -3,7 +3,6 @@
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Pencil from "@lucide/svelte/icons/pencil";
 	import Plus from "@lucide/svelte/icons/plus";
-	import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
 	import Trash from "@lucide/svelte/icons/trash";
 	import X from "@lucide/svelte/icons/x";
 	import { onMount, tick, untrack } from "svelte";
@@ -453,13 +452,10 @@
 	</Select.Root>
 {/snippet}
 
-<section class="space-y-4 rounded-lg border bg-card p-4" aria-label="Reader settings">
+<section class="space-y-4 rounded-2xl bg-card p-5" aria-label="Reader settings">
 	<div class="flex flex-wrap items-start gap-3">
 		<div class="min-w-0 flex-1 phone:basis-full">
-			<div class="flex items-center gap-2">
-				<SlidersHorizontal class="size-4 text-primary" />
-				<h2 class="text-sm font-semibold">Reader settings</h2>
-			</div>
+			<h2 class="text-base font-semibold">Reader settings</h2>
 			<p class="mt-1 max-w-2xl text-xs text-muted-foreground">
 				Sets of KOReader settings, kept here and applied by the plugin at a device's next sync. One set can serve several devices. Whatever a set leaves
 				open stays as it is on the device.
@@ -478,7 +474,7 @@
 		<div class="h-16 animate-pulse rounded-md bg-muted"></div>
 	{:else}
 		{#if data.profiles.length}
-			<ul class="divide-y rounded-md border">
+			<ul class="divide-y rounded-xl border">
 				{#each data.profiles as p (p.id)}
 					<li class="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
 						<div class="min-w-0 flex-1">
@@ -506,7 +502,7 @@
 
 		{#if editing !== null}
 			<form
-				class="rounded-md border p-4"
+				class="rounded-xl border p-4"
 				onsubmit={save}
 				aria-label="Edit reader settings"
 				onfocusin={(e) => touched(e, false)}
@@ -521,7 +517,7 @@
 
 						{#each GROUPS as group (group.id)}
 							<fieldset class="space-y-3" data-group={group.id}>
-								<legend class="text-[13px] font-semibold">{group.title}</legend>
+								<legend class="text-sm font-semibold">{group.title}</legend>
 								<p class="text-xs text-muted-foreground">{group.note}</p>
 
 								{#if group.id === "dictionaries" && target}
@@ -683,8 +679,8 @@
 
 		{#if readers.length && data.profiles.length}
 			<div class="space-y-2">
-				<h3 class="text-[13px] font-semibold">Used by</h3>
-				<ul class="divide-y rounded-md border">
+				<h3 class="text-sm font-semibold">Used by</h3>
+				<ul class="divide-y rounded-xl border">
 					{#each readers as d (d.id)}
 						{@const link = assigned(d.id)}
 						{@const current = data.profiles.find((p) => p.id === link?.profile)}
