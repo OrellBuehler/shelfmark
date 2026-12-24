@@ -447,6 +447,11 @@ impl Places {
     }
 
     fn spot(&mut self, place: &Place) -> Option<Spot> {
+        let words = self.words(place.section)?;
+        let at = words.index(place);
+        let shown = (at < words.ink.len()).then(|| words.place(place.section, at));
+        let shown = shown.filter(|p| place.offset.is_some() && p.path == place.path);
+        let place = shown.as_ref().unwrap_or(place);
         Some(Spot {
             cfi: self.write_cfi(place)?,
             text: self.quote(place).unwrap_or_default(),
@@ -814,9 +819,26 @@ mod tests {
             assert_eq!(text_at(&mut places, &place), text, "{xpointer}");
             assert_eq!(places.write_cfi(&place).unwrap(), whole, "{xpointer}");
             assert_eq!(places.at_cfi(&whole).unwrap(), place, "{cfi}");
-            let back = places.find_cfi(&whole).unwrap().xpointer;
+            let back = places.write_xpointer(place.clone()).unwrap();
             assert_eq!(back, full.replace("text().", "text()[1]."), "{cfi}");
-            assert_eq!(places.find_xpointer(&back, "").unwrap().cfi, whole);
+            assert_eq!(places.at_xpointer(&back).unwrap(), place);
+        }
+    }
+
+    #[test]
+    fn a_place_between_words_is_the_next_word() {
+        let (_dir, mut places) = places(CHAPTER);
+        for (cfi, xpointer, found) in [
+            ("/6/3:0", "/p[2]/text()[1].1", "/6/3:1"),
+            ("/4/1:21", "/p[1]/text()[1].17", "/4/1:24"),
+            ("/8/1:10", "/div[1]/text()[1].10", "/8/1:10"),
+        ] {
+            let spot = places.find_cfi(&format!("epubcfi(/6/6!/4{cfi})")).unwrap();
+            assert_eq!(
+                spot.xpointer,
+                format!("/body/DocFragment[2]/body{xpointer}")
+            );
+            assert_eq!(spot.cfi, format!("epubcfi(/6/6[r^[1^]]!/4{found})"));
         }
     }
 
