@@ -13,7 +13,7 @@ use crate::digital::Text;
 use crate::engine::settle;
 use crate::look::{Look, Word, look};
 use crate::outline::Mark;
-use crate::review::{review, revise};
+use crate::review::{closeups, review, revise};
 use crate::style::{Script, Style};
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
 use crate::unread::unread;
@@ -1582,7 +1582,7 @@ fn a_corrected_book_is_written_without_reading_the_pdf_again() {
     });
     let changes = |version: &serde_json::Value| {
         let blocks = serde_json::json!([added, fixed, empty, picture, picture, 9999]);
-        let changes = serde_json::json!({ "version": version, "blocks": blocks, "done": [1] });
+        let changes = serde_json::json!({ "version": version, "blocks": blocks, "done": [1], "read": { "0": "easy" } });
         serde_json::from_value(changes).unwrap()
     };
     revise(&first, &second, &metadata(), changes(&saved["version"])).unwrap();
@@ -1603,9 +1603,29 @@ fn a_corrected_book_is_written_without_reading_the_pdf_again() {
     assert_eq!(again.open_spots(), 1);
     let again = serde_json::to_value(again).unwrap();
     assert_ne!(again["version"], saved["version"]);
+    assert_eq!(again["spots"][0]["text"], "easy");
     assert_eq!(again["blocks"].as_array().unwrap().len(), 4);
     let late = revise(&second, &first, &metadata(), changes(&saved["version"]));
     assert!(matches!(late, Err(Error::Changed)));
+}
+
+#[test]
+fn closeups_show_the_page_and_its_spots() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.pdf");
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]));
+    let draw = "BT /F 10 Tf 20 200 Td (The lamp) Tj ET";
+    fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
+    let rects = [[0.4, 0.3, 0.6, 0.4], [0.9, 0.95, 1.0, 1.0], [0.0; 4]];
+    let shown = closeups(&path, 0, &rects).unwrap().unwrap();
+    let size = |jpeg: &[u8]| {
+        let image = image::load_from_memory(jpeg).unwrap();
+        (image.width(), image.height())
+    };
+    assert_eq!(size(&shown.page), (833, 1250));
+    let spots: Vec<_> = shown.spots.iter().map(|jpeg| size(jpeg)).collect();
+    assert_eq!(spots, [(500, 350), (250, 176), (82, 50)]);
+    assert!(closeups(&path, 1, &rects).unwrap().is_none());
 }
 
 #[test]

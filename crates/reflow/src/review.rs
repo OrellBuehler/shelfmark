@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -10,13 +10,14 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::book::{Block, Book, Inline, Shape, Source};
-use crate::pdf::Pdf;
+use crate::pdf::{Pdf, closeup, jpeg};
 use crate::text::Rect;
 use crate::{Error, Result, epub};
 
 pub(crate) const SAVED: &str = "META-INF/shelfmark.json";
 const SURE: f32 = 0.9;
 const LOWEST: u8 = 4;
+const CLOSEUP_HEIGHT: u32 = 1600;
 
 type Zip = ZipArchive<BufReader<File>>;
 
@@ -49,6 +50,11 @@ pub struct Review {
     spots: Vec<Spot>,
 }
 
+pub struct Closeups {
+    pub page: Vec<u8>,
+    pub spots: Vec<Vec<u8>>,
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Entry {
@@ -61,6 +67,8 @@ pub struct Changes {
     version: String,
     blocks: Vec<Entry>,
     done: Vec<usize>,
+    #[serde(default)]
+    read: BTreeMap<usize, String>,
 }
 
 impl Review {
@@ -195,6 +203,19 @@ pub fn page(pdf: &Path, index: usize) -> Result<Option<Vec<u8>>> {
     (index < pdf.len()).then(|| pdf.preview(index)).transpose()
 }
 
+pub fn closeups(pdf: &Path, index: usize, rects: &[[f32; 4]]) -> Result<Option<Closeups>> {
+    let pdf = Pdf::open(pdf)?;
+    if index >= pdf.len() {
+        return Ok(None);
+    }
+    let image = pdf.render(index);
+    let spots = rects.iter().map(|rect| closeup(&image, rect));
+    Ok(Some(Closeups {
+        spots: spots.collect::<Result<_>>()?,
+        page: jpeg(&image, CLOSEUP_HEIGHT)?,
+    }))
+}
+
 pub fn picture(epub: &Path, index: usize) -> Result<Option<Vec<u8>>> {
     let mut zip = ZipArchive::new(BufReader::new(File::open(epub)?))?;
     entry(&mut zip, &epub::picture(index))
@@ -276,7 +297,7 @@ fn pictures(blocks: &[Block]) -> HashSet<usize> {
     shown.flatten().collect()
 }
 
-pub fn revise(src: &Path, dst: &Path, meta: &Metadata, changes: Changes) -> Result<()> {
+pub fn revise(src: &Path, dst: &Path, meta: &Metadata, mut changes: Changes) -> Result<()> {
     let (mut zip, version, mut book) = open(src)?.ok_or(Error::Changed)?;
     if version != changes.version {
         return Err(Error::Changed);
@@ -295,6 +316,9 @@ pub fn revise(src: &Path, dst: &Path, meta: &Metadata, changes: Changes) -> Resu
     book.blocks = blocks.flat_map(|block| check.block(block)).collect();
     for (at, spot) in book.spots.iter_mut().enumerate() {
         spot.done = changes.done.contains(&at);
+        if let Some(text) = changes.read.remove(&at) {
+            spot.text = text;
+        }
     }
     let cover = entry(&mut zip, epub::COVER)?;
     let picture = &mut |at| {

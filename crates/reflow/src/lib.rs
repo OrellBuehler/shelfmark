@@ -27,7 +27,7 @@ use shelfmark_model::Metadata;
 pub use engine::Engine;
 pub use error::{Error, Result};
 pub use files::{Download, install, missing, supported, sweep};
-pub use review::{Changes, Review, page, picture, review, revise};
+pub use review::{Changes, Closeups, Review, closeups, page, picture, review, revise};
 
 pub fn pdf_to_epub(
     src: &Path,
