@@ -6,6 +6,7 @@ mod epub;
 mod error;
 mod files;
 mod look;
+mod outline;
 mod pdf;
 mod pictures;
 mod review;
@@ -57,7 +58,7 @@ pub fn pdf_to_epub(
             cover = Some(pdf::cover(&image)?);
         }
     }
-    let book = book::book(scans);
+    let book = book::book(scans, &pdf.outline());
     if book.blocks.iter().all(book::Block::is_empty) {
         return Err(Error::NoText);
     }

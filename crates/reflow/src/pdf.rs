@@ -10,6 +10,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{FilterType, resize};
 
 use crate::digital::{self, Fonts, Text};
+use crate::outline::{Mark, outline};
 use crate::{Error, Result};
 
 const DPI: f32 = 300.0;
@@ -35,6 +36,10 @@ impl Pdf {
 
     pub(crate) fn len(&self) -> usize {
         self.0.pages().len()
+    }
+
+    pub(crate) fn outline(&self) -> Vec<Mark> {
+        outline(&self.0)
     }
 
     pub(crate) fn fonts(&self) -> Fonts {

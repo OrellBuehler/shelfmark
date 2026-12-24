@@ -8,9 +8,10 @@ use sha2::{Digest, Sha256};
 use shelfmark_model::Metadata;
 use zip::ZipArchive;
 
-use crate::book::{Block, Book, Figure, Inline, Shape, book, line_text};
+use crate::book::{Block, Book, Figure, Inline, Shape, line_text};
 use crate::digital::Text;
 use crate::look::{Look, Word, look};
+use crate::outline::Mark;
 use crate::review::{review, revise};
 use crate::style::{Script, Style};
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
@@ -64,6 +65,10 @@ const STRONG: Style = Style {
     bold: true,
     ..NORMAL
 };
+
+fn book(scans: Vec<Scan>) -> Book {
+    crate::book::book(scans, &[])
+}
 
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
     Rect { x0, y0, x1, y1 }
@@ -717,6 +722,75 @@ fn the_printed_contents_page_names_the_chapters() {
             "# Chapter 2 / Harbors",
             "The harbor is quiet."
         ]
+    );
+}
+
+fn mark(title: &str, level: u8, sheet: usize) -> Mark {
+    Mark {
+        title: title.into(),
+        level,
+        sheet,
+        height: None,
+    }
+}
+
+#[test]
+fn bookmarks_name_the_chapters_and_their_level() {
+    let text = "The keeper climbed the stairs and lit the lamp before the first ship came.";
+    let page = |rows: &[(&str, f32)]| {
+        let areas = rows
+            .iter()
+            .map(|&(_, y)| area(Kind::Text, true, rect(0.0, y - 5.0, 400.0, y + 15.0)));
+        let lines = rows.iter().map(|&(text, y)| line(text, 0.0, y));
+        scan(areas.collect(), lines.collect())
+    };
+    let sheets = || {
+        vec![
+            page(&[("CHAPTER ONE", 40.0), ("The Stairs", 70.0), (text, 200.0)]),
+            page(&[
+                ("The Lamp", 40.0),
+                (text, 100.0),
+                ("The Lamp", 300.0),
+                (text, 360.0),
+            ]),
+            page(&[(text, 100.0), ("2 The Harbour", 200.0), (text, 300.0)]),
+        ]
+    };
+    let marks = [
+        mark("The Stairs", 2, 0),
+        Mark {
+            height: Some(0.49),
+            ..mark("The Lamp", 4, 1)
+        },
+        mark("The Harbour", 2, 2),
+        mark("Not in the book", 4, 2),
+    ];
+    let shapes = |book: &Book| -> Vec<(u8, String)> {
+        let named = book.blocks.iter().filter_map(|block| match block.shape {
+            Shape::Heading(level) => Some((level, plain(&block.text))),
+            _ => None,
+        });
+        named.collect()
+    };
+    let found = crate::book::book(sheets(), &marks);
+    assert_eq!(
+        shapes(&found),
+        [
+            (1, "CHAPTER ONE / The Stairs".to_string()),
+            (2, "The Lamp".to_string()),
+            (1, "2 The Harbour".to_string()),
+        ]
+    );
+    let strange = [
+        mark("Page 1", 1, 0),
+        mark("Page 2", 1, 1),
+        mark("Page 3", 1, 2),
+    ];
+    let found = crate::book::book(sheets(), &strange);
+    assert!(
+        !shapes(&found)
+            .iter()
+            .any(|(_, title)| title.contains("Page"))
     );
 }
 
@@ -1776,6 +1850,44 @@ fn a_scanned_page_renders_its_picture() {
     };
     near(400, 300, [220, 20, 20]);
     near(400, 1000, [250, 250, 250]);
+}
+
+#[test]
+fn bookmarks_are_read_from_the_pdf() {
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R/Outlines 5 0 R/Names<</Dests 10 0 R>>>>",
+        "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 200 400]>>",
+        "<</Type/Page/Parent 2 0 R>>",
+        "<</Type/Page/Parent 2 0 R>>",
+        "<</First 6 0 R/Last 6 0 R>>",
+        "<</Title(The Book)/First 7 0 R/Dest[3 0 R/Fit]>>",
+        "<</Title(One \\204 \\215two\\216)/Next 8 0 R/A<</S/GoTo/D[4 0 R/XYZ 0 300 0]>>>>",
+        "<</Title<FEFF004200FC00630068000D>/Next 9 0 R/Dest(second)/First 11 0 R>>",
+        "<</Title(Web)/A<</S/URI/URI(https://example.org)>>/Next 7 0 R>>",
+        "<</Kids[<</Names[(first)[3 0 R/Fit](second)<</D[3 0 R/FitH 400]>>]>>]>>",
+        "<</Title(Inner)/Dest[1/Fit]>>",
+    ];
+    let mut file = "%PDF-1.4\n".to_string();
+    for (index, object) in objects.iter().enumerate() {
+        file += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+    }
+    file += "trailer\n<</Size 12/Root 1 0 R>>\n%%EOF\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("marks.pdf");
+    fs::write(&path, file).unwrap();
+    let marks = pdf::Pdf::open(&path).unwrap().outline();
+    let at = |height: f32, mark: Mark| Mark {
+        height: Some(height),
+        ..mark
+    };
+    assert_eq!(marks[0], at(0.0, mark("Büch", 1, 0)));
+    assert!(marks.contains(&at(0.25, mark("One — “two”", 1, 1))));
+    assert!(marks.contains(&mark("Inner", 2, 1)));
+    assert!(
+        !marks
+            .iter()
+            .any(|mark| mark.title == "Web" || mark.title == "The Book")
+    );
 }
 
 #[test]

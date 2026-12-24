@@ -40,6 +40,18 @@ pub(crate) struct Contents {
     pub(crate) entries: Vec<Entry>,
 }
 
+impl Entry {
+    pub(crate) fn new(text: &str, level: u8) -> Self {
+        let (label, title) = chapter(text).unzip();
+        Entry {
+            label,
+            title: title.unwrap_or_else(|| text.to_string()),
+            level,
+            ..Entry::default()
+        }
+    }
+}
+
 pub(crate) fn key(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())

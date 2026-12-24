@@ -1,11 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::contents::{self, Contents, chapter, key};
+use crate::contents::{self, Contents, Entry, chapter, key};
 use crate::look::{Word, breadth, breaks, distance};
+use crate::outline::Mark;
 use crate::pictures::{Picture, is_light};
 use crate::review::{Origin, Spot, origins, spots};
 use crate::series::{Label, Series, is_short, mend};
@@ -1250,90 +1252,226 @@ fn split_list(draft: Draft) -> Vec<Draft> {
     parts
 }
 
+fn is_named(text: &str, title: &str) -> bool {
+    let (text, title) = (key(text), key(title));
+    let bare = |text: &str| text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (from, to) = (text.len() - bare(&text), title.len() - bare(&title));
+    !text.is_empty()
+        && (text == title || from.min(to) == 0 && text[from..] == title[to..])
+        && title.len() > to
+}
+
+fn is_told(sheets: &[Vec<Draft>], marks: &[Mark]) -> bool {
+    let mut told = 0;
+    let mut sizes = Vec::new();
+    for mark in marks {
+        let title = key(&mark.title);
+        let title = title.trim_start_matches(|c: char| c.is_ascii_digit());
+        let near = sheets.iter().skip(mark.sheet).take(2);
+        let text: String = near.flatten().map(|draft| key(&draft.text())).collect();
+        told += usize::from(!title.is_empty() && text.contains(title));
+        let mut drafts = sheets.iter().skip(mark.sheet).take(1).flatten();
+        let named = drafts.find(|draft| is_named(&draft.text(), &mark.title));
+        sizes.extend(named.map(Draft::size));
+    }
+    let flat = marks.iter().all(|mark| mark.level == 1);
+    let (small, large) = sizes
+        .iter()
+        .fold((f32::MAX, 0.0), |(a, b), &size| (size.min(a), size.max(b)));
+    told * 2 > marks.len() && !(flat && large > small * 1.15)
+}
+
+fn label(text: &str) -> Option<String> {
+    let number = !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    match chapter(text) {
+        Some((label, title)) => title.is_empty().then_some(label),
+        None => number.then(|| text.to_string()),
+    }
+}
+
+fn open_mark(drafts: &mut Vec<Draft>, title: &str, y: Option<f32>, level: u8) -> bool {
+    let open = |draft: &Draft| {
+        draft.title.is_none() && draft.shape == Shape::Paragraph && !draft.is_picture()
+    };
+    let found = (0..drafts.len()).filter_map(|index| {
+        let tokens = &drafts.get(index).filter(|draft| open(draft))?.tokens;
+        let ends = |&end: &usize| {
+            (end == tokens.len() || tokens[end - 1].ends_row)
+                && is_named(&words(&tokens[..end]), title)
+        };
+        if let Some(end) = (1..=tokens.len().min(HEADING_WORDS)).find(ends) {
+            return Some((index, Some(end)));
+        }
+        let next = drafts.get(index + 1).filter(|next| open(next))?;
+        let pair = format!("{} {}", words(tokens), next.text());
+        is_named(&pair, title).then_some((index, None))
+    });
+    let away = |index: usize| y.map_or(0.0, |y| (drafts[index].rect.y0 - y).abs());
+    let found = found.min_by(|a, b| away(a.0).total_cmp(&away(b.0)));
+    let Some((mut index, end)) = found else {
+        return false;
+    };
+    if let Some(end) = end.filter(|&end| end < drafts[index].tokens.len()) {
+        let mut rest = drafts[index].clone();
+        rest.tokens.drain(..end);
+        drafts[index].tokens.truncate(end);
+        drafts.insert(index + 1, rest);
+    }
+    let above = index.checked_sub(1).filter(|&above| {
+        end.is_some() && open(&drafts[above]) && label(&drafts[above].text()).is_some()
+    });
+    index = above.unwrap_or(index);
+    let mut named = None;
+    if end.is_none() || above.is_some() {
+        let mut next = drafts.remove(index + 1);
+        named = label(&drafts[index].text()).map(|label| (label, next.text()));
+        drafts[index].from.extend(next.from);
+        drafts[index].tokens.append(&mut next.tokens);
+    }
+    let draft = &mut drafts[index];
+    let whole = || chapter(&draft.text()).filter(|(_, title)| !title.is_empty());
+    if let Some((label, title)) = named.or_else(whole) {
+        draft.from = draft.sources();
+        draft.title = Some((Some(label), title));
+        draft.label = None;
+        draft.tokens.clear();
+    }
+    draft.kind = Kind::Heading;
+    draft.shape = Shape::Heading(level);
+    true
+}
+
+fn open_marks(
+    sheets: &mut [Vec<Draft>],
+    marks: &[Mark],
+    heights: &[f32],
+    skip: &Range<usize>,
+    size: f32,
+) -> u8 {
+    let steps: BTreeSet<u8> = marks.iter().map(|mark| mark.level).collect();
+    let mut deepest = 1;
+    for mark in marks.iter().filter(|mark| !skip.contains(&mark.sheet)) {
+        let level = steps.range(..=mark.level).count().min(4) as u8;
+        let y = mark.height.map(|height| height * heights[mark.sheet]);
+        let near = [(mark.sheet, y), (mark.sheet + 1, Some(0.0))];
+        let found = near.into_iter().any(|(at, y)| {
+            let drafts = sheets.get_mut(at);
+            drafts.is_some_and(|drafts| open_mark(drafts, &mark.title, y, level))
+        });
+        if found {
+            deepest = deepest.max(level);
+            continue;
+        }
+        let drafts = &mut sheets[mark.sheet];
+        let first = drafts.iter_mut().find(|draft| !draft.is_picture());
+        if level > 1 || mark.sheet == 0 {
+            continue;
+        } else if let Some(first) = first.filter(|first| is_heading(first)) {
+            first.shape = Shape::Heading(1);
+        } else if is_sparse(drafts) {
+            let entry = Entry::new(&mark.title, level);
+            open_chapter(sheets, &entry, Some(mark.sheet), mark.sheet, size);
+        }
+    }
+    deepest
+}
+
+fn is_sparse(drafts: &[Draft]) -> bool {
+    drafts.iter().map(|draft| draft.text().len()).sum::<usize>() < 300
+}
+
 fn open_chapters(sheets: &mut [Vec<Draft>], contents: &Contents, offset: Option<i64>, size: f32) {
     let after = contents.sheets.end;
     for entry in &contents.entries {
-        let title = key(&entry.title);
-        let whole = key(&format!(
-            "{}{}",
-            entry.label.as_deref().unwrap_or(""),
-            entry.title
-        ));
-        let same = |draft: &Draft| {
-            let text = key(&draft.text());
-            draft.title.is_none() && !text.is_empty() && (text == title || text == whole)
-        };
-        let part = |draft: &Draft, sparse: bool| {
-            let text = key(&draft.text());
-            let garbled = draft.size() > size * DISPLAY || draft.confidence < UNSURE;
-            draft.title.is_none()
-                && draft.label.is_none()
-                && draft.shape == Shape::Paragraph
-                && (same(draft)
-                    || (draft.kind == Kind::Heading && text.len() > 3 && whole.contains(&text))
-                    || (sparse && (garbled || (!text.is_empty() && whole.contains(&text)))))
-        };
-        let sparse = |drafts: &[Draft]| drafts.iter().map(|d| d.text().len()).sum::<usize>() < 300;
-        let names = |drafts: &Vec<Draft>| {
-            let sparse = sparse(drafts);
-            drafts.iter().position(|draft| part(draft, sparse))
-        };
         let paged = entry
             .page
             .zip(offset)
             .and_then(|(page, offset)| usize::try_from(i64::from(page) - offset).ok())
             .filter(|&index| index >= after && index < sheets.len());
-        let (sheet, opener) = match paged {
-            Some(index) => {
-                let near = index..(index + 2).min(sheets.len());
-                let exact = near.clone().find(|&at| sheets[at].iter().any(same));
-                let opener =
-                    exact.or_else(|| near.clone().find(|&at| names(&sheets[at]).is_some()));
-                let empty = sheets[index].iter().all(Draft::is_picture);
-                (opener.filter(|_| !empty).unwrap_or(index), opener)
-            }
-            None => {
-                let named = |sheet: &Vec<Draft>| {
-                    sheet
-                        .iter()
-                        .any(|draft| draft.kind == Kind::Heading && same(draft))
-                };
-                match (after..sheets.len()).find(|&index| named(&sheets[index])) {
-                    Some(index) => (index, Some(index)),
-                    None => continue,
-                }
-            }
-        };
-        let mut at = 0;
-        let mut from = Vec::new();
-        let mut rect = sheets[sheet].first().map(|draft| draft.rect);
-        if let Some(opener) = opener {
-            let few = sparse(&sheets[opener]);
-            if opener == sheet {
-                at = names(&sheets[opener]).unwrap_or(0);
-                rect = sheets[opener].get(at).map(|draft| draft.rect);
-            }
-            for draft in sheets[opener].extract_if(.., |draft| part(draft, few)) {
-                from.extend(draft.sources());
-            }
-            if few {
-                at = 0;
-                for draft in &mut sheets[opener] {
-                    draft.kind = Kind::Text;
-                }
+        open_chapter(sheets, entry, paged, after, size);
+    }
+}
+
+fn open_chapter(
+    sheets: &mut [Vec<Draft>],
+    entry: &Entry,
+    paged: Option<usize>,
+    after: usize,
+    size: f32,
+) {
+    let title = key(&entry.title);
+    let whole = key(&format!(
+        "{}{}",
+        entry.label.as_deref().unwrap_or(""),
+        entry.title
+    ));
+    let same = |draft: &Draft| {
+        let text = key(&draft.text());
+        draft.title.is_none() && !text.is_empty() && (text == title || text == whole)
+    };
+    let part = |draft: &Draft, sparse: bool| {
+        let text = key(&draft.text());
+        let garbled = draft.size() > size * DISPLAY || draft.confidence < UNSURE;
+        draft.title.is_none()
+            && draft.label.is_none()
+            && draft.shape == Shape::Paragraph
+            && (same(draft)
+                || (draft.kind == Kind::Heading && text.len() > 3 && whole.contains(&text))
+                || (sparse && (garbled || (!text.is_empty() && whole.contains(&text)))))
+    };
+    let names = |drafts: &Vec<Draft>| {
+        let sparse = is_sparse(drafts);
+        drafts.iter().position(|draft| part(draft, sparse))
+    };
+    let (sheet, opener) = match paged {
+        Some(index) => {
+            let near = index..(index + 2).min(sheets.len());
+            let exact = near.clone().find(|&at| sheets[at].iter().any(same));
+            let opener = exact.or_else(|| near.clone().find(|&at| names(&sheets[at]).is_some()));
+            let empty = sheets[index].iter().all(Draft::is_picture);
+            (opener.filter(|_| !empty).unwrap_or(index), opener)
+        }
+        None => {
+            let named = |sheet: &Vec<Draft>| {
+                sheet
+                    .iter()
+                    .any(|draft| draft.kind == Kind::Heading && same(draft))
+            };
+            match (after..sheets.len()).find(|&index| named(&sheets[index])) {
+                Some(index) => (index, Some(index)),
+                None => return,
             }
         }
-        let rect = rect.unwrap_or(NOWHERE);
-        let heading = Draft {
-            kind: Kind::Heading,
-            title: Some((entry.label.clone(), entry.title.clone())),
-            origin: from.is_empty().then_some((sheet, NOWHERE)),
-            from,
-            ..Draft::new(Shape::Heading(entry.level), rect)
-        };
-        let at = at.min(sheets[sheet].len());
-        sheets[sheet].insert(at, heading);
+    };
+    let mut at = 0;
+    let mut from = Vec::new();
+    let mut rect = sheets[sheet].first().map(|draft| draft.rect);
+    if let Some(opener) = opener {
+        let few = is_sparse(&sheets[opener]);
+        if opener == sheet {
+            at = names(&sheets[opener]).unwrap_or(0);
+            rect = sheets[opener].get(at).map(|draft| draft.rect);
+        }
+        for draft in sheets[opener].extract_if(.., |draft| part(draft, few)) {
+            from.extend(draft.sources());
+        }
+        if few {
+            at = 0;
+            for draft in &mut sheets[opener] {
+                draft.kind = Kind::Text;
+            }
+        }
     }
+    let rect = rect.unwrap_or(NOWHERE);
+    let heading = Draft {
+        kind: Kind::Heading,
+        title: Some((entry.label.clone(), entry.title.clone())),
+        origin: from.is_empty().then_some((sheet, NOWHERE)),
+        from,
+        ..Draft::new(Shape::Heading(entry.level), rect)
+    };
+    let at = at.min(sheets[sheet].len());
+    sheets[sheet].insert(at, heading);
 }
 
 fn is_heading(draft: &Draft) -> bool {
@@ -1377,7 +1515,7 @@ fn open_bands(drafts: &mut [Draft], size: f32) {
     }
 }
 
-fn set_headings(drafts: &mut Vec<Draft>, listed: bool, size: f32) {
+fn set_headings(drafts: &mut Vec<Draft>, named: Option<u8>, size: f32) {
     open_bands(drafts, size);
     let mut index = 0;
     while index < drafts.len() {
@@ -1417,8 +1555,8 @@ fn set_headings(drafts: &mut Vec<Draft>, listed: bool, size: f32) {
             index += 1;
         }
     }
-    let base = match listed || drafts.iter().any(|d| d.shape == Shape::Heading(1)) {
-        true => 2,
+    let base = match named.is_some() || drafts.iter().any(|d| d.shape == Shape::Heading(1)) {
+        true => usize::from(named.unwrap_or(1)) + 1,
         false => 1,
     };
     let mut sizes: Vec<f32> = drafts
@@ -1563,7 +1701,7 @@ fn numbered(scans: &mut [Scan]) -> Vec<Source> {
     sources
 }
 
-pub(crate) fn book(mut scans: Vec<Scan>) -> Book {
+pub(crate) fn book(mut scans: Vec<Scan>, marks: &[Mark]) -> Book {
     foreign(&mut scans);
     let sources = numbered(&mut scans);
     let sides: Vec<(f32, f32)> = scans.iter().map(|scan| (scan.width, scan.height)).collect();
@@ -1683,8 +1821,18 @@ pub(crate) fn book(mut scans: Vec<Scan>) -> Book {
         for draft in drafts[..contents.sheets.start].iter_mut().flatten() {
             draft.kind = Kind::Text;
         }
-        open_chapters(&mut drafts, contents, offset, fonts.size);
     }
+    let read = contents
+        .as_ref()
+        .map_or(0..0, |contents| contents.sheets.clone());
+    let named = match (&contents, is_told(&drafts, marks)) {
+        (_, true) => Some(open_marks(&mut drafts, marks, &heights, &read, fonts.size)),
+        (Some(contents), false) => {
+            open_chapters(&mut drafts, contents, offset, fonts.size);
+            Some(1)
+        }
+        (None, false) => None,
+    };
     let mut whole: Vec<Draft> = Vec::new();
     for draft in merged(drafts, offset, &known) {
         let dotted = draft.label.is_none() && draft.shape == Shape::Paragraph;
@@ -1699,7 +1847,7 @@ pub(crate) fn book(mut scans: Vec<Scan>) -> Book {
         }
         whole.extend(parts);
     }
-    set_headings(&mut whole, contents.is_some(), fonts.size);
+    set_headings(&mut whole, named, fonts.size);
     if let Some(cover) = unread.first_mut() {
         cover.clear();
     }
