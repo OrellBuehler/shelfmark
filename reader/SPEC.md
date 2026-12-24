@@ -9,48 +9,46 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | Part | Requirements | ✅ done | 🟡 partly | ❌ missing | 🚫 left out on purpose | 📱 job of the app | ➖ nothing to test |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [Files of a book](#files-of-a-book) | 14 | 11 |  | 2 | 1 |  |  |
-| [XML and languages](#xml-and-languages) | 8 | 4 |  | 2 | 2 |  |  |
+| [XML and languages](#xml-and-languages) | 8 | 6 |  |  | 2 |  |  |
 | [Web](#web) | 5 | 2 |  |  | 1 | 2 |  |
 | [EPUB file (container)](#epub-file-container) | 20 | 15 |  |  | 3 |  | 2 |
-| [Package document](#package-document) | 15 | 10 |  | 3 | 1 |  | 1 |
+| [Package document](#package-document) | 15 | 12 |  | 1 | 1 |  | 1 |
 | [Order of the chapters](#order-of-the-chapters) | 12 | 12 |  |  |  |  |  |
 | [Old and new versions](#old-and-new-versions) | 8 | 5 | 1 |  | 1 |  | 1 |
 | [Reflowable layout](#reflowable-layout) | 12 | 5 | 1 | 5 |  |  | 1 |
-| [Fixed layout](#fixed-layout) | 15 | 14 |  | 1 |  |  |  |
-| [Two pages side by side](#two-pages-side-by-side) | 15 | 5 |  | 10 |  |  |  |
+| [Fixed layout](#fixed-layout) | 15 | 15 |  |  |  |  |  |
+| [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
 | [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
-| [XHTML chapters](#xhtml-chapters) | 13 | 11 |  | 1 |  |  | 1 |
+| [XHTML chapters](#xhtml-chapters) | 13 | 12 |  |  |  |  | 1 |
 | [SVG chapters](#svg-chapters) | 4 | 2 | 1 |  | 1 |  |  |
-| [Styles (CSS)](#styles-css) | 18 | 8 | 3 | 7 |  |  |  |
+| [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 9 |  | 1 |  |  |  |
 | [Reading aloud](#reading-aloud) | 22 | 1 |  | 20 |  |  | 1 |
-| [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 4 |  | 1 |  |  | 2 |
+| [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 5 |  |  |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
-| [HTML in detail](#html-in-detail) | 22 | 16 |  | 6 |  |  |  |
+| [HTML in detail](#html-in-detail) | 22 | 19 |  | 3 |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 13 | 9 |  | 4 |  |  |  |
-| [Drawings in detail](#drawings-in-detail) | 11 | 7 |  | 4 |  |  |  |
-| [CSS in detail](#css-in-detail) | 46 | 28 |  | 18 |  |  |  |
+| [Drawings in detail](#drawings-in-detail) | 11 | 8 |  | 3 |  |  |  |
+| [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 196 | 6 | 87 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 74 | 2 | 23 | 12 |  |  |
+| **All** | 327 | 234 | 4 | 51 | 20 | 5 | 13 |
+| **Only MUST and MUST NOT** | 111 | 83 | 1 | 15 | 12 |  |  |
 
 ## What is missing or left out
 
 ❌ missing:
 
-- Two pages side by side: `fxl-page-spread-break`, `fxl-page-spread-center`, `lay-fxl-layout-pre-paginated-spreads`, `lay-fxl-page-spread-combined`, `lay-fxl-page-spread-left`, `lay-fxl-page-spread-right`, `lay-fxl-spread-both`, `lay-fxl-spread-landscape`, `lay-page-layout-both-spread`, `lay-pp-layout-pre-paginated-spreads`, `lay-pp-page-spread-combined`, `lay-pp-page-spread-left`, `lay-pp-page-spread-right`, `layout/first-page-alone`, `layout/spread-portrait`
 - Scrolling instead of pages, also for webtoons: `lay-pkg-flow-scrolled-continuous`, `lay-pkg-flow-scrolled-doc`, `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed`, `layout/roll-joins-pages`, `layout/scroll-direction`
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
 - AVIF and JPEG XL pictures (new in EPUB 3.4): `pub-cmt-avif`, `pub-cmt-jxl`
-- Parts of CSS: `css/alternate-style-sheets`, `css/counters`, `css/direction-override`, `css/filters`, `css/first-letter`, `css/first-line`, `css/generated-pictures`, `css/inline-boxes`, `css/list-pictures`, `css/quotes`, `css/repeated-table-heads`, `css/selector-has`, `css/selector-lang`, `css/shapes`, `css/small-capitals`, `css/style-sheet-instruction`, `css/tabs`, `css/text-shadows`, `cnt-svg-css-inclusion`
-- Parts of HTML: `html/direction-override`, `html/media-fallback`, `html/numbers-of-list-items`, `html/objects`, `html/picture-sources`, `html/roman-numbers`
+- Text that flows around a shape (CSS): `css/shapes`
+- Parts of HTML: `html/media-fallback`, `html/objects`, `html/picture-sources`
 - Parts of formulas (MathML): `math/fences`, `math/growing-brackets`, `math/scripts-before`, `math/scripts-together`
-- Parts of drawings (SVG): `svg/filters`, `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
-- Direction of title and authors isn't passed to the app: `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset`, `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset`
-- Single features: `lay-fxl-orientation-landscape`, `lay-reflow-align-x-center`, `nav/other-lists`, `package/dtbook`, `package/identifier-type`, `package/prefix-expanded`, `xml/internal-entity`
+- Parts of drawings (SVG): `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
+- Single features: `lay-reflow-align-x-center`, `nav/other-lists`, `package/dtbook`, `package/identifier-type`
 
 🚫 left out on purpose:
 
@@ -74,23 +72,23 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 85 | 17 |
-| Apple Books, iOS | 161 | 110 | 93 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 84 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 83 | 17 |
-| Google Play Books, Android | 62 | 40 | 52 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 103 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 101 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 102 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 102 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 91 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 69 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 71 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 71 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 75 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 71 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 72 | 13 |
-| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 71 | 3 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 98 | 17 |
+| Apple Books, iOS | 161 | 110 | 106 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 93 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 96 | 17 |
+| Google Play Books, Android | 62 | 40 | 53 | 0 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 116 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 114 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 115 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 115 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 103 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 80 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 84 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 84 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 88 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 80 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 85 | 13 |
+| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 75 | 3 |
 
 ## Files of a book
 
@@ -116,12 +114,12 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Read XML the way the XML rules say ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `pub-xml-non-validating_comment`, `xml/cdata-and-comments`, `xml/utf-16`, `xml/byte-order-mark`, `xml/html-entities` |
-| ❌ | MUST | Replace entities that a chapter defines itself ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `xml/internal-entity` |
+| ✅ | MUST | Replace entities that a chapter defines itself ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `xml/internal-entity` |
 | 🚫 | MUST | Report XML errors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `pub-xml-non-validating_unclosed` |
 | ✅ | MUST | Handle XML namespaces ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-ns), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-ns)) | `xml/namespace-prefixes` |
 | 🚫 | MUST | Report errors in XML namespaces ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-ns), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-ns)) | `pub-xml-names` |
 | ✅ | SHOULD NOT | Don't load external parts of an XML file ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-extid), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-extid)) | `pub-xml-external-id`, `xml/external-entity`, `xml/external-dtd` |
-| ❌ | MUST | Know the reading direction of title and authors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-intro), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-intro)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
+| ✅ | MUST | Know the reading direction of title and authors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-intro), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-intro)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
 | ✅ | MUST NOT | Don't use language and direction of the package for the chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-lang-no-content), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-lang-no-content)) | `pkg-lang_but_not_content`, `pkg-dir_but_not_content` |
 
 ## Web
@@ -164,8 +162,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Read the package document ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub-pub), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub-pub)) | `pkg-meta-unknown`, `package/cover` |
-| ❌ | MUST | Show title and authors in the direction that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
-| ❌ | MUST | Find the direction of title and authors from the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-auto), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-auto)) | `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset` |
+| ✅ | MUST | Show title and authors in the direction that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
+| ✅ | MUST | Find the direction of title and authors from the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-auto), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-auto)) | `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset` |
 | ✅ | SHOULD NOT | Don't mix up two books with the same identifier ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-unique-id), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-unique-id)) | `pkg-unique-id`, `pkg-unique-id_duplicate` |
 | ✅ | MUST | Clean up spaces in title, authors and other data ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-whitespace), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-whitespace)) | `pkg-meta-whitespace`, `package/whitespace` |
 | ❌ | SHOULD | Know what kind of number an identifier is (ISBN, DOI) ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-pkg-doc-metadata), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-pkg-doc-metadata)) | `package/identifier-type` |
@@ -244,26 +242,26 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Use the page size of SVG chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-fxl-rs-svg), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-fxl-rs-svg)) | `lay-pp-svg-icb_multi`, `lay-fxl-svg-icb_multi` |
 | ✅ | MUST | Ignore everything else in the viewport tag ([3.3](https://www.w3.org/TR/epub-rs-33/#viewport-meta-prop), [3.4](https://www.w3.org/TR/epub-rs-34/#viewport-meta-prop)) | `lay-viewport-meta-prop` |
 | ✅ | MUST | Allow both orientations when the book names none ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-orientation-default)) | `lay-fxl-orientation-default` |
-| ❌ | SHOULD | Show pages in landscape or portrait format as the book asks ([3.3](https://www.w3.org/TR/epub-rs-33/#orientation)) | `lay-fxl-orientation-landscape` |
+| ✅ | SHOULD | Show pages in landscape or portrait format as the book asks ([3.3](https://www.w3.org/TR/epub-rs-33/#orientation)) | `lay-fxl-orientation-landscape` |
 
 ## Two pages side by side
 
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
-| ✅ | MUST NOT | Show single pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-none`, `lay-pp-spread-none` |
+| ✅ | MUST NOT | Show single pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-none`, `lay-pp-spread-none`, `layout/spread-overrides` |
 | ✅ | MAY | Decide freely when the book leaves it open ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-auto`, `lay-fxl-spread-default` |
-| ❌ | SHOULD | Show two pages in landscape format ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-landscape` |
-| ❌ | SHOULD | Always show two pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-both`, `layout/spread-portrait` |
-| ❌ | MUST NOT | Leave no gap between the two pages ([3.3](https://www.w3.org/TR/epub-rs-33/#layout-pre-paginated), [3.4](https://www.w3.org/TR/epub-rs-34/#layout-pre-paginated)) | `lay-pp-layout-pre-paginated-spreads`, `lay-fxl-layout-pre-paginated-spreads` |
+| ✅ | SHOULD | Show two pages in landscape format ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-landscape` |
+| ✅ | SHOULD | Always show two pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-both`, `layout/spread-portrait` |
+| ✅ | MUST NOT | Leave no gap between the two pages ([3.3](https://www.w3.org/TR/epub-rs-33/#layout-pre-paginated), [3.4](https://www.w3.org/TR/epub-rs-34/#layout-pre-paginated)) | `lay-pp-layout-pre-paginated-spreads`, `lay-fxl-layout-pre-paginated-spreads` |
 | ✅ | SHOULD | Know on which side a page belongs ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `package/spread-sides` |
-| ❌ | SHOULD | Put pages on the left side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-left`, `lay-fxl-page-spread-left` |
-| ❌ | SHOULD | Put pages on the right side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-right`, `lay-fxl-page-spread-right` |
-| ❌ | SHOULD | Put single pages in the center ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `fxl-page-spread-center` |
-| ❌ | MUST | The side of a page wins over page breaks in CSS ([3.3](https://www.w3.org/TR/epub-rs-33/#page-break-precedence), [3.4](https://www.w3.org/TR/epub-rs-34/#page-break-precedence)) | `fxl-page-spread-break` |
-| ❌ | SHOULD | Join two pages that belong together ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-page-spread-combined), [3.4](https://www.w3.org/TR/epub-rs-34/#fxl-page-spread-combined)) | `lay-pp-page-spread-combined`, `lay-fxl-page-spread-combined` |
-| ❌ | SHOULD | Show the first page alone ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `layout/first-page-alone` |
+| ✅ | SHOULD | Put pages on the left side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-left`, `lay-fxl-page-spread-left` |
+| ✅ | SHOULD | Put pages on the right side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-right`, `lay-fxl-page-spread-right` |
+| ✅ | SHOULD | Put single pages in the center ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `fxl-page-spread-center` |
+| ✅ | MUST | The side of a page wins over page breaks in CSS ([3.3](https://www.w3.org/TR/epub-rs-33/#page-break-precedence), [3.4](https://www.w3.org/TR/epub-rs-34/#page-break-precedence)) | `fxl-page-spread-break` |
+| ✅ | SHOULD | Join two pages that belong together ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-page-spread-combined), [3.4](https://www.w3.org/TR/epub-rs-34/#fxl-page-spread-combined)) | `lay-pp-page-spread-combined`, `lay-fxl-page-spread-combined`, `layout/spread-right-to-left` |
+| ✅ | SHOULD | Show the first page alone ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `layout/first-page-alone` |
 | ✅ | SHOULD | Start adaptable text after a fixed page on a new page ([3.3](https://www.w3.org/TR/epub-rs-33/#page-layout-both)) | `lay-page-layout-both` |
-| ❌ | MUST | Put adaptable text on the side that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-flow)) | `lay-page-layout-both-spread` |
+| ✅ | MUST | Put adaptable text on the side that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-flow)) | `lay-page-layout-both-spread` |
 | ✅ | SHOULD | Start a fixed page after adaptable text on a new page ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-both-pre-pag)) | `lay-page-layout-both` |
 
 ## Webtoons (roll layout)
@@ -290,7 +288,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ➖ | MAY | Draw Content MathML ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-mathml-rs-anno), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-mathml-rs-anno)) | permission only, the engine hides it |
 | ✅ | MUST | Show drawings in the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-embed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-embed)) | `cnt-svg-embedded` |
 | ✅ | MUST NOT | Don't use the styles of the chapter for separate SVG files ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-ref), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-ref)) | `cnt-svg-css-reference` |
-| ❌ | MUST | Use the styles of the chapter for drawings inside the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-inc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-inc)) | `cnt-svg-css-inclusion` |
+| ✅ | MUST | Use the styles of the chapter for drawings inside the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css-embed-inc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css-embed-inc)) | `cnt-svg-css-inclusion` |
 
 ## SVG chapters
 
@@ -306,8 +304,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Use the styles of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-css), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-css)) | `css/cascade`, `css/selectors` |
-| 🟡 | MUST | Support CSS as the W3C defines it (see “CSS in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-support), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-support)) | `css/cascade`, `css/selectors`, `css/imports`, `css/media`, `css/margins-and-padding`, `css/float`, `css/tables`, ❌ `css/counters`, ❌ `css/first-letter`, ❌ `css/first-line`, ❌ `css/inline-boxes` |
-| 🟡 | SHOULD | Support newer CSS modules ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-modules), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-modules)) | `css/flexible-boxes`, `css/grids`, `css/columns`, `css/transforms`, `css/gradients`, `css/variables-and-math`, ❌ `css/vertical-writing`, ❌ `css/text-shadows` |
+| ✅ | MUST | Support CSS as the W3C defines it (see “CSS in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-support), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-support)) | `css/cascade`, `css/selectors`, `css/imports`, `css/media`, `css/margins-and-padding`, `css/float`, `css/tables`, `css/counters`, `css/first-letter`, `css/first-line`, `css/inline-boxes` |
+| 🟡 | SHOULD | Support newer CSS modules ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-modules), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-modules)) | `css/flexible-boxes`, `css/grids`, `css/columns`, `css/transforms`, `css/gradients`, `css/variables-and-math`, ❌ `css/vertical-writing`, `css/text-shadows` |
 | ✅ | MUST | Use fonts of the book: OpenType, TrueType, WOFF, WOFF2 ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-fonts), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-fonts)) | `cnt-css-fonts_ot`, `cnt-css-fonts_tt`, `cnt-css-fonts_woff`, `cnt-css-fonts_woff2` |
 | ✅ | SHOULD | -epub-hyphens ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-hyphens` |
 | ❌ | SHOULD | -epub-line-break ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-line-break` |
@@ -319,7 +317,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ❌ | SHOULD | -epub-text-underline-position ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-text-underline-position` |
 | ✅ | SHOULD | -epub-word-break ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-word-break` |
 | ❌ | SHOULD | -epub-writing-mode ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-prefixed), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-prefixed)) | `css-epub-writing-mode` |
-| 🟡 | SHOULD | Use the style sheets as they are written ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-creator-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-creator-styles)) | `css/imports`, `css/charset`, ❌ `css/alternate-style-sheets`, ❌ `css/style-sheet-instruction` |
+| ✅ | SHOULD | Use the style sheets as they are written ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-creator-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-creator-styles)) | `css/imports`, `css/charset`, `css/alternate-style-sheets`, `css/style-sheet-instruction` |
 | ✅ | SHOULD | Use the usual look for HTML without styles ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-rs-html-default), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-rs-html-default)) | `html/headings`, `html/paragraphs`, `html/lists`, `html/definition-lists`, `html/quotations-and-figures`, `html/emphasis`, `html/sub-and-sup`, `html/small-and-mark`, `html/lines-in-text` |
 | ✅ | SHOULD NOT | Don't change the styles of the book without need ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-overrides)) | `css/font-size`, `css/line-height`, `css/margins-and-padding`, `css/colors` |
 | ✅ | MAY | Let users change size, font, colors, spacing and alignment ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-css-user-styles), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-css-overrides)) | `reader/font-size`, `reader/font-family`, `reader/line-height`, `reader/colors`, `reader/margins`, `reader/alignment` |
@@ -398,7 +396,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Ignore epub:type where it isn't allowed ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-ignore-element), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-ignore-element)) | `pss-support_ignore-title` |
 | ✅ | MAY | Show footnotes without leaving the page ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-beh), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-beh)) | `pss-support` |
 | ➖ | MAY | Use values of other vocabularies ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-oth), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-oth)) | permission only |
-| ❌ | MAY | Understand prefixes that the book defines ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-vocab-assoc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-vocab-assoc)) | `package/prefix-expanded` |
+| ✅ | MAY | Understand prefixes that the book defines ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-vocab-assoc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-vocab-assoc)) | `package/prefix-expanded` |
 | ✅ | MAY | Treat values with a prefix as text ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-property-values), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-compact-url-values)) | `package/unknown-metadata` |
 
 ## Safety and privacy
@@ -421,15 +419,15 @@ Spec: <https://html.spec.whatwg.org/multipage/rendering.html>
 | ✅ | Headings | `html/headings` |
 | ✅ | Paragraphs and blocks | `html/paragraphs`, `html/sections`, `html/quotations-and-figures`, `html/breaks` |
 | ✅ | Lists | `html/lists`, `html/numbered-lists`, `html/definition-lists` |
-| ❌ | Roman numbers in lists | `html/roman-numbers` |
-| ❌ | Lists with their own or falling numbers | `html/numbers-of-list-items` |
+| ✅ | Roman numbers in lists | `html/roman-numbers` |
+| ✅ | Lists with their own or falling numbers | `html/numbers-of-list-items` |
 | ✅ | Tables | `html/tables` |
 | ✅ | Bold, italic, underlined, small, high and low text | `html/emphasis`, `html/lines-in-text`, `html/small-and-mark`, `html/sub-and-sup` |
 | ✅ | Quotation marks | `html/quotes` |
 | ✅ | Code and preformatted text | `html/preformatted` |
 | ✅ | Pronunciation marks above Asian characters (ruby) | `html/ruby` |
 | ✅ | Text from right to left | `html/direction` |
-| ❌ | Reversed text (bdo) | `html/direction-override` |
+| ✅ | Reversed text (bdo) | `html/direction-override` |
 | ✅ | Foldable text | `html/details` |
 | ✅ | Links in and between chapters | `html/links` |
 | ✅ | Pictures and their sizes | `html/pictures`, `html/large-pictures-fit`, `html/missing-pictures` |
@@ -474,7 +472,7 @@ Spec: <https://www.w3.org/TR/SVG2/>
 | ✅ | Reused parts | `svg/reuse` |
 | ✅ | Gradients and patterns | `svg/gradients`, `svg/patterns` |
 | ✅ | Clips and masks | `svg/clips-and-masks` |
-| ❌ | Filters | `svg/filters` |
+| ✅ | Filters | `svg/filters` |
 | ❌ | Links | `svg/links` |
 | ❌ | HTML inside drawings | `svg/html-inside` |
 | ✅ | Titles and data stay hidden | `svg/titles-stay-hidden` |
@@ -486,49 +484,49 @@ Spec: <https://www.w3.org/TR/CSS/>
 | | Requirement | Tests |
 | --- | --- | --- |
 | ✅ | Selectors | `css/selectors`, `css/nesting` |
-| ❌ | Selectors :lang() and :has() | `css/selector-lang`, `css/selector-has` |
+| ✅ | Selectors :lang() and :has() | `css/selector-lang`, `css/selector-has` |
 | ✅ | Order of rules and inheritance | `css/cascade` |
 | ✅ | Style sheets in files | `css/imports`, `css/charset` |
-| ❌ | Alternative style sheets stay off | `css/alternate-style-sheets` |
-| ❌ | Style sheets named by an XML instruction | `css/style-sheet-instruction` |
+| ✅ | Alternative style sheets stay off | `css/alternate-style-sheets` |
+| ✅ | Style sheets named by an XML instruction | `css/style-sheet-instruction` |
 | ✅ | Conditions: @media, @supports, @namespace | `css/media`, `css/supports`, `css/namespaces` |
 | ✅ | Variables, calculations and units | `css/variables-and-math`, `css/units` |
 | ✅ | Colors and transparency | `css/colors`, `css/opacity` |
 | ✅ | Backgrounds and gradients | `css/background-pictures`, `css/gradients`, `css/page-background` |
 | ✅ | Borders, corners, shadows and outlines | `css/borders`, `css/round-corners`, `css/shadows`, `css/outlines` |
 | ✅ | Margins, padding and sizes | `css/margins-and-padding`, `css/sizes`, `css/overflow` |
-| ❌ | Margins, padding and borders inside a line | `css/inline-boxes` |
+| ✅ | Margins, padding and borders inside a line | `css/inline-boxes` |
 | ✅ | Text around pictures (float) | `css/float`, `css/clear`, `css/drop-capitals` |
 | ❌ | Text along shapes | `css/shapes` |
 | ✅ | Positions and layers | `css/position`, `css/stacking` |
 | ✅ | Kinds of boxes | `css/display`, `css/visibility`, `css/inline-blocks` |
 | ✅ | Tables | `css/tables`, `css/table-parts` |
-| ❌ | Table heads on every page | `css/repeated-table-heads` |
+| ✅ | Table heads on every page | `css/repeated-table-heads` |
 | ✅ | List marks | `css/list-markers` |
-| ❌ | Pictures as list marks | `css/list-pictures` |
-| ❌ | Counters | `css/counters` |
+| ✅ | Pictures as list marks | `css/list-pictures` |
+| ✅ | Counters | `css/counters` |
 | ✅ | Generated text | `css/generated-content` |
-| ❌ | Generated pictures | `css/generated-pictures` |
-| ❌ | Own quotation marks | `css/quotes` |
+| ✅ | Generated pictures | `css/generated-pictures` |
+| ✅ | Own quotation marks | `css/quotes` |
 | ✅ | Font size, weight, style and family | `css/font-size`, `css/font-weight-and-style`, `css/font-families`, `css/font-face-ranges` |
 | ✅ | Font features | `css/font-features` |
-| ❌ | Small capitals | `css/small-capitals` |
+| ✅ | Small capitals | `css/small-capitals` |
 | ✅ | Spacing of letters, words and lines | `css/letter-and-word-spacing`, `css/line-height` |
 | ✅ | Indents and alignment | `css/text-indent`, `css/hanging-indent`, `css/text-align`, `css/vertical-align` |
 | ✅ | Underlines and other lines | `css/text-decoration` |
-| ❌ | Shadows of text | `css/text-shadows` |
+| ✅ | Shadows of text | `css/text-shadows` |
 | ✅ | Upper and lower case | `css/text-transform` |
 | ✅ | Spaces, long words and hyphens | `css/white-space`, `css/long-words`, `css/hyphens` |
-| ❌ | Width of tabs | `css/tabs` |
+| ✅ | Width of tabs | `css/tabs` |
 | ✅ | Text from right to left | `css/direction` |
-| ❌ | Reversed text | `css/direction-override` |
+| ✅ | Reversed text | `css/direction-override` |
 | ❌ | Vertical text | `css/vertical-writing` |
 | ❌ | Position of ruby | `css/ruby` |
-| ❌ | First letter and first line | `css/first-letter`, `css/first-line` |
+| ✅ | First letter and first line | `css/first-letter`, `css/first-line` |
 | ✅ | Page breaks | `css/page-breaks`, `css/pages-without-breaks`, `css/orphans-and-widows`, `css/cut-boxes` |
 | ✅ | Columns, flexible boxes and grids | `css/columns`, `css/flexible-boxes`, `css/grids` |
 | ✅ | Transforms, clips, blending and picture fitting | `css/transforms`, `css/clip-paths`, `css/blending`, `css/object-fit` |
-| ❌ | Filters | `css/filters` |
+| ✅ | Filters | `css/filters` |
 | ✅ | Dark mode | `css/dark-mode` |
 | ✅ | Animations stay still | `css/animations-rest` |
 

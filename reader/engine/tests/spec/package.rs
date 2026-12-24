@@ -1,4 +1,4 @@
-use shelfmark_reader::PageSpread;
+use shelfmark_reader::{Orientation, PageSpread};
 
 use crate::Case;
 use crate::view::*;
@@ -58,6 +58,15 @@ pub const CASES: &[Case] = &[
             .package(r#"version="3.0" prefix="r: http://www.idpf.org/vocab/rendition/#""#)
             .metadata(r#"<meta property="r:layout">pre-paginated</meta>"#);
         assert!(view.book().package.sections[0].fixed);
+        let book = Epub::new()
+            .package(r#"version="3.0" prefix="r: http://www.idpf.org/vocab/rendition/#""#)
+            .metadata(r#"<meta property="r:orientation">landscape</meta>"#)
+            .chapter("a", &html("<p>a</p>"))
+            .resource("b.xhtml", "application/xhtml+xml", html("<p>b</p>"))
+            .itemref("b.xhtml", r#"properties="r:orientation-portrait""#)
+            .book();
+        let orientations: Vec<Orientation> = book.package.sections.iter().map(|s| s.orientation).collect();
+        assert_eq!(orientations, [Orientation::Landscape, Orientation::Portrait]);
     }),
     ("package/legacy-toc-ignored", |_| {
         let nav = r#"<nav epub:type="toc"><ol><li><a href="b.xhtml">New</a></li></ol></nav>"#;

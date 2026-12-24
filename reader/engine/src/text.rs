@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use blitz_dom::{BaseDocument, NodeId};
+use blitz_dom::{BaseDocument, NodeId, QualName, ns};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -13,27 +13,60 @@ pub struct Segment {
     pub node: NodeId,
     pub start: usize,
     pub len: usize,
-    hyphens: Vec<usize>,
+    source: NodeId,
+    inserted: Vec<(usize, usize)>,
 }
 
 impl Segment {
     pub fn to_layout(&self, offset: usize) -> usize {
         let local = offset.saturating_sub(self.start).min(self.len);
-        local + SOFT_HYPHEN.len() * self.hyphens.partition_point(|at| *at < local)
+        let before = self.inserted.iter().take_while(|(at, _)| *at < local);
+        local + before.map(|(_, length)| length).sum::<usize>()
     }
 
     fn source_of(&self, source: usize) -> usize {
         let mut offset = source;
-        for (index, at) in self.hyphens.iter().enumerate() {
-            let position = at + index * SOFT_HYPHEN.len();
-            if position >= source {
+        let mut shift = 0;
+        for (at, length) in &self.inserted {
+            if at + shift >= source {
                 break;
             }
-            offset = (source - index * SOFT_HYPHEN.len())
-                .saturating_sub(SOFT_HYPHEN.len())
-                .max(*at);
+            offset = (source - shift).saturating_sub(*length).max(*at);
+            shift += length;
         }
         self.start + offset.min(self.len)
+    }
+
+    fn insert(&mut self, text: &str, inserted: Vec<(usize, usize)>, filler: &str) -> Option<String> {
+        if inserted.is_empty() {
+            return None;
+        }
+        let mut out = String::with_capacity(text.len() + inserted.len() * filler.len());
+        let mut copied = 0;
+        for (at, length) in &inserted {
+            out.push_str(&text[copied..*at]);
+            out.push_str(&filler.repeat(length / filler.len()));
+            copied = *at;
+        }
+        out.push_str(&text[copied..]);
+        self.inserted = inserted;
+        Some(out)
+    }
+
+    fn part(&self, from: usize, to: usize, node: NodeId) -> Self {
+        let inside = |at: usize| at >= from && (at < to || to == self.len);
+        Self {
+            node,
+            start: self.start + from,
+            len: to - from,
+            source: self.source,
+            inserted: self
+                .inserted
+                .iter()
+                .filter(|(at, _)| inside(*at))
+                .map(|(at, length)| (at - from, *length))
+                .collect(),
+        }
     }
 }
 
@@ -52,6 +85,7 @@ pub struct ChapterText {
     pub body: Option<NodeId>,
     pub segments: Vec<Segment>,
     by_node: HashMap<NodeId, usize>,
+    sources: HashMap<NodeId, Range<usize>>,
     elements: HashMap<NodeId, Range<usize>>,
     tree: HashMap<NodeId, TreeNode>,
     breaks: Vec<usize>,
@@ -158,11 +192,13 @@ impl ChapterText {
                 if !data.content.is_empty() {
                     text.raw.push_str(&data.content);
                     text.by_node.insert(id, text.segments.len());
+                    text.sources.insert(id, start..text.raw.len());
                     text.segments.push(Segment {
                         node: id,
                         start,
                         len: data.content.len(),
-                        hyphens: Vec::new(),
+                        source: id,
+                        inserted: Vec::new(),
                     });
                 }
                 continue;
@@ -220,8 +256,110 @@ impl ChapterText {
     }
 
     pub fn node_range(&self, node: NodeId) -> Option<Range<usize>> {
-        let segment = &self.segments[*self.by_node.get(&node)?];
-        Some(segment.start..segment.start + segment.len)
+        self.sources.get(&node).cloned()
+    }
+
+    pub fn source_at(&self, offset: usize) -> Option<(NodeId, Range<usize>)> {
+        let source = self.segment_at(offset)?.source;
+        Some((source, self.node_range(source)?))
+    }
+
+    pub fn wrap(&mut self, doc: &mut BaseDocument, ranges: &[Range<usize>], name: &str) -> Vec<(NodeId, usize)> {
+        let name = QualName::new(None, ns!(html), name.into());
+        let mut wrappers = Vec::new();
+        let mut segments = Vec::with_capacity(self.segments.len() + 2 * ranges.len());
+        for segment in std::mem::take(&mut self.segments) {
+            let first = ranges.partition_point(|range| range.end <= segment.start);
+            let end = segment.start + segment.len;
+            let mut parts: Vec<(usize, usize, Option<usize>)> = Vec::new();
+            let mut at = segment.start;
+            for (index, range) in ranges
+                .iter()
+                .enumerate()
+                .skip(first)
+                .take_while(|(_, range)| range.start < end)
+            {
+                let (from, to) = (range.start.max(segment.start), range.end.min(end));
+                if from > at {
+                    parts.push((at - segment.start, from - segment.start, None));
+                }
+                parts.push((from - segment.start, to - segment.start, Some(index)));
+                at = to;
+            }
+            let content = doc
+                .get_node(segment.node)
+                .and_then(|node| node.text_data())
+                .map(|text| text.content.clone());
+            let (false, Some(content)) = (parts.is_empty(), content) else {
+                segments.push(segment);
+                continue;
+            };
+            if at < end {
+                parts.push((at - segment.start, segment.len, None));
+            }
+            let mut mutator = doc.mutate();
+            let mut last = segment.node;
+            let mut layout_start = 0;
+            for (index, (from, to, wrapped)) in parts.into_iter().enumerate() {
+                let node = if index == 0 {
+                    segment.node
+                } else {
+                    mutator.create_text_node("")
+                };
+                let part = segment.part(from, to, node);
+                let length = part.len + part.inserted.iter().map(|(_, length)| length).sum::<usize>();
+                mutator.set_node_text(node, &content[layout_start..layout_start + length]);
+                layout_start += length;
+                let outer = if wrapped.is_some() {
+                    mutator.create_element(name.clone(), Vec::new())
+                } else {
+                    node
+                };
+                if index > 0 {
+                    mutator.insert_nodes_after(last, &[outer]);
+                } else if wrapped.is_some() {
+                    mutator.insert_nodes_before(node, &[outer]);
+                }
+                if let Some(range) = wrapped {
+                    mutator.append_children(outer, &[node]);
+                    wrappers.push((outer, range));
+                }
+                last = outer;
+                segments.push(part);
+            }
+        }
+        self.segments = segments;
+        self.by_node = self
+            .segments
+            .iter()
+            .enumerate()
+            .map(|(index, segment)| (segment.node, index))
+            .collect();
+        wrappers
+    }
+
+    pub fn expand_tabs(&mut self, index: usize, size: usize) -> String {
+        let segment = &mut self.segments[index];
+        let end = segment.start + segment.len;
+        let line = self.raw[..segment.start].rfind('\n').map_or(0, |at| at + 1);
+        let mut column = self.raw[line..segment.start].chars().count();
+        let text = &self.raw[segment.start..end];
+        let mut inserted = Vec::new();
+        for (at, c) in text.char_indices() {
+            match c {
+                '\n' => column = 0,
+                '\t' => {
+                    let width = size - column % size;
+                    if width > 1 {
+                        inserted.push((at, width - 1));
+                    }
+                    column += width;
+                }
+                _ => column += 1,
+            }
+        }
+        let content = segment.insert(text, inserted, " ");
+        content.unwrap_or_else(|| text.to_string()).replace('\t', " ")
     }
 
     pub fn offset(&self, node: NodeId, source: usize) -> Option<usize> {
@@ -235,6 +373,9 @@ impl ChapterText {
     pub fn hyphenate(&mut self, index: usize, lang: hypher::Lang, capitals: bool) -> Option<String> {
         let segment = &mut self.segments[index];
         let text = &self.raw[segment.start..segment.start + segment.len];
+        if !segment.inserted.is_empty() {
+            return None;
+        }
         let mut hyphens = Vec::new();
         let mut word_start = None;
         for (at, c) in text.char_indices().chain([(text.len(), ' ')]) {
@@ -253,23 +394,11 @@ impl ChapterText {
             for syllable in hypher::hyphenate(word, lang) {
                 position += syllable.len();
                 if position >= start + 3 && position + 3 <= at {
-                    hyphens.push(position);
+                    hyphens.push((position, SOFT_HYPHEN.len()));
                 }
             }
         }
-        if hyphens.is_empty() {
-            return None;
-        }
-        let mut out = String::with_capacity(text.len() + hyphens.len() * SOFT_HYPHEN.len());
-        let mut copied = 0;
-        for at in &hyphens {
-            out.push_str(&text[copied..*at]);
-            out.push_str(SOFT_HYPHEN);
-            copied = *at;
-        }
-        out.push_str(&text[copied..]);
-        segment.hyphens = hyphens;
-        Some(out)
+        segment.insert(text, hyphens, SOFT_HYPHEN)
     }
 
     pub fn plain(&self, range: Range<usize>) -> String {
@@ -341,8 +470,7 @@ impl ChapterText {
     pub fn word(&self, offset: usize) -> Option<Range<usize>> {
         let offset = self.clamp(offset..offset).start;
         let part = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | '\u{ad}');
-        let segment = self.segment_at(offset)?;
-        let limit = segment.start..segment.start + segment.len;
+        let (_, limit) = self.source_at(offset)?;
         let start = self.raw[limit.start..offset]
             .char_indices()
             .rev()

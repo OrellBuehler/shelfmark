@@ -71,6 +71,31 @@ pub const CASES: &[Case] = &[
         let colors = [red as fn(Color) -> bool, green, blue].map(|c| (shot.count(shot.whole(), c) > 10_000) as u8);
         assert_eq!(colors.iter().sum::<u8>(), 2);
     }),
+    ("layout/spread-right-to-left", |_| {
+        let mut book = colors(400, 600).metadata(FIXED);
+        book.spine = book
+            .spine
+            .replace("<spine>", r#"<spine page-progression-direction="rtl">"#);
+        let view = View::on(book.book(), 800, 600);
+        let shot = view.shot(view.page(1));
+        assert!(blue(shot.at(200.0, 500.0)) && green(shot.at(600.0, 500.0)));
+        assert_eq!(view.reader.next(view.page(0)).unwrap(), Some(view.page(1)));
+        assert_eq!(view.reader.next(view.page(1)).unwrap(), None);
+    }),
+    ("layout/spread-overrides", |_| {
+        let never = r#"<itemref idref="b" properties="rendition:spread-none""#;
+        let mut book = colors(400, 600).metadata(FIXED);
+        book.spine = book.spine.replace(r#"<itemref idref="b" "#, never);
+        let view = View::on(book.book(), 800, 600);
+        assert_eq!(view.pages().len(), 3);
+        let always = r#"<itemref idref="$1" properties="rendition:spread-both""#;
+        let mut book = colors(400, 600).metadata(FIXED);
+        for id in ["b", "c"] {
+            let from = format!(r#"<itemref idref="{id}" "#);
+            book.spine = book.spine.replace(&from, &always.replace("$1", id));
+        }
+        assert_eq!(View::on(book.book(), 400, 700).pages().len(), 2);
+    }),
     ("layout/roll-joins-pages", |_| {
         let shot = colors(200, 100).metadata(ROLL).view().first();
         assert!(red(shot.at(200.0, 195.0)) && green(shot.at(200.0, 205.0)));

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write;
 
 const RENAMED: &[(&str, &str)] = &[
     ("page-break-before", "--break-before"),
@@ -55,42 +56,42 @@ impl Align {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Uses {
-    pub hyphens: bool,
     pub vertical: bool,
+    pub languages: bool,
+    pub first_letters: Vec<String>,
+    pub first_lines: Vec<String>,
 }
 
-impl Uses {
-    pub fn read(css: &str) -> Self {
-        Self {
-            hyphens: css.contains("hyphen"),
-            vertical: ["vertical-rl", "vertical-lr", "tb-rl"]
-                .iter()
-                .any(|mode| css.contains(mode)),
-        }
-    }
+const WORDS: &[&str] = &[
+    "break-",
+    "hyphen",
+    "-epub-",
+    "orphans",
+    "widows",
+    "text-align",
+    "vertical-r",
+    "vertical-l",
+    "tb-rl",
+    ":lang(",
+    ":first-l",
+];
 
-    pub fn or(self, other: Self) -> Self {
-        Self {
-            hyphens: self.hyphens || other.hyphens,
-            vertical: self.vertical || other.vertical,
-        }
-    }
-}
-
-pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
-    if !["break-", "hyphen", "-epub-", "orphans", "widows", "text-align"]
-        .iter()
-        .any(|word| css.contains(word))
-    {
+pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {
+    if !WORDS.iter().any(|word| css.contains(word)) {
         return Cow::Borrowed(css);
     }
+    uses.vertical |= ["vertical-rl", "vertical-lr", "tb-rl"]
+        .iter()
+        .any(|mode| css.contains(mode));
     let bytes = css.as_bytes();
     let mut out = String::with_capacity(css.len() + 64);
     let mut copied = 0;
     let mut at = 0;
     let mut declaration = true;
+    let mut selector = 0;
+    let mut depth = 0;
     while at < bytes.len() {
         match bytes[at] {
             b'/' if bytes.get(at + 1) == Some(&b'*') => {
@@ -107,6 +108,50 @@ pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
             b'{' | b'}' | b';' => {
                 declaration = true;
                 at += 1;
+                depth = 0;
+                selector = out.len() + at - copied;
+            }
+            byte @ (b'(' | b')') => {
+                depth += if byte == b'(' { 1 } else { -1 };
+                declaration = false;
+                at += 1;
+            }
+            b',' if depth == 0 => {
+                declaration = false;
+                at += 1;
+                selector = out.len() + at - copied;
+            }
+            b':' => {
+                let name = css[at..].trim_start_matches(':');
+                let known = match name {
+                    _ if name.starts_with("first-letter") => Some((&mut uses.first_letters, "first-letter")),
+                    _ if name.starts_with("first-line") => Some((&mut uses.first_lines, "first-line")),
+                    _ => None,
+                };
+                if let Some((selectors, element)) = known {
+                    out.push_str(&css[copied..at]);
+                    let origin = match out[selector..].trim() {
+                        "" => "*",
+                        origin => origin,
+                    };
+                    selectors.push(origin.to_string());
+                    let _ = write!(out, " {element}[data-for~=\"{}\"]", selectors.len());
+                    at = css.len() - name.len() + element.len();
+                    copied = at;
+                } else if let Some((languages, rest)) = name.strip_prefix("lang(").and_then(|n| n.split_once(')')) {
+                    uses.languages = true;
+                    out.push_str(&css[copied..at]);
+                    let tests = languages.split(',').map(|language| {
+                        let language = language.trim().trim_matches(['"', '\'']);
+                        format!("[data-lang|=\"{language}\" i]")
+                    });
+                    let _ = write!(out, ":is({})", tests.collect::<Vec<_>>().join(","));
+                    at = css.len() - rest.len();
+                    copied = at;
+                } else {
+                    at = css.len() - name.len();
+                }
+                declaration = false;
             }
             byte if byte.is_ascii_whitespace() => at += 1,
             byte if byte == b'-' || byte.is_ascii_alphabetic() => {
@@ -170,12 +215,16 @@ pub fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-pub fn rewrite_markup(markup: &str, align: Option<Align>) -> Cow<'_, str> {
+pub fn rewrite_markup<'a>(markup: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {
     let lower = markup.to_ascii_lowercase();
-    if !lower.contains("<style") && !lower.contains("style=") {
+    if !["<style", "style=", "<?xml-stylesheet", "alternate"]
+        .iter()
+        .any(|word| lower.contains(word))
+    {
         return Cow::Borrowed(markup);
     }
     let mut out = String::with_capacity(markup.len());
+    let mut links = String::new();
     let mut at = 0;
     while let Some(start) = lower[at..].find('<').map(|n| at + n) {
         out.push_str(&markup[at..start]);
@@ -186,16 +235,47 @@ pub fn rewrite_markup(markup: &str, align: Option<Align>) -> Cow<'_, str> {
             continue;
         }
         let end = tag_end(&lower, start);
-        push_tag(&mut out, &markup[start..end], &lower[start..end], align);
+        let (tag, name) = (&markup[start..end], &lower[start..end]);
         at = end;
-        if lower[start..end].starts_with("<style") && !lower[start..end].ends_with("/>") {
+        if name.starts_with("<?xml-stylesheet") {
+            if let Some(href) = attribute(tag, "href").filter(|_| attribute(tag, "alternate") != Some("yes")) {
+                let media = attribute(tag, "media").unwrap_or("all");
+                let _ = write!(links, "<link rel=\"stylesheet\" href=\"{href}\" media=\"{media}\"/>");
+            }
+            continue;
+        }
+        let is_alternate = name.starts_with("<link")
+            && attribute(name, "rel").is_some_and(|rel| rel.contains("alternate") && rel.contains("stylesheet"));
+        if is_alternate {
+            push_tag(&mut out, &tag.replacen("rel=", "data-rel=", 1), align, uses);
+        } else {
+            push_tag(&mut out, tag, align, uses);
+        }
+        if name.starts_with("<head") && !name.starts_with("<header") && !name.ends_with("/>") {
+            out.push_str(&std::mem::take(&mut links));
+        }
+        if name.starts_with("<style") && !name.ends_with("/>") {
             let close = lower[end..].find("</style").map_or(markup.len(), |n| end + n);
-            out.push_str(&rewrite(&markup[end..close], align));
+            out.push_str(&rewrite(&markup[end..close], align, uses));
             at = close;
         }
     }
     out.push_str(&markup[at..]);
     Cow::Owned(out)
+}
+
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut at = 0;
+    while let Some(found) = tag[at..].find(name).map(|n| at + n) {
+        at = found + name.len();
+        let before = tag.as_bytes()[found.saturating_sub(1)];
+        let value = tag[at..].trim_start().strip_prefix('=').map(str::trim_start);
+        let quoted = value.and_then(|value| Some((value.chars().next().filter(|c| matches!(c, '"' | '\''))?, value)));
+        if let (Some((quote, value)), true) = (quoted, before.is_ascii_whitespace()) {
+            return value[1..].split(quote).next();
+        }
+    }
+    None
 }
 
 fn tag_end(text: &str, start: usize) -> usize {
@@ -211,7 +291,8 @@ fn tag_end(text: &str, start: usize) -> usize {
     text.len()
 }
 
-fn push_tag(out: &mut String, tag: &str, lower: &str, align: Option<Align>) {
+fn push_tag(out: &mut String, tag: &str, align: Option<Align>, uses: &mut Uses) {
+    let lower = tag.to_ascii_lowercase();
     let mut at = 0;
     while let Some(found) = lower[at..].find("style=").map(|n| at + n) {
         let value = found + 6;
@@ -226,7 +307,7 @@ fn push_tag(out: &mut String, tag: &str, lower: &str, align: Option<Align>) {
             .find(quote as char)
             .map_or(tag.len(), |n| value + 1 + n);
         out.push_str(&tag[at..=value]);
-        out.push_str(&rewrite(&tag[value + 1..end], align));
+        out.push_str(&rewrite(&tag[value + 1..end], align, uses));
         at = end;
     }
     out.push_str(&tag[at..]);
@@ -235,6 +316,14 @@ fn push_tag(out: &mut String, tag: &str, lower: &str, align: Option<Align>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
+        super::rewrite(css, align, &mut Uses::default())
+    }
+
+    fn rewrite_markup(markup: &str, align: Option<Align>) -> Cow<'_, str> {
+        super::rewrite_markup(markup, align, &mut Uses::default())
+    }
 
     #[test]
     fn renames_only_property_names() {
@@ -285,6 +374,40 @@ mod tests {
                 None
             ),
             "<style>p{--hyphens:none}</style><p title='>' style=\"--break-after:page\">hyphens:x; style=\"break-after:a\"</p>"
+        );
+    }
+
+    #[test]
+    fn collects_first_letters_and_lines() {
+        let mut uses = Uses::default();
+        let css = "a{b:c}@media all{p.x, h1:is(.a,.b) > p::first-letter{x:y}}p:first-line,:first-letter{x:y}";
+        assert_eq!(
+            super::rewrite(css, None, &mut uses),
+            "a{b:c}@media all{p.x, h1:is(.a,.b) > p first-letter[data-for~=\"1\"]{x:y}}\
+             p first-line[data-for~=\"1\"], first-letter[data-for~=\"2\"]{x:y}"
+        );
+        assert_eq!(uses.first_letters, ["h1:is(.a,.b) > p", "*"]);
+        assert_eq!(uses.first_lines, ["p"]);
+    }
+
+    #[test]
+    fn replaces_language_selectors() {
+        assert_eq!(
+            rewrite("q:lang(de, 'fr') p{x:y}", None),
+            "q:is([data-lang|=\"de\" i],[data-lang|=\"fr\" i]) p{x:y}"
+        );
+    }
+
+    #[test]
+    fn uses_only_the_preferred_style_sheets() {
+        assert_eq!(
+            rewrite_markup(
+                "<?xml-stylesheet href='a.css' type='text/css'?><?xml-stylesheet alternate='yes' href='b.css'?>\
+                 <html><head><link href='c.css' rel='alternate stylesheet'/></head></html>",
+                None
+            ),
+            "<html><head><link rel=\"stylesheet\" href=\"a.css\" media=\"all\"/>\
+             <link href='c.css' data-rel='alternate stylesheet'/></head></html>"
         );
     }
 }

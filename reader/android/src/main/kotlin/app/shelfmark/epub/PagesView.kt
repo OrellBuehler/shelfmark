@@ -237,7 +237,7 @@ class PagesView(
             place = book.locator(TextRange(page.section, page.start, page.start)),
             bitmap = bitmap,
             links = book.links(page),
-            text = if (speaks) book.text(TextRange(page.section, page.start, page.end)) else "",
+            text = if (speaks) book.spread(page).joinToString("\n") { book.text(TextRange(it.section, it.start, it.end)) } else "",
         )
     }
 
