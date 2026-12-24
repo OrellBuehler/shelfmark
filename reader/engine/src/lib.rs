@@ -4,6 +4,7 @@ mod cfi;
 mod chapter;
 mod container;
 mod css;
+mod drawings;
 mod embeds;
 mod error;
 mod fixes;

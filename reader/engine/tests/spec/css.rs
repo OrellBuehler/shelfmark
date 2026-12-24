@@ -842,6 +842,20 @@ pub const CASES: &[Case] = &[
         );
         sees_box("#a{background:red;transform:scale(.5)}", 45.0, 32.0, 50.0, 25.0);
         let turned = boxes("#a{background:red;margin:50px;transform:rotate(90deg)}").seen(red);
+        let view = Epub::styled(
+            "p{position:absolute;margin:0;left:50px;top:60px;font-size:100px;color:red;transform:scale(.2);transform-origin:0 0}",
+            "<p>Needle</p>",
+        )
+        .view();
+        let (found, seen) = (view.area("Needle"), view.first().seen(red));
+        assert!(
+            close(found.x, seen.x, 2.0) && close(found.width, seen.width, 4.0),
+            "{found:?} {seen:?}"
+        );
+        let near = view
+            .reader
+            .offset_near(view.page(0), found.right() - 2.0, found.middle().1);
+        assert!(near.unwrap().is_some_and(|offset| offset > 3));
         assert!(close(turned.width, 50.0, 2.0) && close(turned.height, 100.0, 2.0));
     }),
     ("css/clip-paths", |_| {

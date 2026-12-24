@@ -28,6 +28,12 @@ pub fn tag(node: &Node) -> &str {
     node.element_data().map_or("", |element| &element.name.local)
 }
 
+pub fn rename(doc: &mut BaseDocument, node: NodeId, name: &str) {
+    if let Some(element) = doc.get_node_mut(node).and_then(|node| node.element_data_mut()) {
+        element.name.local = name.into();
+    }
+}
+
 pub fn apply(doc: &mut BaseDocument) {
     captions(doc);
     ruby(doc);

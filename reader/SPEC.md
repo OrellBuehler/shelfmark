@@ -20,7 +20,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
 | [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
 | [XHTML chapters](#xhtml-chapters) | 13 | 12 |  |  |  |  | 1 |
-| [SVG chapters](#svg-chapters) | 4 | 2 | 1 |  | 1 |  |  |
+| [SVG chapters](#svg-chapters) | 4 | 3 |  |  | 1 |  |  |
 | [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 10 |  |  |  |  |  |
@@ -29,12 +29,12 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 13 | 9 |  | 4 |  |  |  |
-| [Drawings in detail](#drawings-in-detail) | 11 | 8 |  | 3 |  |  |  |
+| [Drawings in detail](#drawings-in-detail) | 11 | 11 |  |  |  |  |  |
 | [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 240 | 3 | 46 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 83 | 1 | 15 | 12 |  |  |
+| **All** | 327 | 244 | 2 | 43 | 20 | 5 | 13 |
+| **Only MUST and MUST NOT** | 111 | 84 |  | 15 | 12 |  |  |
 
 ## What is missing or left out
 
@@ -46,7 +46,6 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 - AVIF and JPEG XL pictures (new in EPUB 3.4): `pub-cmt-avif`, `pub-cmt-jxl`
 - Text that flows around a shape (CSS): `css/shapes`
 - Parts of formulas (MathML): `math/fences`, `math/growing-brackets`, `math/scripts-before`, `math/scripts-together`
-- Parts of drawings (SVG): `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
 - Single features: `lay-reflow-align-x-center`
 
 🚫 left out on purpose:
@@ -294,7 +293,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Show SVG chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-svg), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-svg)) | `cnt-svg-support` |
-| 🟡 | MUST | Follow the SVG rules (see “Drawings in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-behavior), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-behavior)) | `cnt-svg-support`, `svg/shapes`, `svg/text`, ❌ `svg/links` |
+| ✅ | MUST | Follow the SVG rules (see “Drawings in detail”) ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-behavior), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-behavior)) | `cnt-svg-support`, `svg/shapes`, `svg/text`, `svg/links` |
 | ✅ | MUST | Use CSS in drawings ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-css), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-css)) | `cnt-svg-css`, `svg/own-styles` |
 | 🚫 | MUST | Follow the script rules in SVG ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-svg-rs-script), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-svg-rs-script)) | `scr-readingsystem-support_svg` |
 
@@ -466,14 +465,14 @@ Spec: <https://www.w3.org/TR/SVG2/>
 | --- | --- | --- |
 | ✅ | Shapes, lines and paths | `svg/shapes`, `svg/transforms`, `svg/scales` |
 | ✅ | Text | `svg/text` |
-| ❌ | Find and mark text in drawings | `svg/text-can-be-found` |
+| ✅ | Find and mark text in drawings | `svg/text-can-be-found` |
 | ✅ | Pictures in drawings | `svg/pictures` |
 | ✅ | Reused parts | `svg/reuse` |
 | ✅ | Gradients and patterns | `svg/gradients`, `svg/patterns` |
 | ✅ | Clips and masks | `svg/clips-and-masks` |
 | ✅ | Filters | `svg/filters` |
-| ❌ | Links | `svg/links` |
-| ❌ | HTML inside drawings | `svg/html-inside` |
+| ✅ | Links | `svg/links` |
+| ✅ | HTML inside drawings | `svg/html-inside` |
 | ✅ | Titles and data stay hidden | `svg/titles-stay-hidden` |
 
 ## CSS in detail

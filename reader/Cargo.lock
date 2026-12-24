@@ -2097,6 +2097,7 @@ dependencies = [
  "unicode-bidi",
  "unicode-normalization",
  "url",
+ "usvg",
  "zip",
 ]
 

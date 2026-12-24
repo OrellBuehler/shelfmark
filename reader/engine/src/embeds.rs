@@ -2,7 +2,7 @@ use blitz_dom::{BaseDocument, NodeId, parse_media_query};
 
 use crate::book::Book;
 use crate::container;
-use crate::fixes::{all, name, tag};
+use crate::fixes::{all, name, rename, tag};
 use crate::package::{self, SectionKind};
 
 pub const DENSITY: &str = "data-density";
@@ -140,12 +140,6 @@ fn sources(doc: &mut BaseDocument, book: &Book, scale: f32) {
             mutator.set_attribute(image, name(DENSITY), &choice.density.to_string());
             mutator.set_attribute(image, name("src"), &choice.href);
         }
-    }
-}
-
-fn rename(doc: &mut BaseDocument, node: NodeId, name: &str) {
-    if let Some(element) = doc.get_node_mut(node).and_then(|node| node.element_data_mut()) {
-        element.name.local = name.into();
     }
 }
 

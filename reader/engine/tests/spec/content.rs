@@ -564,6 +564,22 @@ pub const CASES: &[Case] = &[
     ("svg/text-can-be-found", |_| {
         let view = colored(r#"<svg width="200" height="200"><text x="20" y="100">Needle</text></svg>"#);
         view.shows("Needle");
+        let view = colored(
+            r##"<svg viewBox="0 0 100 100"><g transform="translate(10 0)"><text x="10" y="50" font-size="10" fill="#f00">Thread <tspan fill="#00f" dy="10">Needle</tspan></text></g></svg>"##,
+        );
+        let shot = view.first();
+        for (word, color) in [("Thread", red as fn(Color) -> bool), ("Needle", blue)] {
+            let (found, seen) = (view.area(word), shot.seen(color));
+            assert!(
+                found.x <= seen.x + 1.0 && found.right() >= seen.right() - 1.0,
+                "{found:?} {seen:?}"
+            );
+            assert!(
+                found.y <= seen.y && found.bottom() >= seen.bottom(),
+                "{found:?} {seen:?}"
+            );
+            assert!(found.width < seen.width * 1.3 && found.height < seen.height * 2.0);
+        }
     }),
     ("svg/pictures", |_| {
         let png = picture(10, 10, [255, 0, 0]);
@@ -635,12 +651,29 @@ pub const CASES: &[Case] = &[
             }
             other => panic!("no link but {other:?}"),
         }
+        let view = colored(
+            r#"<svg viewBox="0 0 100 50"><text x="10" y="30" font-size="10">Go <a href="x">there</a></text></svg>"#,
+        );
+        let area = view.area("there");
+        let hit = |x: f32, y: f32| view.reader.hit(view.page(0), x, y).unwrap();
+        let (x, y) = area.middle();
+        assert!(matches!(hit(x, y), Some(Hit::Link { href, .. }) if href == "x"));
+        assert!(matches!(hit(area.x - 30.0, y), Some(Hit::Text { .. })));
+        let links = view.reader.links(view.page(0)).unwrap();
+        assert!(links.iter().any(|link| close(link.x, area.x, 1.0)));
     }),
     ("svg/html-inside", |_| {
         let shot = drawing(
             r#"<foreignObject width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" style="background:#f00;width:100px;height:100px"></div></foreignObject>"#,
         );
         assert!(red(in_drawing(&shot, 50.0, 50.0)));
+        let view = colored(
+            r##"<svg viewBox="0 0 100 100"><g transform="translate(20 10)"><foreignObject x="10" y="10" width="50" height="50"><p xmlns="http://www.w3.org/1999/xhtml" style="margin:0;font-size:10px;color:#f00">Needle</p></foreignObject></g></svg>"##,
+        );
+        let (found, seen) = (view.area("Needle"), view.first().seen(red));
+        assert!(close(found.x, 20.0 + 0.3 * 360.0, 1.0) && close(found.x, seen.x, 5.0));
+        assert!(close(found.width, seen.width, 6.0) && close(found.middle().1, seen.middle().1, 8.0));
+        assert_eq!(view.page(0).count, 1);
     }),
     ("svg/titles-stay-hidden", |_| {
         let view = colored(

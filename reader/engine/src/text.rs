@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use blitz_dom::{BaseDocument, NodeId, QualName, ns};
+use blitz_dom::{BaseDocument, ElementData, NodeId, QualName, ns};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -13,6 +13,7 @@ pub struct Segment {
     pub node: NodeId,
     pub start: usize,
     pub len: usize,
+    pub drawn: bool,
     source: NodeId,
     inserted: Vec<(usize, usize)>,
 }
@@ -59,6 +60,7 @@ impl Segment {
             node,
             start: self.start + from,
             len: to - from,
+            drawn: self.drawn,
             source: self.source,
             inserted: self
                 .inserted
@@ -92,13 +94,20 @@ pub struct ChapterText {
     pub objects: Vec<(usize, NodeId)>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Page,
+    Drawing,
+    DrawnText,
+}
+
 enum Step {
-    Enter(NodeId),
+    Enter(NodeId, Place),
     Leave(NodeId),
 }
 
 fn is_object(name: &str) -> bool {
-    matches!(name, "img" | "svg" | "image" | "iframe" | "embed")
+    matches!(name, "img" | "iframe" | "embed")
 }
 
 fn is_inline(name: &str) -> bool {
@@ -145,7 +154,17 @@ fn is_inline(name: &str) -> bool {
             | "mrow"
             | "msup"
             | "msub"
+            | "tspan"
+            | "textPath"
     )
+}
+
+fn is_block(element: &ElementData) -> bool {
+    let name: &str = &element.name.local;
+    match element.name.ns == ns!(svg) {
+        true => matches!(name, "text" | "foreignObject"),
+        false => !is_inline(name),
+    }
 }
 
 impl ChapterText {
@@ -155,17 +174,17 @@ impl ChapterText {
             return text;
         };
         text.root = Some(root.id);
-        let mut steps = vec![Step::Enter(root.id)];
+        let mut steps = vec![Step::Enter(root.id, Place::Page)];
         while let Some(step) = steps.pop() {
-            let id = match step {
-                Step::Enter(id) => id,
+            let (id, place) = match step {
+                Step::Enter(id, place) => (id, place),
                 Step::Leave(id) => {
                     let end = text.raw.len();
                     if let Some(range) = text.elements.get_mut(&id) {
                         range.end = end;
                     }
                     if let Some(element) = doc.get_node(id).and_then(|n| n.element_data())
-                        && !is_inline(&element.name.local)
+                        && is_block(element)
                     {
                         text.breaks.push(end);
                     }
@@ -189,7 +208,7 @@ impl ChapterText {
             );
             let start = text.raw.len();
             if let Some(data) = node.text_data() {
-                if !data.content.is_empty() {
+                if !data.content.is_empty() && place != Place::Drawing {
                     text.raw.push_str(&data.content);
                     text.by_node.insert(id, text.segments.len());
                     text.sources.insert(id, start..text.raw.len());
@@ -197,6 +216,7 @@ impl ChapterText {
                         node: id,
                         start,
                         len: data.content.len(),
+                        drawn: place == Place::DrawnText,
                         source: id,
                         inserted: Vec::new(),
                     });
@@ -208,20 +228,36 @@ impl ChapterText {
             };
             let name: &str = &element.name.local;
             text.elements.insert(id, start..start);
-            if matches!(name, "head" | "script" | "style" | "template") {
+            let drawn = element.name.ns == ns!(svg);
+            if matches!(name, "head" | "script" | "style" | "template")
+                || drawn
+                    && matches!(
+                        name,
+                        "title" | "desc" | "metadata" | "defs" | "symbol" | "pattern" | "mask"
+                    )
+            {
                 continue;
             }
             text.body = text.body.or((name == "body").then_some(id));
-            if !is_inline(name) {
+            if is_block(element) {
                 text.breaks.push(start);
             }
             steps.push(Step::Leave(id));
-            if is_object(name) {
+            let is_outer = drawn && name == "svg" && place == Place::Page;
+            if is_object(name) || is_outer {
                 text.raw.push(OBJECT);
                 text.objects.push((start, id));
+            }
+            if is_object(name) {
                 continue;
             }
-            steps.extend(node.children.iter().rev().map(|id| Step::Enter(*id)));
+            let inside = match name {
+                "text" if drawn => Place::DrawnText,
+                "foreignObject" => Place::Page,
+                _ if drawn && place == Place::Page => Place::Drawing,
+                _ => place,
+            };
+            steps.extend(node.children.iter().rev().map(|id| Step::Enter(*id, inside)));
         }
         text.breaks.dedup();
         text
@@ -290,7 +326,7 @@ impl ChapterText {
                 .get_node(segment.node)
                 .and_then(|node| node.text_data())
                 .map(|text| text.content.clone());
-            let (false, Some(content)) = (parts.is_empty(), content) else {
+            let (false, Some(content)) = (parts.is_empty() || segment.drawn, content) else {
                 segments.push(segment);
                 continue;
             };
@@ -373,7 +409,7 @@ impl ChapterText {
     pub fn hyphenate(&mut self, index: usize, lang: hypher::Lang, capitals: bool) -> Option<String> {
         let segment = &mut self.segments[index];
         let text = &self.raw[segment.start..segment.start + segment.len];
-        if !segment.inserted.is_empty() {
+        if segment.drawn || !segment.inserted.is_empty() {
             return None;
         }
         let mut hyphens = Vec::new();

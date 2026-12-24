@@ -165,7 +165,7 @@ fn line_end(doc: &BaseDocument, text: &ChapterText, range: &Range<usize>, count:
     let segments = text.segments_in(range);
     let first = segments
         .iter()
-        .find(|segment| !text.raw[segment.start..segment.start + segment.len].trim().is_empty())?;
+        .find(|segment| !segment.drawn && !text.raw[segment.start..segment.start + segment.len].trim().is_empty())?;
     let line_box = InlineBox::around(doc, first.node)?;
     let layout = &line_box.text.layout;
     let last = layout.lines().take(count).next_back()?;
@@ -213,7 +213,7 @@ pub fn expand_tabs(doc: &mut BaseDocument, text: &mut ChapterText) {
             let segment = &text.segments[index];
             (segment.node, segment.start..segment.start + segment.len)
         };
-        if !text.raw[range].contains('\t') {
+        if text.segments[index].drawn || !text.raw[range].contains('\t') {
             continue;
         }
         let parent = doc.get_node(node).and_then(|node| node.parent);

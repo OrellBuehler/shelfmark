@@ -71,10 +71,6 @@ why = "Parts of formulas (MathML)"
 tests = ["math/fences", "math/growing-brackets", "math/scripts-before", "math/scripts-together"]
 
 [[missing]]
-why = "Parts of drawings (SVG)"
-tests = ["svg/html-inside", "svg/links", "svg/text-can-be-found"]
-
-[[missing]]
 why = "Single features"
 tests = ["lay-reflow-align-x-center"]
 
