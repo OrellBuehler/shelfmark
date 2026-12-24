@@ -115,7 +115,7 @@ class PagesViewTest {
                 view.open(reader, paper)
             }
             wait("the first page") { shown != null }
-            wait("the paper on the screen") { tools.uiAutomation.takeScreenshot()?.getPixel(8, 8) == 0xFFFCFEFD.toInt() }
+            wait("the paper on the screen") { tools.uiAutomation.takeScreenshot()?.getPixel(8, view.height / 2) == 0xFFFCFEFD.toInt() }
             shot("1-first")
 
             val first = reader.firstPage()
@@ -227,7 +227,10 @@ class PagesViewTest {
     ) {
         val end = SystemClock.elapsedRealtime() + 30_000
         while (!done()) {
-            check(SystemClock.elapsedRealtime() < end) { "still waiting for $what, at $shown" }
+            if (SystemClock.elapsedRealtime() > end) {
+                shot("missing")
+                error("still waiting for $what, at $shown")
+            }
             SystemClock.sleep(10)
         }
     }
