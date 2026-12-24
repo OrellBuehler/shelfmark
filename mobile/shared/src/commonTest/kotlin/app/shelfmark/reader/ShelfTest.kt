@@ -1,5 +1,9 @@
 package app.shelfmark.reader
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -36,4 +40,15 @@ class ShelfTest {
         assertEquals(Look(1.1, Paper.Dark), Shelf(folder).look())
         assertEquals(1, shelf.books().size)
     }
+
+    @Test
+    fun placesCanBeSavedAtTheSameTime() =
+        runTest {
+            put("b.epub")
+            val book = shelf.books().single()
+            withContext(Dispatchers.Default) {
+                repeat(200) { launch { shelf.savePlace(book, Place("one.xhtml", it / 200.0, 0.0)) } }
+            }
+            assertEquals("one.xhtml", shelf.place(book)?.href)
+        }
 }

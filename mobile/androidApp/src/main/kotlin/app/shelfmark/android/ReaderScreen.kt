@@ -102,8 +102,9 @@ fun ReaderScreen(
     }
     SystemBars(activity, visible = controls)
     Frames(activity, meter, running = testing)
-    LaunchedEffect(engine) {
-        engine?.places?.collectLatest {
+    val current = engine
+    LaunchedEffect(current) {
+        current?.places?.collectLatest {
             place = it
             if (!testing) withContext(Dispatchers.IO) { shelf.savePlace(book, it) }
         }
