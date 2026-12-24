@@ -7,7 +7,8 @@ import kotlinx.io.readString
 import kotlinx.io.writeString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.random.Random
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 data class Book(
     val title: String,
@@ -53,11 +54,12 @@ class Shelf(
         return runCatching { json.decodeFromString<T>(text) }.getOrNull()
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private fun write(
         path: String,
         text: String,
     ) {
-        val next = Path("$path.${Random.nextLong()}.new")
+        val next = Path("$path.${Uuid.random()}.new")
         SystemFileSystem.sink(next).buffered().use { it.writeString(text) }
         SystemFileSystem.atomicMove(next, Path(path))
     }
