@@ -26,7 +26,9 @@ struct LibraryView: View {
                 .padding(.bottom)
             }
             .overlay {
-                if model.books?.isEmpty == true {
+                if model.books == nil, model.problem == nil {
+                    Loading()
+                } else if model.books?.isEmpty == true {
                     Text(search.isEmpty && !model.filter.downloaded ? "Your library is empty." : "No books found.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
@@ -88,6 +90,19 @@ struct LibraryView: View {
             .foregroundStyle(Color(argb: scheme.palette.softInk))
             .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 12))
         }
+    }
+}
+
+private struct Loading: View {
+    @State private var shows = false
+
+    var body: some View {
+        ProgressView()
+            .opacity(shows ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(500))
+                shows = true
+            }
     }
 }
 

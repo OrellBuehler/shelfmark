@@ -10,9 +10,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.fullPath
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -44,6 +47,7 @@ class CatalogTest {
         }
 
     private var online = true
+    private var slow = false
     private var token = "a".repeat(64)
     private var session = answer("session")
     private var books = answer("books")
@@ -53,6 +57,7 @@ class CatalogTest {
         HttpClient(
             MockEngine { request ->
                 if (!online) throw IOException("offline")
+                if (slow) delay(300)
                 val path = request.url.fullPath
                 val signedIn = request.headers[HttpHeaders.Cookie] == "shelfmark_session=$token"
                 requests += path
@@ -124,7 +129,7 @@ class CatalogTest {
         return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path)
     }
 
-    private fun savedOrder() = Database(JdbcSqliteDriver(database)).libraryQueries.setting("order").executeAsOneOrNull()
+    private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
 
     private fun files(name: String) = File(folder, name).list().orEmpty().toList()
 
@@ -162,6 +167,21 @@ class CatalogTest {
         }
 
     @Test
+    fun signingInAndOutGoOnWhenTheirScreenCloses() =
+        runBlocking<Unit> {
+            slow = true
+            val signingIn = launch(Dispatchers.IO) { signIn() }
+            catalog.account.filterNotNull().first()
+            signingIn.cancel()
+            assertNull(catalog.shown.value)
+            shown { it.size == 5 }
+            val signingOut = launch(Dispatchers.IO) { catalog.signOut() }
+            catalog.account.first { it == null }
+            signingOut.cancel()
+            withTimeout(10_000) { while ("/api/logout" !in requests) delay(10) }
+        }
+
+    @Test
     fun aRefusedSignInSaysWhy() =
         runBlocking<Unit> {
             assertEquals(Problem.WrongLogin, catalog.signIn("books.example.com", "admin", "wrong"))
@@ -183,7 +203,7 @@ class CatalogTest {
             downloadAlice()
             assertEquals("Alice follows a white rabbit down a hole.\n\nNothing is the same & nobody minds.", catalog.about(1).first())
             catalog.show(Filter(order = Order.Author))
-            withTimeout(10_000) { while (savedOrder() != "Author") delay(10) }
+            withTimeout(10_000) { while (saved.setting("order").executeAsOneOrNull() != "Author") delay(10) }
             online = false
             catalog = open()
             val books = shown { it.size == 5 }
@@ -281,7 +301,7 @@ class CatalogTest {
             assertNull(vault.text)
             assertEquals(emptyList(), files("books") + files("covers"))
             assertTrue("/api/logout" in requests)
-            catalog = open()
-            assertEquals(emptyList(), shown())
+            assertNull(catalog.shown.value)
+            assertEquals(emptyList(), saved.entries().executeAsList())
         }
 }

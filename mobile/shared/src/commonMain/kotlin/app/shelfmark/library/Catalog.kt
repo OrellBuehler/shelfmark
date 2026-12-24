@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -68,7 +68,7 @@ class Catalog internal constructor(
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
-        combine(entries.filterNotNull().map(::Index), filtering) { index, filter -> index.find(filter) }
+        combine(entries.map { it?.let(::Index) }, filtering) { index, filter -> index?.find(filter) }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
@@ -94,26 +94,28 @@ class Catalog internal constructor(
         name: String,
         password: String,
     ): Problem? =
-        attempt {
-            val (found, session) = Server(http, address.toAddress()).session()
-            when {
-                session.auth != "accounts" -> throw Refused(Problem.Proxy)
-                session.setup -> throw Refused(Problem.NotSetUp)
+        withContext(NonCancellable) {
+            attempt {
+                val (found, session) = Server(http, address.toAddress()).session()
+                when {
+                    session.auth != "accounts" -> throw Refused(Problem.Proxy)
+                    session.setup -> throw Refused(Problem.NotSetUp)
+                }
+                val token = Server(http, found).login(name.trim(), password)
+                val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
+                val next = Account(found, user.id, user.name, token)
+                changing.withLock {
+                    val before = current.value
+                    if (before != null && (before.address != next.address || before.user != next.user)) wipe()
+                    keep(next)
+                }
+                refresh(next)
             }
-            val token = Server(http, found).login(name.trim(), password)
-            val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
-            val next = Account(found, user.id, user.name, token)
-            changing.withLock {
-                val before = current.value
-                if (before != null && (before.address != next.address || before.user != next.user)) wipe()
-                keep(next)
-            }
-            refresh(next)
         }
 
     suspend fun signOut() {
         val before = current.value ?: return
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO + NonCancellable) {
             changing.withLock {
                 wipe()
                 keep(null)
@@ -203,14 +205,14 @@ class Catalog internal constructor(
     }
 
     private suspend fun refresh(account: Account) {
-        val answer = server(account).books(table.setting(TAG).executeAsOneOrNull()) ?: return
+        val answer = server(account).books(known()?.ifEmpty { null }) ?: return
         val found = answer.answers.map { json.decodeFromJsonElement<Entry>(it).id to it.toString() }
         changing.withLock {
             if (current.value != account) return
             table.transaction {
                 table.forgetEntries()
                 found.forEach { (id, text) -> table.addEntry(id, text) }
-                answer.tag?.let { table.setSetting(TAG, it) }
+                table.setSetting(TAG, answer.tag.orEmpty())
             }
             load()
             tidyCovers()
@@ -240,7 +242,10 @@ class Catalog internal constructor(
         current.value = account
     }
 
+    private fun known() = table.setting(TAG).executeAsOneOrNull()
+
     private fun load() {
+        if (known() == null) return
         entries.value =
             table.entries().executeAsList().map { (answer, file) ->
                 json.decodeFromString<Entry>(answer).copy(file = file?.let { Path(books, it).toString() })

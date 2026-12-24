@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -60,6 +61,7 @@ import app.shelfmark.library.Entry
 import app.shelfmark.library.Filter
 import app.shelfmark.library.Order
 import app.shelfmark.library.Problem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -127,6 +129,7 @@ fun LibraryScreen(
                 items(shown.orEmpty(), { it.id }) { entry ->
                     BookCell(entry, downloads[entry.id], Modifier.animateItem()) { onChoose(entry.id) }
                 }
+                if (shown == null && problem == null) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
                 if (shown?.isEmpty() == true && !refreshing) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         val filtered = filter.search.isNotBlank() || filter.downloaded
@@ -147,6 +150,16 @@ fun LibraryScreen(
             scope.launch { catalog.signOut() }
         }
     }
+}
+
+@Composable
+private fun Loading() {
+    var shows by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(500)
+        shows = true
+    }
+    if (shows) CircularProgressIndicator(Modifier.padding(vertical = 48.dp).wrapContentWidth())
 }
 
 @Composable
