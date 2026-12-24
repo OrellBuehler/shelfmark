@@ -21,6 +21,6 @@ mod xml;
 pub use book::Book;
 pub use chapter::{Area, Hit, Mark};
 pub use error::{Error, Result};
-pub use package::{Direction, Link, Metadata, Package, PageSpread, Section, SectionKind, Spreads};
+pub use package::{Direction, Link, Metadata, Orientation, Package, PageSpread, Section, SectionKind, Spreads};
 pub use reader::{Locator, Match, Page, Place, Position, Reader, Target};
 pub use settings::{Margins, Screen, Settings, Theme};

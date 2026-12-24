@@ -2094,6 +2094,7 @@ dependencies = [
  "stylo_static_prefs",
  "thiserror",
  "toml",
+ "unicode-bidi",
  "unicode-normalization",
  "url",
  "zip",

@@ -10,7 +10,9 @@ use crate::xml::{self, child, children, epub_types};
 pub struct Metadata {
     pub identifier: String,
     pub title: String,
+    pub title_direction: Direction,
     pub creators: Vec<String>,
+    pub creator_directions: Vec<Direction>,
     pub languages: Vec<String>,
     pub publisher: Option<String>,
     pub description: Option<String>,
@@ -38,6 +40,25 @@ pub enum PageSpread {
     Left,
     Right,
     Center,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    #[default]
+    Auto,
+    Landscape,
+    Portrait,
+}
+
+impl Orientation {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "landscape" => Some(Self::Landscape),
+            "portrait" => Some(Self::Portrait),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,6 +90,7 @@ pub struct Section {
     pub fixed: bool,
     pub spread: PageSpread,
     pub spreads: Spreads,
+    pub orientation: Orientation,
     pub scripted: bool,
     pub size: u64,
     pub media_type: String,
@@ -157,6 +179,32 @@ fn reading_direction(languages: &[String]) -> Direction {
     }
 }
 
+fn text_direction(node: Node, text: &str) -> Direction {
+    let named = node.ancestors().find_map(|n| match n.attribute("dir") {
+        Some("rtl") => Some(Some(Direction::RightToLeft)),
+        Some("ltr") => Some(Some(Direction::LeftToRight)),
+        Some("auto") => Some(None),
+        _ => None,
+    });
+    named.flatten().unwrap_or(match unicode_bidi::get_base_direction(text) {
+        unicode_bidi::Direction::Rtl => Direction::RightToLeft,
+        _ => Direction::LeftToRight,
+    })
+}
+
+fn rendition_prefixes<'a>(package: Node<'a, '_>) -> Vec<&'a str> {
+    let words: Vec<&str> = package
+        .attribute("prefix")
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .collect();
+    words
+        .windows(2)
+        .filter(|pair| pair[1] == "http://www.idpf.org/vocab/rendition/#")
+        .map(|pair| pair[0].trim_end_matches(':'))
+        .collect()
+}
+
 impl Package {
     pub(crate) fn replacement(&self, path: String) -> String {
         self.fallbacks.get(&path).cloned().unwrap_or(path)
@@ -175,20 +223,28 @@ impl Package {
             .into_iter()
             .flat_map(|n| n.descendants().filter(|n| n.is_element()))
             .collect();
-        let values = |name: &str| -> Vec<String> {
+        let texts = |name: &str| -> Vec<(Node, String)> {
             metadata_nodes
                 .iter()
                 .filter(|n| {
                     n.tag_name().name() == name && n.tag_name().namespace() == Some("http://purl.org/dc/elements/1.1/")
                 })
-                .map(|n| xml::text(*n))
-                .filter(|v| !v.is_empty())
+                .map(|n| (*n, xml::text(*n)))
+                .filter(|(_, v)| !v.is_empty())
                 .collect()
+        };
+        let values = |name: &str| -> Vec<String> { texts(name).into_iter().map(|(_, v)| v).collect() };
+        let prefixes = rendition_prefixes(package);
+        let full_name = |name: &str| match name.split_once(':') {
+            Some((prefix, rest)) if prefixes.contains(&prefix) => format!("rendition:{rest}"),
+            _ => name.to_string(),
         };
         let property = |name: &str| {
             metadata_nodes
                 .iter()
-                .find(|n| n.attribute("property") == Some(name) && n.attribute("refines").is_none())
+                .find(|n| {
+                    n.attribute("refines").is_none() && n.attribute("property").is_some_and(|p| full_name(p) == name)
+                })
                 .map(|n| xml::text(*n))
         };
         let named = |name: &str| {
@@ -210,9 +266,13 @@ impl Package {
             .or_else(|| identifiers.first().cloned())
             .unwrap_or_default();
         container.set_identifier(&identifier, &identifiers);
+        let titles = texts("title");
+        let creators = texts("creator");
         let metadata = Metadata {
-            title: values("title").into_iter().next().unwrap_or_default(),
-            creators: values("creator"),
+            title_direction: titles.first().map(|(n, v)| text_direction(*n, v)).unwrap_or_default(),
+            title: titles.into_iter().next().map(|(_, v)| v).unwrap_or_default(),
+            creator_directions: creators.iter().map(|(n, v)| text_direction(*n, v)).collect(),
+            creators: creators.into_iter().map(|(_, v)| v).collect(),
             languages: values("language"),
             publisher: values("publisher").into_iter().next(),
             description: values("description").into_iter().next(),
@@ -254,6 +314,7 @@ impl Package {
             None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
         };
         let spreads = property("rendition:spread").and_then(|value| Spreads::read(&value));
+        let orientation = property("rendition:orientation").and_then(|value| Orientation::read(&value));
         let spine = child(package, "spine").ok_or_else(broken)?;
         let mut sections = Vec::new();
         for (index, node) in children(spine, "itemref").enumerate() {
@@ -262,12 +323,13 @@ impl Package {
             };
             let original = item;
             let item = supported(item, &items);
-            let properties: Vec<&str> = node
+            let properties: Vec<String> = node
                 .attribute("properties")
                 .unwrap_or_default()
                 .split_ascii_whitespace()
+                .map(full_name)
                 .collect();
-            let has = |name: &str| properties.contains(&name);
+            let has = |name: &str| properties.iter().any(|property| property == name);
             let spread = if has("page-spread-left") || has("rendition:page-spread-left") {
                 PageSpread::Left
             } else if has("page-spread-right") || has("rendition:page-spread-right") {
@@ -283,7 +345,7 @@ impl Package {
                 linear: node.attribute("linear") != Some("no"),
                 fixed: properties
                     .iter()
-                    .find_map(|property| match *property {
+                    .find_map(|property| match property.as_str() {
                         _ if roll => None,
                         "rendition:layout-pre-paginated" => Some(true),
                         "rendition:layout-reflowable" => Some(false),
@@ -299,6 +361,11 @@ impl Package {
                         .or(spreads)
                         .unwrap_or_default(),
                 },
+                orientation: properties
+                    .iter()
+                    .find_map(|property| Orientation::read(property.strip_prefix("rendition:orientation-")?))
+                    .or(orientation)
+                    .unwrap_or_default(),
                 scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
                 media_type: item.media_type.clone(),

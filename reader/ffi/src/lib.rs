@@ -63,7 +63,9 @@ pub struct Style {
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct BookInfo {
     pub title: String,
+    pub title_right_to_left: bool,
     pub creators: Vec<String>,
+    pub creators_right_to_left: Vec<bool>,
     pub languages: Vec<String>,
     pub identifier: String,
     pub publisher: Option<String>,
@@ -78,6 +80,14 @@ pub struct SectionInfo {
     pub linear: bool,
     pub fixed: bool,
     pub spread: Spread,
+    pub orientation: Orientation,
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum Orientation {
+    Auto,
+    Landscape,
+    Portrait,
 }
 
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
@@ -293,7 +303,13 @@ impl EpubReader {
         BookInfo {
             right_to_left: package.right_to_left(),
             title: metadata.title,
+            title_right_to_left: metadata.title_direction == engine::Direction::RightToLeft,
             creators: metadata.creators,
+            creators_right_to_left: metadata
+                .creator_directions
+                .iter()
+                .map(|direction| *direction == engine::Direction::RightToLeft)
+                .collect(),
             languages: metadata.languages,
             identifier: metadata.identifier,
             publisher: metadata.publisher,
@@ -310,6 +326,11 @@ impl EpubReader {
                         engine::PageSpread::Left => Spread::Left,
                         engine::PageSpread::Right => Spread::Right,
                         engine::PageSpread::Center => Spread::Center,
+                    },
+                    orientation: match section.orientation {
+                        engine::Orientation::Auto => Orientation::Auto,
+                        engine::Orientation::Landscape => Orientation::Landscape,
+                        engine::Orientation::Portrait => Orientation::Portrait,
                     },
                 })
                 .collect(),

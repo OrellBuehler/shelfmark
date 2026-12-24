@@ -9,14 +9,14 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | Part | Requirements | ✅ done | 🟡 partly | ❌ missing | 🚫 left out on purpose | 📱 job of the app | ➖ nothing to test |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [Files of a book](#files-of-a-book) | 14 | 11 |  | 2 | 1 |  |  |
-| [XML and languages](#xml-and-languages) | 8 | 4 |  | 2 | 2 |  |  |
+| [XML and languages](#xml-and-languages) | 8 | 6 |  |  | 2 |  |  |
 | [Web](#web) | 5 | 2 |  |  | 1 | 2 |  |
 | [EPUB file (container)](#epub-file-container) | 20 | 15 |  |  | 3 |  | 2 |
-| [Package document](#package-document) | 15 | 10 |  | 3 | 1 |  | 1 |
+| [Package document](#package-document) | 15 | 12 |  | 1 | 1 |  | 1 |
 | [Order of the chapters](#order-of-the-chapters) | 12 | 12 |  |  |  |  |  |
 | [Old and new versions](#old-and-new-versions) | 8 | 5 | 1 |  | 1 |  | 1 |
 | [Reflowable layout](#reflowable-layout) | 12 | 5 | 1 | 5 |  |  | 1 |
-| [Fixed layout](#fixed-layout) | 15 | 14 |  | 1 |  |  |  |
+| [Fixed layout](#fixed-layout) | 15 | 15 |  |  |  |  |  |
 | [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
 | [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
 | [XHTML chapters](#xhtml-chapters) | 13 | 12 |  |  |  |  | 1 |
@@ -25,7 +25,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 9 |  | 1 |  |  |  |
 | [Reading aloud](#reading-aloud) | 22 | 1 |  | 20 |  |  | 1 |
-| [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 4 |  | 1 |  |  | 2 |
+| [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 5 |  |  |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
 | [HTML in detail](#html-in-detail) | 22 | 19 |  | 3 |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 13 | 9 |  | 4 |  |  |  |
@@ -33,8 +33,8 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 228 | 4 | 57 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 79 | 1 | 19 | 12 |  |  |
+| **All** | 327 | 234 | 4 | 51 | 20 | 5 | 13 |
+| **Only MUST and MUST NOT** | 111 | 83 | 1 | 15 | 12 |  |  |
 
 ## What is missing or left out
 
@@ -48,8 +48,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 - Parts of HTML: `html/media-fallback`, `html/objects`, `html/picture-sources`
 - Parts of formulas (MathML): `math/fences`, `math/growing-brackets`, `math/scripts-before`, `math/scripts-together`
 - Parts of drawings (SVG): `svg/html-inside`, `svg/links`, `svg/text-can-be-found`
-- Direction of title and authors isn't passed to the app: `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset`, `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset`
-- Single features: `lay-fxl-orientation-landscape`, `lay-reflow-align-x-center`, `nav/other-lists`, `package/dtbook`, `package/identifier-type`, `package/prefix-expanded`, `xml/internal-entity`
+- Single features: `lay-reflow-align-x-center`, `nav/other-lists`, `package/dtbook`, `package/identifier-type`
 
 🚫 left out on purpose:
 
@@ -73,23 +72,23 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 91 | 17 |
-| Apple Books, iOS | 161 | 110 | 99 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 86 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 89 | 17 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 98 | 17 |
+| Apple Books, iOS | 161 | 110 | 106 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 93 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 96 | 17 |
 | Google Play Books, Android | 62 | 40 | 53 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 109 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 107 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 108 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 108 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 96 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 75 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 77 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 77 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 81 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 73 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 78 | 13 |
-| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 74 | 3 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 116 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 114 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 115 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 115 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 103 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 80 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 84 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 84 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 88 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 80 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 85 | 13 |
+| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 75 | 3 |
 
 ## Files of a book
 
@@ -115,12 +114,12 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Read XML the way the XML rules say ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `pub-xml-non-validating_comment`, `xml/cdata-and-comments`, `xml/utf-16`, `xml/byte-order-mark`, `xml/html-entities` |
-| ❌ | MUST | Replace entities that a chapter defines itself ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `xml/internal-entity` |
+| ✅ | MUST | Replace entities that a chapter defines itself ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `xml/internal-entity` |
 | 🚫 | MUST | Report XML errors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-nval), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-nval)) | `pub-xml-non-validating_unclosed` |
 | ✅ | MUST | Handle XML namespaces ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-ns), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-ns)) | `xml/namespace-prefixes` |
 | 🚫 | MUST | Report errors in XML namespaces ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-ns), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-ns)) | `pub-xml-names` |
 | ✅ | SHOULD NOT | Don't load external parts of an XML file ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xml-extid), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xml-extid)) | `pub-xml-external-id`, `xml/external-entity`, `xml/external-dtd` |
-| ❌ | MUST | Know the reading direction of title and authors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-intro), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-intro)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
+| ✅ | MUST | Know the reading direction of title and authors ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-intro), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-intro)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
 | ✅ | MUST NOT | Don't use language and direction of the package for the chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-lang-no-content), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-lang-no-content)) | `pkg-lang_but_not_content`, `pkg-dir_but_not_content` |
 
 ## Web
@@ -163,8 +162,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
 | ✅ | MUST | Read the package document ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub-pub), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub-pub)) | `pkg-meta-unknown`, `package/cover` |
-| ❌ | MUST | Show title and authors in the direction that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
-| ❌ | MUST | Find the direction of title and authors from the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-auto), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-auto)) | `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset` |
+| ✅ | MUST | Show title and authors in the direction that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir)) | `pkg-dir_creator-rtl`, `pkg-dir_rtl-root-ltr`, `pkg-dir_rtl-root-unset`, `pkg-dir_unset-root-rtl`, `pkg-dir_unset-root-unset` |
+| ✅ | MUST | Find the direction of title and authors from the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-dir-auto), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-dir-auto)) | `pkg-dir-auto_root-rtl`, `pkg-dir-auto_root-unset` |
 | ✅ | SHOULD NOT | Don't mix up two books with the same identifier ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-unique-id), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-unique-id)) | `pkg-unique-id`, `pkg-unique-id_duplicate` |
 | ✅ | MUST | Clean up spaces in title, authors and other data ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-whitespace), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-whitespace)) | `pkg-meta-whitespace`, `package/whitespace` |
 | ❌ | SHOULD | Know what kind of number an identifier is (ISBN, DOI) ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-pkg-doc-metadata), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-pkg-doc-metadata)) | `package/identifier-type` |
@@ -243,7 +242,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Use the page size of SVG chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-fxl-rs-svg), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-fxl-rs-svg)) | `lay-pp-svg-icb_multi`, `lay-fxl-svg-icb_multi` |
 | ✅ | MUST | Ignore everything else in the viewport tag ([3.3](https://www.w3.org/TR/epub-rs-33/#viewport-meta-prop), [3.4](https://www.w3.org/TR/epub-rs-34/#viewport-meta-prop)) | `lay-viewport-meta-prop` |
 | ✅ | MUST | Allow both orientations when the book names none ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-orientation-default)) | `lay-fxl-orientation-default` |
-| ❌ | SHOULD | Show pages in landscape or portrait format as the book asks ([3.3](https://www.w3.org/TR/epub-rs-33/#orientation)) | `lay-fxl-orientation-landscape` |
+| ✅ | SHOULD | Show pages in landscape or portrait format as the book asks ([3.3](https://www.w3.org/TR/epub-rs-33/#orientation)) | `lay-fxl-orientation-landscape` |
 
 ## Two pages side by side
 
@@ -397,7 +396,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Ignore epub:type where it isn't allowed ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-ignore-element), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-ignore-element)) | `pss-support_ignore-title` |
 | ✅ | MAY | Show footnotes without leaving the page ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-beh), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-beh)) | `pss-support` |
 | ➖ | MAY | Use values of other vocabularies ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epubtype-oth), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epubtype-oth)) | permission only |
-| ❌ | MAY | Understand prefixes that the book defines ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-vocab-assoc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-vocab-assoc)) | `package/prefix-expanded` |
+| ✅ | MAY | Understand prefixes that the book defines ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-vocab-assoc), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-vocab-assoc)) | `package/prefix-expanded` |
 | ✅ | MAY | Treat values with a prefix as text ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-property-values), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-compact-url-values)) | `package/unknown-metadata` |
 
 ## Safety and privacy

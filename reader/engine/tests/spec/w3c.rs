@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shelfmark_reader::{Area, Book, Direction, Hit, Target};
+use shelfmark_reader::{Area, Book, Direction, Hit, Orientation, Target};
 
 use crate::Case;
 use crate::view::*;
@@ -22,6 +22,10 @@ fn widths(name: &str) -> impl Iterator<Item = View> {
     (240..=420)
         .step_by(20)
         .map(move |width| View::on(book.clone(), width, 700))
+}
+
+fn title_goes(name: &str, direction: Direction) {
+    assert_eq!(open(name).book().package.metadata.title_direction, direction);
 }
 
 fn shows(name: &str, text: &str) {
@@ -572,7 +576,15 @@ pub const CASES: &[Case] = &[
     ("lay-fxl-layout-default", |name| flows(&open(name), 0)),
     ("lay-fxl-layout-pre-paginated-spreads", |name| spreads(name, LANDSCAPE)),
     ("lay-fxl-layout-pre-paginated", page_colors),
-    ("lay-fxl-orientation-default", page_colors),
+    ("lay-fxl-orientation-default", |name| {
+        page_colors(name);
+        assert_eq!(open(name).book().package.sections[0].orientation, Orientation::Auto);
+    }),
+    ("lay-fxl-orientation-landscape", |name| {
+        let view = open(name);
+        let mut sections = view.book().package.sections.iter();
+        assert!(sections.all(|section| section.orientation == Orientation::Landscape));
+    }),
     ("lay-fxl-spread-auto", page_colors),
     ("lay-fxl-spread-default", page_colors),
     ("lay-fxl-page-spread-combined", |name| {
@@ -759,6 +771,27 @@ pub const CASES: &[Case] = &[
     ("pkg-creator-order", |name| {
         let names = ["Dave Cramer", "Wendy Reid", "Dan Lazin", "Ivan Herman", "Brady Duga"];
         assert_eq!(open(name).book().package.metadata.creators, names);
+    }),
+    ("pkg-dir-auto_root-rtl", |name| title_goes(name, Direction::LeftToRight)),
+    ("pkg-dir-auto_root-unset", |name| {
+        title_goes(name, Direction::LeftToRight)
+    }),
+    ("pkg-dir_rtl-root-ltr", |name| title_goes(name, Direction::RightToLeft)),
+    ("pkg-dir_rtl-root-unset", |name| {
+        title_goes(name, Direction::RightToLeft)
+    }),
+    ("pkg-dir_unset-root-rtl", |name| {
+        title_goes(name, Direction::RightToLeft)
+    }),
+    ("pkg-dir_unset-root-unset", |name| {
+        title_goes(name, Direction::LeftToRight)
+    }),
+    ("pkg-dir_creator-rtl", |name| {
+        title_goes(name, Direction::LeftToRight);
+        assert_eq!(
+            open(name).book().package.metadata.creator_directions,
+            [Direction::RightToLeft]
+        );
     }),
     ("pkg-dir_but_not_content", |name| {
         let view = open(name);

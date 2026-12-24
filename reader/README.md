@@ -58,6 +58,7 @@ pagesView.open(reader, style, savedPlace)
 - All sizes and touches are in pixels. Margins and the font size are in dp or points.
 - `EpubReader` can be used from any thread. Its calls block, so call it from a background thread. `PagesView` does that itself.
 - On a wide screen, one picture shows two pages: fixed pages that belong together, or text in two columns. `spread` lists them. All other functions take one of the two and use the whole picture.
+- `info()` also tells whether the title and each author read from right to left, and which screen orientation a chapter asks for. The app has to apply both.
 - A `Locator` holds the chapter file, the progress, a CFI and a short text quote, so a position survives other font sizes and changed files.
 - `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * height * 4` bytes and stay valid until the call returns.
 
