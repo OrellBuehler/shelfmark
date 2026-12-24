@@ -35,6 +35,46 @@ export function isBlank(inlines: Inline[]) {
 	return !inlines.some((inline) => isText(inline) && inline.text[0].trim());
 }
 
+export function raw(inlines: Inline[]) {
+	return inlines.map((inline) => (inline === "break" ? "\n" : isText(inline) ? inline.text[0] : "")).join("");
+}
+
+export function written(text: string, style: InlineStyle = {}): Inline[] {
+	return text.split("\n").flatMap((line, at) => [...(at ? ["break" as const] : []), { text: [line, style] as [string, InlineStyle] }]);
+}
+
+export function replaced(inlines: Inline[], old: string, next: string) {
+	const text = raw(inlines);
+	const found = text.indexOf(old);
+	if (!old || old === next || found < 0 || text.indexOf(old, found + 1) >= 0) return null;
+	const shorter = Math.min(old.length, next.length);
+	let head = 0;
+	while (head < shorter && old[head] === next[head]) head++;
+	let tail = 0;
+	while (tail < shorter - head && old.at(-1 - tail) === next.at(-1 - tail)) tail++;
+	const from = found + head;
+	const to = found + old.length - tail;
+	let fresh: string | null = next.slice(head, next.length - tail);
+	const out: Inline[] = [];
+	let at = 0;
+	for (const inline of inlines) {
+		if (inline === "break") {
+			if (at < from || at >= to) out.push(inline);
+			at++;
+		} else if (isText(inline)) {
+			const [own, style] = inline.text;
+			out.push({ text: [own.slice(0, Math.max(0, from - at)), style] });
+			if (fresh !== null && from <= at + own.length) {
+				out.push(...written(fresh, style));
+				fresh = null;
+			}
+			out.push({ text: [own.slice(Math.max(0, to - at)), style] });
+			at += own.length;
+		} else out.push(inline);
+	}
+	return joined(fresh ? [...out, ...written(fresh)] : out);
+}
+
 function wrap(tag: string, child: Node) {
 	const element = document.createElement(tag);
 	element.append(child);

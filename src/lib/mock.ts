@@ -42,7 +42,7 @@ import type {
 	TransferPlanItem,
 	TransferResult
 } from "./api";
-import { mockReview, mockSaveReview } from "#lib/review/mock";
+import { mockAnswer, mockReview, mockSaveReview } from "#lib/review/mock";
 import { generatedCover } from "./covers";
 import { EBOOK_EXTENSIONS, baseName, hashString } from "./format";
 
@@ -512,6 +512,7 @@ interface State {
 	deviceFiles: Map<string, DeviceBook[]>;
 	audio: AudioMock;
 	converter?: boolean;
+	claude?: boolean;
 }
 
 let state: State | null = null;
@@ -1488,6 +1489,16 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "review":
 			await sleep(200);
 			return structuredClone(mockReview(a.id));
+		case "claude_ready":
+			return !!s.claude;
+		case "claude_set_key":
+			await sleep(400);
+			if (a.key && !a.key.startsWith("sk-")) throw "Anthropic does not accept this API key";
+			s.claude = !!a.key;
+			return null;
+		case "ask_claude":
+			await sleep(1500);
+			return mockAnswer(a.sheet);
 		case "save_review": {
 			await sleep(500);
 			mockSaveReview(a.id, a.changes);

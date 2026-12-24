@@ -4,15 +4,16 @@ import {
 	api,
 	reviewImageUrl,
 	type BlockShape,
+	type ClaudeAnswer,
 	type ConversionReview,
 	type Inline,
 	type PageRect,
 	type ReviewBlock,
 	type ReviewSpot
 } from "#lib/api";
-import { errorMessage } from "#lib/format";
+import { errorMessage, plural } from "#lib/format";
 import { lib } from "#lib/stores/library.svelte";
-import { isBlank, joined, lengthOf, pagesIn, plain } from "./text";
+import { isBlank, joined, lengthOf, pagesIn, plain, raw, replaced, written } from "./text";
 
 export interface Item {
 	key: number;
@@ -42,6 +43,10 @@ export type Kind = keyof typeof KINDS;
 const NOWHERE: PageRect = [0, 0, 0, 0];
 const HISTORY = 200;
 const PAUSE = 1500;
+const AT_ONCE = 3;
+const PAGE_PRICE = 0.05;
+
+export const dollars = (cost: number) => `$${Math.max(cost, 0.01).toFixed(2)}`;
 
 export function kindOf(shape: BlockShape): Kind | "table" | "pictures" | "page" {
 	if (typeof shape === "string") return shape;
@@ -70,6 +75,8 @@ export class Review {
 	error = $state("");
 	title = $state("");
 	saving = $state(false);
+	claude = $state(false);
+	asking = $state.raw<{ done: number; total: number } | null>(null);
 	page = $state(0);
 	spot = $state<number | null>(null);
 	selected = $state<number | null>(null);
@@ -80,13 +87,16 @@ export class Review {
 	private past = $state.raw<Snapshot[]>([]);
 	private saved = $state.raw<{ items: Item[]; spots: ReviewSpot[] }>({ items: [], spots: [] });
 	private typing = { key: -1, at: 0 };
+	private stopped = false;
 	private next = 0;
 	private opened = "";
 
 	dirty = $derived(this.items !== this.saved.items || this.spots !== this.saved.spots);
 	canUndo = $derived(this.past.length > 0);
 	open = $derived(this.spots.filter((s) => !s.done).length);
-	visible = $derived(this.items.filter((item) => item.block.origins.some((o) => o.page === this.page)));
+	unsure = $derived([...new Set(this.spots.filter((s) => !s.done).map((s) => s.page))]);
+	price = $derived(dollars(this.unsure.length * PAGE_PRICE));
+	visible = $derived(this.on(this.page));
 	current = $derived(this.visible.find((item) => item.key === this.selected) ?? null);
 	active = $derived(this.spot === null || this.spots[this.spot]?.page !== this.page ? null : this.spots[this.spot]);
 	spotKey = $derived.by(() => {
@@ -97,6 +107,10 @@ export class Review {
 
 	constructor(readonly id: number) {}
 
+	private on(page: number) {
+		return this.items.filter((item) => item.block.origins.some((o) => o.page === page));
+	}
+
 	async load() {
 		try {
 			const [book, data] = await Promise.all([api.getBook(this.id), api.review(this.id)]);
@@ -104,6 +118,7 @@ export class Review {
 			this.opened = data.version;
 			this.show(data);
 			this.status = "ready";
+			api.claudeReady().then((ready) => (this.claude = ready), () => {});
 			const first = this.spots.findIndex((s) => !s.done);
 			if (first >= 0) this.goTo(first);
 			else this.turn(this.items.find((item) => item.block.origins.length)?.block.origins[0].page ?? 0);
@@ -179,7 +194,7 @@ export class Review {
 	setKind(key: number, kind: Kind) {
 		this.edit(key, (block) => {
 			const heading = kind.startsWith("heading-");
-			return { ...block, shape: this.shape(key, kind), text: heading ? plain(block.text) : block.text };
+			return { ...block, shape: this.shape(this.place(key), kind), text: heading ? plain(block.text) : block.text };
 		});
 	}
 
@@ -187,10 +202,10 @@ export class Review {
 		if (Number.isInteger(numbered) && numbered >= 0) this.edit(key, (block) => ({ ...block, shape: { numbered } }));
 	}
 
-	private shape(key: number, kind: Kind): BlockShape {
+	private shape(at: number, kind: Kind): BlockShape {
 		if (kind === "paragraph" || kind === "bullet" || kind === "code") return kind;
 		if (kind !== "numbered") return { heading: Number(kind.at(-1)) };
-		const before = this.items[this.place(key) - 1]?.block.shape;
+		const before = this.items[at - 1]?.block.shape;
 		return { numbered: typeof before === "object" && "numbered" in before ? before.numbered + 1 : 1 };
 	}
 
@@ -210,13 +225,17 @@ export class Review {
 		this.remember();
 		const shown = this.visible.findIndex((item) => item.key === key);
 		const near = this.visible[shown + 1] ?? this.visible[shown - 1];
-		const block = this.items[at].block;
-		this.splice(at, 1, ...pagesIn(block.text).map((shape) => ({ block: { ...block, shape, text: [], origins: [] } })));
+		this.drop(at);
 		this.selected = near?.key ?? null;
 	}
 
+	private drop(at: number) {
+		const { block } = this.items[at];
+		this.splice(at, 1, ...pagesIn(block.text).map((shape) => ({ block: { ...block, shape, text: [], origins: [] } })));
+	}
+
 	addAfter(key: number | null) {
-		const at = key === null ? this.opening() : this.place(key) + 1;
+		const at = key === null ? this.opening(this.page) : this.place(key) + 1;
 		this.insert(at, NOWHERE, key === null ? false : this.items[at - 1].block.boxed);
 	}
 
@@ -227,11 +246,11 @@ export class Review {
 		this.focus(key, 0);
 	}
 
-	private opening() {
-		const before = this.items.findLastIndex((item) => item.block.origins.some((o) => o.page < this.page));
+	private opening(page: number) {
+		const before = this.items.findLastIndex((item) => item.block.origins.some((o) => o.page < page));
 		const last = Math.max(-1, ...(this.items[before]?.block.origins ?? []).map((o) => o.page));
 		let at = before + 1;
-		while (at - before - 1 < this.page - last && this.items[at] && kindOf(this.items[at].block.shape) === "page") at++;
+		while (at - before - 1 < page - last && this.items[at] && kindOf(this.items[at].block.shape) === "page") at++;
 		return at;
 	}
 
@@ -331,18 +350,97 @@ export class Review {
 				? this.place(below.item.key)
 				: last
 					? this.place(last.item.key) + 1
-					: this.opening();
+					: this.opening(this.page);
 		this.insert(at, rect, false);
 		this.check(this.spot);
 	}
 
+	async ask() {
+		if (this.asking || this.saving) return;
+		const pages = [...this.unsure];
+		this.stopped = false;
+		this.asking = { done: 0, total: pages.length };
+		const errors: string[] = [];
+		let changed = 0;
+		let cost = 0;
+		const work = async () => {
+			while (pages.length && !this.stopped && errors.length < AT_ONCE) {
+				try {
+					const [found, price] = await this.askPage(pages.shift()!);
+					changed += found;
+					cost += price;
+				} catch (e) {
+					errors.push(errorMessage(e));
+				}
+				this.asking = { done: this.asking!.done + 1, total: this.asking!.total };
+			}
+		};
+		await Promise.all(Array.from({ length: AT_ONCE }, work));
+		this.asking = null;
+		if (errors.length) toast.error("Claude could not read every page", { description: errors[0], duration: 10000 });
+		if (cost) toast.success(`Claude changed ${plural(changed, "place")}`, { description: `Check the spots before you save. This cost about ${dollars(cost)}.`, duration: 10000 });
+	}
+
+	stop() {
+		this.stopped = true;
+	}
+
+	private async askPage(page: number) {
+		const items = this.on(page);
+		const spots = this.spots.flatMap((spot, at) => (spot.page === page && !spot.done ? [at] : []));
+		const answer = await api.askClaude(this.id, {
+			page,
+			blocks: items.map(({ block }, at) => {
+				const kind = kindOf(block.shape);
+				return isWritten(block) ? { block: at + 1, type: kind, text: raw(block.text) } : { block: at + 1, type: kind === "table" ? kind : "picture", text: "" };
+			}),
+			spots: spots.map((at, number) => ({ spot: number + 1, rect: this.spots[at].rect, text: this.spots[at].text }))
+		});
+		return [this.apply(page, items.map((item) => item.key), spots, answer), answer.cost] as const;
+	}
+
+	private apply(page: number, keys: number[], spots: number[], { changes, added }: ClaudeAnswer) {
+		let count = 0;
+		const start = () => {
+			if (!count++) this.remember();
+		};
+		const note = (spot: number | null, text: string) => {
+			const at = spots[(spot ?? 0) - 1];
+			if (at !== undefined) this.spots = this.spots.with(at, { ...this.spots[at], text });
+			return at === undefined ? NOWHERE : this.spots[at].rect;
+		};
+		for (const change of changes) {
+			const at = this.place(keys[change.block - 1]);
+			const block = this.items[at]?.block;
+			const text = block && isWritten(block) ? replaced(block.text, change.old, change.new) : null;
+			if (!text) continue;
+			start();
+			if (isBlank(text)) this.drop(at);
+			else this.splice(at, 1, { key: this.items[at].key, block: { ...block, text: kindOf(block.shape).startsWith("heading-") ? plain(text) : text } });
+			note(change.spot, change.new);
+		}
+		const last = new Map<number, number>();
+		for (const { spot, after, type, text } of added) {
+			const above = this.place(last.get(after) ?? keys[after - 1]);
+			if (!text.trim() || (after && above < 0)) continue;
+			start();
+			const at = above < 0 ? this.opening(page) : above + 1;
+			const shape = this.shape(at, type in KINDS ? (type as Kind) : "paragraph");
+			const origins = [{ page, rect: note(spot, text) }];
+			const [key] = this.splice(at, 0, { block: { shape, text: joined(written(text.trim())), large: false, boxed: false, id: null, origins } });
+			last.set(after, key);
+		}
+		return count;
+	}
+
 	async save() {
-		if (!this.data || !this.dirty || this.saving) return !this.dirty;
+		if (!this.data || !this.dirty || this.saving || this.asking) return !this.dirty;
 		this.saving = true;
 		try {
 			const blocks = this.items.map((item) => item.from ?? item.block);
 			const done = this.spots.flatMap((s, at) => (s.done ? [at] : []));
-			await api.saveReview(this.id, { version: this.data.version, blocks, done });
+			const read = Object.fromEntries(this.spots.flatMap((s, at) => (s.text === this.saved.spots[at].text ? [] : [[at, s.text]])));
+			await api.saveReview(this.id, { version: this.data.version, blocks, done, read });
 			this.show(await api.review(this.id));
 			if (lib.ready) void lib.reload();
 			toast.success("The EPUB is updated");

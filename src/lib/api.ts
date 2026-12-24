@@ -577,6 +577,19 @@ export interface ReviewChanges {
 	version: string;
 	blocks: (number | ReviewBlock)[];
 	done: number[];
+	read: Record<number, string>;
+}
+
+export interface ClaudeSheet {
+	page: number;
+	blocks: { block: number; type: string; text: string }[];
+	spots: { spot: number; rect: PageRect; text: string }[];
+}
+
+export interface ClaudeAnswer {
+	changes: { spot: number | null; block: number; old: string; new: string }[];
+	added: { spot: number | null; after: number; type: string; text: string }[];
+	cost: number;
 }
 
 export interface DownloadChoice {
@@ -728,6 +741,9 @@ export const api = {
 		runJob<{ bookId: BookId }>("pdf_to_epub", { id, replace }, onProgress),
 	reviewSpots: (id: BookId) => invoke<number | null>("review_spots", { id }),
 	review: (id: BookId) => invoke<ConversionReview>("review", { id }),
+	claudeReady: () => invoke<boolean>("claude_ready"),
+	setClaudeKey: (key: string | null) => invoke<void>("claude_set_key", { key }),
+	askClaude: (id: BookId, sheet: ClaudeSheet) => invoke<ClaudeAnswer>("ask_claude", { id, sheet }),
 	saveReview: (id: BookId, changes: ReviewChanges) => invoke<Book>("save_review", { id, changes }),
 	deleteBooks: (ids: BookId[]) => invoke<void>("delete_books", { ids }),
 	showInFolder: (id: BookId) => invoke<void>("show_in_folder", { id }),

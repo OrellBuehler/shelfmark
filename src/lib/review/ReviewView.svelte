@@ -11,6 +11,7 @@
 	import ItalicIcon from "@lucide/svelte/icons/italic";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Plus from "@lucide/svelte/icons/plus";
+	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import SquareDashed from "@lucide/svelte/icons/square-dashed";
 	import Trash from "@lucide/svelte/icons/trash";
 	import Undo2 from "@lucide/svelte/icons/undo-2";
@@ -32,6 +33,7 @@
 	const review = untrack(() => new Review(id));
 
 	let leaving = $state<string | null>(null);
+	let offering = $state(false);
 	let marks = $state({ bold: false, italic: false });
 	let list = $state<HTMLElement>();
 
@@ -44,7 +46,10 @@
 
 	onMount(() => void review.load());
 
-	onDestroy(() => (document.title = "Shelfmark"));
+	onDestroy(() => {
+		document.title = "Shelfmark";
+		review.stop();
+	});
 
 	$effect(() => {
 		document.title = review.title ? `${review.title} · Shelfmark` : "Shelfmark";
@@ -79,7 +84,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (review.status !== "ready" || review.saving || leaving !== null) return;
+		if (review.status !== "ready" || review.saving || leaving !== null || offering) return;
 		const mod = e.ctrlKey || e.metaKey;
 		const key = e.key.toLowerCase();
 		if (mod && key === "s") void review.save();
@@ -104,7 +109,7 @@
 		</div>
 		{#if review.status === "ready"}
 			<ToolButton label="Undo" shortcut="Ctrl+Z" disabled={!review.canUndo || review.saving} onclick={() => review.undo()}><Undo2 /></ToolButton>
-			<Button size="sm" disabled={!review.dirty || review.saving} onclick={() => review.save()}>
+			<Button size="sm" disabled={!review.dirty || review.saving || !!review.asking} onclick={() => review.save()}>
 				{#if review.saving}<LoaderCircle class="animate-spin" />{/if}Save
 			</Button>
 		{/if}
@@ -147,6 +152,14 @@
 											<Button size="sm" onclick={() => review.addText()}><Plus />Add text</Button>
 											<Button size="sm" variant="outline" title="Ctrl+Enter" onclick={() => review.confirm()}>Nothing is missing</Button>
 										{/if}
+									{/if}
+									{#if review.asking}
+										<span class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" role="status">
+											<LoaderCircle class="size-3.5 animate-spin" />Claude is reading, {review.asking.done} of {plural(review.asking.total, "page")}
+										</span>
+										<Button size="sm" variant="outline" onclick={() => review.stop()}>Stop</Button>
+									{:else if review.claude && review.open}
+										<Button size="sm" variant="outline" onclick={() => (offering = true)}><Sparkles />Read with Claude</Button>
 									{/if}
 									<ToolButton label="Previous spot" disabled={!review.open} onclick={() => review.step(-1)}><ChevronLeft /></ToolButton>
 									<ToolButton label="Next spot" disabled={!review.open} onclick={() => review.step(1)}><ChevronRight /></ToolButton>
@@ -218,7 +231,29 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={review.saving}>Keep editing</AlertDialog.Cancel>
 			<Button variant="outline" disabled={review.saving} onclick={() => leave(false)}>Discard</Button>
-			<Button disabled={review.saving} onclick={() => leave(true)}>Save</Button>
+			<Button disabled={review.saving || !!review.asking} onclick={() => leave(true)}>Save</Button>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={offering}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Let Claude read {plural(review.open, "spot")}?</AlertDialog.Title>
+			<AlertDialog.Description>
+				Shelfmark sends pictures and the text of {plural(review.unsure.length, "page")} to Anthropic. This costs about {review.price}, billed to your API key. Claude corrects the text, and you check it before you save.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<Button
+				onclick={() => {
+					offering = false;
+					void review.ask();
+				}}
+			>
+				Send to Claude
+			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

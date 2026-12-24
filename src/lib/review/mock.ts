@@ -1,4 +1,4 @@
-import type { ConversionReview, Inline, PageRect, ReviewBlock, ReviewChanges } from "#lib/api";
+import type { ClaudeAnswer, ClaudeSheet, ConversionReview, Inline, PageRect, ReviewBlock, ReviewChanges } from "#lib/api";
 import { plain } from "./text";
 
 const WIDTH = 600;
@@ -69,8 +69,21 @@ export function mockSaveReview(id: number, changes: ReviewChanges) {
 		...old,
 		version: String(Number(old.version) + 1),
 		blocks: changes.blocks.map((block) => (typeof block === "number" ? old.blocks[block] : block)),
-		spots: old.spots.map((spot, at) => ({ ...spot, done: changes.done.includes(at) }))
+		spots: old.spots.map((spot, at) => ({ ...spot, done: changes.done.includes(at), text: changes.read[at] ?? spot.text }))
 	});
+}
+
+export function mockAnswer(sheet: ClaudeSheet): ClaudeAnswer {
+	const fixes: [string, string][] = [
+		["tum them over", "turn them over"],
+		["Ieaves", "leaves"]
+	];
+	const changes = sheet.blocks.flatMap(({ block, text }) =>
+		fixes.filter(([old]) => text.includes(old)).map(([old, fresh]) => ({ spot: 1, block, old, new: fresh }))
+	);
+	const missed = sheet.spots.find((spot) => !spot.text);
+	const added = missed ? [{ spot: missed.spot, after: 4, type: "numbered", text: "Talk to the hedgehog, but quietly." }] : [];
+	return { changes, added, cost: 0.034 };
 }
 
 function lines(text: string, [x0, y0, x1]: PageRect, size: number) {

@@ -98,7 +98,9 @@ Choose **Convert to EPUB** in the details panel, or **Convert PDF to EPUB** in t
 
 Small, blurred or light text can be read wrong or missed. **Check the EPUB** in the details panel opens each of these spots with the original page beside the text. You can correct and format the text, change its type and order, add what is missing and describe pictures. **Save** writes the corrections into the EPUB without reading the PDF again. Converting the PDF again replaces them.
 
-Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): [ONNX Runtime](https://onnxruntime.ai) and the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models. A conversion needs about 2 GB of free memory, and a scanned book of 200 pages takes several minutes. PDFs that contain their text are converted faster, and their code listings keep their lines and indents. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.
+**Read with Claude** on the same screen is off until you add your own Anthropic API key under Settings, PDF conversion. It sends only the pages with open spots to Anthropic, shows the cost first (about $0.05 for each page) and puts the corrected words into the text for you to check.
+
+Everything else runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): [ONNX Runtime](https://onnxruntime.ai) and the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models. A conversion needs about 2 GB of free memory, and a scanned book of 200 pages takes several minutes. PDFs that contain their text are converted faster, and their code listings keep their lines and indents. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.
 
 ## Install
 
