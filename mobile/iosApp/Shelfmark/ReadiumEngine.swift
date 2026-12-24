@@ -15,6 +15,8 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private let publication: Publication
     private var links: [ReadiumShared.Link] = []
     private var slide: Bool
+    private var pending = 0
+    private var turning = false
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -40,13 +42,25 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     }
 
     func turn(forward: Bool) {
-        let options = NavigatorGoOptions(animated: slide)
+        pending += forward ? 1 : -1
+        guard !turning else { return }
+        turning = true
         Task {
-            if forward {
-                await navigator.goForward(options: options)
-            } else {
-                await navigator.goBackward(options: options)
+            var misses = 0
+            while pending != 0, misses < 40 {
+                let step = pending.signum()
+                let options = NavigatorGoOptions(animated: slide && abs(pending) == 1)
+                let moved = await (step > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options))
+                if moved {
+                    pending -= step
+                    misses = 0
+                } else {
+                    misses += 1
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
             }
+            pending = 0
+            turning = false
         }
     }
 

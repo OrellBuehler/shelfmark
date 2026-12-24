@@ -62,8 +62,7 @@ dependencies {
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
 
-    androidTestImplementation(platform(libs.compose.bom))
-    androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.test.runner)
-    debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(libs.uiautomator)
+    androidTestImplementation(libs.junit)
 }

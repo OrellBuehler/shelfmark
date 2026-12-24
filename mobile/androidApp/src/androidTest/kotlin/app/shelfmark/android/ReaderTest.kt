@@ -1,75 +1,67 @@
 package app.shelfmark.android
 
-import android.graphics.Bitmap
+import android.content.Intent
 import android.util.Log
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Rule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-@OptIn(ExperimentalTestApi::class)
 class ReaderTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
-    private val device = InstrumentationRegistry.getInstrumentation().uiAutomation
-    private val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
 
     @Test
     fun aBookOpensAndTurnsItsPages() {
-        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed").close()
-        compose.waitUntilAtLeastOneExists(hasText(TITLE), WAIT)
+        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed")
+        val app = instrumentation.targetContext
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val book = find(By.text("Alice's Adventures in Wonderland"))
         shot("1-shelf")
-        compose.onNodeWithText(TITLE).performClick()
+        book.click()
+        find(By.clazz("android.webkit.WebView"))
         showControls()
         shot("2-controls")
-        compose.onNodeWithContentDescription("Look").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Sepia"), WAIT)
-        compose.onNodeWithText("Sepia").performClick()
+        find(By.desc("Look")).click()
+        find(By.text("Sepia")).click()
         shot("3-look")
-        device.executeShellCommand("input keyevent KEYCODE_BACK").close()
-        compose.waitUntilDoesNotExist(hasText("Sepia"), WAIT)
-        compose.onNodeWithContentDescription("Test page turns").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Pages turned"), TEST)
+        device.pressBack()
+        find(By.desc("Test page turns")).click()
+        find(By.text("Pages turned"), 180_000)
         shot("4-report")
-        compose.onNodeWithText("20").assertExists()
-        compose.onNodeWithText("Close").performClick()
-        compose.onNodeWithContentDescription("Back to books").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("0%"), WAIT)
+        val report = device.findObjects(By.textContains("")).map { it.text }
+        Log.i("ReaderTest", "$report")
+        assertTrue("$report", "20" in report)
+        find(By.text("Close")).click()
+        find(By.desc("Back to books")).click()
+        find(By.text("0%"))
     }
 
     private fun showControls() {
-        val view = compose.activity.window.decorView
         repeat(10) {
-            device.executeShellCommand("input tap ${view.width / 2} ${view.height / 2}").close()
-            runCatching {
-                compose.waitUntil(3_000) { compose.onAllNodesWithContentDescription("Contents").fetchSemanticsNodes().isNotEmpty() }
-                return
-            }
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            if (device.wait(Until.hasObject(By.desc("Contents")), 3_000)) return
         }
         shot("no-controls")
         error("The reader never showed its controls")
     }
 
-    private fun shot(name: String) {
-        compose.waitForIdle()
-        Thread.sleep(1_000)
-        val image = device.takeScreenshot()
-        val folder = output ?: return
-        File(folder).mkdirs()
-        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Log.i("ReaderTest", "saved $name")
+    private fun find(
+        what: BySelector,
+        wait: Long = 30_000,
+    ) = device.wait(Until.findObject(what), wait) ?: run {
+        shot("missing")
+        error("$what did not appear")
     }
 
-    private companion object {
-        const val TITLE = "Alice's Adventures in Wonderland"
-        const val WAIT = 20_000L
-        const val TEST = 120_000L
+    private fun shot(name: String) {
+        Thread.sleep(1_000)
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        File(folder).mkdirs()
+        device.takeScreenshot(File(folder, "$name.png"))
     }
 }

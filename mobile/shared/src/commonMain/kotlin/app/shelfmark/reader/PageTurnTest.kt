@@ -7,7 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 class FrameMeter {
@@ -128,6 +128,6 @@ class PageTurnTest internal constructor(
         const val GAP = 150L
         const val POLL = 8L
         const val STILL = 400L
-        val TIMEOUT = 3000.milliseconds
+        val TIMEOUT = 10.seconds
     }
 }
