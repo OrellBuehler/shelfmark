@@ -2,6 +2,7 @@ import UIKit
 
 private let edge = 0.3
 private let fling = 0.8
+private let pull = 0.25
 private let linkSlop = 8.0
 
 private struct Sheet {
@@ -269,9 +270,14 @@ public final class PagesView: UIView {
         case .ended, .cancelled, .failed:
             let speed = gesture.velocity(in: self).x
             let turning = -speed / bounds.width * Double(direction)
-            let at = position
-            let stop = turning > fling ? at.rounded(.up) : turning < -fling ? at.rounded(.down) : at.rounded()
-            target = min(max(Int(stop), first), last)
+            let pulled = position - dragFrom
+            var step = 0
+            if pulled > 0 && turning > fling || pulled > pull && turning > -fling {
+                step = 1
+            } else if pulled < 0 && turning < -fling || pulled < -pull && turning < fling {
+                step = -1
+            }
+            target = min(max(target + step, first), last)
             moved()
             settle(velocity: speed, animated: true)
         default:

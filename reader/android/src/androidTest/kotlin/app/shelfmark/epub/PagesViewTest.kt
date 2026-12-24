@@ -121,6 +121,11 @@ class PagesViewTest {
             swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
             expected = reader.previousPage(expected)!!
             wait("one page back") { shown == expected }
+            repeat(2) {
+                swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
+                expected = reader.nextPage(expected)!!
+            }
+            wait("two pages forward") { shown == expected }
 
             val kept = place!!
             shown = null

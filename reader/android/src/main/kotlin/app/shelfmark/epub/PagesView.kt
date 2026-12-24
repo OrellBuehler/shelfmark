@@ -19,13 +19,13 @@ import com.sun.jna.Pointer
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private const val STIFFNESS = 20f
 private const val FLING = 0.8f
+private const val PULL = 0.25f
 private const val EDGE = 0.3f
 private const val LINK_SLOP = 8f
 
@@ -383,14 +383,15 @@ class PagesView(
     private fun release(tracker: VelocityTracker) {
         tracker.computeCurrentVelocity(1000)
         velocity = -tracker.xVelocity / width * direction
-        val stop =
+        val pulled = position - (dragFrom ?: position)
+        val step =
             when {
-                velocity > FLING -> ceil(position)
-                velocity < -FLING -> floor(position)
-                else -> position.roundToInt().toFloat()
+                pulled > 0 && velocity > FLING || pulled > PULL && velocity > -FLING -> 1
+                pulled < 0 && velocity < -FLING || pulled < -PULL && velocity < FLING -> -1
+                else -> 0
             }
         dragFrom = null
-        target = stop.toInt().coerceIn(first, last)
+        target = (target + step).coerceIn(first, last)
         moved()
         glide()
     }
