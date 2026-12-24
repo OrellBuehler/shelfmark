@@ -126,6 +126,10 @@ impl AppState {
         self.user_dir(user).join(NAME)
     }
 
+    pub(crate) fn claude_file(&self) -> PathBuf {
+        self.config_path.with_file_name("claude.json")
+    }
+
     fn user_dir(&self, user: i64) -> PathBuf {
         self.config_path
             .with_file_name("users")

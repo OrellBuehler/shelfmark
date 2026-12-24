@@ -146,6 +146,14 @@ impl Service {
                 self.admit(caller, op, &mut a)?;
                 out(library::best_metadata(s, a.get("id")?).await)
             }
+            "claude_set_key" => {
+                self.admit(caller, op, &mut a)?;
+                out(reflow::claude::set_key(s, a.get("key")?).await)
+            }
+            "ask_claude" => {
+                self.admit(caller, op, &mut a)?;
+                out(reflow::claude::ask(&self.state, a.get("id")?, a.get("sheet")?).await)
+            }
             "discover_shelf" => {
                 self.admit(caller, op, &mut a)?;
                 let (id, scope, country) = (a.get("id")?, a.get("scope")?, a.get("country")?);
@@ -221,6 +229,7 @@ impl Service {
                 a.get("format")?,
             )),
             "converter_status" => out(Ok(reflow::status(s))),
+            "claude_ready" => out(Ok(reflow::claude::ready(s))),
             "review_spots" => out(reflow::review_spots(s, a.get("id")?)),
             "review" => out(reflow::review(s, a.get("id")?)),
             "save_review" => out(reflow::save_review(

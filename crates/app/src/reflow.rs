@@ -1,3 +1,4 @@
+pub mod claude;
 #[cfg(test)]
 mod tests;
 
