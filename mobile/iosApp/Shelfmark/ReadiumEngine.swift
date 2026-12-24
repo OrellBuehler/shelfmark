@@ -7,7 +7,12 @@ import UIKit
 private let edge = 0.3
 private let spotScript = """
 [...document.querySelectorAll("head > style")].some(style => style.textContent.includes("--decoration-z-index"))
-    ? { href: readium.link.href, x: Math.abs(window.scrollX) }
+    ? {
+        href: readium.link.href,
+        x: Math.min(Math.abs(window.scrollX), document.scrollingElement.scrollWidth - window.innerWidth),
+        raw: window.scrollX,
+        width: document.scrollingElement.scrollWidth
+    }
     : null
 """
 
@@ -158,6 +163,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
                     let result = await navigator.evaluateJavaScript(spotScript)
                     guard asked == question, case let .success(value) = result, let found = value as? [String: Any] else { return }
                     guard let href = found["href"] as? String, let x = found["x"] as? Double else { return }
+                    if let raw = found["raw"] as? Double, abs(raw) != x { trace("beyond the end \(found)") }
                     answer = Spot(href: href, x: x)
                 }
             }

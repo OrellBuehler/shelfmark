@@ -30,6 +30,8 @@ final class ReaderTests: XCTestCase {
         for round in 2 ... 4 {
             report.buttons["Close"].tap()
             if !app.buttons["Test page turns"].waitForExistence(timeout: 5) { showControls() }
+            XCTAssertTrue(app.staticTexts["0%"].waitForExistence(timeout: 120))
+            Thread.sleep(forTimeInterval: 3)
             app.buttons["Test page turns"].tap()
             Thread.sleep(forTimeInterval: 60)
             XCTAssertTrue(report.waitForExistence(timeout: 300))
