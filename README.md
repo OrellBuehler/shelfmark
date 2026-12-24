@@ -36,6 +36,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
 | **Themes** | Spruce, Cobalt, Mulberry, Amber, Paper and E-ink, each light and dark, saved with your account on a server |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, copy books from a device back into the library |
+| **Scanned PDFs** | Turn a PDF, scanned or not, into an EPUB with text that fits any screen, using text recognition that runs on your own computer |
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
 | **Reading** | Reading time, pages, streaks and finished books on the Reading page, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
@@ -84,6 +85,12 @@ Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browse
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 
 Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
+
+## Converting PDFs to EPUB
+
+Choose **Convert to EPUB** in the details panel, or **Convert PDF to EPUB** in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. The PDF stays. For now the EPUB holds the text and the cover only, without the other pictures and the formatting.
+
+Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): [ONNX Runtime](https://onnxruntime.ai) and the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models. A conversion needs about 2 GB of free memory, and a book of 200 pages takes several minutes. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.
 
 ## Install
 
@@ -269,6 +276,8 @@ bun run tauri build
 
 `crates/library/tests/calibre_compat.rs` checks Shelfmark against the real calibre: calibre and Shelfmark edit the same library, and each has to read what the other wrote, with the same schema and the same folder and file names. It is skipped when `calibredb` is not found. To run it, put calibre's `calibredb`, `ebook-meta` and `calibre-debug` on `PATH` or point `CALIBRE_BIN` at their directory, and set `SHELFMARK_REQUIRE_CALIBRE=1` to fail instead of skip: `cargo test -p shelfmark-library --test calibre_compat -- --nocapture`. `.github/workflows/calibre-compat.yml` runs it against the latest calibre every week and on changes to `crates/library` and `crates/formats`. Tests marked as known gaps run with `-- --ignored`.
 
+One test downloads the text recognition and converts a small PDF with it. It is skipped unless `SHELFMARK_TEST_CONVERTER=1` is set: `cargo test -p shelfmark-app reflow -- --nocapture`. `.github/workflows/converter.yml` runs it on Windows, macOS and Linux every week and on changes to the converter.
+
 `scripts/koreader/check.py` runs the plugin in real KOReader against a Shelfmark server: syncing, ratings, the files on the device and removing them, automatic sending, browsing, folders and collections, sorting, the pictures of the screen, the logs, dictionaries, updating from the previous version of the plugin, and a server that is older than the plugin. An error in KOReader's log fails it. It needs Docker, a built server and an unpacked KOReader for Linux x86_64: `cargo build -p shelfmark-server`, then `python3 scripts/koreader/check.py --server target/debug/shelfmark-server --koreader <folder>`; logs and screenshots go to `target/koreader-check`. `.github/workflows/koreader.yml` runs it with the latest KOReader release on pull requests that change `crates`, `Cargo.lock` or the check, and every week, when a failure opens an issue.
 
 Release builds are made by `.github/workflows/release.yml` when a GitHub release is published. It signs the update packages with the `TAURI_SIGNING_PRIVATE_KEY` repository secret; the matching public key is in `src-tauri/tauri.conf.json`.
@@ -283,6 +292,7 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/devices` | E-reader detection and transfer |
 | `crates/reading` | Reading positions and annotations |
 | `crates/audio` | Audiobook index, folder scanning and transfers |
+| `crates/reflow` | Turns PDFs into EPUBs with text recognition |
 | `crates/aax` | Turns Audible downloads into M4B files |
 | `crates/audible` | Audible library sync and downloads |
 | `crates/app` | Every command the interface calls, application state, background jobs and Audible download runs |

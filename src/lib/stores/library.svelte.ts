@@ -28,6 +28,7 @@ import { fileName, platform, type FileRef } from "#lib/platform";
 import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
+import { converter } from "#lib/stores/converter.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
 import { player } from "#lib/stores/player.svelte";
 
@@ -207,6 +208,8 @@ class LibraryState {
 	settingsSection = $state("");
 	transferOpen = $state(false);
 	transferIds = $state.raw<number[]>([]);
+	convertOpen = $state(false);
+	convertBook = $state.raw<BookSummary | null>(null);
 	deleteOpen = $state(false);
 	metaOpen = $state(false);
 	metaRunning = false;
@@ -422,6 +425,7 @@ class LibraryState {
 		audio.reset();
 		audible.reset();
 		downloads.reset();
+		converter.reset();
 		this.rows = [];
 		this.categories = [];
 		this.progress = {};
@@ -458,6 +462,7 @@ class LibraryState {
 			(s) => (this.savedSearches = s),
 			(e) => this.fail("Could not load saved searches", e)
 		);
+		void converter.load();
 		await Promise.all([audio.load(), audible.load()]);
 		this.normalizeSort();
 		await Promise.all([this.loadBooks(), this.loadCategories(), this.loadProgress()]);
@@ -976,6 +981,21 @@ class LibraryState {
 		} catch (e) {
 			toast.error(`Send to Kindle: ${errorMessage(e)}`);
 		}
+	}
+
+	askConvert(book: BookSummary) {
+		if (!converter.can(book)) return;
+		if (converter.job) return toast.info("Another PDF is being converted");
+		this.convertBook = book;
+		this.convertOpen = true;
+	}
+
+	async convertToEpub() {
+		const book = this.convertBook;
+		if (!book) return;
+		if (!(await converter.convert(book, book.formats.includes("EPUB")))) return;
+		await this.reload();
+		toast.success(`Added an EPUB to "${book.title}"`, { action: { label: "Read", onClick: () => this.readBook(book, "EPUB") } });
 	}
 
 	askDelete() {

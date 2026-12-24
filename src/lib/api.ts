@@ -446,6 +446,11 @@ export interface AudibleDownloadResult {
 	throttled: boolean;
 }
 
+export interface ConverterStatus {
+	supported: boolean;
+	downloadSize: number;
+}
+
 export interface DownloadChoice {
 	rootId: number;
 	label: string;
@@ -464,7 +469,7 @@ export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishin
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | DownloadPhase;
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "starting" | DownloadPhase;
 			done: number;
 			total: number;
 			current: string | null;
@@ -590,6 +595,9 @@ export const api = {
 		return invoke<Book>("add_format", { id, path });
 	},
 	removeFormat: (id: BookId, format: string) => invoke<Book>("remove_format", { id, format }),
+	converterStatus: () => invoke<ConverterStatus>("converter_status"),
+	pdfToEpub: (id: BookId, replace: boolean, onProgress: (p: JobProgress) => void) =>
+		runJob<{ bookId: BookId }>("pdf_to_epub", { id, replace }, onProgress),
 	deleteBooks: (ids: BookId[]) => invoke<void>("delete_books", { ids }),
 	showInFolder: (id: BookId) => invoke<void>("show_in_folder", { id }),
 	openExternally: (id: BookId, format: string) => invoke<void>("open_externally", { id, format }),

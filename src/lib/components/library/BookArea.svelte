@@ -13,6 +13,7 @@
 	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import Trash from "@lucide/svelte/icons/trash";
 	import FileDown from "@lucide/svelte/icons/file-down";
+	import FileType from "@lucide/svelte/icons/file-type";
 	import { isAudioEntry } from "#lib/api";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
@@ -20,6 +21,7 @@
 	import * as ContextMenu from "#lib/components/ui/context-menu";
 	import { Skeleton } from "#lib/components/ui/skeleton";
 	import { phone } from "#lib/phone";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import BookGrid from "./BookGrid.svelte";
@@ -170,6 +172,9 @@
 					</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.askDownloadMetadata()}><Sparkles />Download and apply metadata</ContextMenu.Item>
 					<ContextMenu.Item onSelect={() => lib.embedSelected()}><FileDown />Embed metadata into files</ContextMenu.Item>
+					{#if single && first && converter.can(first)}
+						<ContextMenu.Item disabled={!!converter.job} onSelect={() => lib.askConvert(first)}><FileType />Convert PDF to EPUB</ContextMenu.Item>
+					{/if}
 				{/if}
 				{#if ebooks && platform.caps.devices}
 					<ContextMenu.Separator />

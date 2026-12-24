@@ -1,10 +1,12 @@
 <script lang="ts">
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+	import X from "@lucide/svelte/icons/x";
 	import { formatSize } from "#lib/format";
 	import { phone } from "#lib/phone";
 	import { platform } from "#lib/platform";
 	import { audible } from "#lib/stores/audible.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { updater } from "#lib/updater.svelte";
@@ -12,7 +14,7 @@
 	import DownloadsIndicator from "./DownloadsIndicator.svelte";
 
 	const active = $derived(lib.busy > 0 || (lib.loading && !phone.current));
-	const working = $derived(active || !!audio.job || !!audible.job || downloads.visible);
+	const working = $derived(active || !!audio.job || !!audible.job || !!converter.job || downloads.visible);
 </script>
 
 {#if !phone.current || working}
@@ -46,6 +48,22 @@
 				</button>
 			{/if}
 			<DownloadsIndicator />
+			{#if converter.job}
+				<span class="flex min-w-0 items-center gap-1.5 text-foreground tabular-nums" title={converter.job.title}>
+					<LoaderCircle class="size-3 shrink-0 animate-spin" />
+					<span class="truncate">{converter.label}</span>
+					<button
+						type="button"
+						class="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground phone:p-1.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+						aria-label="Cancel the conversion"
+						title="Cancel the conversion"
+						disabled={converter.job.cancelling}
+						onclick={() => converter.cancel()}
+					>
+						<X class="size-3" />
+					</button>
+				</span>
+			{/if}
 			{#if active}
 				<span class="flex items-center gap-1.5 text-foreground">
 					<LoaderCircle class="size-3 animate-spin" />

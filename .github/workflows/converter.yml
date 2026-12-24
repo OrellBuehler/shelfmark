@@ -1,0 +1,43 @@
+name: converter
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/reflow/**
+      - crates/app/src/reflow.rs
+      - crates/app/src/reflow/**
+      - .github/workflows/converter.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: converter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  convert:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: 1
+      SHELFMARK_TEST_CONVERTER: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p shelfmark-reflow --locked
+      - run: cargo test -p shelfmark-app --locked reflow -- --nocapture
+      - name: convert in the base image of the server
+        if: runner.os == 'Linux'
+        run: |
+          test=$(cargo test -p shelfmark-app --locked --no-run --message-format=json | jq -r 'select(.executable != null) | .executable')
+          docker run --rm -e SHELFMARK_TEST_CONVERTER -v "$PWD:$PWD:ro" -v /etc/ssl/certs:/etc/ssl/certs:ro \
+            -w "$PWD/crates/app" debian:bookworm-slim "$test" reflow --nocapture

@@ -276,6 +276,7 @@ nav.toc { margin: 0; display: block; }
 <ul>
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
 </ul></li>
 <li><a href="#self-hosting">Self-hosting</a>
@@ -326,6 +327,7 @@ nav.toc { margin: 0; display: block; }
 <ul>
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
 </ul></li>
 <li><a href="#self-hosting">Self-hosting</a>
@@ -385,6 +387,10 @@ nav.toc { margin: 0; display: block; }
 <p>Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose <strong>Play</strong> in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed and a sleep timer. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Chapters come from the M4B file itself, from a Libation <code>.json</code> or from a <code>.cue</code> file; a book made of several files gets one chapter per file. To use another player instead, choose <strong>Open in another player</strong> on the desktop, or <strong>Download audiobook</strong> in the browser. Titles that are only on Audible must be downloaded before they play.</p>
 <p>If <a href="https://github.com/rmcrackan/Libation">Libation</a> is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.</p>
 <p>Titles you own but have not downloaded can be downloaded from Shelfmark: choose <strong>Download</strong> in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the status bar. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.</p>
+
+<h3 id="convert-pdf"><a href="#convert-pdf">Converting PDFs to EPUB</a></h3>
+<p>Choose <strong>Convert to EPUB</strong> in the details panel, or <strong>Convert PDF to EPUB</strong> in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. The PDF stays. For now the EPUB holds the text and the cover only, without the other pictures and the formatting.</p>
+<p>Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): <a href="https://onnxruntime.ai">ONNX Runtime</a> and the <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a> models. A conversion needs about 2 GB of free memory, and a book of 200 pages takes several minutes. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.</p>
 
 <h3 id="keyboard"><a href="#keyboard">Keyboard shortcuts</a></h3>
 <div class="tbl">
@@ -732,6 +738,7 @@ python3 scripts/koreader/check.py --server target/debug/shelfmark-server --korea
 <tr><td data-label="Path"><code>crates/devices</code></td><td data-label="Contents">E-reader detection and transfer</td></tr>
 <tr><td data-label="Path"><code>crates/reading</code></td><td data-label="Contents">Reading positions and annotations</td></tr>
 <tr><td data-label="Path"><code>crates/audio</code></td><td data-label="Contents">Audiobook index, folder scanning and transfers</td></tr>
+<tr><td data-label="Path"><code>crates/reflow</code></td><td data-label="Contents">Turns PDFs into EPUBs with text recognition</td></tr>
 <tr><td data-label="Path"><code>crates/aax</code></td><td data-label="Contents">Turns Audible downloads into M4B files</td></tr>
 <tr><td data-label="Path"><code>crates/audible</code></td><td data-label="Contents">Audible library sync and downloads</td></tr>
 <tr><td data-label="Path"><code>crates/app</code></td><td data-label="Contents">Every command the interface calls, application state, background jobs and Audible download runs</td></tr>

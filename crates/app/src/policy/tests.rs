@@ -77,6 +77,8 @@ const ADMIN_ONLY: &[&str] = &[
     "add_books",
     "add_format",
     "remove_format",
+    "converter_status",
+    "pdf_to_epub",
     "delete_books",
     "audio_add_root",
     "audio_update_root",
