@@ -63,6 +63,10 @@ declare module "foliate-js/view.js" {
 		lastSection?(): Promise<void>;
 		getContents(): { index: number; doc: Document; overlayer?: unknown }[];
 		scrolled?: boolean;
+		size?: number;
+		viewSize?: number;
+		end?: number;
+		pages?: number;
 		atStart?: boolean;
 		atEnd?: boolean;
 		heads?: HTMLElement[] | null;

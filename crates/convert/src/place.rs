@@ -1,5 +1,6 @@
 use std::ops::Range;
 use std::path::Path;
+use std::rc::Rc;
 
 use crate::dom::{self, Elem, Node};
 use crate::epub::{Epub, is_xhtml};
@@ -9,6 +10,7 @@ const SPLIT: usize = 8192;
 const QUOTE: usize = 100;
 const SOUGHT: usize = 40;
 const DISTINCT: usize = 20;
+const AROUND: usize = 40;
 const INLINE: &[&str] = &[
     "a", "abbr", "acronym", "audio", "b", "bdi", "bdo", "big", "br", "button", "cite", "code",
     "data", "del", "dfn", "em", "font", "i", "img", "image", "input", "ins", "kbd", "label",
@@ -24,16 +26,22 @@ struct Place {
     offset: Option<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spot {
     pub cfi: String,
     pub xpointer: String,
     pub text: String,
+    pub href: String,
+    pub media_type: String,
+    pub progression: f64,
+    pub before: String,
+    pub after: String,
 }
 
 pub struct Places {
     epub: Epub,
     loaded: Option<(usize, Elem)>,
+    words: Option<(usize, Rc<Words>)>,
 }
 
 fn is_empty(text: &str) -> bool {
@@ -148,7 +156,9 @@ fn is_ink(c: &char) -> bool {
 struct Words {
     ink: Vec<char>,
     at: Vec<(usize, usize)>,
+    apart: Vec<bool>,
     nodes: Vec<Vec<usize>>,
+    gap: bool,
 }
 
 impl Words {
@@ -164,6 +174,7 @@ impl Words {
         if e.is("script") || e.is("style") {
             return;
         }
+        self.gap |= is_block(e) || e.is("br");
         for (i, node) in e.children.iter().enumerate() {
             path.push(i);
             match node {
@@ -171,20 +182,37 @@ impl Words {
                 Node::Text(t) => {
                     let node = self.nodes.len();
                     self.nodes.push(path.clone());
-                    for (offset, c) in t.chars().enumerate().filter(|(_, c)| is_ink(c)) {
-                        self.ink.push(c);
-                        self.at.push((node, offset));
+                    for (offset, c) in t.chars().enumerate() {
+                        if is_ink(&c) {
+                            self.ink.push(c);
+                            self.at.push((node, offset));
+                            self.apart.push(std::mem::take(&mut self.gap));
+                        }
+                        self.gap |= c.is_whitespace();
                     }
                 }
             }
             path.pop();
         }
+        self.gap |= is_block(e);
     }
 
     fn index(&self, place: &Place) -> usize {
         let wanted = (&place.path, place.offset.unwrap_or(0));
         self.at
             .partition_point(|&(node, offset)| (&self.nodes[node], offset) < wanted)
+    }
+
+    fn excerpt(&self, range: Range<usize>) -> String {
+        let start = range.start;
+        let mut text = String::new();
+        for at in range {
+            if self.apart[at] && at > start {
+                text.push(' ');
+            }
+            text.push(self.ink[at]);
+        }
+        text
     }
 
     fn agrees(&self, at: usize, ink: &[char]) -> bool {
@@ -210,6 +238,18 @@ impl Words {
             offset: Some(offset),
         }
     }
+}
+
+fn encoded(path: &str) -> String {
+    let mut out = String::new();
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/!$&'()*+,;=:@".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 fn child_elem(e: &Elem, at: usize) -> Option<&Elem> {
@@ -395,6 +435,7 @@ impl Places {
         Ok(Places {
             epub: Epub::open(path)?,
             loaded: None,
+            words: None,
         })
     }
 
@@ -441,18 +482,79 @@ impl Places {
         self.spot(&begins?)
     }
 
-    fn words(&mut self, section: usize) -> Option<Words> {
-        let root = self.load(section)?;
-        Some(Words::of(root, body_of(root)?))
+    pub fn find_locator(&mut self, href: &str, progression: f64, text: &str) -> Option<Spot> {
+        let href = href.split(['#', '?']).next()?.trim_start_matches('/');
+        let named = |item: &str| {
+            let item = encoded(item);
+            item == href || item == encoded(href) || item.ends_with(&format!("/{href}"))
+        };
+        let refs = &self.epub.refs;
+        let section = refs
+            .iter()
+            .position(|r| named(&self.epub.items[r.item].href))?;
+        let words = self.words(section)?;
+        let last = words.ink.len().saturating_sub(1);
+        let to = (progression.clamp(0.0, 1.0) * words.ink.len() as f64) as usize;
+        let ink: Vec<char> = text.chars().filter(is_ink).collect();
+        let found = (!ink.is_empty()).then(|| words.nearest(&ink, to)).flatten();
+        let place = if words.ink.is_empty() {
+            Place {
+                section,
+                path: vec![body_of(self.load(section)?)?],
+                offset: None,
+            }
+        } else {
+            words.place(section, found.unwrap_or(to.min(last)))
+        };
+        self.spot(&place)
+    }
+
+    pub fn characters(&mut self) -> usize {
+        (0..self.epub.refs.len())
+            .filter_map(|section| self.words(section))
+            .map(|words| words.ink.len() + words.apart.iter().filter(|apart| **apart).count())
+            .sum()
+    }
+
+    pub fn range(&mut self, spot: &Spot, text: &str) -> Option<String> {
+        let start = self.at_cfi(&spot.cfi)?;
+        let words = self.words(start.section)?;
+        let at = words.index(&start);
+        let ink: Vec<char> = text.chars().filter(is_ink).collect();
+        if !words.ink[at..].starts_with(&ink) {
+            return None;
+        }
+        let mut end = words.place(start.section, at + ink.len().checked_sub(1)?);
+        end.offset = end.offset.map(|offset| offset + 1);
+        let from = self.write_cfi(&words.place(start.section, at))?;
+        let to = self.write_cfi(&end)?;
+        let (item, from) = from.strip_suffix(')')?.split_once('!')?;
+        let (_, to) = to.strip_suffix(')')?.split_once('!')?;
+        Some(format!("{item}!,{from},{to})"))
+    }
+
+    fn words(&mut self, section: usize) -> Option<Rc<Words>> {
+        if self.words.as_ref().is_none_or(|(at, _)| *at != section) {
+            let root = self.load(section)?;
+            let words = Rc::new(Words::of(root, body_of(root)?));
+            self.words = Some((section, words));
+        }
+        self.words.as_ref().map(|(_, words)| words.clone())
     }
 
     fn spot(&mut self, place: &Place) -> Option<Spot> {
         let words = self.words(place.section)?;
-        let at = words.index(place);
-        let shown = (at < words.ink.len()).then(|| words.place(place.section, at));
+        let (at, all) = (words.index(place), words.ink.len());
+        let shown = (at < all).then(|| words.place(place.section, at));
         let shown = shown.filter(|p| place.offset.is_some() && p.path == place.path);
         let place = shown.as_ref().unwrap_or(place);
+        let item = &self.epub.items[self.epub.refs[place.section].item];
         Some(Spot {
+            href: encoded(&item.href),
+            media_type: item.media_type.clone(),
+            progression: at as f64 / all.max(1) as f64,
+            before: words.excerpt(at.saturating_sub(AROUND)..at),
+            after: words.excerpt(at..all.min(at + AROUND)),
             cfi: self.write_cfi(place)?,
             text: self.quote(place).unwrap_or_default(),
             xpointer: self.write_xpointer(place.clone())?,
@@ -977,6 +1079,62 @@ mod tests {
             find(&format!("{line} a third")).as_deref(),
             Some("/p[1]/text()[1].0")
         );
+    }
+
+    #[test]
+    fn a_locator_names_the_same_place() {
+        let (_dir, mut places) = places(CHAPTER);
+        let cfi = "epubcfi(/6/6[r^[1^]]!/4/6/3:1)";
+        let spot = places.find_cfi(cfi).unwrap();
+        assert_eq!(
+            (spot.href.as_str(), spot.media_type.as_str()),
+            ("one.xhtml", "application/xhtml+xml")
+        );
+        assert_eq!(spot.before, "One A plain sentence with spaces. Leading");
+        assert_eq!(
+            spot.after,
+            "then bold and more \u{1f600} text after. Loose text Inner"
+        );
+        assert!(
+            (0.2..0.5).contains(&spot.progression),
+            "{}",
+            spot.progression
+        );
+        for (href, progression, text) in [
+            ("one.xhtml", spot.progression, spot.after.as_str()),
+            ("/one.xhtml#top", 0.0, "then\nbold and"),
+            ("one.xhtml", spot.progression, ""),
+            ("one.xhtml", spot.progression, "words that are not in it"),
+        ] {
+            let found = places.find_locator(href, progression, text).unwrap();
+            assert_eq!(found, spot, "{href} {progression} {text}");
+        }
+        let range = places.range(&spot, "then bold").unwrap();
+        assert_eq!(range, "epubcfi(/6/6[r^[1^]]!,/4/6/3:1,/4/6/4/1:4)");
+        assert_eq!(places.find_cfi(&range), Some(spot.clone()));
+        assert_eq!(places.range(&spot, "bold"), None);
+        assert_eq!(places.range(&spot, " "), None);
+        let end = places.find_locator("one.xhtml", 1.0, "").unwrap();
+        assert_eq!(end.after, "b");
+        assert_eq!(places.find_locator("three.xhtml", 0.0, ""), None);
+        assert_eq!(places.find_locator("cover.svg", 0.0, ""), None);
+    }
+
+    #[test]
+    fn a_chapter_without_words_is_a_place_too() {
+        let (_dir, mut places) = places("<html><body><img src='a.png'/></body></html>");
+        let spot = places.find_locator("one.xhtml", 0.5, "").unwrap();
+        assert_eq!(spot.cfi, "epubcfi(/6/6[r^[1^]]!/4)");
+        assert_eq!(
+            (spot.progression, spot.before.as_str(), spot.after.as_str()),
+            (0.0, "", "")
+        );
+    }
+
+    #[test]
+    fn characters_are_counted_as_they_are_read() {
+        let (_dir, mut places) = places("<html><body><p>Two \n words</p><p>and</p></body></html>");
+        assert_eq!(places.characters(), " Two words and Two".len());
     }
 
     #[test]

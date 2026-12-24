@@ -13,6 +13,7 @@
 	import UpdateDialog from "#lib/components/update/UpdateDialog.svelte";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
+	import { start as startSync } from "#lib/reader/sync";
 	import { updater } from "#lib/updater.svelte";
 
 	let { children } = $props();
@@ -33,6 +34,10 @@
 
 	$effect(() => {
 		if (session.started) appearance.init();
+	});
+
+	$effect(() => {
+		if (session.started) startSync();
 	});
 </script>
 

@@ -1,4 +1,11 @@
-import { api, bookFileUrl, type Annotation, type BookId } from "#lib/api";
+import {
+	api,
+	bookFileUrl,
+	type Annotation,
+	type BookId,
+	type ReadAt,
+	type ReadStatus
+} from "#lib/api";
 import { openLink, saveFile } from "#lib/links";
 import { platform } from "#lib/platform";
 import type {
@@ -8,9 +15,10 @@ import type {
 	TocItem,
 	View
 } from "foliate-js/view.js";
-import * as data from "./data";
+import { ReadingClock } from "./clock";
 import { lockBook } from "./lockdown";
 import { prefs, type Prefs, type ThemeName } from "./prefs.svelte";
+import * as sync from "./sync";
 import { buildCss, colorValue, palettes, type Palette } from "./themes";
 
 export type PanelTab = "toc" | "search" | "notes";
@@ -41,12 +49,24 @@ export interface Selection {
 	bottom: number;
 }
 
+export interface Resumed {
+	from: string;
+	back: Spot | null;
+}
+
+type Spot = Pick<ReadAt, "format" | "cfi" | "fraction">;
+
 export interface SearchGroup {
 	label: string;
 	hits: SearchHit[];
 }
 
 const MAX_SEARCH_HITS = 500;
+const NOTICE_MS = 12_000;
+const THE_END = 0.999;
+const SAME_TIME_MS = 5000;
+const CHECK_MS = 5000;
+const IDLE_MS = 120_000;
 const EXTENSIONS: Record<string, string> = {
 	EPUB: "epub",
 	KEPUB: "epub",
@@ -88,6 +108,9 @@ export class Reader {
 	editor = $state<{ id: string; box: Box } | null>(null);
 	lightbox = $state<string | null>(null);
 	jumpBack = $state(false);
+	resumed = $state<Resumed | null>(null);
+	finished = $state(false);
+	rating = $state(0);
 	chromeVisible = $state(true);
 	chromeHeld = $state(false);
 	panel = $state<PanelTab | null>(null);
@@ -118,12 +141,20 @@ export class Reader {
 	#ready = false;
 	#destroyed = false;
 	#loadedPosition: string | null = null;
-	#pending: { position: string; progress: number } | null = null;
-	#saveTimer: ReturnType<typeof setTimeout> | undefined;
+	#reason = "";
+	#following = false;
+	#checking = false;
+	#unsaved = false;
+	#activeAt = Date.now();
+	#followed: ReadAt | null = null;
+	#readStatus: ReadStatus | null | undefined;
+	#clock = new ReadingClock((span) => this.#onRead(span));
+	#resumedTimer: ReturnType<typeof setTimeout> | undefined;
 	#chromeTimer: ReturnType<typeof setTimeout> | undefined;
 	#clickTimer: ReturnType<typeof setTimeout> | undefined;
 	#jumpTimer: ReturnType<typeof setTimeout> | undefined;
 	#annotationClicked = false;
+	#dismissed = false;
 	#searchRun = 0;
 	#searchTimer: ReturnType<typeof setTimeout> | undefined;
 	#wheelLock = false;
@@ -182,6 +213,11 @@ export class Reader {
 				book.rendition = { ...book.rendition, spread: "none" };
 			await view.open(book);
 			if (this.#destroyed) return;
+			view.renderer.addEventListener(
+				"relocate",
+				(e) => (this.#reason = (e as CustomEvent<{ reason?: string }>).detail.reason ?? ""),
+				{ capture: true }
+			);
 
 			this.fixed = view.isFixedLayout;
 			this.hasText = !["PDF", "CBZ"].includes(this.format.toUpperCase());
@@ -199,26 +235,32 @@ export class Reader {
 				view.renderer.setAttribute("animated", "");
 			this.#apply();
 
-			const [state, annotations] = await Promise.all([
-				data.loadState(this.id),
-				data.loadAnnotations(this.id)
+			const [reads, annotations, read] = await Promise.all([
+				sync.positions(this.id).catch(orElse<ReadAt[]>([])),
+				sync.annotations(this.id).catch(orElse<Annotation[]>([])),
+				api.bookStatus(this.id).catch(orElse(null))
 			]);
 			if (this.#destroyed) return;
 			this.annotations = annotations;
-			this.#loadedPosition =
-				state?.position && state.format.toUpperCase() === this.format.toUpperCase()
-					? state.position
-					: null;
+			this.#readStatus = read ? read.status : undefined;
+			this.rating = read?.rating ?? 0;
+			const newest = reads[0] ?? null;
+			const saved = newest && this.#cfiIn(newest);
 			try {
-				await view.init({ lastLocation: this.#loadedPosition });
+				await view.init({ lastLocation: saved });
 			} catch (e) {
 				console.warn("could not restore position", e);
 				await view.init({});
 			}
-			if (!this.#loadedPosition && state && state.progress > 0 && state.progress < 1)
-				await view.goToFraction(state.progress).catch(() => {});
+			if (!saved && newest && newest.fraction > 0 && newest.fraction < 1)
+				await view.goToFraction(newest.fraction).catch(() => {});
+			this.#loadedPosition = saved;
+			this.#followed = newest;
 			this.#ready = true;
 			this.status = "ready";
+			this.#count("");
+			if (newest?.device && !sync.isOwn(newest))
+				this.#showResumed(newest.device, reads.find(sync.isOwn) ?? null);
 			this.#schedulePoke();
 		} catch (e) {
 			if (this.#destroyed) return;
@@ -292,12 +334,12 @@ export class Reader {
 	#onHistory() {
 		const h = this.view?.history;
 		clearTimeout(this.#jumpTimer);
-		if (!this.#ready || !h?.canGoBack) {
+		if (!this.#ready || this.#following || !h?.canGoBack) {
 			this.jumpBack = false;
 			return;
 		}
 		this.jumpBack = true;
-		this.#jumpTimer = setTimeout(() => (this.jumpBack = false), 12000);
+		this.#jumpTimer = setTimeout(() => (this.jumpBack = false), NOTICE_MS);
 	}
 
 	returnToPrevious() {
@@ -480,6 +522,7 @@ export class Reader {
 	}
 
 	onPointerMove(e: PointerEvent) {
+		this.#wake();
 		if (e.pointerType === "mouse") this.poke();
 	}
 
@@ -500,6 +543,7 @@ export class Reader {
 	}
 
 	onKey(e: KeyboardEvent) {
+		this.#wake();
 		const view = this.view;
 		const t = e.target as HTMLElement | null;
 		if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
@@ -571,6 +615,7 @@ export class Reader {
 			page = { current: d.section.current + 1, total: d.section.total };
 			fraction = page.current / page.total;
 		}
+		if (fraction >= THE_END || this.#atBottom()) fraction = 1;
 		this.place = {
 			fraction: Math.min(1, Math.max(0, fraction)),
 			chapter: d.tocItem?.label?.trim() ?? "",
@@ -580,10 +625,177 @@ export class Reader {
 			page
 		};
 		this.#updateFeet();
-		if (!this.#ready || d.cfi === this.#loadedPosition) return;
-		this.#pending = { position: d.cfi, progress: this.place.fraction };
-		clearTimeout(this.#saveTimer);
-		this.#saveTimer = setTimeout(() => void this.flush(), 1000);
+		if (!this.#ready) return;
+		const reason = this.#reason;
+		this.#count(reason);
+		if (reason === "anchor" || this.#following || d.cfi === this.#loadedPosition) return;
+		this.finished = this.place.fraction === 1 && this.#readStatus !== "read" && !this.#dismissed;
+		this.#wake();
+		if (this.#checking) this.#unsaved = true;
+		else this.#save();
+	}
+
+	#save() {
+		const here = this.#here();
+		this.#unsaved = false;
+		if (!here) return;
+		this.#loadedPosition = here.cfi;
+		sync.addPosition({ book: this.id, at: Date.now(), ...here });
+	}
+
+	#wake() {
+		const idle = Date.now() - this.#activeAt;
+		this.#activeAt = Date.now();
+		if (idle > IDLE_MS) void this.resume();
+	}
+
+	#extent(): [number, number] {
+		const { place, view } = this;
+		const section = view?.lastLocation?.section;
+		if (!place || !view || !section) return [0, 0];
+		if (place.page) return [(place.page.current - 1) / place.page.total, place.fraction];
+		const { scrolled, size = 0, viewSize = 0, pages = 0 } = view.renderer;
+		const [start = 0, end = 0] = this.sectionFractions.slice(section.current);
+		const share = Math.max(0, end - start);
+		if (scrolled) return [place.fraction, place.fraction + (viewSize ? (share * size) / viewSize : 0)];
+		return [place.fraction - (pages > 2 ? share / (pages - 2) : 0), place.fraction];
+	}
+
+	#count(reason: string) {
+		if (document.visibilityState === "hidden") return;
+		const [from, to] = this.#extent().map((f) => Math.min(1, Math.max(0, f)));
+		if (reason === "anchor") this.#clock.adjust(from, to);
+		else if (this.view?.renderer.scrolled) this.#clock.scroll(from, to);
+		else this.#clock.turn(from, to);
+	}
+
+	#onRead(span: sync.Span) {
+		sync.addSpan(this.id, span, this.place?.page?.total ?? null);
+		if (this.#readStatus !== null && this.#readStatus !== "want") return;
+		this.#readStatus = "reading";
+		sync.addStatus(this.id, "reading");
+	}
+
+	#settle() {
+		this.#clock.stop();
+		if (this.#unsaved) this.#save();
+	}
+
+	pause() {
+		this.#settle();
+		void sync.send(true);
+	}
+
+	async resume() {
+		if (!this.#ready || this.#checking) return;
+		this.#count("");
+		this.#checking = true;
+		try {
+			await this.#check();
+		} catch (e) {
+			console.warn("could not look for newer reading", e);
+		}
+		this.#checking = false;
+		if (this.#unsaved) this.#save();
+	}
+
+	async #check() {
+		const before = this.annotations;
+		const [reads, annotations] = await Promise.race([
+			Promise.all([sync.positions(this.id), sync.annotations(this.id)]),
+			new Promise<never>((_, reject) => setTimeout(reject, CHECK_MS, "timed out"))
+		]);
+		if (this.#destroyed) return;
+		if (this.annotations === before) this.#adopt(annotations);
+		const newest = reads[0];
+		if (!newest || this.#knows(newest) || this.editor || this.selection) return;
+		const back = this.#here();
+		this.#unsaved = false;
+		await this.#follow(newest);
+		this.#followed = newest;
+		const from = sync.isOwn(newest) ? "another tab" : (newest.device ?? "another device");
+		this.#showResumed(from, back);
+	}
+
+	#knows(read: ReadAt) {
+		if (sync.isOwn(read) && read.cfi === this.#loadedPosition) return true;
+		const last = this.#followed;
+		return (
+			last?.source === read.source &&
+			last.cfi === read.cfi &&
+			last.fraction === read.fraction &&
+			Math.abs(last.at - read.at) < SAME_TIME_MS
+		);
+	}
+
+	#adopt(annotations: Annotation[]) {
+		const old = new Map(this.annotations.map((a) => [a.id, a]));
+		this.annotations = annotations;
+		for (const a of annotations) {
+			const before = old.get(a.id);
+			old.delete(a.id);
+			if (a.kind === "highlight" && (before?.color !== a.color || before?.position !== a.position))
+				this.#draw(a);
+		}
+		for (const a of old.values())
+			if (a.kind === "highlight") void this.view?.deleteAnnotation({ value: a.position });
+	}
+
+	#cfiIn(spot: Spot) {
+		const same = spot.format?.toUpperCase() === this.format.toUpperCase();
+		return same && spot.cfi && this.view?.resolveNavigation(spot.cfi) ? spot.cfi : null;
+	}
+
+	#here() {
+		const loc = this.view?.lastLocation;
+		return loc ? { format: this.format, cfi: loc.cfi, fraction: this.place?.fraction ?? 0 } : null;
+	}
+
+	async #goTo(spot: Spot) {
+		const cfi = this.#cfiIn(spot);
+		if (cfi) await this.view?.goTo(cfi);
+		else await this.view?.goToFraction(spot.fraction);
+	}
+
+	async #follow(spot: Spot) {
+		this.#following = true;
+		try {
+			await this.#goTo(spot);
+			this.#loadedPosition = spot.cfi;
+		} catch (e) {
+			console.warn("could not follow", e);
+		} finally {
+			this.#following = false;
+		}
+	}
+
+	#showResumed(from: string, back: Spot | null) {
+		const far = back && Math.round(back.fraction * 100) !== Math.round((this.place?.fraction ?? 0) * 100);
+		this.resumed = { from, back: far ? back : null };
+		clearTimeout(this.#resumedTimer);
+		this.#resumedTimer = setTimeout(() => (this.resumed = null), NOTICE_MS);
+	}
+
+	async goBack() {
+		const back = this.resumed?.back;
+		this.resumed = null;
+		if (back) await this.#goTo(back).catch(() => {});
+	}
+
+	markRead() {
+		this.#readStatus = "read";
+		this.finished = false;
+		sync.addStatus(this.id, "read", this.rating || null);
+	}
+
+	dismissFinished() {
+		this.#dismissed = true;
+		this.finished = false;
+	}
+
+	#atBottom() {
+		const r = this.view?.renderer;
+		return !!r?.scrolled && !!r.atEnd && (r.viewSize ?? 0) - (r.end ?? 0) <= 2;
 	}
 
 	#updateFeet() {
@@ -600,18 +812,8 @@ export class Reader {
 	}
 
 	async flush() {
-		clearTimeout(this.#saveTimer);
-		const p = this.#pending;
-		if (!p) return;
-		this.#pending = null;
-		this.#loadedPosition = p.position;
-		await data.saveState({
-			bookId: this.id,
-			format: this.format,
-			position: p.position,
-			progress: p.progress,
-			updated: ""
-		});
+		this.#settle();
+		await sync.send();
 	}
 
 	#isHere(position: string): boolean {
@@ -675,7 +877,7 @@ export class Reader {
 		if (!sel) return;
 		const now = new Date().toISOString();
 		const a: Annotation = {
-			id: crypto.randomUUID(),
+			id: sync.newId(),
 			bookId: this.id,
 			kind: "highlight",
 			position: sel.cfi,
@@ -690,7 +892,7 @@ export class Reader {
 		this.#indexCache.set(a.id, sel.index);
 		this.#draw(a);
 		this.clearSelection();
-		await data.saveAnnotation(a);
+		sync.addAnnotation(a);
 		if (withNote) this.editor = { id: a.id, box: sel.box };
 	}
 
@@ -700,7 +902,7 @@ export class Reader {
 		const next: Annotation = { ...a, ...patch, updated: new Date().toISOString() };
 		this.annotations = this.annotations.map((x) => (x.id === id ? next : x));
 		if (patch.color && next.kind === "highlight") this.#draw(next);
-		await data.saveAnnotation(next);
+		sync.addAnnotation(next);
 	}
 
 	async removeAnnotation(id: string) {
@@ -709,7 +911,7 @@ export class Reader {
 		this.annotations = this.annotations.filter((x) => x.id !== id);
 		if (this.editor?.id === id) this.editor = null;
 		if (a.kind === "highlight") void this.view?.deleteAnnotation({ value: a.position });
-		await data.deleteAnnotation(a);
+		sync.addAnnotation(a, true);
 	}
 
 	async toggleBookmark() {
@@ -726,7 +928,7 @@ export class Reader {
 		const now = new Date().toISOString();
 		const text = loc.range?.toString().replace(/\s+/g, " ").trim().slice(0, 160) ?? "";
 		const a: Annotation = {
-			id: crypto.randomUUID(),
+			id: sync.newId(),
 			bookId: this.id,
 			kind: "bookmark",
 			position: loc.cfi,
@@ -738,7 +940,7 @@ export class Reader {
 			updated: now
 		};
 		this.annotations = [...this.annotations, a];
-		await data.saveAnnotation(a);
+		sync.addAnnotation(a);
 	}
 
 	get sortedAnnotations() {
@@ -851,7 +1053,8 @@ export class Reader {
 
 	destroy() {
 		this.#destroyed = true;
-		void this.flush();
+		this.pause();
+		clearTimeout(this.#resumedTimer);
 		clearTimeout(this.#chromeTimer);
 		clearTimeout(this.#clickTimer);
 		clearTimeout(this.#jumpTimer);
@@ -871,3 +1074,10 @@ export class Reader {
 }
 
 class MissingFile extends Error {}
+
+function orElse<T>(value: T) {
+	return (e: unknown) => {
+		console.error(e);
+		return value;
+	};
+}

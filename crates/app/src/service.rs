@@ -44,6 +44,11 @@ impl Args {
         })
     }
 
+    fn all<T: DeserializeOwned>(&mut self) -> R<T> {
+        serde_json::from_value(Value::Object(std::mem::take(&mut self.map)))
+            .map_err(|err| format!("invalid args for command `{}`: {err}", self.op))
+    }
+
     fn get<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
         let op = &self.op;
         match self.map.remove(key) {
@@ -239,6 +244,8 @@ impl Service {
             "reading_recent" => out(library::reading_recent(s, user)),
             "reading_state" => out(library::reading_state(s, user, a.get("id")?)),
             "set_reading_state" => out(library::set_reading_state(s, user, a.get("state")?)),
+            "reading_position" => out(crate::sync::reading_position(s, user, a.get("id")?)),
+            "sync" => out(crate::sync::sync(s, user, a.all()?)),
             "annotations" => out(library::annotations(s, user, a.get("id")?)),
             "save_annotation" => out(library::save_annotation(s, user, a.get("annotation")?)),
             "delete_annotation" => out(library::delete_annotation(s, user, a.get("id")?)),

@@ -4284,6 +4284,108 @@ async fn a_place_in_a_book_is_the_same_on_a_device_and_in_the_browser() {
 }
 
 #[tokio::test]
+async fn readers_sync_what_they_did_while_offline() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "koreader").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let sync = async |device: &str, more: Value| {
+        let mut body = json!({"device": {"id": device, "name": format!("Ann's {device}")}, "sentAt": now});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let reply = rpc(&f.app, &ann, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+
+    let locator = json!({
+        "href": "c1.xhtml", "locations": {"progression": 0.3}, "text": {"highlight": "rakis."},
+    });
+    let sent = json!({
+        "positions": [
+            {"book": book, "format": "epub", "at": now - 60_000, "fraction": 0.4, "locator": locator},
+            {"book": 999, "format": "EPUB", "at": now, "fraction": 0.4},
+            {"book": book, "format": "PDF", "at": now, "fraction": 0.4, "page": 3},
+        ],
+        "spans": [
+            {"id": "s1", "book": book, "start": now - 120_000, "seconds": 60, "from": 0.0, "to": 0.4},
+            {"id": "s2", "book": book, "start": now, "seconds": 0, "from": 0.0, "to": 0.4},
+        ],
+        "annotations": [
+            {"id": "a1", "book": book, "updated": now - 50_000, "locator": locator, "text": "rakis."},
+            {"id": "a2", "book": book, "updated": now - 50_000, "text": "nowhere"},
+        ],
+        "statuses": [{"book": book, "status": "reading", "at": now - 70_000}],
+    });
+    let phone = sync("phone", sent.clone()).await;
+    for kind in ["positions", "annotations", "statuses"] {
+        assert_eq!(phone[kind], json!([]), "{kind}");
+    }
+    let refused = phone["refused"].as_array().unwrap();
+    let kinds: Vec<_> = refused.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["position", "position", "span", "annotation"]);
+    sync("phone", sent).await;
+    let stats = rpc(&f.app, &ann, "reading_stats", json!({"offset": 0})).await;
+    assert_eq!(stats.json()["progress"]["year"]["seconds"], 60);
+
+    let tablet = sync("tablet", json!({})).await;
+    let there = &tablet["positions"][0];
+    assert_eq!(there["device"], "Ann's phone");
+    assert_eq!(there["format"], "EPUB");
+    assert_eq!(there["fraction"], 0.4);
+    assert_eq!(there["cfi"], "epubcfi(/6/2!/4/4/1:2)");
+    assert_eq!(there["locator"]["href"], "c1.xhtml");
+    assert_eq!(there["locator"]["text"], json!({"before": "One Ar", "highlight": "rakis."}));
+    assert!((now - 60_000 - there["at"].as_i64().unwrap()).abs() < 30_000);
+    let note = &tablet["annotations"][0];
+    assert_eq!(note["cfi"], "epubcfi(/6/2!,/4/4/1:2,/4/4/1:8)");
+    assert_eq!(note["locator"]["text"]["highlight"], "rakis.");
+    assert_eq!(tablet["statuses"][0]["status"], "reading");
+    assert_eq!((&tablet["more"], &tablet["refused"]), (&json!(false), &json!([])));
+
+    let cursor = tablet["cursor"].clone();
+    let later = sync("tablet", json!({"cursor": cursor})).await;
+    assert_eq!(later["positions"], json!([]));
+    assert_eq!(later["annotations"], json!([]));
+
+    let uri = format!("/api/device/books/{book}/progress");
+    let place = json!({
+        "fraction": 0.7, "position": "/body/DocFragment[1]/body/p/text().2", "text": "rakis.",
+    });
+    let put = send(&f.app, device("PUT", &uri, &kindle, place)).await;
+    assert_eq!(put.status, StatusCode::OK);
+    let gone = json!({"annotations": [{"id": "a1", "book": book, "updated": now, "deleted": true}]});
+    sync("phone", gone).await;
+    let news = sync("tablet", json!({"cursor": cursor})).await;
+    assert_eq!(news["positions"][0]["device"], "Kindle");
+    assert_eq!(news["positions"][0]["cfi"], "epubcfi(/6/2!/4/4/1:2)");
+    assert_eq!(news["annotations"][0]["id"], "a1");
+    assert_eq!(news["annotations"][0]["deleted"], true);
+
+    let all = rpc(&f.app, &ann, "reading_position", json!({"id": book})).await.json();
+    let devices: Vec<_> = all.as_array().unwrap().iter().map(|p| p["device"].as_str().unwrap()).collect();
+    assert_eq!(devices, ["Kindle", "Ann's phone"]);
+
+    for wrong in [
+        json!({"device": {"id": "no spaces", "name": "x"}, "sentAt": now}),
+        json!({"device": {"id": "x", "name": "x"}, "sentAt": now, "cursor": "yesterday"}),
+        json!({"device": {"id": "x", "name": "x"}}),
+    ] {
+        let reply = rpc(&f.app, &ann, "sync", wrong).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    }
+    let mia = member(&f, "mia").await;
+    let hers = json!({"device": {"id": "phone", "name": "Mia's"}, "sentAt": now});
+    let hers = rpc(&f.app, &mia, "sync", hers).await.json();
+    assert_eq!((&hers["positions"], &hers["annotations"]), (&json!([]), &json!([])));
+}
+
+#[tokio::test]
 async fn a_device_reports_its_books_and_is_told_which_to_remove() {
     let f = fixture(password, 1 << 20);
     let one = add_book(&f, "One.epub").await;

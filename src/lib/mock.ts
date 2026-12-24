@@ -26,6 +26,7 @@ import type {
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
+	ReadAt,
 	ReadStatus,
 	ReadingState,
 	RootPatch,
@@ -36,6 +37,7 @@ import type {
 	SendOutcome,
 	SortField,
 	SourceResult,
+	SyncRequest,
 	TransferPlan,
 	TransferPlanItem,
 	TransferResult
@@ -504,6 +506,7 @@ interface State {
 	saved: SavedSearch[];
 	progress: Record<string, number>;
 	reading: Map<number, ReadingState>;
+	reads: ReadAt[];
 	annotations: Annotation[];
 	deviceFiles: Map<string, DeviceBook[]>;
 	audio: AudioMock;
@@ -572,6 +575,7 @@ function init(): State {
 		],
 		progress,
 		reading: new Map(),
+		reads: [],
 		annotations: [],
 		deviceFiles: new Map([
 			["kobo-libra", dev("kobo")],
@@ -1657,16 +1661,34 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		}
 		case "annotations":
 			return s.annotations.filter((x) => x.bookId === a.id);
-		case "save_annotation": {
-			const an = a.annotation as Annotation;
-			const i = s.annotations.findIndex((x) => x.id === an.id);
-			if (i >= 0) s.annotations[i] = an;
-			else s.annotations.push(an);
-			return null;
+		case "reading_position":
+			return s.reads.filter((r) => r.book === a.id).sort((x, y) => y.at - x.at);
+		case "sync": {
+			const sent = args as unknown as SyncRequest;
+			const source = `reader:${sent.device.id}`;
+			for (const p of sent.positions) {
+				s.reads = s.reads.filter((r) => r.book !== p.book || r.source !== source);
+				s.reads.push({ ...p, source, device: sent.device.name, page: null });
+				s.progress[p.book] = p.fraction;
+			}
+			for (const { book, status, rating } of sent.statuses) {
+				const b = statusOwner(s, book);
+				b.status = status;
+				b.myRating = rating || b.myRating;
+			}
+			for (const { book, cfi, updated, deleted, ...rest } of sent.annotations) {
+				const old = s.annotations.find((x) => x.id === rest.id);
+				s.annotations = s.annotations.filter((x) => x.id !== rest.id);
+				if (!deleted)
+					s.annotations.push({
+						...rest,
+						bookId: book,
+						position: cfi ?? old?.position ?? "",
+						updated: new Date(updated).toISOString()
+					});
+			}
+			return { cursor: "0", more: false, positions: [], annotations: [], statuses: [], refused: [] };
 		}
-		case "delete_annotation":
-			s.annotations = s.annotations.filter((x) => x.id !== a.id);
-			return null;
 		case "audio_status":
 			return audioStatus(s);
 		case "audio_add_root": {
