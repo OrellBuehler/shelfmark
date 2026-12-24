@@ -81,5 +81,7 @@ schemes:
         Shelfmark: all
         ShelfmarkUITests: [test]
     test:
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
       targets:
         - ShelfmarkUITests
