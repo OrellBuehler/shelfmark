@@ -31,6 +31,7 @@ pub struct ExthMeta {
     pub pubdate: String,
     pub rtl: bool,
     pub writing_mode: Option<String>,
+    pub series: Option<(String, f64)>,
 }
 
 pub struct Parts {

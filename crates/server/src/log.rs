@@ -16,13 +16,14 @@ const MAX_PROBLEMS: usize = 10;
 const MAX_BOOKS: usize = 200;
 const MAX_TEXT: usize = 300;
 const MAX_STEP: usize = 40;
-const WHAT: [&str; 8] = [
+const WHAT: [&str; 9] = [
     "received",
     "failed",
     "removed",
     "progress",
     "highlights",
     "finished",
+    "rated",
     "moved",
     "linked",
 ];

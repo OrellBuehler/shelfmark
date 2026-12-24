@@ -172,6 +172,42 @@ fn epub() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+fn picture_epub() -> Vec<u8> {
+    let page = image::GrayImage::from_fn(560, 750, |x, y| {
+        let line = (100..450).contains(&x) && (60..640).contains(&y) && y % 30 < 18;
+        image::Luma([if line { 0 } else { 255 }])
+    });
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&page)
+        .unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut items = String::new();
+    let mut body = String::new();
+    for n in 0..8 {
+        items += &format!(r#"<item id="p{n}" href="p{n}.jpg" media-type="image/jpeg"/>"#);
+        body += &format!(r#"<p><img src="p{n}.jpg"/></p>"#);
+        zip.start_file(format!("p{n}.jpg"), stored).unwrap();
+        zip.write_all(&jpeg).unwrap();
+    }
+    for (name, text) in [
+        ("META-INF/container.xml", r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_string()),
+        ("content.opf", format!(r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">y</dc:identifier><dc:title>Pictures</dc:title><dc:creator>Ann Author</dc:creator></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>{items}</manifest><spine><itemref idref="c"/></spine></package>"#)),
+        ("c.xhtml", format!(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head><body>{body}</body></html>"#)),
+    ] {
+        zip.start_file(name, stored).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn is_cut(book: &[u8]) -> bool {
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(book)).unwrap();
+    zip.index_for_name("images/0001-01.png").is_some()
+}
+
 async fn upload(app: &Router, cookie: &str, name: &str, body: Vec<u8>) -> Reply {
     send(
         app,
@@ -1077,8 +1113,12 @@ async fn a_proxy_secret_must_come_with_every_api_request() {
 }
 
 async fn add_book(f: &Fixture, name: &str) -> i64 {
+    add_file(f, name, epub()).await
+}
+
+async fn add_file(f: &Fixture, name: &str, data: Vec<u8>) -> i64 {
     let (token, path) = f.service.upload(name).unwrap();
-    std::fs::write(path, epub()).unwrap();
+    std::fs::write(path, data).unwrap();
     let added = f
         .service
         .call(&Caller::local(), "add_books", json!({"paths": [token]}))
@@ -3455,6 +3495,77 @@ fn address(address: Option<&str>, auto: bool) -> Value {
 }
 
 #[tokio::test]
+async fn pictures_of_pages_are_cut_only_for_devices() {
+    let f = fixture(password, 1 << 20);
+    let (port, mails) = smtp_server("bob@");
+    mail_through(&f, port);
+    let cookie = sign_in(&f.app).await;
+    let plain = add_book(&f, "Dune.epub").await;
+    let id = add_file(&f, "Pictures.epub", picture_epub()).await;
+    let (_, token) = link_device(&f, &cookie, "Reader", "koreader").await;
+    let (_, kindle) = link_device(&f, &cookie, "Paperwhite", "kindle").await;
+    let file = async |id: i64, token: &str| {
+        let uri = format!("/api/device/books/{id}/file");
+        send(&f.app, bearer("GET", &uri, token)).await
+    };
+    let library = async |id: i64| {
+        let uri = format!("/api/books/{id}/EPUB");
+        send(&f.app, get(&uri, Some(&cookie))).await.body
+    };
+
+    let got = file(id, &token).await;
+    assert_eq!(got.status, StatusCode::OK);
+    assert_eq!(got.header(header::CONTENT_TYPE), "application/epub+zip");
+    assert!(got.header(header::CONTENT_DISPOSITION).contains(&format!("({id}).epub")));
+    assert!(is_cut(&got.body));
+    assert_eq!(&file(id, &kindle).await.body[60..68], b"BOOKMOBI");
+    assert_eq!(file(id, &token).await.body, got.body);
+    assert_eq!(library(id).await, picture_epub());
+    assert_eq!(file(plain, &token).await.body, library(plain).await);
+
+    rpc(&f.app, &cookie, "kindle_set_email", address(Some("ann@kindle.com"), false)).await;
+    rpc(&f.app, &cookie, "kindle_send", json!({"ids": [id], "target": "email"})).await;
+    sweep(&f).await.unwrap();
+    let mail = mails.lock().unwrap()[0].replace("\r\n", "");
+    assert!(mail.contains(&BASE64.encode(&got.body)));
+
+    let uri = format!("/api/device/books/{id}/progress");
+    for (position, kept) in [
+        ("/body/DocFragment[1]/body/main/div[3]/div[2]/img.0", "KOREADER"),
+        ("/body/DocFragment[1]/body/p[3]/img.0", "EPUB"),
+    ] {
+        let sent = json!({"fraction": 0.5, "position": position, "cfi": "epubcfi(/6/2!/4/6)"});
+        let put = send(&f.app, device("PUT", &uri, &token, sent)).await;
+        assert_eq!(put.status, StatusCode::OK, "{:?}", put.json());
+        let state = rpc(&f.app, &cookie, "reading_state", json!({"id": id})).await.json();
+        assert_eq!(state["format"], kept, "{position}");
+        assert_eq!(state["progress"], 0.5);
+    }
+}
+
+#[tokio::test]
+async fn pictures_of_pages_are_cut_when_sent_over_usb() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("reader")).unwrap();
+    std::fs::create_dir(at("library")).unwrap();
+    std::fs::write(at("Pictures.epub"), picture_epub()).unwrap();
+    let service = Service::new(&at("config"), &at("cache"));
+    let call = async |op: &str, args: Value| {
+        let out = service.call(&Caller::local(), op, args).await.unwrap();
+        serde_json::from_str::<Value>(out.get()).unwrap()
+    };
+    call("create_library", json!({"path": at("library")})).await;
+    let added = call("add_books", json!({"paths": [at("Pictures.epub")]})).await;
+    let reader = call("add_folder_device", json!({"path": at("reader")})).await;
+    let args = json!({"deviceId": reader["id"], "ids": [added[0]["bookId"]]});
+    let sent = call("send_to_device", args).await;
+    assert_eq!(sent[0]["error"], Value::Null);
+    let path = sent[0]["book"]["path"].as_str().unwrap();
+    assert!(is_cut(&std::fs::read(path).unwrap()), "{path}");
+}
+
+#[tokio::test]
 async fn queued_books_are_mailed_to_the_kindle_address_once() {
     let f = fixture(password, 1 << 20);
     let (port, mails) = smtp_server("bob@");
@@ -3899,6 +4010,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_dictionaries.lua",
             "shelfmark.koplugin/shelfmark_files.lua",
             "shelfmark.koplugin/shelfmark_log.lua",
+            "shelfmark.koplugin/shelfmark_ratings.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
         ]
@@ -4472,6 +4584,49 @@ async fn reading_goals_and_finished_books_sync_per_user() {
     assert_eq!(other["goals"]["booksYear"], 0);
 }
 
+#[tokio::test]
+async fn ratings_given_on_a_device_reach_its_owner() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let (_, anns) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let rate = async |ratings: Value| {
+        let body = json!({"ratings": ratings});
+        let reply = send(&f.app, device("POST", "/api/device/reading", &anns, body)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()["rated"].clone()
+    };
+    let status = async |cookie: &String| {
+        rpc(&f.app, cookie, "book_status", json!({"id": book})).await.json()
+    };
+
+    let first = json!([
+        {"book": book, "rating": 8.0, "initial": true},
+        {"book": 999, "rating": 8},
+        {"book": 0, "rating": 8},
+    ]);
+    assert_eq!(rate(first).await, 1);
+    assert_eq!(status(&ann).await, json!({"status": null, "rating": 8}));
+    assert_eq!(status(&mia).await, json!({"status": null, "rating": null}));
+
+    let set = json!({"id": book, "status": "read", "rating": 9});
+    assert_eq!(rpc(&f.app, &ann, "set_book_status", set).await.status, StatusCode::OK);
+    assert_eq!(rate(json!([{"book": book, "rating": 4, "initial": true}])).await, 0);
+    for wrong in [0.0, -2.0, 11.0, 400.0] {
+        assert_eq!(rate(json!([{"book": book, "rating": wrong}])).await, 0);
+    }
+    assert_eq!(status(&ann).await, json!({"status": "read", "rating": 9}));
+    assert_eq!(rate(json!([{"book": book, "rating": 4}])).await, 1);
+    assert_eq!(status(&ann).await, json!({"status": "read", "rating": 4}));
+
+    let many = vec![json!({"book": book, "rating": 2}); 2001];
+    let body = json!({"ratings": many});
+    let refused = send(&f.app, device("POST", "/api/device/reading", &anns, body)).await;
+    assert_ne!(refused.status, StatusCode::OK);
+    assert_eq!(status(&ann).await["rating"], 4);
+}
+
 fn eink(method: &str, uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
     let mut request = Request::builder()
         .method(method)
@@ -4785,6 +4940,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_shelves.lua",
             "shelfmark_browser.lua",
             "shelfmark_log.lua",
+            "shelfmark_ratings.lua",
             "shelfmark_screens.lua",
             "shelfmark_dictionaries.lua",
             "README.txt"

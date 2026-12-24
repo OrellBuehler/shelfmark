@@ -46,7 +46,11 @@ return {
         sync()
         eq(count_books(), 1, "the previous plugin still syncs with this server")
         eq(G_reader_settings:readSetting("auto_suspend_timeout_seconds"), 1200, "and takes the set chosen for it")
-        eq(next(G_reader_settings:readSetting("dicts_order", {})), nil, "without knowing about its dictionaries")
+        if old < 7 then
+            eq(next(G_reader_settings:readSetting("dicts_order", {})), nil, "without knowing about its dictionaries")
+        else
+            eq(enabled_dictionaries(), "Local Two | Local One", "with its dictionaries")
+        end
         paint()
         shot("updated")
         for _, name in ipairs(source()) do

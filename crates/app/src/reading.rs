@@ -104,6 +104,8 @@ pub struct DeviceReading {
     initial: bool,
     #[serde(default)]
     finished: Vec<DeviceFinished>,
+    #[serde(default)]
+    ratings: Vec<DeviceRating>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +113,14 @@ struct DeviceFinished {
     book: f64,
     #[serde(default)]
     date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DeviceRating {
+    book: f64,
+    rating: f64,
+    #[serde(default)]
+    initial: bool,
 }
 
 fn dated(text: &str) -> bool {
@@ -124,6 +134,9 @@ fn dated(text: &str) -> bool {
 pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Option<Value>> {
     if sent.finished.len() > MAX_FINISHED {
         return Err(format!("At most {MAX_FINISHED} finished books at a time"));
+    }
+    if sent.ratings.len() > MAX_FINISHED {
+        return Err(format!("At most {MAX_FINISHED} ratings at a time"));
     }
     let open = state.current()?;
     if let Some(goals) = &sent.goals
@@ -147,8 +160,18 @@ pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Opt
             marked += 1;
         }
     }
+    let mut rated = 0;
+    for given in sent.ratings {
+        let (id, rating) = (given.book as BookId, given.rating as u8);
+        if id <= 0 || !(1..=10).contains(&rating) || !open.library.has_book(id).map_err(e)? {
+            continue;
+        }
+        if open.reading.rate(user, id, rating, given.initial).map_err(e)? {
+            rated += 1;
+        }
+    }
     let goals = current(&open.reading.goals(user).map_err(e)?);
-    Ok(Some(json!({ "goals": goals, "finished": marked })))
+    Ok(Some(json!({ "goals": goals, "finished": marked, "rated": rated })))
 }
 
 fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {

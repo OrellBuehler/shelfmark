@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use shelfmark_model::Metadata;
 
 use crate::verify::{self, Book};
-use crate::{Error, can_convert, epub_to_azw3};
+use crate::{Error, can_convert, epub_to_azw3, page_pictures};
 
 type Files = Vec<(String, Vec<u8>)>;
 
@@ -1081,4 +1081,275 @@ fn mutated_package_never_panics() {
             verify::parse(&std::fs::read(&dst).unwrap());
         }
     }
+}
+
+struct Print {
+    img: ::image::GrayImage,
+}
+
+impl Print {
+    fn new(w: u32, h: u32) -> Print {
+        Print {
+            img: ::image::GrayImage::from_pixel(w, h, ::image::Luma([255])),
+        }
+    }
+
+    fn ink(mut self, x: u32, y: u32, w: u32, h: u32) -> Print {
+        for (dx, dy) in (0..h).flat_map(|dy| (0..w).map(move |dx| (dx, dy))) {
+            self.img
+                .put_pixel(x + dx, y + dy, ::image::Luma([(dx % 5) as u8 * 4]));
+        }
+        self
+    }
+
+    fn lines(mut self, from: u32, count: u32) -> Print {
+        for n in 0..count {
+            let short = if n % 4 == 3 { 100 } else { 0 };
+            self = self.ink(100, from + n * 30, 360 - short, 18);
+        }
+        self
+    }
+
+    fn png(self) -> Vec<u8> {
+        let mut out = Vec::new();
+        ::image::DynamicImage::ImageLuma8(self.img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut out),
+                ::image::ImageFormat::Png,
+            )
+            .unwrap();
+        out
+    }
+}
+
+fn printed(n: u32) -> Vec<u8> {
+    Print::new(560, 750)
+        .lines(60, 18)
+        .ink(if n.is_multiple_of(2) { 100 } else { 448 }, 690, 12, 10)
+        .png()
+}
+
+fn picture_book(pages: Vec<Vec<u8>>, toc: &str, extra: &str) -> Files {
+    let mut spec = Spec::new("2.0").page("c", "c.xhtml").item(
+        "ncx",
+        "toc.ncx",
+        "application/x-dtbncx+xml",
+        "",
+    );
+    spec.spine_attrs = " toc=\"ncx\"".into();
+    let mut body = extra.to_string();
+    let mut own = Vec::new();
+    for (n, page) in pages.into_iter().enumerate() {
+        spec = spec.item(&format!("i{n}"), &format!("p{n}.png"), "image/png", "");
+        body += &format!("<p id=\"at{n}\"><img src=\"p{n}.png\"/></p>\n");
+        own.push(f(&format!("OEBPS/p{n}.png"), page));
+    }
+    own.push(f("OEBPS/c.xhtml", xhtml("t", &body)));
+    own.push(f("OEBPS/toc.ncx", ncx(toc)));
+    spec.files(own)
+}
+
+fn fitted(files: &Files, meta: &Metadata) -> Option<Files> {
+    let dir = tempfile::tempdir().unwrap();
+    let src = write_epub(dir.path(), "in.epub", files);
+    let dst = dir.path().join("out.epub");
+    page_pictures(&src)
+        .unwrap()?
+        .write(&dst, meta, None)
+        .unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&dst).unwrap()).unwrap();
+    assert_eq!(zip.name_for_index(0).unwrap().unwrap(), "mimetype");
+    Some(
+        (0..zip.len())
+            .map(|i| {
+                let mut entry = zip.by_index(i).unwrap();
+                let mut data = Vec::new();
+                entry.read_to_end(&mut data).unwrap();
+                (entry.name().unwrap().to_string(), data)
+            })
+            .collect(),
+    )
+}
+
+fn part<'a>(files: &'a Files, name: &str) -> &'a str {
+    let found = files.iter().find(|(n, _)| n == name);
+    std::str::from_utf8(&found.unwrap_or_else(|| panic!("no {name}")).1).unwrap()
+}
+
+fn cut_images(files: &Files, page: usize) -> Vec<::image::DynamicImage> {
+    let own = format!("images/{page:04}-");
+    files
+        .iter()
+        .filter(|(n, _)| n.starts_with(&own))
+        .map(|(_, data)| ::image::load_from_memory(data).unwrap())
+        .collect()
+}
+
+#[test]
+fn pictures_of_pages_lose_their_borders() {
+    let mut pages: Vec<Vec<u8>> = (0..12).map(printed).collect();
+    pages[3] = Print::new(560, 750)
+        .lines(60, 4)
+        .ink(180, 200, 200, 300)
+        .ink(150, 503, 260, 20)
+        .png();
+    pages[5] = Print::new(560, 750).png();
+    let toc = point(1, "One", "c.xhtml#at0", "") + &point(2, "Two &amp; more", "c.xhtml#at5", "");
+    let meta = Metadata {
+        title: Some("Fish & Chips".into()),
+        authors: vec!["Ann Author".into()],
+        series: Some("Meals".into()),
+        series_index: Some(2.0),
+        ..Default::default()
+    };
+    let files = fitted(&picture_book(pages, &toc, ""), &meta).unwrap();
+    for (name, data) in &files {
+        if name.ends_with(".xhtml") || name.ends_with(".opf") || name.ends_with(".ncx") {
+            let text = std::str::from_utf8(data).unwrap();
+            let options = roxmltree::ParsingOptions {
+                allow_dtd: true,
+                ..Default::default()
+            };
+            roxmltree::Document::parse_with_options(text, options)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+    let opf = part(&files, "content.opf");
+    assert!(opf.contains("<dc:title>Fish &amp; Chips</dc:title>"));
+    assert!(
+        opf.contains("content=\"Meals\"") && opf.contains("calibre:series_index\" content=\"2\"")
+    );
+
+    let first = cut_images(&files, 1);
+    assert!(first.len() > 4, "{} pieces", first.len());
+    for img in &first {
+        let gray = img.to_luma8();
+        let ink = |x: u32| (0..gray.height()).any(|y| gray.get_pixel(x, y).0[0] < 128);
+        let left = (0..gray.width()).find(|&x| ink(x)).unwrap();
+        let right = (0..gray.width()).rfind(|&x| ink(x)).unwrap();
+        assert!(
+            left * 25 < gray.width(),
+            "text starts at {left} of {}",
+            gray.width()
+        );
+        assert!(right * 10 > gray.width() * 6);
+    }
+    let height: u32 = first.iter().map(|img| img.height()).sum();
+    assert!(
+        height < 640 * 5 / 2,
+        "the page number is left out: {height}"
+    );
+
+    let drawn = cut_images(&files, 4);
+    let tallest = drawn.iter().map(|img| img.height()).max().unwrap();
+    assert!(tallest > 320 * 2, "a drawing stays in one piece: {tallest}");
+    assert!(cut_images(&files, 6).is_empty());
+
+    let ncx = part(&files, "toc.ncx");
+    assert!(ncx.contains("src=\"text-0001.xhtml#p1\""));
+    assert!(ncx.contains("Two &amp; more"));
+    assert!(
+        ncx.contains("#p7\""),
+        "a blank page leads to the next one: {ncx}"
+    );
+    assert!(part(&files, "text-0001.xhtml").contains("<body><main>"));
+}
+
+#[test]
+fn every_inked_row_of_a_page_is_kept() {
+    let files = fitted(
+        &picture_book(
+            (0..12).map(printed).collect(),
+            &point(1, "One", "c.xhtml", ""),
+            "",
+        ),
+        &Metadata::default(),
+    )
+    .unwrap();
+    let dark: usize = cut_images(&files, 1)
+        .iter()
+        .map(|img| {
+            let gray = img.to_luma8();
+            let at = gray.width() / 10;
+            (0..gray.height())
+                .filter(|&y| gray.get_pixel(at, y).0[0] < 128)
+                .count()
+        })
+        .sum();
+    let wanted = 18 * 18 * 5 / 2;
+    assert!(dark.abs_diff(wanted) < 30, "{dark} rows for {wanted}");
+}
+
+#[test]
+fn short_text_between_pictures_is_kept() {
+    let extra = "<h1>A <i>title</i> &amp; more</h1><p>By someone</p>";
+    let files = fitted(
+        &picture_book((0..12).map(printed).collect(), "", extra),
+        &Metadata::default(),
+    )
+    .unwrap();
+    let text = part(&files, "text-0001.xhtml");
+    assert!(text.contains("<p>A title &amp; more</p>"), "{text}");
+    assert!(text.contains("<p>By someone</p>"));
+}
+
+#[test]
+fn other_books_are_left_alone() {
+    let plain = |pages: Vec<Vec<u8>>, extra: &str| {
+        fitted(&picture_book(pages, "", extra), &Metadata::default()).is_none()
+    };
+    let pages = |of: &dyn Fn() -> Vec<u8>| (0..12).map(|_| of()).collect::<Vec<_>>();
+    assert!(plain((0..5).map(printed).collect(), ""), "too few pages");
+    let words = "<p>Real words in the book.</p>".repeat(20);
+    assert!(plain((0..12).map(printed).collect(), &words), "real text");
+    let comic = || {
+        Print::new(560, 750)
+            .ink(90, 60, 380, 200)
+            .ink(90, 275, 380, 200)
+            .ink(90, 490, 380, 200)
+            .png()
+    };
+    assert!(plain(pages(&comic), ""), "panels instead of lines");
+    let full = || {
+        let mut page = Print::new(560, 750);
+        for n in 0..20 {
+            page = page.ink(20, 20 + n * 34, 520, 20);
+        }
+        page.png()
+    };
+    assert!(plain(pages(&full), ""), "narrow borders");
+    let columns = || {
+        let mut page = Print::new(560, 750);
+        for n in 0..18 {
+            page = page
+                .ink(90, 60 + n * 34, 175, 20)
+                .ink(295, 60 + n * 34, 175, 20);
+        }
+        page.png()
+    };
+    assert!(plain(pages(&columns), ""), "two columns");
+}
+
+#[test]
+fn azw3_uses_the_cut_pages() {
+    let book = picture_book((0..12).map(printed).collect(), "", "");
+    let (bytes, dir) = convert_files(&book, &Metadata::default(), None);
+    let book = verify::parse(&bytes);
+    assert!(book.docs[0].contains("<main"), "{}", &book.docs[0][..400]);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn an_unreadable_page_falls_back_to_the_whole_book() {
+    let mut pages: Vec<Vec<u8>> = (0..26).map(printed).collect();
+    pages[6] = b"not a picture".to_vec();
+    let files = picture_book(pages, "", "");
+    let dir = tempfile::tempdir().unwrap();
+    let src = write_epub(dir.path(), "in.epub", &files);
+    let dst = dir.path().join("out.epub");
+    let found = page_pictures(&src).unwrap().unwrap();
+    assert!(found.write(&dst, &Metadata::default(), None).is_err());
+    assert!(!dst.exists());
+    let (bytes, _dir) = convert_files(&files, &Metadata::default(), None);
+    assert!(!verify::parse(&bytes).docs[0].contains("<main"));
 }
