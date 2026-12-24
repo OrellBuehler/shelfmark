@@ -9,11 +9,12 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use crate::Result;
-use crate::book::{Block, Book, Inline, Shape};
+use crate::book::{Block, Book, Figure, Inline, Shape};
 use crate::style::Style;
 
 const PART: usize = 120_000;
 const NAMED_LEVELS: u8 = 3;
+const SPREAD: f32 = 130.0;
 
 const CONTAINER: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -37,6 +38,12 @@ li { margin: 0 0 0.3em; }
 aside { background-color: #f3efe6; border: 1px solid #d8cfbd; margin: 1em 0; padding: 0.8em 1em 0.2em; }
 table { border-collapse: collapse; font-size: 0.9em; margin: 0 0 1em; width: 100%; }
 th, td { border-bottom: 1px solid #999; padding: 0.4em; text-align: left; vertical-align: top; }
+figure { break-inside: avoid; margin: 1em 0; page-break-inside: avoid; text-align: center; }
+img { max-height: 95vh; max-width: 100%; object-fit: contain; }
+figcaption { font-size: 0.9em; margin-top: 0.4em; }
+.strip { break-inside: avoid; page-break-inside: avoid; }
+.strip td { border: 0; padding: 0.2em; text-align: center; vertical-align: bottom; }
+.strip img { width: 100%; }
 nav ol { list-style: none; padding: 0; }
 nav ol ol { padding-left: 1.2em; }
 ";
@@ -145,6 +152,41 @@ fn table(rows: &[Vec<Vec<Inline>>], header: bool) -> String {
     out
 }
 
+fn image(figure: &Figure, width: &str) -> String {
+    format!(
+        "<img src=\"images/{}.jpg\" alt=\"{}\"{width}/>",
+        figure.picture + 1,
+        escape(&figure.alt)
+    )
+}
+
+fn figures(figures: &[Figure]) -> String {
+    if let [figure] = figures {
+        let width = (figure.width * SPREAD).clamp(25.0, 100.0) as u32 / 5 * 5;
+        let width = format!(" style=\"width: {width}%\"");
+        let caption = match figure.caption.is_empty() {
+            true => String::new(),
+            false => format!("<figcaption>{}</figcaption>", inlines(&figure.caption)),
+        };
+        return format!("<figure>{}{caption}</figure>", image(figure, &width));
+    }
+    let whole: f32 = figures.iter().map(|figure| figure.width).sum();
+    let row = |cell: &dyn Fn(&Figure) -> String| {
+        let cells = figures.iter().map(|figure| {
+            let width = figure.width / whole * 100.0;
+            format!("<td style=\"width: {width:.0}%\">{}</td>", cell(figure))
+        });
+        format!("<tr>{}</tr>\n", cells.collect::<String>())
+    };
+    let mut out = String::from("<table class=\"strip\" role=\"presentation\">\n");
+    out.push_str(&row(&|figure| image(figure, "")));
+    if figures.iter().any(|figure| !figure.caption.is_empty()) {
+        out.push_str(&row(&|figure| inlines(&figure.caption)));
+    }
+    out.push_str("</table>");
+    out
+}
+
 fn list(shape: &Shape) -> Option<&'static str> {
     match shape {
         Shape::Bullet => Some("ul"),
@@ -224,6 +266,7 @@ fn parts(book: &Book) -> Vec<Part> {
                 writeln!(part.body, "<li value=\"{number}\"{class}>{text}</li>")
             }
             Shape::Table { rows, header } => writeln!(part.body, "{}", table(rows, *header)),
+            Shape::Pictures(shown) => writeln!(part.body, "{}", figures(shown)),
         };
     }
     let part = parts.last_mut().expect("there is always a part");
@@ -322,6 +365,7 @@ fn package(
     title: &str,
     lang: &str,
     parts: usize,
+    pictures: &[usize],
     cover: bool,
     listed: bool,
 ) -> String {
@@ -353,6 +397,12 @@ fn package(
     if cover {
         out.push_str("    <item id=\"cover\" href=\"cover.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>\n");
     }
+    for n in pictures.iter().map(|picture| picture + 1) {
+        let _ = writeln!(
+            out,
+            "    <item id=\"image{n}\" href=\"images/{n}.jpg\" media-type=\"image/jpeg\"/>"
+        );
+    }
     for n in 1..=parts {
         let _ = writeln!(
             out,
@@ -374,6 +424,11 @@ pub(crate) fn write(dst: &Path, meta: &Metadata, book: &Book, cover: Option<&[u8
     let title = escape(meta.title.as_deref().unwrap_or("Untitled"));
     let lang = escape(meta.languages.first().map_or("und", String::as_str));
     let parts = parts(book);
+    let shown = book.blocks.iter().filter_map(|block| match &block.shape {
+        Shape::Pictures(figures) => Some(figures.iter().map(|figure| figure.picture)),
+        _ => None,
+    });
+    let pictures: Vec<usize> = shown.flatten().collect();
     let mut style = STYLE.to_string();
     for (index, [r, g, b]) in book.colors.iter().enumerate() {
         let _ = writeln!(style, ".c{index} {{ color: #{r:02x}{g:02x}{b:02x}; }}");
@@ -389,6 +444,7 @@ pub(crate) fn write(dst: &Path, meta: &Metadata, book: &Book, cover: Option<&[u8
         &title,
         &lang,
         parts.len(),
+        &pictures,
         cover.is_some(),
         book.listed,
     );
@@ -405,6 +461,10 @@ pub(crate) fn write(dst: &Path, meta: &Metadata, book: &Book, cover: Option<&[u8
     if let Some(cover) = cover {
         zip.start_file("OEBPS/cover.jpg", stored)?;
         zip.write_all(cover)?;
+    }
+    for &picture in &pictures {
+        zip.start_file(format!("OEBPS/images/{}.jpg", picture + 1), stored)?;
+        zip.write_all(&book.pictures[picture].finished()?)?;
     }
     for (index, part) in parts.iter().enumerate() {
         zip.start_file(format!("OEBPS/part{}.xhtml", index + 1), deflated)?;

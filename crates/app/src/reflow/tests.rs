@@ -46,13 +46,20 @@ fn pdf() -> Vec<u8> {
         "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>".to_string(),
     ];
     for page in PAGES {
-        let text: String = page
+        let mut text: String = page
             .iter()
             .map(|(size, y, text)| {
                 let x = if *y < 100 { 300 } else { 90 };
                 format!("BT /F {size} Tf {x} {y} Td ({text}) Tj ET\n")
             })
             .collect();
+        if objects.len() > 5 {
+            for at in 0..600 {
+                let (x, y) = (90 + at % 30 * 10, 300 + at / 30 * 10);
+                let shade = at * 37 % 19 * 5;
+                text += &format!("0.{shade:02} 0.4 0.7 rg {x} {y} 10 10 re f\n");
+            }
+        }
         let contents = objects.len() + 2;
         objects.push(format!(
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {contents} 0 R/Resources<</Font<</F 3 0 R/B 4 0 R>>>>>>"
@@ -250,6 +257,7 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
         "The keeper climbed the stairs every evening and lighted the lamp before the first ship came into view.</p>",
         "On clear nights nobody needed him, and he knew it.</p>",
         "Above the door he had painted <b>Never leave the lamp</b> in white letters.</p>",
+        "<figure><img src=\"images/1.jpg\" alt=\"\"",
         "id=\"p107\"",
         "id=\"p108\"",
     ] {

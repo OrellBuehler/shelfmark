@@ -10,8 +10,8 @@ use oar_ocr::predictors::TextDetectionConfig;
 use oar_ocr::processors::BoundingBox;
 
 use crate::look::{look, paper};
-use crate::text::{Area, Kind, Line, Rect, Scan, stitched};
-use crate::{Error, Result, files};
+use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
+use crate::{Error, Result, files, pictures};
 
 const DETECTION_SIDE: u32 = 1600;
 
@@ -30,6 +30,10 @@ fn kind(element: &LayoutElementType) -> Kind {
         LayoutElementType::Number => Kind::Number,
         LayoutElementType::Header | LayoutElementType::Footer => Kind::Running,
         LayoutElementType::Table => Kind::Table,
+        LayoutElementType::FigureTitle
+        | LayoutElementType::ChartTitle
+        | LayoutElementType::FigureTableChartTitle => Kind::Caption,
+        LayoutElementType::Chart => Kind::Chart,
         other if other.is_visual() || other.is_header() => Kind::Picture,
         LayoutElementType::FooterImage | LayoutElementType::Seal => Kind::Picture,
         _ => Kind::Text,
@@ -116,29 +120,35 @@ impl Engine {
                 (!text.is_empty()).then_some(line)
             })
             .collect();
+        let areas: Vec<Area> = elements
+            .iter()
+            .map(|element| Area {
+                rect: rect(&element.bbox),
+                kind: kind(&element.element_type),
+                ordered: element.order_index.is_some(),
+            })
+            .collect();
+        let mut lines: Vec<Line> = stitched(lines)
+            .into_iter()
+            .map(|(rect, text, confidence)| {
+                let look = look(image, &rect, &text);
+                Line {
+                    rect,
+                    words: look.words,
+                    paper: look.paper,
+                    confidence,
+                    place: Place::Text,
+                }
+            })
+            .collect();
+        let paper = paper(image);
         Ok(Scan {
-            areas: elements
-                .iter()
-                .map(|element| Area {
-                    rect: rect(&element.bbox),
-                    kind: kind(&element.element_type),
-                    ordered: element.order_index.is_some(),
-                })
-                .collect(),
+            pictures: pictures::find(image, paper, &mut lines, &areas)?,
+            areas,
+            lines,
+            paper,
             skew: skew(&regions),
-            lines: stitched(lines)
-                .into_iter()
-                .map(|(rect, text, confidence)| {
-                    let look = look(image, &rect, &text);
-                    Line {
-                        rect,
-                        words: look.words,
-                        paper: look.paper,
-                        confidence,
-                    }
-                })
-                .collect(),
-            paper: paper(image),
+            width: image.width() as f32,
             height: image.height() as f32,
         })
     }
