@@ -17,7 +17,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Old and new versions](#old-and-new-versions) | 8 | 5 | 1 |  | 1 |  | 1 |
 | [Reflowable layout](#reflowable-layout) | 12 | 5 | 1 | 5 |  |  | 1 |
 | [Fixed layout](#fixed-layout) | 15 | 14 |  | 1 |  |  |  |
-| [Two pages side by side](#two-pages-side-by-side) | 15 | 5 |  | 10 |  |  |  |
+| [Two pages side by side](#two-pages-side-by-side) | 15 | 15 |  |  |  |  |  |
 | [Webtoons (roll layout)](#webtoons-roll-layout) | 3 | 1 |  | 2 |  |  |  |
 | [XHTML chapters](#xhtml-chapters) | 13 | 11 |  | 1 |  |  | 1 |
 | [SVG chapters](#svg-chapters) | 4 | 2 | 1 |  | 1 |  |  |
@@ -33,14 +33,13 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [CSS in detail](#css-in-detail) | 46 | 28 |  | 18 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 196 | 6 | 87 | 20 | 5 | 13 |
-| **Only MUST and MUST NOT** | 111 | 74 | 2 | 23 | 12 |  |  |
+| **All** | 327 | 206 | 6 | 77 | 20 | 5 | 13 |
+| **Only MUST and MUST NOT** | 111 | 77 | 2 | 20 | 12 |  |  |
 
 ## What is missing or left out
 
 ❌ missing:
 
-- Two pages side by side: `fxl-page-spread-break`, `fxl-page-spread-center`, `lay-fxl-layout-pre-paginated-spreads`, `lay-fxl-page-spread-combined`, `lay-fxl-page-spread-left`, `lay-fxl-page-spread-right`, `lay-fxl-spread-both`, `lay-fxl-spread-landscape`, `lay-page-layout-both-spread`, `lay-pp-layout-pre-paginated-spreads`, `lay-pp-page-spread-combined`, `lay-pp-page-spread-left`, `lay-pp-page-spread-right`, `layout/first-page-alone`, `layout/spread-portrait`
 - Scrolling instead of pages, also for webtoons: `lay-pkg-flow-scrolled-continuous`, `lay-pkg-flow-scrolled-doc`, `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed`, `layout/roll-joins-pages`, `layout/scroll-direction`
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
@@ -74,23 +73,23 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 85 | 17 |
-| Apple Books, iOS | 161 | 110 | 93 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 84 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 83 | 17 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 90 | 17 |
+| Apple Books, iOS | 161 | 110 | 98 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 85 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 88 | 17 |
 | Google Play Books, Android | 62 | 40 | 52 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 103 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 101 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 102 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 102 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 91 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 69 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 71 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 71 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 75 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 71 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 72 | 13 |
-| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 71 | 3 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 108 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 106 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 107 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 107 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 95 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 74 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 76 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 76 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 80 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 72 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 77 | 13 |
+| VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 73 | 3 |
 
 ## Files of a book
 
@@ -250,20 +249,20 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
-| ✅ | MUST NOT | Show single pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-none`, `lay-pp-spread-none` |
+| ✅ | MUST NOT | Show single pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-none`, `lay-pp-spread-none`, `layout/spread-overrides` |
 | ✅ | MAY | Decide freely when the book leaves it open ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-auto`, `lay-fxl-spread-default` |
-| ❌ | SHOULD | Show two pages in landscape format ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-landscape` |
-| ❌ | SHOULD | Always show two pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-both`, `layout/spread-portrait` |
-| ❌ | MUST NOT | Leave no gap between the two pages ([3.3](https://www.w3.org/TR/epub-rs-33/#layout-pre-paginated), [3.4](https://www.w3.org/TR/epub-rs-34/#layout-pre-paginated)) | `lay-pp-layout-pre-paginated-spreads`, `lay-fxl-layout-pre-paginated-spreads` |
+| ✅ | SHOULD | Show two pages in landscape format ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-landscape` |
+| ✅ | SHOULD | Always show two pages when the book asks for it ([3.3](https://www.w3.org/TR/epub-rs-33/#spread)) | `lay-fxl-spread-both`, `layout/spread-portrait` |
+| ✅ | MUST NOT | Leave no gap between the two pages ([3.3](https://www.w3.org/TR/epub-rs-33/#layout-pre-paginated), [3.4](https://www.w3.org/TR/epub-rs-34/#layout-pre-paginated)) | `lay-pp-layout-pre-paginated-spreads`, `lay-fxl-layout-pre-paginated-spreads` |
 | ✅ | SHOULD | Know on which side a page belongs ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `package/spread-sides` |
-| ❌ | SHOULD | Put pages on the left side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-left`, `lay-fxl-page-spread-left` |
-| ❌ | SHOULD | Put pages on the right side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-right`, `lay-fxl-page-spread-right` |
-| ❌ | SHOULD | Put single pages in the center ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `fxl-page-spread-center` |
-| ❌ | MUST | The side of a page wins over page breaks in CSS ([3.3](https://www.w3.org/TR/epub-rs-33/#page-break-precedence), [3.4](https://www.w3.org/TR/epub-rs-34/#page-break-precedence)) | `fxl-page-spread-break` |
-| ❌ | SHOULD | Join two pages that belong together ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-page-spread-combined), [3.4](https://www.w3.org/TR/epub-rs-34/#fxl-page-spread-combined)) | `lay-pp-page-spread-combined`, `lay-fxl-page-spread-combined` |
-| ❌ | SHOULD | Show the first page alone ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `layout/first-page-alone` |
+| ✅ | SHOULD | Put pages on the left side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-left`, `lay-fxl-page-spread-left` |
+| ✅ | SHOULD | Put pages on the right side ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `lay-pp-page-spread-right`, `lay-fxl-page-spread-right` |
+| ✅ | SHOULD | Put single pages in the center ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `fxl-page-spread-center` |
+| ✅ | MUST | The side of a page wins over page breaks in CSS ([3.3](https://www.w3.org/TR/epub-rs-33/#page-break-precedence), [3.4](https://www.w3.org/TR/epub-rs-34/#page-break-precedence)) | `fxl-page-spread-break` |
+| ✅ | SHOULD | Join two pages that belong together ([3.3](https://www.w3.org/TR/epub-rs-33/#fxl-page-spread-combined), [3.4](https://www.w3.org/TR/epub-rs-34/#fxl-page-spread-combined)) | `lay-pp-page-spread-combined`, `lay-fxl-page-spread-combined`, `layout/spread-right-to-left` |
+| ✅ | SHOULD | Show the first page alone ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-synthetic-spreads)) | `layout/first-page-alone` |
 | ✅ | SHOULD | Start adaptable text after a fixed page on a new page ([3.3](https://www.w3.org/TR/epub-rs-33/#page-layout-both)) | `lay-page-layout-both` |
-| ❌ | MUST | Put adaptable text on the side that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-flow)) | `lay-page-layout-both-spread` |
+| ✅ | MUST | Put adaptable text on the side that the book names ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-flow)) | `lay-page-layout-both-spread` |
 | ✅ | SHOULD | Start a fixed page after adaptable text on a new page ([3.3](https://www.w3.org/TR/epub-rs-33/#page-spread-both-pre-pag)) | `lay-page-layout-both` |
 
 ## Webtoons (roll layout)

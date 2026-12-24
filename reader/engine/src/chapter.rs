@@ -54,6 +54,7 @@ pub struct Area {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mark {
+    pub section: usize,
     pub range: Range<usize>,
     pub color: u32,
 }
@@ -234,11 +235,17 @@ pub fn read_text(book: &Arc<Book>, index: usize) -> Result<(HtmlDocument, Chapte
     Ok((doc, text))
 }
 
+pub fn read_size(book: &Arc<Book>, index: usize, screen: Screen) -> Result<(f32, f32)> {
+    let (doc, _) = parse(book, index, DocumentConfig::default(), None, false)?;
+    Ok(page_size(&doc, book.package.viewport.as_deref(), screen))
+}
+
 impl Chapter {
     pub fn load(
         book: &Arc<Book>,
         index: usize,
         screen: Screen,
+        align: f32,
         settings: &Settings,
         fonts: FontContext,
         broken: bool,
@@ -285,7 +292,7 @@ impl Chapter {
             let fit = (screen.width as f32 / width).min(screen.height as f32 / height);
             chapter_scale = fit;
             origin = (
-                ((screen.width as f32 - width * fit) / 2.0).max(0.0).floor(),
+                ((screen.width as f32 - width * fit) * align).max(0.0).floor(),
                 ((screen.height as f32 - height * fit) / 2.0).max(0.0).floor(),
             );
             doc.set_viewport(Viewport::new(
@@ -709,7 +716,7 @@ impl Chapter {
         buffer
     }
 
-    fn background(&self) -> Color {
+    pub fn background(&self) -> Color {
         if self.fixed {
             return color(self.settings.theme.background);
         }

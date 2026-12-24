@@ -10,12 +10,13 @@ mod pages;
 mod pictures;
 mod reader;
 mod settings;
+mod spreads;
 mod text;
 mod xml;
 
 pub use book::Book;
 pub use chapter::{Area, Hit, Mark};
 pub use error::{Error, Result};
-pub use package::{Direction, Link, Metadata, Package, PageSpread, Section, SectionKind};
+pub use package::{Direction, Link, Metadata, Package, PageSpread, Section, SectionKind, Spreads};
 pub use reader::{Locator, Match, Page, Place, Position, Reader, Target};
 pub use settings::{Margins, Screen, Settings, Theme};

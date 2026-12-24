@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use shelfmark_reader::{Area, Book, Direction, Hit, Target};
 
 use crate::Case;
@@ -165,9 +167,23 @@ fn svg_band(name: &str) {
     assert_eq!(shot.share(area(1005.0, 0.0, 95.0, 600.0), white), 1.0);
 }
 
+fn single_pages(name: &str) -> Arc<Book> {
+    let mut files = w3c_files(name);
+    let (_, opf) = files.iter_mut().find(|(path, _)| path.ends_with(".opf")).unwrap();
+    let text = String::from_utf8(opf.clone()).unwrap();
+    let single = r#"<meta property="rendition:spread">none</meta>"#;
+    let (start, end) = text.split_once("</metadata>").unwrap();
+    let start: Vec<&str> = start
+        .lines()
+        .filter(|line| !line.contains("rendition:spread"))
+        .collect();
+    *opf = format!("{}{single}</metadata>{end}", start.join("\n")).into_bytes();
+    Book::from_bytes(zip(&files)).unwrap()
+}
+
 fn spread_error(name: &str, (width, height): (u32, u32), left: Option<usize>, right: Option<usize>) -> Option<String> {
     let book = Book::from_bytes(zip(&w3c_files(name))).unwrap();
-    let single = View::on(book.clone(), width / 2, height);
+    let single = View::on(single_pages(name), width / 2, height);
     let double = View::on(book, width, height);
     let shot = double.shot(double.page(left.or(right).unwrap()));
     let half = width as usize / 2;

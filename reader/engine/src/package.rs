@@ -40,6 +40,27 @@ pub enum PageSpread {
     Center,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Spreads {
+    #[default]
+    Auto,
+    Never,
+    Landscape,
+    Always,
+}
+
+impl Spreads {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "none" => Some(Self::Never),
+            "landscape" => Some(Self::Landscape),
+            "both" | "portrait" => Some(Self::Always),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Section {
     pub href: String,
@@ -47,6 +68,7 @@ pub struct Section {
     pub linear: bool,
     pub fixed: bool,
     pub spread: PageSpread,
+    pub spreads: Spreads,
     pub scripted: bool,
     pub size: u64,
     pub media_type: String,
@@ -231,6 +253,7 @@ impl Package {
             Some(layout) => roll || layout == "pre-paginated",
             None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
         };
+        let spreads = property("rendition:spread").and_then(|value| Spreads::read(&value));
         let spine = child(package, "spine").ok_or_else(broken)?;
         let mut sections = Vec::new();
         for (index, node) in children(spine, "itemref").enumerate() {
@@ -268,6 +291,14 @@ impl Package {
                     })
                     .unwrap_or(fixed_book),
                 spread,
+                spreads: match roll {
+                    true => Spreads::Never,
+                    false => properties
+                        .iter()
+                        .find_map(|property| Spreads::read(property.strip_prefix("rendition:spread-")?))
+                        .or(spreads)
+                        .unwrap_or_default(),
+                },
                 scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
                 media_type: item.media_type.clone(),
@@ -365,6 +396,12 @@ impl Package {
                 .collect();
         }
         Ok(package_result)
+    }
+
+    pub fn right_to_left(&self) -> bool {
+        let sideways = |language: &String| language.starts_with("ja") || language.starts_with("zh");
+        let sideways = self.metadata.languages.first().is_some_and(sideways);
+        self.direction == Direction::RightToLeft && (!sideways || self.sections.iter().any(|section| section.fixed))
     }
 
     pub fn section_of(&self, path: &str) -> Option<usize> {

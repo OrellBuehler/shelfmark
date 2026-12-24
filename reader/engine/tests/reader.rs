@@ -211,6 +211,7 @@ fn draws_marks_where_the_text_is() {
         .render(
             page,
             &[Mark {
+                section: 0,
                 range: found.range,
                 color: 0xffee00,
             }],
@@ -380,4 +381,72 @@ fn dark_theme_has_light_text_on_dark_ground() {
     let pixels = reader.render(reader.first_page().unwrap(), &[]).unwrap();
     assert_eq!(&pixels[..3], &[0x10, 0x10, 0x10]);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200));
+}
+
+const WIDE: Screen = Screen {
+    width: 1201,
+    height: 700,
+    density: 1.0,
+};
+
+#[test]
+fn shows_text_in_two_columns_on_wide_screens() {
+    let reader = sample();
+    reader.set_screen(WIDE);
+    let first = reader.first_page().unwrap();
+    let spread = reader.spread(first).unwrap();
+    assert_eq!(spread.iter().map(|page| page.index).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(reader.next(first).unwrap().unwrap().index, 2);
+    assert_eq!(reader.previous(reader.page(0, 3).unwrap()).unwrap(), Some(first));
+    assert_eq!(reader.render(first, &[]).unwrap().len(), 1201 * 700 * 4);
+
+    let range = spread[1].start..spread[1].start + 3;
+    let area = reader.areas(spread[1], range.clone()).unwrap()[0];
+    let (x, y) = (area.x + area.width / 2.0, area.y + area.height / 2.0);
+    assert!(
+        x < 600.0,
+        "the second page of a book that runs to the left is on the left"
+    );
+    assert_eq!(reader.page_under(first, x).unwrap(), spread[1]);
+    let word = reader.word(spread[1], x, y).unwrap().unwrap();
+    assert!(word.contains(&range.start));
+
+    let last = reader.page(0, usize::MAX).unwrap();
+    let shown = reader.spread(last).unwrap();
+    assert_eq!(shown.len(), 2 - last.count % 2);
+    assert_eq!(reader.previous(reader.page(2, 0).unwrap()).unwrap(), Some(shown[0]));
+
+    let (page, x, y) = center(&reader, 2, "back");
+    assert!(x > 600.0);
+    assert!(matches!(reader.hit(page, x, y).unwrap(), Some(Hit::Link { .. })));
+    assert!(reader.links(page).unwrap().iter().all(|link| link.x > 600.0));
+    assert_eq!(
+        reader.offset_near(page, x, y).unwrap().map(|offset| offset < page.end),
+        Some(true)
+    );
+
+    let marks = [Mark {
+        section: 2,
+        range: 0..page.end,
+        color: 0xffee00,
+    }];
+    let (plain, marked) = (reader.render(page, &[]).unwrap(), reader.render(page, &marks).unwrap());
+    assert!(plain != marked);
+    let other = [Mark {
+        section: 0,
+        ..marks[0].clone()
+    }];
+    assert!(plain == reader.render(page, &other).unwrap());
+}
+
+#[test]
+fn large_text_stays_in_one_column() {
+    let reader = sample();
+    reader.set_screen(WIDE);
+    reader.set_settings(Settings {
+        font_size: 32.0,
+        ..Default::default()
+    });
+    let first = reader.first_page().unwrap();
+    assert_eq!(reader.spread(first).unwrap(), [first]);
 }

@@ -1,24 +1,4 @@
 [[missing]]
-why = "Two pages side by side"
-tests = [
-  "fxl-page-spread-break",
-  "fxl-page-spread-center",
-  "lay-fxl-layout-pre-paginated-spreads",
-  "lay-fxl-page-spread-combined",
-  "lay-fxl-page-spread-left",
-  "lay-fxl-page-spread-right",
-  "lay-fxl-spread-both",
-  "lay-fxl-spread-landscape",
-  "lay-page-layout-both-spread",
-  "lay-pp-layout-pre-paginated-spreads",
-  "lay-pp-page-spread-combined",
-  "lay-pp-page-spread-left",
-  "lay-pp-page-spread-right",
-  "layout/first-page-alone",
-  "layout/spread-portrait",
-]
-
-[[missing]]
 why = "Scrolling instead of pages, also for webtoons"
 tests = [
   "lay-pkg-flow-scrolled-continuous",

@@ -164,7 +164,7 @@ pub enum Hit {
     Note { text: String, page: Option<Page> },
     Web { url: String },
     Picture { path: String, description: String },
-    Text { offset: u32 },
+    Text { section: u32, offset: u32 },
 }
 
 #[derive(uniffi::Object)]
@@ -261,11 +261,15 @@ impl EpubReader {
         Ok(from_page(self.reader.page_of(place)?))
     }
 
+    fn spread_of(&self, page: Page) -> Result<Vec<engine::Page>> {
+        Ok(self.reader.spread(to_page(page))?)
+    }
+
     fn paint(&self, page: Page, marks: Vec<Mark>) -> Result<Vec<u8>> {
         let marks: Vec<_> = marks
             .into_iter()
-            .filter(|mark| mark.range.section == page.section)
             .map(|mark| engine::Mark {
+                section: mark.range.section as usize,
                 range: to_range(mark.range),
                 color: mark.color & 0xff_ffff,
             })
@@ -286,12 +290,8 @@ impl EpubReader {
     pub fn info(&self) -> BookInfo {
         let package = &self.reader.book().package;
         let metadata = package.metadata.clone();
-        let sideways = ["ja", "zh"]
-            .iter()
-            .any(|code| metadata.languages.first().is_some_and(|l| l.starts_with(code)));
-        let fixed = package.sections.iter().any(|section| section.fixed);
         BookInfo {
-            right_to_left: package.direction == engine::Direction::RightToLeft && (fixed || !sideways),
+            right_to_left: package.right_to_left(),
             title: metadata.title,
             creators: metadata.creators,
             languages: metadata.languages,
@@ -360,6 +360,10 @@ impl EpubReader {
         })
     }
 
+    pub fn spread(&self, page: Page) -> Result<Vec<Page>> {
+        Ok(self.spread_of(page)?.into_iter().map(from_page).collect())
+    }
+
     pub fn next_page(&self, page: Page) -> Result<Option<Page>> {
         Ok(self.reader.next(to_page(page))?.map(from_page))
     }
@@ -413,17 +417,24 @@ impl EpubReader {
     }
 
     pub fn links(&self, page: Page) -> Result<Vec<Area>> {
-        let areas = self.reader.links(to_page(page))?;
-        Ok(areas.into_iter().map(from_area).collect())
+        let mut links = Vec::new();
+        for page in self.spread_of(page)? {
+            links.extend(self.reader.links(page)?.into_iter().map(from_area));
+        }
+        Ok(links)
     }
 
     pub fn hit(&self, page: Page, x: f32, y: f32) -> Result<Option<Hit>> {
-        let section = page.section as usize;
-        let Some(hit) = self.reader.hit(to_page(page), x, y)? else {
+        let page = self.reader.page_under(to_page(page), x)?;
+        let section = page.section;
+        let Some(hit) = self.reader.hit(page, x, y)? else {
             return Ok(None);
         };
         Ok(match hit {
-            engine::Hit::Text { offset } => Some(Hit::Text { offset: offset as u32 }),
+            engine::Hit::Text { offset } => Some(Hit::Text {
+                section: section as u32,
+                offset: offset as u32,
+            }),
             engine::Hit::Image { path, alt } => Some(Hit::Picture { path, description: alt }),
             engine::Hit::Link { href, note, .. } => {
                 let target = self.reader.follow(section, &href);
@@ -444,22 +455,25 @@ impl EpubReader {
     }
 
     pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<TextRange>> {
-        let section = page.section as usize;
-        let word = self.reader.word(to_page(page), x, y)?;
-        Ok(word.map(|range| from_range(section, range)))
+        let page = self.reader.page_under(to_page(page), x)?;
+        let word = self.reader.word(page, x, y)?;
+        Ok(word.map(|range| from_range(page.section, range)))
     }
 
-    pub fn offset_near(&self, page: Page, x: f32, y: f32) -> Result<Option<u32>> {
-        let offset = self.reader.offset_near(to_page(page), x, y)?;
-        Ok(offset.map(|offset| offset as u32))
+    pub fn offset_near(&self, page: Page, x: f32, y: f32) -> Result<Option<TextRange>> {
+        let page = self.reader.page_under(to_page(page), x)?;
+        let offset = self.reader.offset_near(page, x, y)?;
+        Ok(offset.map(|offset| from_range(page.section, offset..offset)))
     }
 
     pub fn areas(&self, page: Page, range: TextRange) -> Result<Vec<Area>> {
-        if range.section != page.section {
-            return Ok(Vec::new());
+        let mut areas = Vec::new();
+        for page in self.spread_of(page)? {
+            if page.section == range.section as usize {
+                areas.extend(self.reader.areas(page, to_range(range))?.into_iter().map(from_area));
+            }
         }
-        let areas = self.reader.areas(to_page(page), to_range(range))?;
-        Ok(areas.into_iter().map(from_area).collect())
+        Ok(areas)
     }
 
     pub fn text(&self, range: TextRange) -> Result<String> {
@@ -467,14 +481,14 @@ impl EpubReader {
     }
 
     pub fn blocks(&self, page: Page) -> Result<Vec<Block>> {
-        let blocks = self.reader.page_blocks(to_page(page))?;
-        Ok(blocks
-            .into_iter()
-            .map(|(area, text)| Block {
+        let mut blocks = Vec::new();
+        for page in self.spread_of(page)? {
+            blocks.extend(self.reader.page_blocks(page)?.into_iter().map(|(area, text)| Block {
                 area: from_area(area),
                 text,
-            })
-            .collect())
+            }));
+        }
+        Ok(blocks)
     }
 
     pub fn search(&self, section: u32, query: String) -> Result<Vec<Match>> {
