@@ -150,7 +150,7 @@ function quote(text)
     return "'" .. (text:gsub("'", "'\\''")) .. "'"
 end
 
-local function inside(...)
+function inside(...)
     local command = { "python3 -I /check/inside.py" }
     for _, part in ipairs({ ... }) do
         table.insert(command, quote(part))

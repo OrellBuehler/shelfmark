@@ -22,7 +22,8 @@ the book goes there by itself, and KOReader's "Back" returns to the page
 before. If it is further back, or you have turned a page already, you are
 asked first. "Go to where you read last on another device" in the menu,
 switched off, always asks. "Sync when Wi-Fi connects", switched off, stops all
-of this until you sync yourself.
+of this until you sync yourself. An EPUB opens at the same sentence as in the
+browser; if that sentence is not in the file, the percentage decides.
 
 The plugin writes down what it does in koreader/settings/shelfmark.log, which
 can be read over USB as well. When KOReader stopped without closing, because
