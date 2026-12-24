@@ -17,7 +17,6 @@ class ReaderTest {
 
     @Test
     fun aBookOpensAndTurnsItsPages() {
-        device.executeShellCommand("settings put secure immersive_mode_confirmations confirmed")
         val app = instrumentation.targetContext
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val book = find(By.text("Alice's Adventures in Wonderland"))
