@@ -94,6 +94,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+          cache-on-failure: true
       - run: ../reader/ios/build.sh
         env:
           TARGETS: x86_64-apple-ios
