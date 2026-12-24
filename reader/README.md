@@ -15,7 +15,7 @@ cargo run --example pages -- book.epub pictures 0 8
 cargo run --example check -- *.epub
 ```
 
-`pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
+On Linux, install `libfontconfig-dev` first. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
 
 ## Android
 
