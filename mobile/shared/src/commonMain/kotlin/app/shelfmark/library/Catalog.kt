@@ -59,32 +59,32 @@ class Catalog internal constructor(
     private val jobs = mutableMapOf<Long, Job>()
     private val entries = MutableStateFlow<List<Entry>?>(null)
     private val current = MutableStateFlow(vault.load()?.let { runCatching { json.decodeFromString<Account>(it) }.getOrNull() })
-    private val wanted = MutableStateFlow(View())
+    private val filtering = MutableStateFlow(Filter())
     private val trouble = MutableStateFlow<Problem?>(null)
     private val running = MutableStateFlow(emptyMap<Long, Float>())
 
     val account: StateFlow<Account?> = current.asStateFlow()
-    val view: StateFlow<View> = wanted.asStateFlow()
+    val filter: StateFlow<Filter> = filtering.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
-        combine(entries.filterNotNull().map(::Index), wanted) { index, view -> index.find(view) }
+        combine(entries.filterNotNull().map(::Index), filtering) { index, filter -> index.find(filter) }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
     init {
         scope.launch(Dispatchers.IO) {
             listOf(books, covers).forEach { SystemFileSystem.createDirectories(Path(it)) }
             table.setting(ORDER).executeAsOneOrNull()?.let { order ->
-                wanted.update { view -> view.copy(order = Order.entries.firstOrNull { it.name == order } ?: view.order) }
+                filtering.update { filter -> filter.copy(order = Order.entries.firstOrNull { it.name == order } ?: filter.order) }
             }
             changing.withLock { load() }
         }
     }
 
-    fun show(view: View) {
-        val before = wanted.value
-        wanted.value = view
-        if (before.order != view.order) scope.launch(Dispatchers.IO) { table.setSetting(ORDER, view.order.name) }
+    fun show(filter: Filter) {
+        val before = filtering.value
+        filtering.value = filter
+        if (before.order != filter.order) scope.launch(Dispatchers.IO) { table.setSetting(ORDER, filter.order.name) }
     }
 
     fun entry(id: Long): Flow<Entry?> = entries.map { all -> all?.find { it.id == id } }.distinctUntilChanged()
@@ -150,17 +150,9 @@ class Catalog internal constructor(
             file.toString()
         }
 
-    fun download(entry: Entry) {
-        if (entry.id in running.value) return
-        running.update { it + (entry.id to 0f) }
-        jobs[entry.id] =
-            scope.launch(Dispatchers.IO) {
-                try {
-                    attempt { save(entry, signedIn()) }
-                } finally {
-                    running.update { it - entry.id }
-                }
-            }
+    suspend fun download(entry: Entry): String? {
+        start(entry)?.join()
+        return entries.value?.find { it.id == entry.id }?.file
     }
 
     fun cancelDownload(id: Long) {
@@ -175,6 +167,21 @@ class Catalog internal constructor(
                 load()
             }
         }
+
+    private fun start(entry: Entry): Job? {
+        if (entry.id in running.value) return jobs[entry.id]
+        running.update { it + (entry.id to 0f) }
+        val job =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    attempt { save(entry, signedIn()) }
+                } finally {
+                    running.update { it - entry.id }
+                }
+            }
+        jobs[entry.id] = job
+        return job
+    }
 
     private suspend fun save(
         entry: Entry,

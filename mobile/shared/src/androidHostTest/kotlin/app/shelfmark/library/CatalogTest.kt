@@ -134,7 +134,7 @@ class CatalogTest {
     private suspend fun signIn() = catalog.signIn("https://books.example.com/", " admin ", "correct horse")
 
     private suspend fun downloadAlice() {
-        catalog.download(shown { it.size == 5 }.first { it.id == 1L })
+        assertNotNull(catalog.download(shown { it.size == 5 }.first { it.id == 1L }))
         shown { all -> all.any { it.file != null } }
     }
 
@@ -152,10 +152,10 @@ class CatalogTest {
             assertEquals("https://books.example.com", account.address)
             assertEquals("admin", account.name)
             assertTrue(account.signedIn)
-            catalog.show(View(order = Order.Title))
+            catalog.show(Filter(order = Order.Title))
             val alice = shown { it.size == 5 && it.first().id == 1L }.first()
             assertEquals("Lewis Carroll", alice.byline)
-            assertEquals("Alice 1", alice.place)
+            assertEquals("Alice #1", alice.place)
             assertEquals("1865", alice.year)
             assertTrue(alice.readable && alice.hasCover)
             assertFalse(shown().first { it.title == "A Distant Almanac" }.readable)
@@ -182,7 +182,7 @@ class CatalogTest {
             signIn()
             downloadAlice()
             assertEquals("Alice follows a white rabbit down a hole.\n\nNothing is the same & nobody minds.", catalog.about(1).first())
-            catalog.show(View(order = Order.Author))
+            catalog.show(Filter(order = Order.Author))
             withTimeout(10_000) { while (savedOrder() != "Author") delay(10) }
             online = false
             catalog = open()
@@ -193,7 +193,7 @@ class CatalogTest {
             assertEquals(Problem.Unreachable, catalog.problem.value)
             assertEquals(5, shown().size)
             assertEquals(1, catalog.about(1).toList().size)
-            assertEquals(Order.Author, catalog.view.value.order)
+            assertEquals(Order.Author, catalog.filter.value.order)
         }
 
     @Test
@@ -224,9 +224,9 @@ class CatalogTest {
     fun aFailedDownloadLeavesNothingBehind() =
         runBlocking<Unit> {
             signIn()
-            catalog.download(shown { it.size == 5 }.first { it.id == 2L })
-            withTimeout(10_000) { catalog.problem.first { it == Problem.Failed } }
-            withTimeout(10_000) { catalog.downloads.first { it.isEmpty() } }
+            assertNull(catalog.download(shown { it.size == 5 }.first { it.id == 2L }))
+            assertEquals(Problem.Failed, catalog.problem.value)
+            assertEquals(emptyMap(), catalog.downloads.value)
             assertEquals(emptyList(), files("books"))
         }
 

@@ -38,6 +38,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -96,11 +97,12 @@ jobs:
           done
           exit 1
         working-directory: mobile/iosApp
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$device" -b
-          xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+          xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
         working-directory: mobile/iosApp
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"

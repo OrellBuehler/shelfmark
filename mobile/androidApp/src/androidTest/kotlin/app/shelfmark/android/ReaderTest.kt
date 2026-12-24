@@ -9,21 +9,34 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
     @Test
-    fun aBookOpensAndTurnsItsPages() {
-        val app = instrumentation.targetContext
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val book = find(By.text("Alice's Adventures in Wonderland"))
-        shot("1-shelf")
-        book.click()
+    fun aBookIsFoundDownloadedAndReadWithoutAConnection() {
+        server("online")
+        start()
+        signIn()
+        val title = By.text("Alice's Adventures in Wonderland")
+        find(title)
+        shot("1-library")
+        find(By.clazz("android.widget.EditText")).text = "zund"
+        find(By.text("Émile und die Brücke"))
+        assertTrue(device.wait(Until.gone(title), 10_000))
+        shot("1-search")
+        find(By.desc("Clear search")).click()
+        find(title).click()
+        find(By.textStartsWith("Alice follows"))
+        shot("1-book")
+        find(By.text("Read")).click()
         find(By.clazz("android.webkit.WebView"))
         showControls()
         shot("2-controls")
@@ -45,8 +58,37 @@ class ReaderTest {
         shot("5-chapter")
         showControls()
         find(By.desc("Back to books")).click()
-        find(By.text("Add book"))
+        find(By.textStartsWith("Read on"))
         shot("6-progress")
+
+        server("offline")
+        start()
+        find(By.textStartsWith("No connection"))
+        shot("7-offline")
+        find(title).click()
+        find(By.textStartsWith("Read on")).click()
+        find(By.clazz("android.webkit.WebView"))
+        server("online")
+    }
+
+    private fun start() {
+        val app = instrumentation.targetContext
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(flags))
+    }
+
+    private fun signIn() {
+        find(By.text("Sign in"))
+        device.findObjects(By.clazz("android.widget.EditText")).zip(listOf(SERVER, "admin", "correct horse")).forEach { (field, text) ->
+            field.text = text
+        }
+        shot("0-sign-in")
+        find(By.text("Sign in").enabled(true)).click()
+    }
+
+    private fun server(state: String) {
+        val connection = URL("$SERVER/$state").openConnection() as HttpURLConnection
+        assertEquals(204, connection.responseCode)
     }
 
     private fun showControls() {
@@ -76,5 +118,9 @@ class ReaderTest {
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         File(folder).mkdirs()
         device.takeScreenshot(File(folder, "$name.png"))
+    }
+
+    private companion object {
+        const val SERVER = "http://10.0.2.2:8765"
     }
 }

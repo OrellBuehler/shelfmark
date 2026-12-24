@@ -2,7 +2,7 @@ package app.shelfmark.library
 
 enum class Order { Added, Title, Author, Series }
 
-data class View(
+data class Filter(
     val search: String = "",
     val order: Order = Order.Added,
     val downloaded: Boolean = false,
@@ -15,15 +15,15 @@ internal class Index(
 ) {
     private val rows = entries.map(::Row)
 
-    fun find(view: View): List<Entry> {
+    fun find(filter: Filter): List<Entry> {
         val words =
-            view.search
+            filter.search
                 .folded()
                 .split(' ')
                 .filter { it.isNotEmpty() }
         return rows
-            .filter { row -> (!view.downloaded || row.entry.file != null) && words.all { it in row.text } }
-            .sortedWith(orders.getValue(view.order))
+            .filter { row -> (!filter.downloaded || row.entry.file != null) && words.all { it in row.text } }
+            .sortedWith(orders.getValue(filter.order))
             .map { it.entry }
     }
 

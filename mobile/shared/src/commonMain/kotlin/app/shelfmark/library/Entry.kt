@@ -24,9 +24,12 @@ data class Entry(
     @Transient val file: String? = null,
 ) {
     val byline get() = authors.joinToString(" & ")
-    val place get() = series?.let { "$it ${seriesIndex.toString().removeSuffix(".0")}" }
+    val place get() = series?.let { "$it #${seriesIndex.toString().removeSuffix(".0")}" }
     val year get() = pubdate?.take(4)
     val readable get() = EPUB in formats
+    val paint get() = paints[(id % paints.size).toInt()]
 }
+
+private val paints = listOf(0xFF0D4F4A, 0xFF6B2D3E, 0xFF1D2B53, 0xFF7A4A1E, 0xFF2F5D35, 0xFF4A3A6B, 0xFF24505F)
 
 internal const val EPUB = "EPUB"

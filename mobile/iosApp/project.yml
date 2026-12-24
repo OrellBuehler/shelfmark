@@ -21,9 +21,6 @@ targets:
     platform: iOS
     sources:
       - path: Shelfmark
-      - path: ../sample
-        buildPhase: resources
-        type: group
     dependencies:
       - package: Readium
         product: ReadiumShared
@@ -47,6 +44,7 @@ targets:
           - $(inherited)
           - -framework
           - Shared
+          - -lsqlite3
     info:
       path: Info.plist
       properties:
@@ -54,6 +52,9 @@ targets:
         CFBundleShortVersionString: 0.1.0
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Shelfmark connects to your own server.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

@@ -36,7 +36,7 @@ class IndexTest {
         search: String = "",
         order: Order = Order.Title,
         downloaded: Boolean = false,
-    ) = index.find(View(search, order, downloaded)).map { it.id }
+    ) = index.find(Filter(search, order, downloaded)).map { it.id }
 
     @Test
     fun booksAreSorted() {

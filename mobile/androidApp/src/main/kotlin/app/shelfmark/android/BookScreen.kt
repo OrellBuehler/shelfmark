@@ -1,0 +1,201 @@
+package app.shelfmark.android
+
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.shelfmark.library.Catalog
+import app.shelfmark.library.Entry
+import app.shelfmark.library.Filter
+import app.shelfmark.reader.Book
+import app.shelfmark.reader.Place
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookScreen(
+    catalog: Catalog,
+    library: Library,
+    id: Long,
+    onOpen: (OpenBook) -> Unit,
+    onBack: () -> Unit,
+) {
+    val snackbar = remember { SnackbarHostState() }
+    val found by remember(id) { catalog.entry(id) }.collectAsState(null)
+    val find = { text: String ->
+        catalog.show(Filter(text, catalog.filter.value.order))
+        onBack()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        val entry = found ?: return@Scaffold
+        val about by remember(id) { catalog.about(id) }.collectAsState("")
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(24.dp, 0.dp, 24.dp, 24.dp),
+            Arrangement.spacedBy(16.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
+            Heading(entry, find)
+            Actions(catalog, library, entry, snackbar, onOpen)
+            Tags(entry.tags, find)
+            SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
+        }
+    }
+}
+
+@Composable
+private fun Heading(
+    entry: Entry,
+    onFind: (String) -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val size = Formatter.formatShortFileSize(LocalContext.current, entry.size)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(entry.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        entry.authors.forEach { author ->
+            Text(author, Modifier.clickable { onFind(author) }.padding(4.dp), MaterialTheme.colorScheme.primary)
+        }
+        entry.series?.let { series ->
+            Text(entry.place.orEmpty(), Modifier.clickable { onFind(series) }.padding(4.dp), MaterialTheme.colorScheme.primary)
+        }
+        Text(
+            listOfNotNull(entry.year, entry.publisher, entry.formats.joinToString(), size).joinToString(" · "),
+            Modifier.padding(top = 4.dp),
+            muted,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun Actions(
+    catalog: Catalog,
+    library: Library,
+    entry: Entry,
+    snackbar: SnackbarHostState,
+    onOpen: (OpenBook) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val downloads by catalog.downloads.collectAsState()
+    val cannotOpen = stringResource(R.string.cannot_open)
+    val progress = downloads[entry.id]
+    val book = remember(entry.file) { entry.file?.let { Book(entry.title, it) } }
+    val place by produceState<Place?>(null, book) { value = book?.let { withContext(Dispatchers.IO) { library.shelf.place(it) } } }
+    var opens by remember { mutableStateOf(false) }
+
+    val read: () -> Unit = {
+        opens = true
+        scope.launch {
+            val file = entry.file ?: catalog.download(entry)
+            val open = file?.let { library.open(Book(entry.title, it)) }
+            opens = false
+            if (open != null) {
+                onOpen(open)
+            } else if (file != null) {
+                snackbar.showSnackbar(cannotOpen)
+            }
+        }
+    }
+
+    val wide = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            !entry.readable && book == null -> {
+                Text(
+                    stringResource(R.string.no_epub, entry.formats.joinToString()),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            progress != null -> {
+                LinearProgressIndicator({ progress }, wide.padding(vertical = 22.dp))
+                TextButton({ catalog.cancelDownload(entry.id) }) { Text(stringResource(R.string.cancel)) }
+            }
+
+            else -> {
+                Button(read, wide, enabled = !opens) {
+                    val percent = place?.let { (it.totalProgression * 100).roundToInt() }
+                    Text(if (percent == null) stringResource(R.string.read) else stringResource(R.string.read_on, percent))
+                }
+                if (book == null) {
+                    TextButton({ scope.launch { catalog.download(entry) } }) { Text(stringResource(R.string.download)) }
+                } else {
+                    TextButton({ scope.launch { catalog.removeDownload(entry.id) } }) { Text(stringResource(R.string.remove_download)) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Tags(
+    tags: List<String>,
+    onFind: (String) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        tags.forEach { tag -> SuggestionChip({ onFind(tag) }, { Text(tag) }) }
+    }
+}

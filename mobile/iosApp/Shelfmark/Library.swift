@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import ReadiumShared
 import ReadiumStreamer
@@ -11,13 +10,13 @@ struct OpenBook: Identifiable {
 }
 
 @MainActor
-final class Library: ObservableObject {
-    @Published private(set) var books: [Book] = []
-    let shelf = Shelf(folder: Foundation.URL.applicationSupportDirectory.appending(path: "Books").path)
+final class Library {
+    let shelf: Shelf
     private let assets: AssetRetriever
     private let opener: PublicationOpener
 
-    init() {
+    init(folder: Foundation.URL) {
+        shelf = Shelf(folder: folder.path)
         let http = DefaultHTTPClient()
         assets = AssetRetriever(httpClient: http)
         opener = PublicationOpener(
@@ -27,23 +26,6 @@ final class Library: ObservableObject {
                 pdfFactory: DefaultPDFDocumentFactory()
             )
         )
-        reload()
-        if books.isEmpty {
-            Bundle.main.urls(forResourcesWithExtension: "epub", subdirectory: nil)?.forEach(add)
-        }
-    }
-
-    func reload() {
-        books = shelf.books()
-    }
-
-    func add(_ url: Foundation.URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let target = Foundation.URL(filePath: shelf.pathFor(fileName: url.lastPathComponent))
-        try? FileManager.default.removeItem(at: target)
-        try? FileManager.default.copyItem(at: url, to: target)
-        reload()
     }
 
     func open(_ book: Book) async -> OpenBook? {
