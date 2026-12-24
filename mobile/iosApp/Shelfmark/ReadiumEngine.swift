@@ -11,6 +11,10 @@ private let spotScript = """
     : null
 """
 
+private func trace(_ text: String) {
+    NSLog("%@", "TURNS " + text)
+}
+
 @MainActor
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
@@ -52,6 +56,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
     func turn(forward: Bool) {
         turns += forward ? 1 : -1
+        trace("tap, turns \(turns), moving \(moving)")
         move()
     }
 
@@ -82,9 +87,15 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
                     try? await Task.sleep(for: .milliseconds(25))
                 }
             }
+            trace("rest, turns \(turns), misses \(misses)")
             target = nil
             turns = 0
             moving = false
+            for wait in [300, 700, 2000] where !moving {
+                try? await Task.sleep(for: .milliseconds(wait))
+                let result = await navigator.evaluateJavaScript(spotScript)
+                trace("later \(moving) \(result)")
+            }
         }
     }
 
@@ -93,6 +104,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
             turns = 0
             guard await navigator.go(to: target) else { return false }
             spot = await currentSpot()
+            trace("jumped to \(spot ?? "nil")")
             if self.target == target { self.target = nil }
             if let total = target.locations.totalProgression {
                 place = Place(
@@ -105,12 +117,19 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         }
         let turn = turns.signum()
         let options = NavigatorGoOptions(animated: slide && abs(turns) == 1)
-        guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
+        trace("turn, turns \(turns), animated \(options.animated)")
+        guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else {
+            trace("refused")
+            return false
+        }
         let before = spot
+        trace("turned")
         spot = await currentSpot()
+        trace("from \(before ?? "nil") to \(spot ?? "nil")")
         if spot != nil, spot == before {
             try? await Task.sleep(for: .milliseconds(100))
             spot = await currentSpot()
+            trace("checked again \(spot ?? "nil")")
         }
         guard spot == nil || spot != before else { return false }
         turns -= turn
@@ -154,6 +173,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
 extension ReadiumEngine: EPUBNavigatorDelegate {
     func navigator(_: Navigator, locationDidChange locator: Locator) {
+        trace("at \(locator.href.string) \(locator.locations.progression ?? -1)")
         place = Place(
             href: locator.href.string,
             progression: locator.locations.progression ?? 0,

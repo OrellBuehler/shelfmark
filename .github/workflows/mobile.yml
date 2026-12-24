@@ -92,7 +92,9 @@ jobs:
           xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO | grep -vE '^\s+(cd|export|builtin-|/Applications)'
         working-directory: mobile/iosApp
       - if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+          xcrun simctl spawn booted log show --last 25m --style compact --predicate 'eventMessage BEGINSWITH "TURNS"' > "$RUNNER_TEMP/screens/turns.log" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:
