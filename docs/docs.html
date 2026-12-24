@@ -297,6 +297,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#password-recovery">Password recovery</a></li>
 <li><a href="#kindle">Kindle over Wi-Fi</a>
 <ul>
+<li><a href="#kindle-scans">Scanned books</a></li>
 <li><a href="#kindle-auto">Automatic sending</a></li>
 <li><a href="#kindle-email">Send to Kindle email</a></li>
 <li><a href="#kindle-sync">Sync client</a></li>
@@ -371,7 +372,7 @@ nav.toc { margin: 0; display: block; }
 <p>Shelfmark reads and writes calibre's <code>metadata.db</code> and folder layout directly. There is nothing to import or migrate: point it at the library you already have, and keep using calibre next to it whenever you like.</p>
 <p>Reading positions, highlights and notes are stored in a separate <code>shelfmark.db</code> next to <code>metadata.db</code>, so calibre's own data stays as calibre expects it.</p>
 <p>The library view offers a cover grid and a table, calibre search syntax (<code>tags:fantasy and rating:&gt;=4</code>), a browser for authors, series, tags, publishers, languages and formats, and saved searches. You can edit the metadata of one book or many at once, read embedded metadata from EPUB and PDF, and download metadata and covers from Open Library and Google Books. The reader opens EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes.</p>
-<p>Devices: send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, and copy books from a device back into the library.</p>
+<p>Devices: send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, and copy books from a device back into the library.</p>
 
 <h3 id="audiobooks"><a href="#audiobooks">Audiobooks</a></h3>
 <p>Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:</p>
@@ -574,6 +575,9 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <h2><a href="#kindle">Kindle over Wi-Fi</a></h2>
 <p>The server can get books onto a Kindle without a cable, in several ways. Each person sets theirs up on the Devices page, or under Settings, Send to Kindle email for the mail way, then uses "Send to Kindle" on a book or a selection. The Devices page lists what was sent to each device, and Send to Kindle email in Settings what was mailed; both show whether it arrived and let you send a book again. On the Devices page a device can also be renamed, given a new token or removed.</p>
 
+<h3 id="kindle-scans"><a href="#kindle-scans">Scanned books</a></h3>
+<p>Some EPUBs hold no text, only a picture of each printed page with its white borders, which no font size or margin setting on a reader can change. When such a book is sent to a device, over USB, by sync or by email, Shelfmark cuts the borders and the printed page numbers off and lets the lines and drawings follow each other at the full width of the screen. The file in the library, downloads and the OPDS catalog stay as they are. Books with real text, comics, pages in columns and pages with narrow borders are sent unchanged.</p>
+
 <h3 id="kindle-auto"><a href="#kindle-auto">Automatic sending</a></h3>
 <p>It is chosen with "Change", for each device on the Devices page and for the email address in Settings.</p>
 <ul>
@@ -614,6 +618,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <li>sends the reading position, so the book's progress shows in Shelfmark and its reader opens an EPUB at the same place. When a book was read further elsewhere, KOReader offers to jump there on opening it.</li>
 <li>sends highlights and notes into the book's annotations. This goes one way: changing or deleting a highlight in Shelfmark does not change it on the device.</li>
 <li>sends reading time and pages from KOReader's statistics and the day a book was finished, shown on the Reading page as time read, pages per day, months, years and streaks. Time spent in other books on the device is sent too, without saying which book it was.</li>
+<li>asks for one to five stars when you reach the end of a book you have not rated yet, and sets them as your rating in Shelfmark at the next sync. Stars given in KOReader's "Book status" are sent too. A rating changed on the device replaces the one in Shelfmark; stars from before the plugin knew the book only fill in a missing one, and taking stars away on the device, or changing the rating in Shelfmark, changes nothing on the other side. "Ask for a rating at the end of a book" in the plugin's menu switches the question off.</li>
 <li>keeps reading goals (books a year, time a month, time and pages a day, days a week) the same in Shelfmark and in the SimpleUI plugin on the device, with the progress towards each on the Reading page.</li>
 <li>reports which books are on the device. The list of sent books shows them, and "Remove from the device" deletes one at the next sync. "Remove finished books" on the device, off by default, does the same for books marked as finished or read to the end, but only for books the plugin fetched: your own files that were linked are never deleted by it.</li>
 <li>can put one of your highlights on the sleep screen, changed at each sync ("Show a highlight on the sleep screen" in the plugin's menu).</li>
@@ -709,7 +714,7 @@ bun run tauri dev</code></pre>
 cargo test --workspace
 bun run tauri build</code></pre>
 <p><code>bun run dev</code> runs the interface in a browser against an in-memory mock library, no Rust build required. Add <code>?update</code> to the URL to preview the update dialog, or <code>?throttle</code> to see what happens when Audible limits downloads.</p>
-<p><code>scripts/koreader/check.py</code> runs the plugin in real KOReader against a Shelfmark server: syncing, the files on the device and removing them, automatic sending, browsing, folders and collections, sorting, the pictures of the screen, dictionaries, updating from the previous version of the plugin, and a server that is older than the plugin. An error in KOReader's log fails it. It needs Docker, a built server and an unpacked KOReader for Linux x86_64; logs and screenshots go to <code>target/koreader-check</code>:</p>
+<p><code>scripts/koreader/check.py</code> runs the plugin in real KOReader against a Shelfmark server: syncing, ratings, the files on the device and removing them, automatic sending, browsing, folders and collections, sorting, the pictures of the screen, dictionaries, updating from the previous version of the plugin, and a server that is older than the plugin. An error in KOReader's log fails it. It needs Docker, a built server and an unpacked KOReader for Linux x86_64; logs and screenshots go to <code>target/koreader-check</code>:</p>
 <pre><code>cargo build -p shelfmark-server
 python3 scripts/koreader/check.py --server target/debug/shelfmark-server --koreader &lt;folder&gt;</code></pre>
 <p><code>.github/workflows/koreader.yml</code> runs it with the latest KOReader release on pull requests that change <code>crates</code>, <code>Cargo.lock</code> or the check, and every week, when a failure opens an issue.</p>

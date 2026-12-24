@@ -339,6 +339,12 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+pub fn now_utc() -> String {
+    let secs = now_secs();
+    let (h, m, s) = (secs / 3600 % 24, secs / 60 % 60, secs % 60);
+    format!("{}T{h:02}:{m:02}:{s:02}Z", civil_date(secs))
+}
+
 fn civil_date(secs: u64) -> String {
     let days = (secs / 86400) as i64 + 719468;
     let era = days.div_euclid(146097);
@@ -384,7 +390,7 @@ fn normalize_date(d: &str) -> String {
     }
 }
 
-fn exth_meta(epub: &Epub, meta: &Metadata, src: &Path) -> ExthMeta {
+pub fn exth_meta(epub: &Epub, meta: &Metadata, src: &Path) -> ExthMeta {
     let nonempty = |s: &Option<String>| s.clone().filter(|v| !v.trim().is_empty());
     let title = nonempty(&meta.title)
         .or_else(|| epub.meta.title.clone())
@@ -428,6 +434,7 @@ fn exth_meta(epub: &Epub, meta: &Metadata, src: &Path) -> ExthMeta {
         pubdate,
         rtl: epub.rtl,
         writing_mode: epub.meta.writing_mode.clone(),
+        series: nonempty(&meta.series).map(|name| (name, meta.series_index.unwrap_or(1.0))),
     }
 }
 

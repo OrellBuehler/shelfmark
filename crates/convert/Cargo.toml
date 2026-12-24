@@ -10,6 +10,7 @@ thiserror.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 flate2 = "1"
+png = "0.18"
 encoding_rs = "0.8"
 
 [dev-dependencies]

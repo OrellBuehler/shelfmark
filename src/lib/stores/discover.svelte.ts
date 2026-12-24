@@ -30,7 +30,7 @@ class DiscoverState {
 	results = $state.raw<ShelfState | null>(null);
 	adding = $state<string | null>(null);
 
-	wanted = $derived(this.marked.filter((i) => i.mark === "want"));
+	wanted = $derived(this.marked.filter((i) => i.mark === "want" && i.owned === null));
 	hidden = $derived(this.marked.filter((i) => i.mark === "hidden"));
 	tabs = $derived<DiscoverTab[]>([
 		...(["forYou", "popular"] as const).filter((g) => this.shelves.some((s) => s.group === g)),
@@ -70,6 +70,14 @@ class DiscoverState {
 				() => {}
 			);
 		}
+	}
+
+	async refreshMarks() {
+		const mine = this.generation;
+		const marked = await api.wishlist(lib.discoverCountry).catch(() => null);
+		if (!marked || mine !== this.generation) return;
+		this.marked = marked;
+		this.selected = marked.find((i) => i.key === this.selected?.key) ?? this.selected;
 	}
 
 	async loadShelf(id: string, retry = false) {

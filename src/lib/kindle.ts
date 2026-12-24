@@ -31,7 +31,7 @@ export interface SyncStep {
 }
 
 export interface SyncBook {
-	what: "received" | "failed" | "removed" | "progress" | "highlights" | "finished" | "moved" | "linked";
+	what: "received" | "failed" | "removed" | "progress" | "highlights" | "finished" | "rated" | "moved" | "linked";
 	title: string;
 	note: string | null;
 }

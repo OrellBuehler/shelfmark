@@ -29,6 +29,7 @@
 		progress: "Reading position sent",
 		highlights: "Highlights sent",
 		finished: "Finished",
+		rated: "Rated",
 		moved: "Moved to",
 		linked: "Recognized as yours"
 	};
