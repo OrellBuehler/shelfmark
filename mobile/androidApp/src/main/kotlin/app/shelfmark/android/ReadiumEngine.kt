@@ -52,33 +52,40 @@ class ReadiumEngine(
 
     override fun turn(forward: Boolean) {
         turns += if (forward) 1 else -1
-        if (moving?.isActive == true) return
+        if (moving?.isActive != true) move()
+    }
+
+    override fun goTo(place: Place) {
+        publication.locator(place)?.let { jump { navigator.go(it) } }
+    }
+
+    override fun goTo(chapter: Chapter) {
+        links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> jump { navigator.go(link) } }
+    }
+
+    private fun jump(go: () -> Unit) {
+        moving?.cancel()
+        turns = 0
+        move(go)
+    }
+
+    private fun move(jump: (() -> Unit)? = null) {
         moving =
             navigator.lifecycleScope.launch {
+                jump?.let { arrives(it) }
                 while (turns != 0) {
                     val step = turns.sign
-                    val before = navigator.currentLocator.value
                     val animated = slide && abs(turns) == 1
                     turns -= step
-                    if (step > 0) navigator.goForward(animated) else navigator.goBackward(animated)
-                    withTimeoutOrNull(TURN) { navigator.currentLocator.first { it != before } } ?: run { turns = 0 }
+                    if (!arrives { if (step > 0) navigator.goForward(animated) else navigator.goBackward(animated) }) turns = 0
                 }
             }
     }
 
-    override fun goTo(place: Place) {
-        stop()
-        publication.locator(place)?.let { navigator.go(it) }
-    }
-
-    override fun goTo(chapter: Chapter) {
-        stop()
-        links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> navigator.go(link) }
-    }
-
-    private fun stop() {
-        moving?.cancel()
-        turns = 0
+    private suspend fun arrives(go: () -> Unit): Boolean {
+        val before = navigator.currentLocator.value
+        go()
+        return withTimeoutOrNull(TURN) { navigator.currentLocator.first { it != before } } != null
     }
 
     override fun apply(look: Look) {
