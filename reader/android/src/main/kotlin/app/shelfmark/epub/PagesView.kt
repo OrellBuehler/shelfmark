@@ -91,6 +91,7 @@ class PagesView(
     private var dragFrom: Float? = null
     private var dragX = 0f
     private var pressed = false
+    private val hold = Runnable { longPress() }
 
     init {
         isFocusable = true
@@ -342,7 +343,7 @@ class PagesView(
                 downX = event.x
                 downY = event.y
                 pressed = true
-                main.postDelayed(::longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
 
             MotionEvent.ACTION_MOVE -> drag(event)
@@ -350,6 +351,7 @@ class PagesView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val tapped = pressed && event.actionMasked == MotionEvent.ACTION_UP
                 pressed = false
+                main.removeCallbacks(hold)
                 when {
                     dragFrom != null -> release(tracker)
                     tapped -> tap(event.x, event.y)
