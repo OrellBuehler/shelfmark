@@ -27,8 +27,17 @@ final class ReaderTests: XCTestCase {
         print(text)
         XCTAssertTrue(text.contains("Pages turned: 20"), text)
         report.buttons["Close"].tap()
+        app.buttons["Contents"].tap()
+        let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER II.")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+        chapter.tap()
+        XCTAssertTrue(chapter.waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        shot("5-chapter")
+        showControls()
         app.buttons["Back to books"].tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
+        shot("6-progress")
     }
 
     private func showControls() {

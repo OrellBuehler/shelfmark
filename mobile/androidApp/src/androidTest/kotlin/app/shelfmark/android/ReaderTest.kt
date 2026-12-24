@@ -38,8 +38,14 @@ class ReaderTest {
         Log.i("ReaderTest", "$report")
         assertTrue("$report", "20" in report)
         find(By.text("Close")).click()
+        find(By.desc("Contents")).click()
+        find(By.textStartsWith("CHAPTER II.")).click()
+        device.wait(Until.gone(By.textStartsWith("CHAPTER III.")), 10_000)
+        shot("5-chapter")
+        showControls()
         find(By.desc("Back to books")).click()
-        find(By.text("0%"))
+        find(By.text("Add book"))
+        shot("6-progress")
     }
 
     private fun showControls() {
