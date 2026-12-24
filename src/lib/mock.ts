@@ -955,7 +955,7 @@ function foundItems(shelf: (typeof MOCK_SHELVES)[number]): DiscoverItem[] {
 			url: null,
 			links: ["Open Library", "Audible", "Google Books", "Amazon"].map((label) => ({ label, url: `https://example.com/${label.toLowerCase().replace(" ", "-")}?q=${query}` })),
 			gutenbergId: shelf.id === "free-classics" || (shelf.id === "search" && i % 4 === 1) ? 1000 + i : null,
-			owned: null,
+			owned: foundMarks.get(key)?.owned ?? null,
 			mark: foundMarks.get(key)?.mark ?? null
 		};
 	});
@@ -1533,6 +1533,7 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "discover_add":
 			await sleep(1200);
 			if (a.gutenbergId % 2) throw "www.gutenberg.org sent the download elsewhere";
+			for (const item of foundMarks.values()) if (item.gutenbergId === a.gutenbergId) item.owned = 1;
 			return 1;
 		case "discover_description":
 			await sleep(500);
