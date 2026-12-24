@@ -6,10 +6,6 @@ import UIKit
 
 private let edge = 0.3
 
-private func trace(_ text: String) {
-    NSLog("%@", "TURNS " + text)
-}
-
 @MainActor
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
@@ -71,10 +67,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         Task {
             var misses = 0
             while target != nil || turns != 0, misses < 120 {
-                let started = Date()
-                let moved = await step()
-                trace("step \(moved) \(Int(Date().timeIntervalSince(started) * 1000)) ms, turns \(turns)")
-                if moved {
+                if await step() {
                     misses = 0
                 } else {
                     misses += 1
@@ -104,7 +97,6 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         }
         let turn = turns.signum()
         let options = NavigatorGoOptions(animated: slide && abs(turns) == 1)
-        trace("turn \(turn)")
         guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
         turns -= turn
         await load()
@@ -145,7 +137,6 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
 extension ReadiumEngine: EPUBNavigatorDelegate {
     func navigator(_: Navigator, locationDidChange locator: Locator) {
-        trace("at \(locator.href.string) \(locator.locations.progression ?? -1)")
         place = Place(
             href: locator.href.string,
             progression: locator.locations.progression ?? 0,
