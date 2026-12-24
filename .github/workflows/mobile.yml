@@ -86,11 +86,15 @@ jobs:
         working-directory: mobile/iosApp
       - run: |
           set -o pipefail
-          device=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | sort -V | tail -1)
-          xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -destination "platform=iOS Simulator,name=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+          device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | sort -V | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$device"
+          xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO | grep -vE '^\s+(cd|export|builtin-|/Applications)'
         working-directory: mobile/iosApp
       - if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+          xcrun simctl spawn booted log show --last 15m --style compact --predicate 'eventMessage BEGINSWITH "TURNS"' > "$RUNNER_TEMP/screens/turns.log" || true
+          cp -R "$RUNNER_TEMP/build/SourcePackages/checkouts/swift-toolkit/Sources/Navigator" "$RUNNER_TEMP/screens/navigator" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:

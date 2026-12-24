@@ -15,6 +15,7 @@ private class FakeEngine(
     private val pages: Int,
     private val animation: Long,
     private val dropsWhileBusy: Boolean,
+    private val jams: Boolean,
 ) : ReaderEngine {
     private var page = 0
     private var busy = false
@@ -32,6 +33,7 @@ private class FakeEngine(
     }
 
     override fun goTo(place: Place) {
+        if (jams) return
         page = (place.totalProgression * pages + 0.5).toInt()
     }
 
@@ -46,12 +48,13 @@ class PageTurnTestTest {
         pages: Int = 100,
         animation: Long = 200,
         drops: Boolean = false,
+        jams: Boolean = false,
     ): PageTurnReport? {
         var found: PageTurnReport? = null
         runTest {
-            val engine = FakeEngine(this, pages, animation, drops)
+            val engine = FakeEngine(this, pages, animation, drops, jams)
             found = PageTurnTest(engine, FrameMeter(), testTimeSource).run()
-            assertEquals(0.0, engine.place.totalProgression)
+            if (!jams) assertEquals(0.0, engine.place.totalProgression)
         }
         return found
     }
@@ -65,6 +68,13 @@ class PageTurnTestTest {
     @Test
     fun tapsDroppedDuringTheAnimationAreLost() {
         assertEquals(10, report(drops = true)?.lostTaps)
+    }
+
+    @Test
+    fun lostTapsAreUnknownWhenTheBookCannotGoBack() {
+        val report = report(jams = true)
+        assertEquals(20, report?.turns)
+        assertNull(report?.lostTaps)
     }
 
     @Test

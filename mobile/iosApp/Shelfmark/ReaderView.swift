@@ -170,7 +170,7 @@ private extension PageTurnReport {
     var text: String {
         """
         Pages turned: \(turns)
-        Lost taps: \(lostTaps)
+        Lost taps: \(lostTaps?.stringValue ?? "not measured")
         Tap to new page: \(turnMilliseconds) ms
         Missed frames: \(missedFrames) of \(frames)
         Longest frame: \(longestFrameMilliseconds) ms

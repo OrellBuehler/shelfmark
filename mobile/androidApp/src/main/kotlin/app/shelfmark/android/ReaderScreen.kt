@@ -325,7 +325,7 @@ private fun ReportDialog(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Setting(R.string.turns) { Text("${report.turns}") }
-                    Setting(R.string.lost) { Text("${report.lostTaps}") }
+                    Setting(R.string.lost) { Text(report.lostTaps?.toString() ?: stringResource(R.string.not_measured)) }
                     Setting(R.string.turn_time) { Text(stringResource(R.string.milliseconds, report.turnMilliseconds)) }
                     Setting(R.string.missed) { Text(stringResource(R.string.missed_of, report.missedFrames, report.frames)) }
                     Setting(R.string.longest) { Text(stringResource(R.string.milliseconds, report.longestFrameMilliseconds)) }

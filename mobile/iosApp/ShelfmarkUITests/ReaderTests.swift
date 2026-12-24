@@ -20,6 +20,7 @@ final class ReaderTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         XCTAssertTrue(app.buttons["Sepia"].waitForNonExistence(timeout: 10))
         app.buttons["Test page turns"].tap()
+        Thread.sleep(forTimeInterval: 60)
         let report = app.alerts.firstMatch
         XCTAssertTrue(report.waitForExistence(timeout: 120))
         shot("4-report")

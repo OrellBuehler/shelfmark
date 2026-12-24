@@ -42,7 +42,7 @@ class FrameMeter {
 
 data class PageTurnReport(
     val turns: Int,
-    val lostTaps: Int,
+    val lostTaps: Int?,
     val turnMilliseconds: Int,
     val frames: Int,
     val missedFrames: Int,
@@ -74,24 +74,38 @@ class PageTurnTest internal constructor(
         val missed = meter.missed
         val longest = meter.longest
 
-        engine.goTo(start)
-        settle()
-        repeat(done) {
-            engine.turn(forward = true)
-            delay(GAP)
-        }
-        settle()
-        val end = engine.place ?: return null
-        val reached = stops.indices.minBy { distance(stops[it], end) }
+        val lost = lostTaps(stops)
         engine.goTo(start)
         return PageTurnReport(
             turns = done,
-            lostTaps = done - reached,
+            lostTaps = lost,
             turnMilliseconds = (waited / done).toInt(),
             frames = frames,
             missedFrames = missed,
             longestFrameMilliseconds = (longest * 1000).roundToInt(),
         )
+    }
+
+    private suspend fun lostTaps(stops: List<Place>): Int? {
+        engine.goTo(stops.first())
+        val mark = time.markNow()
+        while (closest(stops) != 0) {
+            if (mark.elapsedNow() > TIMEOUT) return null
+            delay(POLL)
+        }
+        settle()
+        val turns = stops.size - 1
+        repeat(turns) {
+            engine.turn(forward = true)
+            delay(GAP)
+        }
+        settle()
+        return closest(stops)?.let { turns - it }
+    }
+
+    private fun closest(stops: List<Place>): Int? {
+        val now = engine.place ?: return null
+        return stops.indices.minBy { distance(stops[it], now) }
     }
 
     private suspend fun turnAndWait(): Long? {

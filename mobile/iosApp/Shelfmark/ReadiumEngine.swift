@@ -6,6 +6,10 @@ import UIKit
 
 private let edge = 0.3
 
+private func trace(_ text: String) {
+    NSLog("%@", "TURNS " + text)
+}
+
 @MainActor
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
@@ -15,8 +19,9 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private let publication: Publication
     private var links: [ReadiumShared.Link] = []
     private var slide: Bool
-    private var pending = 0
-    private var turning = false
+    private var turns = 0
+    private var target: Locator?
+    private var moving = false
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -42,36 +47,58 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     }
 
     func turn(forward: Bool) {
-        pending += forward ? 1 : -1
-        guard !turning else { return }
-        turning = true
+        turns += forward ? 1 : -1
+        move()
+    }
+
+    func goTo(place: Place) {
+        target = place.locator
+        move()
+    }
+
+    func goTo(chapter: Chapter) {
+        guard let index = chapters.firstIndex(of: chapter) else { return }
+        Task {
+            target = await publication.locate(links[index])
+            move()
+        }
+    }
+
+    private func move() {
+        guard !moving else { return }
+        moving = true
         Task {
             var misses = 0
-            while pending != 0, misses < 40 {
-                let step = pending.signum()
-                let options = NavigatorGoOptions(animated: slide && abs(pending) == 1)
-                let moved = await (step > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options))
+            while target != nil || turns != 0, misses < 120 {
+                let started = Date()
+                let moved = await step()
+                trace("step \(moved) \(Int(Date().timeIntervalSince(started) * 1000)) ms, turns \(turns)")
                 if moved {
-                    pending -= step
                     misses = 0
                 } else {
                     misses += 1
                     try? await Task.sleep(for: .milliseconds(25))
                 }
             }
-            pending = 0
-            turning = false
+            target = nil
+            turns = 0
+            moving = false
         }
     }
 
-    func goTo(place: Place) {
-        guard let locator = place.locator else { return }
-        Task { await navigator.go(to: locator) }
-    }
-
-    func goTo(chapter: Chapter) {
-        guard let index = chapters.firstIndex(of: chapter) else { return }
-        Task { await navigator.go(to: links[index]) }
+    private func step() async -> Bool {
+        if let target {
+            turns = 0
+            guard await navigator.go(to: target) else { return false }
+            if self.target == target { self.target = nil }
+            return true
+        }
+        let turn = turns.signum()
+        let options = NavigatorGoOptions(animated: slide && abs(turns) == 1)
+        trace("turn \(turn)")
+        guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
+        turns -= turn
+        return true
     }
 
     func apply(look: Look) {
@@ -94,6 +121,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
 extension ReadiumEngine: EPUBNavigatorDelegate {
     func navigator(_: Navigator, locationDidChange locator: Locator) {
+        trace("at \(locator.href.string) \(locator.locations.progression ?? -1)")
         place = Place(
             href: locator.href.string,
             progression: locator.locations.progression ?? 0,

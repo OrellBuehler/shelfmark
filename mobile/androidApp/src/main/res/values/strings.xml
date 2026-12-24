@@ -19,6 +19,7 @@
     <string name="slide">Slide pages</string>
     <string name="turns">Pages turned</string>
     <string name="lost">Lost taps</string>
+    <string name="not_measured">not measured</string>
     <string name="turn_time">Tap to new page</string>
     <string name="missed">Missed frames</string>
     <string name="longest">Longest frame</string>

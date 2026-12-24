@@ -32,7 +32,8 @@ class ReaderTest {
         shot("3-look")
         device.pressBack()
         find(By.desc("Test page turns")).click()
-        find(By.text("Pages turned"), 180_000)
+        Thread.sleep(40_000)
+        find(By.text("Pages turned"), 120_000)
         shot("4-report")
         val report = device.findObjects(By.textContains("")).map { it.text }
         Log.i("ReaderTest", "$report")
