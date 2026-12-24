@@ -26,10 +26,8 @@ struct Reader<'a> {
 
 fn decoded(bytes: &[u8]) -> String {
     let wide = |from: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|pair| from([pair[0], pair[1]]))
-            .collect();
+        let (pairs, _) = bytes[2..].as_chunks();
+        let units: Vec<u16> = pairs.iter().map(|&pair| from(pair)).collect();
         String::from_utf16_lossy(&units)
     };
     let text = match bytes {

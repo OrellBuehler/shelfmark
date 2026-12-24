@@ -125,7 +125,7 @@ fn missed(lines: &[Line], areas: &[Area]) -> bool {
     !areas.iter().all(shown)
 }
 
-fn settle(areas: &mut [Area], text: &Text) {
+pub(crate) fn settle(areas: &mut [Area], text: &Text) {
     let shown = |area: &&mut Area| area.kind == Kind::Table || area.kind.is_picture();
     for area in areas.iter_mut().filter(shown) {
         let inside = |&&point: &&(f32, f32)| area.rect.contains(point);

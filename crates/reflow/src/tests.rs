@@ -10,6 +10,7 @@ use zip::ZipArchive;
 
 use crate::book::{Block, Book, Figure, Inline, Shape, line_text};
 use crate::digital::Text;
+use crate::engine::settle;
 use crate::look::{Look, Word, look};
 use crate::outline::Mark;
 use crate::review::{review, revise};
@@ -1674,10 +1675,10 @@ fn file(draw: &str, jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
     let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfrange <41> <7A> <E000> endbfrange\nendcmap end end";
     let stream = |text: &str| format!("<</Length {}>>\nstream\n{text}\nendstream", text.len());
     let font = |name: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/{name}>>");
-    let objects: [Vec<u8>; 10] = [
+    let objects: [Vec<u8>; 11] = [
         b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
         b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
-        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>/Font<</F 6 0 R/B 7 0 R/I 8 0 R/U 9 0 R>>>>>>".to_vec(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>/Font<</F 6 0 R/B 7 0 R/I 8 0 R/U 9 0 R/C 11 0 R>>>>>>".to_vec(),
         stream(draw).into_bytes(),
         [image.as_bytes(), jpeg, b"\nendstream"].concat(),
         font("Helvetica").into_bytes(),
@@ -1685,6 +1686,7 @@ fn file(draw: &str, jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
         font("Helvetica-Oblique").into_bytes(),
         b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 10 0 R>>".to_vec(),
         stream(map).into_bytes(),
+        font("Courier").into_bytes(),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
     for (index, object) in objects.iter().enumerate() {
@@ -1692,7 +1694,7 @@ fn file(draw: &str, jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
         out.extend(object);
         out.extend(b"\nendobj\n");
     }
-    out.extend(b"trailer\n<</Size 11/Root 1 0 R>>\n%%EOF\n");
+    out.extend(b"trailer\n<</Size 12/Root 1 0 R>>\n%%EOF\n");
     out
 }
 
@@ -1770,14 +1772,100 @@ fn spaced_letters_columns_and_large_initials_are_put_together() {
     assert!(first.unwrap().rect.x0 < 100.0);
 }
 
+fn digital_page(draw: &str) -> Scan {
+    let mut scan = sheet(digital(draw).lines);
+    (scan.width, scan.height) = (833.0, 1250.0);
+    scan.areas[0].rect = rect(0.0, 0.0, 833.0, 1100.0);
+    scan
+}
+
+#[test]
+fn code_keeps_its_lines_and_indents() {
+    let first = digital_page(
+        "BT /F 10 Tf 20 280 Td (The shed runs ) Tj /C 10 Tf (water\\(20\\)) Tj /F 10 Tf ( daily, as) Tj 0 -12 Td (shown in this listing:) Tj ET
+         BT /C 8 Tf 20 240 Td 10 TL (fn water\\(minutes\\) {) Tj T* (    open\\(valve\\);) Tj T* T* (    if dry {) Tj T* (        wait\\(1\\);) Tj ET",
+    );
+    let second = digital_page(
+        "BT /C 8 Tf 20 280 Td 10 TL (    }) Tj T* (}) Tj ET
+         BT /F 10 Tf 20 240 Td (Then the valve is shut again.) Tj ET",
+    );
+    let made = book(vec![first, second]);
+    let code = |text: &str| {
+        Inline::Text(
+            text.into(),
+            Style {
+                code: true,
+                ..NORMAL
+            },
+        )
+    };
+    assert_eq!(made.blocks[0].text[1], code("water(20)"));
+    assert!(matches!(made.blocks[1].shape, Shape::Code));
+    assert_eq!(made.blocks.len(), 3);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("code.epub");
+    write(&path, &made, None);
+    let files = read(&path);
+    let text = String::from_utf8(files["OEBPS/part1.xhtml"].clone()).unwrap();
+    assert!(text.contains("runs <code>water(20)</code> daily"), "{text}");
+    let listing = "<pre><code>fn water(minutes) {\n    open(valve);\n\n    if dry {\n        wait(1);\n    }\n}</code></pre>";
+    assert!(text.contains(listing), "{text}");
+    let saved = serde_json::to_value(review(&path).unwrap().unwrap()).unwrap();
+    assert_eq!(saved["blocks"][1]["shape"], "code");
+    assert_eq!(saved["blocks"][0]["text"][1]["text"][1]["code"], true);
+}
+
+#[test]
+fn a_book_set_in_typewriter_letters_is_no_listing() {
+    let made = book(vec![digital_page(
+        "BT /C 8 Tf 20 280 Td 10 TL (It was late when the) Tj T* (keeper lit the lamp) Tj T* (and went to bed.) Tj ET",
+    )]);
+    assert_eq!(
+        texts(&made),
+        ["It was late when the keeper lit the lamp and went to bed."]
+    );
+    assert!(matches!(made.blocks[0].shape, Shape::Paragraph));
+    assert_eq!(made.blocks[0].text.len(), 1);
+}
+
+#[test]
+fn a_footnote_does_not_cut_a_paragraph_in_two() {
+    let mut first = digital_page(
+        "BT /F 10 Tf 20 280 Td 12 TL (The keeper lit the lamp and) Tj T* (went up to look at the sea) Tj ET
+         BT /F 7 Tf 20 40 Td (1 Lamps were lit by hand then.) Tj ET",
+    );
+    first.areas[0].rect = rect(0.0, 0.0, 833.0, 900.0);
+    first
+        .areas
+        .push(area(Kind::Note, true, rect(0.0, 1000.0, 833.0, 1120.0)));
+    let second = digital_page("BT /F 10 Tf 20 280 Td (until the storm was over.) Tj ET");
+    assert_eq!(
+        texts(&book(vec![first, second])),
+        [
+            "The keeper lit the lamp and went up to look at the sea until the storm was over.",
+            "1 Lamps were lit by hand then.",
+        ]
+    );
+}
+
+#[test]
+fn a_drawing_with_turned_labels_is_not_read_as_a_table() {
+    let text = digital(
+        "BT /F 10 Tf 0 1 -1 0 40 100 Tm (Turned words) Tj ET BT /F 10 Tf 0 1 -1 0 80 100 Tm (Turned words) Tj ET
+         BT /F 10 Tf 20 60 Td (No) Tj ET BT /F 10 Tf 20 20 Td (Words below the drawing) Tj ET",
+    );
+    let mut areas = [
+        area(Kind::Table, true, rect(0.0, 0.0, 833.0, 1040.0)),
+        area(Kind::Table, true, rect(0.0, 1100.0, 833.0, 1250.0)),
+    ];
+    settle(&mut areas, &text);
+    assert_eq!(areas.map(|area| area.kind), [Kind::Chart, Kind::Table]);
+}
+
 #[test]
 fn words_from_a_digital_pdf_stay_as_they_are() {
-    let page = |draw: &str| {
-        let mut scan = sheet(digital(draw).lines);
-        (scan.width, scan.height) = (833.0, 1250.0);
-        scan.areas[0].rect = rect(0.0, 0.0, 833.0, 1100.0);
-        scan
-    };
+    let page = digital_page;
     let first = page(
         "BT /F 10 Tf 20 200 Td (The newBook of H) Tj /F 6 Tf -2 Ts (2) Tj 0 Ts /F 10 Tf (O was his,) Tj 0 -12 Td (\"it's 5 > 4\", and he read) Tj /F 6 Tf 4 Ts (7) Tj /I 10 Tf 0 Ts 0 -12 Td (Rain) Tj /F 10 Tf (.) Tj ET
          BT /F 8 Tf 95 10 Td (4) Tj ET",
