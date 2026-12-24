@@ -21,6 +21,7 @@ const GAP: f32 = 1.8;
 const MISSED: f32 = 3.0;
 const STRIP_WORDS: usize = 5;
 const BAND_WORDS: usize = 6;
+const ENDS: [char; 10] = ['.', '!', '?', ':', '…', '"', '”', '’', '—', ')'];
 const AND: [&str; 8] = ["and", "or", "und", "oder", "et", "ou", "y", "o"];
 const BULLETS: &str = "•●▪■◦▶►➤➢▸";
 const DOTS: &str = "•●▪■◦▶►➤➢▸·∙";
@@ -281,7 +282,18 @@ fn paragraphs(piece: &Piece, lead: f32) -> Vec<(Shape, Vec<&Row>)> {
     };
     let left = rows.iter().map(|row| row.rect.x0).fold(f32::MAX, f32::min);
     let flush = |index: usize| rows[index].rect.x0 - left < sizes[index].max(1.0) * 0.5;
-    let aligned = (0..rows.len()).filter(|&i| flush(i)).count() * 2 > rows.len();
+    let right = rows.iter().map(|row| row.rect.x1).fold(0.0, f32::max);
+    let ended = |index: usize| {
+        let last = rows[index].words.last();
+        right - rows[index].rect.x1 > sizes[index].max(1.0) * 3.0
+            && last.is_some_and(|word| word.text.ends_with(ENDS))
+    };
+    let deep = (0..rows.len()).filter(|&i| !flush(i));
+    let deep: Vec<f32> = deep.map(|i| rows[i].rect.x0 - left).collect();
+    let usual_indent = middle(deep.clone());
+    let same = |indent: &&f32| (**indent - usual_indent).abs() < sizes[0].max(1.0) * 0.4;
+    let aligned = deep.len() * 2 < rows.len();
+    let regular = deep.len() < rows.len() && deep.iter().filter(same).count() == deep.len();
     let numbers = listed(rows);
     let mut found: Vec<(Shape, Vec<&Row>)> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
@@ -302,12 +314,11 @@ fn paragraphs(piece: &Piece, lead: f32) -> Vec<(Shape, Vec<&Row>)> {
                 let size = sizes[index];
                 let indent = row.rect.x0 - left;
                 let wide = steps[index - 1] > usual * size.max(sizes[index - 1]) * 1.25;
-                let indented = aligned
-                    && rows.len() > 2
-                    && flush(index - 1)
+                let indented = rows.len() > 2
                     && indent > size * 0.8
                     && indent < size * 4.0
-                    && (index + 1 == rows.len() || flush(index + 1));
+                    && (aligned && flush(index - 1) || (aligned || regular) && ended(index - 1))
+                    && (index + 1 == rows.len() || flush(index + 1) || ended(index));
                 wide || indented || !alike(size, sizes[index - 1])
             };
         match found.last_mut() {

@@ -1,10 +1,11 @@
 use crate::look::{Word, distance};
 use crate::text::Piece;
 
-const CLEARLY: f32 = 1.25;
+const CLEARLY: [f32; 2] = [1.25, 1.08];
 const BOLD: f32 = 1.33;
 pub(crate) const LARGE: f32 = 1.35;
 const SLANT: std::ops::RangeInclusive<f32> = 0.1..=0.3;
+const UPRIGHT: f32 = 0.06;
 const CHROMA: u8 = 80;
 const LIGHTEST: u32 = 150;
 const SAME_COLOR: i32 = 130;
@@ -138,7 +139,9 @@ impl Fonts {
         let mut italic: Vec<Option<bool>> = words
             .iter()
             .map(|(word, ..)| {
-                (known(word) && word.text.chars().any(stems)).then(|| SLANT.contains(&word.slant))
+                let sure = SLANT.contains(&word.slant) || word.slant.abs() < UPRIGHT;
+                let sure = sure && known(word) && word.text.chars().any(stems);
+                sure.then(|| SLANT.contains(&word.slant))
             })
             .collect();
         let mut color: Vec<Option<Option<usize>>> = words
@@ -176,20 +179,24 @@ impl Fonts {
         }
         for index in 1..words.len().saturating_sub(1) {
             let weight = words[index].0.weight;
+            let clearly = CLEARLY[usize::from(lengths[index] > 4)];
             let near = [bold[index - 1], bold[index + 1]];
             let stops = |at: usize| words[at].0.text.ends_with(['.', '!', '?', ':']);
             let term = stops(index - 1) && stops(index);
-            if near == [Some(false); 2] && !term && weight < self.weight * BOLD * CLEARLY {
+            if near == [Some(false); 2] && !term && weight < self.weight * BOLD * clearly {
                 bold[index] = bold[index].map(|_| false);
             }
             if lengths[index] == 1 && words[index - 1].0.text.ends_with(':') {
                 bold[index] = bold[index + 1];
             }
         }
-        let ends: Vec<bool> = words.iter().map(|word| word.2).collect();
-        settle(&mut bold, &lengths, &ends);
-        settle(&mut italic, &lengths, &ends);
-        settle(&mut color, &lengths, &ends);
+        let leads = |index: usize| {
+            words[index].0.text.starts_with(char::is_uppercase) || index > 0 && words[index - 1].2
+        };
+        let leads: Vec<bool> = (0..words.len()).map(leads).collect();
+        settle(&mut bold, &lengths, &leads);
+        settle(&mut italic, &lengths, &leads);
+        settle(&mut color, &lengths, &leads);
         words
             .iter()
             .enumerate()
@@ -233,14 +240,14 @@ fn runs(colors: &[Option<Option<usize>>]) -> Vec<std::ops::Range<usize>> {
     runs.into_iter().map(|(_, run)| run).collect()
 }
 
-fn settle<T: Copy + PartialEq>(values: &mut [Option<T>], lengths: &[usize], ends: &[bool]) {
+fn settle<T: Copy + PartialEq>(values: &mut [Option<T>], lengths: &[usize], leads: &[bool]) {
     for index in 0..values.len() {
         let before = values[..index].iter().rev().find_map(|&value| value);
         let after = values[index + 1..].iter().find_map(|&value| value);
         let short = lengths[index] <= 2;
         match (values[index], before, after) {
             (None, Some(a), Some(b)) if a == b => values[index] = Some(a),
-            (None, Some(_), Some(b)) if lengths[index] > 0 && ends[index - 1] => {
+            (None, Some(_), Some(b)) if lengths[index] > 0 && leads[index] => {
                 values[index] = Some(b);
             }
             (None, None, Some(a)) | (None, Some(a), None) => values[index] = Some(a),

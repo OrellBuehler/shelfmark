@@ -41,6 +41,10 @@ const ITALIC: Ink = Ink {
     slant: 0.2,
     ..PLAIN
 };
+const UNCLEAR: Ink = Ink {
+    slant: 0.08,
+    ..PLAIN
+};
 const LARGE: Ink = Ink {
     size: 20.0,
     ..PLAIN
@@ -185,6 +189,47 @@ fn lines_become_paragraphs_in_reading_order() {
             "Right column."
         ]
     );
+}
+
+#[test]
+fn short_lines_of_speech_stay_apart() {
+    let rows = [
+        (20.0, "Ada looked out at the sea again, and then at"),
+        (0.0, "the lamp that her father had lit for her."),
+        (20.0, "“Now?”"),
+        (20.0, "“Later.”"),
+        (20.0, "“You said that yesterday, and you said it on"),
+        (0.0, "Monday.”"),
+        (20.0, "“Did I?”"),
+        (20.0, "She put on her coat and went down the path"),
+        (0.0, "to the harbor."),
+    ];
+    let rows = rows.iter().enumerate();
+    let lines = rows.map(|(row, (x, text))| line(text, *x, 100.0 + row as f32 * 13.0));
+    assert_eq!(
+        texts(&book(vec![prose(), sheet(lines.collect())]))[1..],
+        [
+            "Ada looked out at the sea again, and then at the lamp that her father had lit for her.",
+            "“Now?”",
+            "“Later.”",
+            "“You said that yesterday, and you said it on Monday.”",
+            "“Did I?”",
+            "She put on her coat and went down the path to the harbor.",
+        ]
+    );
+}
+
+#[test]
+fn text_beside_a_picture_stays_one_paragraph() {
+    let rows = (0..12).map(|row| {
+        let x = if (3..8).contains(&row) { 30.0 } else { 0.0 };
+        line(
+            "Some boats are old and some boats are new.",
+            x,
+            100.0 + row as f32 * 13.0,
+        )
+    });
+    assert_eq!(book(vec![sheet(rows.collect())]).blocks.len(), 1);
 }
 
 #[test]
@@ -357,6 +402,7 @@ fn bold_italic_and_colored_words_keep_their_look() {
             ("The", PLAIN),
             ("strong word", BOLD),
             ("and the", PLAIN),
+            ("Another", UNCLEAR),
             ("Slanted Title", ITALIC),
             ("end here.", PLAIN),
         ],
@@ -384,7 +430,7 @@ fn bold_italic_and_colored_words_keep_their_look() {
             text("The ", NORMAL),
             text("strong word", STRONG),
             text(" and the ", NORMAL),
-            text("Slanted Title", italic),
+            text("Another Slanted Title", italic),
             text(" end here.", NORMAL),
         ]
     );

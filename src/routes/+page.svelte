@@ -261,7 +261,7 @@
 				<AlertDialog.Title>Convert the PDF to EPUB?</AlertDialog.Title>
 				<AlertDialog.Description>
 					The pages of "{lib.convertBook?.title}" are read with text recognition and added to the book as an EPUB. The PDF
-					stays. For now the EPUB holds the text only, without pictures and formatting.
+					stays. For now the EPUB has no pictures besides the cover.
 					{#if converter.status.downloadSize}
 						The text recognition is downloaded first ({formatSize(converter.status.downloadSize)}).
 					{/if}
