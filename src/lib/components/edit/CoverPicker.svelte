@@ -59,7 +59,7 @@
 
 <div class="space-y-3">
 	<div
-		class="bg-muted ring-foreground/10 relative aspect-[2/3] w-full overflow-hidden rounded-lg shadow-md ring-1"
+		class="bg-muted ring-foreground/10 relative aspect-[2/3] w-full overflow-hidden rounded-lg shadow-lg ring-1"
 	>
 		{#if hasImage}
 			<img
@@ -91,7 +91,7 @@
 		{/if}
 	</div>
 	<div class="grid gap-1.5">
-		<Button variant="outline" size="sm" onclick={choose} disabled={busy}>
+		<Button variant="secondary" size="sm" onclick={choose} disabled={busy}>
 			<ImagePlusIcon />
 			Choose file…
 		</Button>

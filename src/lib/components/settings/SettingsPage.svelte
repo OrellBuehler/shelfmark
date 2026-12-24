@@ -67,17 +67,17 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col bg-background sm:flex-row">
-	<nav bind:this={nav} class="thin-scroll flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-60 sm:flex-col sm:gap-4 sm:overflow-x-visible sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4" aria-label="Settings sections">
-		<h1 class="hidden px-2.5 text-lg font-semibold sm:block">Settings</h1>
+	<nav bind:this={nav} class="thin-scroll flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-60 sm:flex-col sm:gap-4 sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:p-4 sm:pt-7 sm:pl-5" aria-label="Settings sections">
+		<h1 class="hidden px-3 text-2xl font-bold tracking-tight sm:block">Settings</h1>
 		{#each groups as group (group.label)}
-			<div class="flex shrink-0 gap-1 sm:flex-col">
-				<p class="hidden px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase sm:block">{group.label}</p>
+			<div class="flex shrink-0 gap-1 sm:flex-col sm:gap-0.5">
+				<p class="hidden px-3 pb-1 text-xs font-medium text-muted-foreground sm:block">{group.label}</p>
 				{#each group.items as item (item.id)}
 					<button
 						type="button"
 						class={cn(
-							"flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 phone:py-2 text-left text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-							shown === item.id && "bg-accent text-foreground"
+							"flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
+							shown === item.id ? "bg-soft text-soft-foreground" : "hover:bg-accent"
 						)}
 						aria-current={shown === item.id ? "page" : undefined}
 						onclick={() => (lib.settingsSection = item.id)}
@@ -90,11 +90,11 @@
 			</div>
 		{/each}
 		{#if updater.current && !platform.caps.updater}
-			<p class="mt-auto hidden px-2.5 text-xs text-muted-foreground tabular-nums sm:block">Shelfmark {updater.current}</p>
+			<p class="mt-auto hidden px-3 text-xs text-muted-foreground tabular-nums sm:block">Shelfmark {updater.current}</p>
 		{:else if updater.current}
 			<button
 				type="button"
-				class="mt-auto hidden rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground tabular-nums outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:block"
+				class="mt-auto hidden rounded-lg px-3 py-1.5 text-left text-xs text-muted-foreground tabular-nums outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:block"
 				title={updater.available ? `Update to ${updater.available.version}` : "Check for updates"}
 				disabled={updater.checking}
 				onclick={() => updater.check(true)}
@@ -109,7 +109,7 @@
 		<div class="min-h-0 min-w-0 flex-1"><IssuesPanel /></div>
 	{:else}
 		<div class="thin-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
-			<div class="mx-auto w-full max-w-3xl p-4 sm:p-8">
+			<div class="w-full max-w-4xl p-4 sm:p-8 sm:pl-6">
 				{#if shown === "account"}
 					<AccountSettings />
 				{:else if shown === "appearance"}

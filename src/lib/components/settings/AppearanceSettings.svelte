@@ -2,7 +2,6 @@
 	import Check from "@lucide/svelte/icons/check";
 	import Monitor from "@lucide/svelte/icons/monitor";
 	import Moon from "@lucide/svelte/icons/moon";
-	import Palette from "@lucide/svelte/icons/palette";
 	import Sun from "@lucide/svelte/icons/sun";
 	import { appearance, themes } from "#lib/appearance.svelte";
 	import { Switch } from "#lib/components/ui/switch";
@@ -18,10 +17,7 @@
 
 <div class="space-y-8">
 	<section class="space-y-4">
-		<div class="flex items-center gap-2">
-			<Palette class="size-4 text-primary" />
-			<h2 class="text-sm font-semibold">Theme</h2>
-		</div>
+		<h2 class="text-xl font-bold tracking-tight">Theme</h2>
 		<div class="grid grid-cols-2 gap-3 xl:grid-cols-3" role="radiogroup" aria-label="Theme">
 			{#each themes as t (t.id)}
 				{@const on = appearance.theme === t.id}
@@ -30,7 +26,7 @@
 					role="radio"
 					aria-checked={on}
 					class={cn(
-						"overflow-hidden rounded-xl border bg-card text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+						"overflow-hidden rounded-2xl border bg-card text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
 						on ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"
 					)}
 					onclick={() => appearance.setTheme(t.id)}
@@ -51,7 +47,7 @@
 	</section>
 
 	<section class="space-y-4">
-		<h2 class="text-sm font-semibold">Light or dark</h2>
+		<h2 class="text-xl font-bold tracking-tight">Light or dark</h2>
 		<div class="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Light or dark">
 			{#each modes as m (m.value)}
 				{@const on = appearance.mode === m.value}

@@ -197,7 +197,7 @@
 <Dialog.Root open onOpenChange={(o) => !o && onclose()}>
 	<Dialog.Content class="flex h-[min(94dvh,860px)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
 		<header class="space-y-1 border-b py-3 pr-14 pl-4">
-			<Dialog.Title class="truncate text-base font-semibold">Activity of {device.name}</Dialog.Title>
+			<Dialog.Title class="truncate">Activity of {device.name}</Dialog.Title>
 			<Dialog.Description class="text-xs text-muted-foreground">
 				{log?.at ? `Logs from ${formatTimestamp(log.at)}. A new sync brings new ones.` : "What the device did at its syncs, and its logs."}
 			</Dialog.Description>

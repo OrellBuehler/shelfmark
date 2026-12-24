@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Cloud from "@lucide/svelte/icons/cloud";
 	import Download from "@lucide/svelte/icons/download";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
@@ -62,10 +61,9 @@
 	}
 </script>
 
-<section class="space-y-3 rounded-lg border bg-card p-3.5" aria-label="Audible">
-	<div class="flex items-center gap-2">
-		<Cloud class="size-4 text-primary" />
-		<h3 class="text-sm font-semibold">Audible</h3>
+<section class="space-y-4" aria-label="Audible">
+	<div class="flex items-baseline gap-3">
+		<h2 class="text-xl font-bold tracking-tight">Audible</h2>
 		{#if audible.connected}
 			<span class="ml-auto text-xs text-muted-foreground tabular-nums">
 				{plural(status.titles, "title")} in your Audible library · {status.notDownloaded.toLocaleString()} not downloaded
@@ -117,7 +115,7 @@
 		{#if status.accounts.length}
 			<ul class="space-y-1.5">
 				{#each status.accounts as account (account.key)}
-					<li class="rounded-md border px-3 py-2">
+					<li class="rounded-2xl bg-card px-4 py-3">
 						<div class="flex items-baseline gap-2">
 							<span class="min-w-0 truncate text-sm font-medium">{account.name}</span>
 							{#if account.email && account.email !== account.name}
@@ -153,10 +151,10 @@
 			</ul>
 		{/if}
 
-		<div class="space-y-2 rounded-md border px-3 py-2.5">
+		<div class="space-y-2 rounded-2xl bg-card p-4">
 			<div class="flex items-center gap-2">
 				<Download class="size-3.5 shrink-0 text-muted-foreground" />
-				<h4 class="text-sm font-medium">Download folder</h4>
+				<h3 class="text-base font-semibold">Download folder</h3>
 			</div>
 			{#if !downloads.targetKnown}
 				<div class="h-4 w-2/3 animate-pulse rounded bg-muted"></div>
@@ -203,7 +201,7 @@
 		</div>
 
 		{#if audible.job}
-			<div class="space-y-2 rounded-lg border bg-muted/40 p-3" role="status" aria-live="polite">
+			<div class="space-y-2 rounded-2xl bg-card p-4" role="status" aria-live="polite">
 				<div class="flex items-center gap-2 text-[13px]">
 					<LoaderCircle class="size-3.5 shrink-0 animate-spin" />
 					<span class="font-medium">{progress ? phase(progress) : "Starting sync"}</span>

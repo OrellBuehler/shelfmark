@@ -1,8 +1,6 @@
 <script lang="ts">
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Trash from "@lucide/svelte/icons/trash";
-	import UserPlus from "@lucide/svelte/icons/user-plus";
-	import Users from "@lucide/svelte/icons/users";
 	import { onMount } from "svelte";
 	import { toast } from "svelte-sonner";
 	import { MIN_PASSWORD, accounts, tooShort, type AccountUser, type UserPatch } from "#lib/accounts";
@@ -143,9 +141,8 @@
 {/snippet}
 
 <div class="space-y-4">
-	<div class="flex items-center gap-2">
-		<Users class="size-4 text-primary" />
-		<h2 class="text-sm font-semibold">Users</h2>
+	<div class="flex items-baseline gap-3">
+		<h2 class="text-xl font-bold tracking-tight">Users</h2>
 		{#if users}<span class="ml-auto text-xs text-muted-foreground tabular-nums">{plural(users.length, "user")}</span>{/if}
 	</div>
 	<p class="text-[13px] text-muted-foreground">
@@ -153,11 +150,8 @@
 		{#if proxy}People are added automatically when they first sign in through your proxy.{/if}
 	</p>
 
-	<form class="space-y-3 rounded-lg border bg-card p-3.5" onsubmit={add} aria-label="Add a user">
-		<div class="flex items-center gap-2">
-			<UserPlus class="size-4 text-muted-foreground" />
-			<h3 class="text-sm font-medium">Add a user</h3>
-		</div>
+	<form class="space-y-3 rounded-2xl bg-card p-4" onsubmit={add} aria-label="Add a user">
+		<h3 class="text-base font-semibold">Add a user</h3>
 		<div class={cn("grid gap-3", proxy ? "sm:grid-cols-[1fr_auto]" : "sm:grid-cols-[1fr_1fr_auto]")}>
 			<div class="grid gap-2">
 				<Label for="user-name">Name</Label>
@@ -194,12 +188,12 @@
 		<p class="text-[13px] text-destructive" role="alert">{loadError}</p>
 		<Button size="sm" variant="outline" onclick={load}>Try again</Button>
 	{:else if !users}
-		<div class="h-16 animate-pulse rounded-lg bg-muted"></div>
+		<div class="h-16 animate-pulse rounded-2xl bg-muted"></div>
 	{:else}
 		<ul class="space-y-2.5">
 			{#each users as u (u.id)}
 				{@const self = u.id === session.user?.id}
-				<li class={cn("rounded-lg border bg-card p-3.5", u.disabled && "opacity-80")}>
+				<li class={cn("rounded-2xl bg-card p-4", u.disabled && "opacity-80")}>
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 						<div class="min-w-0 flex-1 phone:basis-full">
 							<div class="flex flex-wrap items-center gap-x-2 gap-y-1">

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Copy from "@lucide/svelte/icons/copy";
-	import KeyRound from "@lucide/svelte/icons/key-round";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Plus from "@lucide/svelte/icons/plus";
 	import Trash from "@lucide/svelte/icons/trash";
@@ -103,10 +102,7 @@
 <div class="space-y-4">
 	<div class="flex flex-wrap items-start gap-3">
 		<div class="min-w-0 flex-1 phone:basis-full">
-			<div class="flex items-center gap-2">
-				<KeyRound class="size-4 text-primary" />
-				<h2 class="text-sm font-semibold">Access tokens</h2>
-			</div>
+			<h2 class="text-xl font-bold tracking-tight">Access tokens</h2>
 			<p class="mt-1 text-[13px] text-muted-foreground">
 				Let an AI assistant work with your library over MCP, the Model Context Protocol. Each token acts as you and can do only what you allow it. The
 				address is <code class="select-all">{address}</code>.
@@ -120,7 +116,7 @@
 	{/if}
 
 	{#if adding}
-		<form class="space-y-4 rounded-lg border bg-card p-4" onsubmit={create} aria-label="New access token">
+		<form class="space-y-4 rounded-2xl bg-card p-4" onsubmit={create} aria-label="New access token">
 			<div class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
 				<div class="grid gap-2">
 					<Label for="token-name">Name</Label>
@@ -164,7 +160,7 @@
 
 	{#if created}
 		{@const made = created}
-		<div class="space-y-3 rounded-lg border border-primary/60 bg-card p-4 text-[13px]" role="status">
+		<div class="space-y-3 rounded-2xl border border-primary bg-card p-4 text-[13px]" role="status">
 			<p class="font-medium">{made.name} is ready. The token is shown only now:</p>
 			<div class="flex flex-wrap items-center gap-2">
 				<code class="rounded bg-muted px-2 py-1 font-mono text-xs break-all select-all">{made.token}</code>
@@ -190,9 +186,9 @@
 	{#if loadError}
 		<p class="text-[13px] text-destructive" role="alert">{loadError}</p>
 	{:else if !list}
-		<div class="h-16 animate-pulse rounded-lg bg-muted"></div>
+		<div class="h-16 animate-pulse rounded-2xl bg-muted"></div>
 	{:else if list.length}
-		<ul class="divide-y rounded-lg border bg-card">
+		<ul class="divide-y rounded-2xl bg-card">
 			{#each list as t (t.id)}
 				<li class="flex flex-wrap items-center gap-2 px-3 py-2.5 text-[13px]">
 					<div class="min-w-0 flex-1 space-y-1">

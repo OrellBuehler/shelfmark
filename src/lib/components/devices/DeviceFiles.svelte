@@ -184,7 +184,7 @@
 		onOpenAutoFocus={(e) => phone.current && e.preventDefault()}
 	>
 		<header class="space-y-1 border-b py-3 pr-14 pl-4">
-			<Dialog.Title class="truncate text-base font-semibold">On {device.name}</Dialog.Title>
+			<Dialog.Title class="truncate">On {device.name}</Dialog.Title>
 			<Dialog.Description class="text-xs text-muted-foreground">
 				{data?.reported ? `As reported ${formatTimestamp(data.reported)}. ` : ""}Changes happen at the device's next sync.
 			</Dialog.Description>

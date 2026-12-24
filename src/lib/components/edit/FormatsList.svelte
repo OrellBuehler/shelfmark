@@ -54,7 +54,7 @@
 	{#if book.files.length === 0}
 		<p class="text-muted-foreground text-xs">No formats</p>
 	{:else}
-		<ul class="divide-border border-border divide-y rounded-lg border">
+		<ul class="bg-background divide-y rounded-lg">
 			{#each book.files as file (file.format)}
 				<li class="group flex items-center gap-2 py-1.5 pr-1 pl-2.5 text-xs">
 					<span class="bg-secondary text-secondary-foreground rounded px-1.5 py-0.5 font-semibold uppercase">
@@ -75,7 +75,7 @@
 			{/each}
 		</ul>
 	{/if}
-	<Button variant="outline" size="sm" class="w-full" onclick={add} disabled={busy}>
+	<Button variant="secondary" size="sm" class="w-full" onclick={add} disabled={busy}>
 		<FilePlusIcon />
 		{uploaded === null ? "Add format…" : `Uploading ${uploaded}%`}
 	</Button>

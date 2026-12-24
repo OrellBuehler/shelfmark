@@ -66,7 +66,7 @@
 	</form>
 {:else}
 	<div class="flex min-w-0 items-center gap-1">
-		<h2 class="truncate text-sm font-semibold">{name}</h2>
+		<h2 class="truncate text-base font-semibold">{name}</h2>
 		<Button bind:ref={pencil} size="icon-xs" variant="ghost" class="text-muted-foreground" aria-label="Rename {name}" title="Rename" disabled={busy} onclick={start}>
 			<Pencil />
 		</Button>
