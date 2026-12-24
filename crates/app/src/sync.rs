@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use shelfmark_convert::{Places, Spot};
 use shelfmark_model::*;
-use shelfmark_reading::{ReadAt, Session};
+use shelfmark_reading::{Changes, ReadAt, Session};
 
 use crate::kindle;
 use crate::state::{AppState, OpenLibrary};
@@ -20,6 +20,9 @@ const MAX_AGE: i64 = 10 * 365 * 86_400_000;
 const MAX_SECONDS: i64 = 86_400;
 const PAGE_CHARACTERS: usize = 1500;
 const PAGE_SECONDS: i64 = 5;
+const PAGE_EDGE: f64 = 1e-6;
+const MAX_RATING: u8 = 10;
+const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
 const MAX_PAGES: i64 = 100_000;
 
 #[derive(Deserialize)]
@@ -29,6 +32,8 @@ pub struct Sync {
     sent_at: i64,
     #[serde(default)]
     cursor: Option<String>,
+    #[serde(default = "yes")]
+    pull: bool,
     #[serde(default)]
     positions: Vec<SentPosition>,
     #[serde(default)]
@@ -123,7 +128,13 @@ struct SentAnnotation {
 struct SentStatus {
     book: BookId,
     status: Option<ReadStatus>,
+    #[serde(default)]
+    rating: Option<u8>,
     at: i64,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn now() -> i64 {
@@ -259,8 +270,8 @@ fn position_of(
 fn sessions(span: &SentSpan, pages: i64, start: i64) -> Vec<Session> {
     let seconds = span.seconds as i64;
     let (from, to) = (span.from.min(span.to), span.from.max(span.to));
-    let last = ((to * pages as f64).ceil() as i64).clamp(1, pages);
-    let first = ((from * pages as f64).floor() as i64 + 1).clamp(1, last);
+    let last = ((to * pages as f64 - PAGE_EDGE).ceil() as i64).clamp(1, pages);
+    let first = ((from * pages as f64 + PAGE_EDGE).floor() as i64 + 1).clamp(1, last);
     let count = (last - first + 1).min((seconds / PAGE_SECONDS).max(1));
     (0..count)
         .map(|n| {
@@ -286,22 +297,22 @@ fn locator(spot: &Spot, fraction: Option<f64>, text: &str) -> Value {
 }
 
 fn told(books: &mut Books, names: &HashMap<String, String>, read: &ReadAt) -> R<Value> {
-    let own_format = read.format != "KOREADER";
+    let on_device = read.format == "KOREADER";
     let position = read.position.as_deref();
     let page = position
-        .filter(|_| read.format != "EPUB")
+        .filter(|_| on_device || PAGED.contains(&read.format.as_str()))
         .and_then(|p| p.parse().ok().or_else(|| cfi_page(p)));
     let cfi = position.filter(|p| is_cfi(p)).map(str::to_string);
     let cfi = cfi.or_else(|| page.map(page_cfi));
     let paged = books
         .formats(read.book)?
         .iter()
-        .find(|f| !f.eq_ignore_ascii_case("EPUB"))
-        .map(|f| f.to_ascii_uppercase());
-    let format = if own_format {
-        Some(read.format.clone())
-    } else {
+        .map(|f| f.to_ascii_uppercase())
+        .find(|f| PAGED.contains(&f.as_str()));
+    let format = if on_device {
         page.and(paged)
+    } else {
+        Some(read.format.clone())
     };
     let spot = match &cfi {
         Some(cfi) if read.format == "EPUB" => books
@@ -482,15 +493,32 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     for s in sent.statuses {
         if !books.known(s.book)? {
             refused.push(json!({ "kind": "status", "book": s.book, "reason": "no such book" }));
+        } else if s.rating.is_some_and(|r| r > MAX_RATING) {
+            refused.push(
+                json!({ "kind": "status", "book": s.book, "reason": "the rating is not valid" }),
+            );
         } else if reading
-            .sync_status(user, s.book, s.status, on_time(s.at))
+            .sync_status(
+                user,
+                s.book,
+                s.status,
+                s.rating.filter(|r| *r > 0),
+                on_time(s.at),
+            )
             .map_err(e)?
         {
             set.insert(s.book);
         }
     }
 
-    let found = reading.changes(user, since).map_err(e)?;
+    let found = if sent.pull {
+        reading.changes(user, since).map_err(e)?
+    } else {
+        Changes {
+            cursor: since,
+            ..Changes::default()
+        }
+    };
     let names = names(state, &open, user)?;
     let mut positions = Vec::new();
     for read in found.positions.iter().filter(|read| read.device != own) {
@@ -545,4 +573,47 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         "statuses": statuses,
         "refused": refused,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_is_split_into_pages() {
+        let read = |from: f64, to: f64, seconds: f64, pages: i64| {
+            let span = SentSpan {
+                id: "s".into(),
+                book: 7,
+                start: 0,
+                seconds,
+                from,
+                to,
+                pages: None,
+            };
+            let found: Vec<_> = sessions(&span, pages, 1_000_000)
+                .into_iter()
+                .map(|s| (s.page, s.start, s.duration))
+                .collect();
+            found
+        };
+        assert_eq!(read(0.0, 0.1, 50.0, 10), [(1, 1000, 50)]);
+        assert_eq!(read(0.28, 0.29, 50.0, 100), [(29, 1000, 50)]);
+        assert_eq!(
+            read(0.1, 0.4, 100.0, 10),
+            [(2, 1000, 33), (3, 1033, 33), (4, 1066, 34)]
+        );
+        assert_eq!(read(0.0, 1.0, 11.0, 10), [(9, 1000, 5), (10, 1005, 6)]);
+        assert_eq!(read(0.55, 0.55, 5.0, 10), [(6, 1000, 5)]);
+        assert_eq!(read(1.0, 1.0, 5.0, 10), [(10, 1000, 5)]);
+        assert_eq!(read(0.0, 0.0, 5.0, 1), [(1, 1000, 5)]);
+    }
+
+    #[test]
+    fn pages_are_named_as_the_browser_does() {
+        assert_eq!(page_cfi(12), "epubcfi(/6/24)");
+        assert_eq!(cfi_page("epubcfi(/6/24)"), Some(12));
+        assert_eq!(cfi_page("epubcfi(/6/24!/4)"), Some(12));
+        assert_eq!(cfi_page("12"), None);
+    }
 }

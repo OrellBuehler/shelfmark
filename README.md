@@ -69,6 +69,12 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select all |
 | <kbd>Delete</kbd> | Delete the selected books |
 
+### Reading
+
+A book opens where you read last, on whichever device that was, and the reader says so: "Continued from Kindle", with a button back to where this browser was. A tab you left open catches up when you return to it. Without a connection, positions, reading time, highlights and bookmarks wait in the browser and are sent once the server can be reached again; they count for the time you read.
+
+Time in the reader counts on the Reading page by KOReader's rules: a page counts from 5 seconds up to 2 minutes. Pages are those of your Kindle for the same book, or 1,500 characters each. A book you start is marked as reading, and on the last page you can mark it as read and rate it.
+
 ## Audiobooks
 
 Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:

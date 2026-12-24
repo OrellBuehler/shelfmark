@@ -2181,13 +2181,14 @@ mod tests {
         assert_eq!(kept().as_deref(), Some("back"));
         assert_eq!(s.changes(1, 0).unwrap().notes.len(), 1);
 
-        assert!(s.sync_status(1, 7, Some(ReadStatus::Read), DAY).unwrap());
-        assert!(!s.sync_status(1, 7, Some(ReadStatus::Reading), DAY - 1).unwrap());
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Read), Some(4), DAY).unwrap());
+        assert!(!s.sync_status(1, 7, Some(ReadStatus::Reading), Some(2), DAY - 1).unwrap());
         assert_eq!(s.book_status(1, 7).unwrap().status, Some(ReadStatus::Read));
+        assert_eq!(s.book_status(1, 7).unwrap().rating, Some(4));
         assert_eq!(s.finished(1).unwrap(), [(7, "2026-09-21".to_string())]);
         s.set_book_status(1, 7, Some(ReadStatus::Read), Some(8)).unwrap();
         let later = s.changes(1, 0).unwrap().statuses[0].at + 1;
-        assert!(s.sync_status(1, 7, None, later).unwrap());
+        assert!(s.sync_status(1, 7, None, None, later).unwrap());
         assert_eq!(s.book_status(1, 7).unwrap(), BookStatus { status: None, rating: Some(8) });
     }
 

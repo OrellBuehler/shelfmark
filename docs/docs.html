@@ -277,6 +277,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
+<li><a href="#reading">Reading</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
 </ul></li>
 <li><a href="#self-hosting">Self-hosting</a>
@@ -328,6 +329,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
+<li><a href="#reading">Reading</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
 </ul></li>
 <li><a href="#self-hosting">Self-hosting</a>
@@ -391,6 +393,10 @@ nav.toc { margin: 0; display: block; }
 <h3 id="convert-pdf"><a href="#convert-pdf">Converting PDFs to EPUB</a></h3>
 <p>Choose <strong>Convert to EPUB</strong> in the details panel, or <strong>Convert PDF to EPUB</strong> in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. The PDF stays. For now the EPUB holds the text and the cover only, without the other pictures and the formatting.</p>
 <p>Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): <a href="https://onnxruntime.ai">ONNX Runtime</a> and the <a href="https://github.com/PaddlePaddle/PaddleOCR">PaddleOCR</a> models. A conversion needs about 2 GB of free memory, and a book of 200 pages takes several minutes. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.</p>
+
+<h3 id="reading"><a href="#reading">Reading</a></h3>
+<p>A book opens where you read last, on whichever device that was, and the reader says so: "Continued from Kindle", with a button back to where this browser was. A tab you left open catches up when you return to it. Without a connection, positions, reading time, highlights and bookmarks wait in the browser and are sent once the server can be reached again; they count for the time you read.</p>
+<p>Time in the reader counts on the Reading page by KOReader's rules: a page counts from 5 seconds up to 2 minutes. Pages are those of your Kindle for the same book, or 1,500 characters each. A book you start is marked as reading, and on the last page you can mark it as read and rate it.</p>
 
 <h3 id="keyboard"><a href="#keyboard">Keyboard shortcuts</a></h3>
 <div class="tbl">

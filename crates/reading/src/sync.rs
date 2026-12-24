@@ -221,22 +221,24 @@ impl ReadingStore {
         user: i64,
         book: BookId,
         status: Option<ReadStatus>,
+        rating: Option<u8>,
         at: i64,
     ) -> Result<bool> {
         let changed = self.conn()?.execute(
             &format!(
-                "INSERT INTO book_status (user_id, book_id, status, updated, finished)
-                 VALUES (?1, ?2, ?3, {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
+                "INSERT INTO book_status (user_id, book_id, status, rating, updated, finished)
+                 VALUES (?1, ?2, ?3, ?5, {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
                  ON CONFLICT (user_id, book_id) DO UPDATE SET
                    finished = CASE WHEN excluded.status = 'read' THEN COALESCE(
                      CASE WHEN book_status.status = 'read' THEN book_status.finished END,
                      excluded.finished) END,
                    status = excluded.status,
+                   rating = COALESCE(excluded.rating, book_status.rating),
                    updated = excluded.updated
                  WHERE excluded.updated > book_status.updated",
                 stamp = iso(4)
             ),
-            params![user, book, status.map(ReadStatus::as_str), at],
+            params![user, book, status.map(ReadStatus::as_str), at, rating],
         )?;
         Ok(changed > 0)
     }
