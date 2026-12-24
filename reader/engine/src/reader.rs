@@ -373,16 +373,16 @@ impl Reader {
     }
 
     fn place_of(&self, path: &str, fragment: Option<&str>) -> Option<Place> {
+        if let Some(cfi) = fragment.filter(|f| f.starts_with("epubcfi(")) {
+            return self.locate(&Locator {
+                cfi: Some(cfi.to_string()),
+                ..Default::default()
+            });
+        }
         let path = self.book.container.find(path)?;
         let section = self.book.package.section_of(path)?;
         let offset = match fragment.filter(|f| !f.is_empty()) {
             None => 0,
-            Some(fragment) if fragment.starts_with("epubcfi(") => {
-                return self.locate(&Locator {
-                    cfi: Some(fragment.to_string()),
-                    ..Default::default()
-                });
-            }
             Some(fragment) => self
                 .with_text(section, {
                     let fragment = fragment.to_string();

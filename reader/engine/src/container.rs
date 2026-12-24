@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use percent_encoding::percent_decode_str;
 use sha1::{Digest, Sha1};
 use url::Url;
-use zip::ZipArchive;
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::error::{Error, Result};
 use crate::xml;
@@ -78,6 +78,15 @@ impl Container {
             let Ok(file) = archive.by_index_raw(index) else {
                 continue;
             };
+            if file.encrypted() {
+                return Err(Error::Protected);
+            }
+            if !matches!(
+                file.compression(),
+                CompressionMethod::Stored | CompressionMethod::Deflated
+            ) {
+                return Err(Error::NotEpub("its files are packed in an unknown way".into()));
+            }
             if file.is_dir() {
                 continue;
             }

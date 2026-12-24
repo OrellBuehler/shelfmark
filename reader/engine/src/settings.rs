@@ -179,6 +179,6 @@ impl Settings {
     }
 
     pub(crate) fn fixed_stylesheet() -> String {
-        format!("{NAMESPACED}{PROPERTIES}{MATH}html{{background:#fff;color:#000;--hyphens:none}}")
+        format!("{NAMESPACED}{PROPERTIES}{MATH}html{{color:#000;--hyphens:none}}")
     }
 }

@@ -125,6 +125,16 @@ fn package_path(container: &Container) -> Result<String> {
         .ok_or_else(|| Error::NotEpub("it has no package document".into()))
 }
 
+fn reading_direction(languages: &[String]) -> Direction {
+    let language = languages.first().and_then(|language| language.split(['-', '_']).next());
+    match language.map(str::to_ascii_lowercase).as_deref() {
+        Some("ar" | "he" | "iw" | "fa" | "ur" | "yi" | "ps" | "sd" | "ug" | "ckb" | "dv" | "syr") => {
+            Direction::RightToLeft
+        }
+        _ => Direction::LeftToRight,
+    }
+}
+
 impl Package {
     pub(crate) fn replacement(&self, path: String) -> String {
         self.fallbacks.get(&path).cloned().unwrap_or(path)
@@ -215,8 +225,10 @@ impl Package {
             });
         }
 
-        let fixed_book = match property("rendition:layout").as_deref() {
-            Some(layout) => layout != "reflowable",
+        let layout = property("rendition:layout");
+        let roll = layout.as_deref() == Some("roll");
+        let fixed_book = match layout.as_deref() {
+            Some(layout) => roll || layout == "pre-paginated",
             None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
         };
         let spine = child(package, "spine").ok_or_else(broken)?;
@@ -246,11 +258,15 @@ impl Package {
                 href: item.path.clone(),
                 kind: kind(&item.media_type),
                 linear: node.attribute("linear") != Some("no"),
-                fixed: if has("rendition:layout-pre-paginated") {
-                    true
-                } else {
-                    fixed_book && !has("rendition:layout-reflowable")
-                },
+                fixed: properties
+                    .iter()
+                    .find_map(|property| match *property {
+                        _ if roll => None,
+                        "rendition:layout-pre-paginated" => Some(true),
+                        "rendition:layout-reflowable" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(fixed_book),
                 spread,
                 scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
@@ -284,13 +300,13 @@ impl Package {
             .map(|item| item.path.clone());
 
         let mut package_result = Package {
-            metadata,
             contents: Vec::new(),
             pages: Vec::new(),
             landmarks: Vec::new(),
             direction: match spine.attribute("page-progression-direction") {
                 Some("rtl") => Direction::RightToLeft,
-                _ => Direction::LeftToRight,
+                Some("ltr") => Direction::LeftToRight,
+                _ => reading_direction(&metadata.languages),
             },
             cover,
             viewport: property("rendition:viewport").or_else(|| {
@@ -320,6 +336,7 @@ impl Package {
                 })
                 .collect(),
             sections,
+            metadata,
         };
 
         if let Some(nav) = items.values().find(|item| item.properties.iter().any(|p| p == "nav")) {

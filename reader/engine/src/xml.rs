@@ -27,6 +27,8 @@ fn declared_encoding(bytes: &[u8]) -> Option<&'static Encoding> {
             .trim_start();
         let quote = rest.chars().next()?;
         rest[1..].split(quote).next()?.to_string()
+    } else if let Some(rest) = head.strip_prefix("@charset \"") {
+        rest.split('"').next()?.to_string()
     } else {
         head[head.find("charset=")? + 8..]
             .trim_start_matches(['"', '\''])

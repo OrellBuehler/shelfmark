@@ -7,11 +7,11 @@ use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, NormalizedCo
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::node::TextLayout;
 use blitz_dom::{BaseDocument, CopyStyleGetters, DocumentConfig, FontContext, Node, NodeId, UserAgentStylesheet};
-use blitz_html::HtmlDocument;
+use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use kurbo::{Affine, Rect};
-use parley::{BreakReason, Cursor, PositionedLayoutItem, Selection};
+use parley::{BreakReason, PositionedLayoutItem};
 use parley_web::Affinity;
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
 use style::properties::ComputedValues;
@@ -21,7 +21,7 @@ use crate::container;
 use crate::css::{self, Align, Uses};
 use crate::error::{Error, Result};
 use crate::fixes;
-use crate::package::SectionKind;
+use crate::package::{self, SectionKind};
 use crate::pages::{Atom, Flow, Page};
 use crate::pictures::Pictures;
 use crate::settings::{Screen, Settings};
@@ -29,6 +29,7 @@ use crate::text::ChapterText;
 use crate::xml;
 
 const MAX_DEPTH: usize = 256;
+const MAX_FRAMES: usize = 50;
 
 pub struct Chapter {
     doc: HtmlDocument,
@@ -68,6 +69,7 @@ struct Files {
     book: Arc<Book>,
     align: Option<Align>,
     requests: AtomicUsize,
+    frames: AtomicUsize,
     uses: Mutex<Uses>,
     waiting: Mutex<Vec<(Request, Box<dyn NetHandler>)>>,
 }
@@ -104,18 +106,18 @@ impl Files {
             return url.decode_to_vec().ok().map(|(bytes, _)| bytes);
         }
         let path = self.book.package.replacement(container::path(&request.url)?);
+        let media_type = self.book.package.types.get(&path).map_or("", String::as_str);
         let bytes = self.book.container.read(&path).ok()?;
-        let is_css = path.to_ascii_lowercase().ends_with(".css")
-            || self
-                .book
-                .package
-                .types
-                .get(&path)
-                .is_some_and(|t| matches!(t.as_str(), "text/css" | "text/x-oeb1-css"));
+        let has_frames = package::kind(media_type) != SectionKind::Image && bytes.windows(6).any(|w| w == b"iframe");
+        if has_frames && self.frames.fetch_add(1, Ordering::Relaxed) >= MAX_FRAMES {
+            return None;
+        }
+        let is_css =
+            path.to_ascii_lowercase().ends_with(".css") || matches!(media_type, "text/css" | "text/x-oeb1-css");
         if !is_css {
             return Some(bytes);
         }
-        let text = xml::decode(&bytes);
+        let text = xml::decode(&bytes).replacen("@charset", "@decoded", 1);
         self.note(Uses::read(&text));
         Some(css::rewrite(&text, self.align).into_owned().into_bytes())
     }
@@ -247,6 +249,7 @@ impl Chapter {
             book: book.clone(),
             align: settings.align().filter(|_| !fixed),
             requests: AtomicUsize::new(0),
+            frames: AtomicUsize::new(0),
             uses: Mutex::default(),
             waiting: Mutex::default(),
         });
@@ -271,6 +274,7 @@ impl Chapter {
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(&sheet)],
             net_provider: Some(files.clone()),
             font_ctx: Some(fonts),
+            html_parser_provider: Some(Arc::new(HtmlProvider)),
             ..Default::default()
         };
         let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
@@ -388,41 +392,51 @@ impl Chapter {
             if start >= end {
                 continue;
             }
-            let selection = Selection::new(
-                Cursor::from_byte_index(layout, start, parley::Affinity::Downstream),
-                Cursor::from_byte_index(layout, end, parley::Affinity::Upstream),
-            );
             let scale = layout.scale();
-            for (area, line) in selection.geometry(layout) {
-                let line = layout.get(line).map(|line| *line.metrics());
-                let edge = |x: f64| {
-                    line.map_or(x as f32, |line| {
-                        (x as f32).clamp(line.inline_min_coord, line.inline_max_coord)
-                    })
+            for line in layout.lines() {
+                let text = line.text_range();
+                if text.end <= start || text.start >= end {
+                    continue;
+                }
+                let metrics = line.metrics();
+                let mut advance = metrics.offset + metrics.inline_min_coord;
+                let (left, right) = match layout.is_rtl() {
+                    true => (metrics.hanging_advance, 0.0),
+                    false => (0.0, metrics.hanging_advance),
                 };
-                let (left, right) = (edge(area.x0), edge(area.x1));
-                let top = line_box.y + area.y0 as f32 / scale;
-                let bottom = line_box.y + area.y1 as f32 / scale;
+                let first = metrics.inline_min_coord.min(advance + left);
+                let last = metrics.inline_max_coord.max(advance + metrics.advance - right);
+                let edge = |x: f32| x.max(first).min(last);
+                let top = metrics.block_min_coord.min(metrics.content_block_min_coord);
+                let bottom = metrics.block_max_coord.max(metrics.content_block_max_coord);
+                let (top, bottom) = (line_box.y + top / scale, line_box.y + bottom / scale);
                 let middle = (top + bottom) / 2.0;
                 if middle < page.top || middle > page.bottom {
                     continue;
                 }
-                let (x, y) = self.to_screen(page, line_box.x + left / scale, top);
-                let area = Area {
-                    x,
-                    y,
-                    width: (right - left) / scale * self.scale,
-                    height: (bottom - top) * self.scale,
-                };
-                match areas.last_mut() {
-                    Some(last)
-                        if (last.y - area.y).abs() < 1.0
-                            && (last.height - area.height).abs() < 1.0
-                            && (last.x + last.width - area.x).abs() < 1.0 =>
-                    {
-                        last.width = area.x + area.width - last.x;
+                for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+                    let left = edge(advance);
+                    advance += cluster.advance();
+                    if !(start..end).contains(&cluster.text_range().start) {
+                        continue;
                     }
-                    _ => areas.push(area),
+                    let (x, y) = self.to_screen(page, line_box.x + left / scale, top);
+                    let area = Area {
+                        x,
+                        y,
+                        width: (edge(advance) - left) / scale * self.scale,
+                        height: (bottom - top) * self.scale,
+                    };
+                    match areas.last_mut() {
+                        Some(last)
+                            if (last.y - area.y).abs() < 1.0
+                                && (last.height - area.height).abs() < 1.0
+                                && (last.x + last.width - area.x).abs() < 1.0 =>
+                        {
+                            last.width = area.x + area.width - last.x;
+                        }
+                        _ => areas.push(area),
+                    }
                 }
             }
         }
@@ -620,6 +634,9 @@ impl Chapter {
                     Rect::new(0.0, top, width as f64, top + content as f64)
                 };
                 scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+                if self.fixed {
+                    scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip, aa);
+                }
                 blitz_paint::paint_scene(
                     scene,
                     doc,
