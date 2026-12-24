@@ -64,9 +64,13 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          disable-animations: true
+          cores: 4
+          ram-size: 4096M
           working-directory: reader/android
-          script: ./gradlew connectedDebugAndroidTest
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb shell settings put secure immersive_mode_confirmations confirmed
+            ./gradlew connectedDebugAndroidTest
       - if: always()
         uses: actions/upload-artifact@v7
         with:
