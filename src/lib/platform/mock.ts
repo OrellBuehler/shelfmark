@@ -1,4 +1,5 @@
 import { mockInvoke } from "#lib/mock";
+import { reviewImage } from "#lib/review/mock";
 import type { Args, FileRef, PickOptions } from "./index";
 import { session } from "./session.svelte";
 
@@ -26,6 +27,10 @@ export function coverUrl() {
 
 export function bookUrl() {
 	return "";
+}
+
+export function reviewUrl(id: number, kind: string, index: number) {
+	return reviewImage(kind, index);
 }
 
 export function audioUrl() {

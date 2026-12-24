@@ -1020,8 +1020,14 @@ class LibraryState {
 		const book = this.convertBook;
 		if (!book) return;
 		if (!(await converter.convert(book, book.formats.includes("EPUB")))) return;
-		await this.reload();
-		toast.success(`Added an EPUB to "${book.title}"`, { action: { label: "Read", onClick: () => this.readBook(book, "EPUB") } });
+		const [spots] = await Promise.all([api.reviewSpots(book.id).catch(() => null), this.reload()]);
+		if (!spots) toast.success(`Added an EPUB to "${book.title}"`, { action: { label: "Read", onClick: () => this.readBook(book, "EPUB") } });
+		else
+			toast.success(`Added an EPUB to "${book.title}"`, {
+				description: `${plural(spots, "spot")} may need a correction.`,
+				duration: 15000,
+				action: { label: "Check", onClick: () => void goto(`/review/${book.id}`) }
+			});
 	}
 
 	askDelete() {

@@ -96,6 +96,8 @@ Titles you own but have not downloaded can be downloaded from Shelfmark: choose 
 
 Choose **Convert to EPUB** in the details panel, or **Convert PDF to EPUB** in the right-click menu, for a book that has a PDF. Shelfmark looks at each page as a picture, recognizes the text, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. Chapters get headings and a table of contents, and bold, italic and colored text, lists, numbered items, boxes and tables stay as they are in the book. Photos, drawings and charts are cut out and kept with their captions. The PDF stays.
 
+Small, blurred or light text can be read wrong or missed. **Check the EPUB** in the details panel opens each of these spots with the original page beside the text. You can correct and format the text, change its type and order, add what is missing and describe pictures. **Save** writes the corrections into the EPUB without reading the PDF again. Converting the PDF again replaces them.
+
 Everything runs on your own computer and no page leaves it. The first conversion downloads the text recognition (about 180 MB): [ONNX Runtime](https://onnxruntime.ai) and the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models. A conversion needs about 2 GB of free memory, and a book of 200 pages takes several minutes. It works on Windows and Linux with a 64-bit Intel or AMD processor, on Linux with a 64-bit ARM processor and on every Mac with macOS 13 or later. On the server, admins can convert books, and the downloaded files are kept in the data folder.
 
 ## Install
