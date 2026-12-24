@@ -270,6 +270,12 @@ export interface ReadingState {
 	updated: string;
 }
 
+export interface RecentReading {
+	id: BookId;
+	progress: number;
+	updated: string;
+}
+
 export type AnnotationKind = "highlight" | "bookmark";
 
 export interface Annotation {
@@ -692,6 +698,7 @@ export const api = {
 		invoke<BookStatus>("set_book_status", { id, status: status ?? null, rating: rating ?? null }),
 
 	readingProgress: () => invoke<Record<string, number>>("reading_progress"),
+	readingRecent: () => invoke<RecentReading[]>("reading_recent"),
 	readingState: (id: BookId) => invoke<ReadingState | null>("reading_state", { id }),
 	setReadingState: (state: ReadingState) => invoke<void>("set_reading_state", { state }),
 	readingPosition: (id: BookId) => invoke<ReadAt[]>("reading_position", { id }),

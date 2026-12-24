@@ -1651,11 +1651,20 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		}
 		case "reading_progress":
 			return s.progress;
+		case "reading_recent": {
+			const seen = s.audio.books.filter((b) => b.state === "present").slice(0, 2);
+			for (const b of seen) s.progress[-b.id] ??= 0.4 + (b.id % 5) / 10;
+			const now = Date.now();
+			const time = (id: number) => s.reading.get(id)?.updated || new Date(now - (id < 0 ? 5 - id : (id * 7919) % 400) * 3_600_000).toISOString();
+			return Object.entries(s.progress)
+				.map(([id, progress]) => ({ id: Number(id), progress, updated: time(Number(id)) }))
+				.sort((a, b) => b.updated.localeCompare(a.updated));
+		}
 		case "reading_state":
 			return s.reading.get(a.id) ?? null;
 		case "set_reading_state": {
 			const st = a.state as ReadingState;
-			s.reading.set(st.bookId, st);
+			s.reading.set(st.bookId, { ...st, updated: new Date().toISOString() });
 			s.progress[st.bookId] = st.progress;
 			return null;
 		}
