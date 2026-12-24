@@ -6,16 +6,16 @@
 
 **A fast, modern ebook library manager that opens your calibre library in place.**
 
-[![Release](https://img.shields.io/github/v/release/OrellBuehler/shelfmark?color=F2B632&label=release)](https://github.com/OrellBuehler/shelfmark/releases)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-C8321E)](LICENSE)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-23201A)
-![Built with](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Svelte-F2B632)
+[![Release](https://img.shields.io/github/v/release/OrellBuehler/shelfmark?color=0D5E42&label=release)](https://github.com/OrellBuehler/shelfmark/releases)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-EB6528)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111E18)
+![Built with](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Svelte-0D5E42)
 
 [Website](https://orellbuehler.github.io/shelfmark/) · [Download](https://github.com/OrellBuehler/shelfmark/releases) · [Report a bug](https://github.com/OrellBuehler/shelfmark/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp">
-  <img src="docs/screenshots/library-light.webp" alt="Shelfmark library with a cover grid, tag browser and book details panel">
+  <img src="docs/screenshots/library-light.webp" alt="Shelfmark library with a cover grid, side menu and book details panel">
 </picture>
 
 </div>
