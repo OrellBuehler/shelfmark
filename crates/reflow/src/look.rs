@@ -124,7 +124,10 @@ impl Crop {
             return spans;
         }
         let unit = self.height as f32;
-        let apart = |a: usize, b: usize| (spans[b].0 - spans[a].1) as f32 > unit * 0.18;
+        let apart = |a: usize, b: usize| {
+            let least = if a == 0 { 0.1 } else { 0.18 };
+            (spans[b].0 - spans[a].1) as f32 > unit * least
+        };
         let is_loose = |&index: &usize| {
             let span = &spans[index];
             let near = match index + 1 < spans.len() {
