@@ -138,9 +138,13 @@ class PagesView(
         load()
     }
 
+    private fun keepPlace() {
+        val page = pages[target] ?: return
+        anchor = { it.page(page.section, page.start) }
+    }
+
     private fun moved() {
-        val page = pages[target]
-        if (page != null) anchor = { it.page(page.section, page.start) }
+        keepPlace()
         if (fresh) {
             generation++
             loading = false
@@ -270,6 +274,7 @@ class PagesView(
             glide()
         }
         drop { abs(it - target) > 2 && abs(it - position) > 2 }
+        if (target != 0) keepPlace()
         report()
         invalidate()
         load()

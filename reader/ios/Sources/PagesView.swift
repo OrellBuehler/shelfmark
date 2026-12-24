@@ -123,10 +123,13 @@ public final class PagesView: UIView {
         load()
     }
 
+    private func keepPlace() {
+        guard let page = pages[target] else { return }
+        anchor = { try $0.page(section: page.section, offset: page.start) }
+    }
+
     private func moved() {
-        if let page = pages[target] {
-            anchor = { try $0.page(section: page.section, offset: page.start) }
-        }
+        keepPlace()
         if fresh {
             generation += 1
             loading = false
@@ -205,6 +208,7 @@ public final class PagesView: UIView {
         }
         let shown = Int(position.rounded())
         drop { abs($0 - self.target) > 2 && abs($0 - shown) > 2 }
+        if target != 0 { keepPlace() }
         report()
         load()
     }
