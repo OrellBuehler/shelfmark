@@ -125,6 +125,19 @@ fn missed(lines: &[Line], areas: &[Area]) -> bool {
     !areas.iter().all(shown)
 }
 
+fn settle(areas: &mut [Area], text: &Text) {
+    let shown = |area: &&mut Area| area.kind == Kind::Table || area.kind.is_picture();
+    for area in areas.iter_mut().filter(shown) {
+        let inside = |&&point: &&(f32, f32)| area.rect.contains(point);
+        let turned = text.turned.iter().filter(inside).count();
+        let words = text.lines.iter().flat_map(|line| &line.words);
+        let level = words.filter(|word| area.rect.contains((word.x0, word.base)));
+        if turned > level.map(|word| word.text.chars().count()).sum() {
+            area.kind = Kind::Chart;
+        }
+    }
+}
+
 impl Engine {
     pub fn load(dir: &Path) -> Result<Self> {
         start(dir)?;
@@ -235,7 +248,8 @@ impl Engine {
         if text.lines.is_empty() {
             return scan(self.see(image, true)?);
         }
-        let seen = self.see(image, false)?;
+        let mut seen = self.see(image, false)?;
+        settle(&mut seen.areas, &text);
         let found = scan(Read {
             lines: text.lines.clone(),
             ..seen
@@ -244,6 +258,7 @@ impl Engine {
             return Ok(found);
         }
         let mut seen = self.see(image, true)?;
+        settle(&mut seen.areas, &text);
         let own = |line: &Line| {
             let covers = |other: &Line| {
                 other.rect.contains(line.rect.center()) || line.rect.contains(other.rect.center())

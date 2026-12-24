@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
 use hayro::hayro_interpret::{
-    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, Paint, SoftMask, interpret_page,
 };
 use hayro::hayro_syntax::Pdf;
@@ -73,12 +73,14 @@ pub(crate) struct Letter {
     pub(crate) face: Face,
     pub(crate) color: [u8; 3],
     pub(crate) ends: bool,
+    pub(crate) turned: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Text {
     pub(crate) lines: Vec<Line>,
     pub(crate) missing: bool,
+    pub(crate) turned: Vec<(f32, f32)>,
 }
 
 fn font(dict: &Dict) -> Font {
@@ -211,9 +213,7 @@ impl<'a> Device<'a> for Reader<'_> {
         }
         for glyph in run.glyphs() {
             let [a, slope, _, d, x, y] = (props.transform * glyph.transform()).as_coeffs();
-            if a <= 0.0 || d >= 0.0 || slope.abs() > a * 0.05 {
-                continue;
-            }
+            let turned = a <= 0.0 || d >= 0.0 || slope.abs() > a * 0.05;
             let (font, wide) = match &**glyph {
                 Glyph::Outline(outline) => {
                     let font = self.fonts.0.get(&outline.identifier().font_key());
@@ -232,6 +232,7 @@ impl<'a> Device<'a> for Reader<'_> {
                 face: font.face,
                 color: [r, g, b],
                 ends: false,
+                turned,
             };
             let middle = letter.middle();
             if self.clips.iter().all(|clip| clip.contains(middle)) {
@@ -275,16 +276,24 @@ impl<'a> Device<'a> for Reader<'_> {
     }
 
     fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, mode: &DrawMode) {
-        let filled = matches!(mode, DrawMode::Fill(_) | DrawMode::FillAndStroke(..));
+        let (DrawMode::Fill(rule) | DrawMode::FillAndStroke(rule, _)) = mode else {
+            return;
+        };
         let solid = match &props.paint {
             Paint::Color(color) => color.to_rgba().to_rgba8()[3] == 255,
             Paint::Pattern(_) => false,
         };
         let plain = props.soft_mask.is_none() && matches!(props.blend_mode, BlendMode::Normal);
-        if filled && solid && plain && props.transform.determinant() != 0.0 {
+        if solid && plain && props.transform.determinant() != 0.0 {
             let back = props.transform.inverse();
             let bounds = props.transform.transform_rect_bbox(path.bounding_box());
-            self.cover(bounds, |point| path.winding(back * point) != 0);
+            self.cover(bounds, |point| {
+                let turns = path.winding(back * point);
+                match rule {
+                    FillRule::NonZero => turns != 0,
+                    FillRule::EvenOdd => turns % 2 != 0,
+                }
+            });
         }
     }
 
@@ -618,7 +627,9 @@ fn words(letters: &[Letter], large: f32) -> Vec<Word> {
     words
 }
 
-pub(crate) fn text(mut letters: Vec<Letter>, image: &RgbImage) -> Text {
+pub(crate) fn text(letters: Vec<Letter>, image: &RgbImage) -> Text {
+    let (turned, mut letters): (Vec<_>, Vec<_>) =
+        letters.into_iter().partition(|letter| letter.turned);
     for index in 1..letters.len() {
         letters[index - 1].ends = letters[index].is_space();
     }
@@ -627,7 +638,11 @@ pub(crate) fn text(mut letters: Vec<Letter>, image: &RgbImage) -> Text {
     let rows = rows.flat_map(|row| split(row, APART)).collect();
     let mut lines = mended(scripts(rows));
     let edges = initials(&mut lines);
-    let mut out = Text::default();
+    let turned = turned.iter().filter(|letter| !letter.is_space());
+    let mut out = Text {
+        turned: turned.map(|letter| (letter.x0, letter.base)).collect(),
+        ..Text::default()
+    };
     for (letters, edge) in lines.iter().zip(edges) {
         let large = size(letters);
         let mut words = words(letters, large);

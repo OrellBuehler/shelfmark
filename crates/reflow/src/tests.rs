@@ -1814,12 +1814,15 @@ fn text_that_a_page_does_not_show_is_left_out() {
          BT 0 Tr 1 g /F 10 Tf 20 220 Td (White words) Tj ET
          q 0 0 100 100 re W n BT 0 g /F 10 Tf 20 170 Td (Clipped words) Tj ET Q
          BT 0 g /F 10 Tf 20 190 Td (Painted words) Tj ET
+         BT 0 g /F 10 Tf 100 150 Td (Framed words) Tj ET 0 0 300 200 re 2 2 296 196 re f*
+         BT 0 g /F 10 Tf 0 1 -1 0 280 20 Tm (Turned words) Tj ET
          1 1 0 rg 10 180 100 30 re f 0 g BT /F 10 Tf 22 191 Td (Later words) Tj ET
          BT 0 g /F 10 Tf 20 100 Td (Covered words) Tj ET
          q 200 0 0 60 0 80 cm /Im Do Q
          BT /F 10 Tf 20 20 Td (Shown words) Tj ET",
     );
-    assert_eq!(rows(&text), ["Later words", "Shown words"]);
+    assert_eq!(rows(&text), ["Shown words", "Later words", "Framed words"]);
+    assert_eq!(text.turned.len(), 11);
     assert!(!text.missing);
 }
 
