@@ -1,8 +1,10 @@
 use crate::look::Word;
+use crate::pictures::Picture;
 
 const NOISE: f32 = 0.5;
 const PICTURE_TEXT: f32 = 0.9;
 const RUNNING_TEXT: f32 = 0.8;
+const READ_LINES: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rect {
@@ -20,6 +22,16 @@ pub(crate) enum Kind {
     Running,
     Number,
     Picture,
+    Chart,
+    Caption,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Place {
+    #[default]
+    Text,
+    Inside(usize),
+    Caption(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -35,14 +47,17 @@ pub(crate) struct Line {
     pub(crate) words: Vec<Word>,
     pub(crate) paper: [u8; 3],
     pub(crate) confidence: f32,
+    pub(crate) place: Place,
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Scan {
     pub(crate) areas: Vec<Area>,
     pub(crate) lines: Vec<Line>,
+    pub(crate) pictures: Vec<Picture>,
     pub(crate) paper: [u8; 3],
     pub(crate) skew: f32,
+    pub(crate) width: f32,
     pub(crate) height: f32,
 }
 
@@ -59,6 +74,13 @@ pub(crate) struct Piece {
     pub(crate) kind: Kind,
     pub(crate) rect: Rect,
     pub(crate) rows: Vec<Row>,
+    pub(crate) place: Place,
+}
+
+impl Kind {
+    pub(crate) fn is_picture(self) -> bool {
+        matches!(self, Kind::Picture | Kind::Chart)
+    }
 }
 
 impl Rect {
@@ -66,7 +88,7 @@ impl Rect {
         ((self.x0 + self.x1) / 2.0, (self.y0 + self.y1) / 2.0)
     }
 
-    fn contains(&self, (x, y): (f32, f32)) -> bool {
+    pub(crate) fn contains(&self, (x, y): (f32, f32)) -> bool {
         (self.x0..=self.x1).contains(&x) && (self.y0..=self.y1).contains(&y)
     }
 
@@ -138,6 +160,7 @@ fn stack(loose: &mut Vec<(Area, Vec<Line>)>, line: Line) {
         let gap = line.rect.y0 - last.y1;
         let other = last.y1 - last.y0;
         area.rect.shares_column(&line.rect)
+            && lines[0].place == line.place
             && gap.abs() < height.min(other) * 0.5
             && height.max(other) < height.min(other) * 1.5
     };
@@ -157,20 +180,32 @@ fn stack(loose: &mut Vec<(Area, Vec<Line>)>, line: Line) {
     }
 }
 
+fn plain(area: Area) -> Area {
+    match area.kind {
+        Kind::Caption => Area {
+            kind: Kind::Text,
+            ..area
+        },
+        _ => area,
+    }
+}
+
 fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
     let mut areas: Vec<(Area, Vec<Line>)> = scan
         .areas
         .into_iter()
-        .map(|area| (area, Vec::new()))
+        .map(|area| (plain(area), Vec::new()))
         .collect();
     let mut loose = Vec::new();
+    let mut shown = Vec::new();
+    let mut placed: Vec<(Rect, (Area, Vec<Line>))> = Vec::new();
     for line in scan.lines {
         let center = line.rect.center();
         let home = areas
             .iter_mut()
             .filter(|(area, _)| area.rect.contains(center))
             .min_by(|(a, _), (b, _)| {
-                let picture = |area: &Area| area.kind == Kind::Picture;
+                let picture = |area: &Area| area.kind.is_picture();
                 picture(a)
                     .cmp(&picture(b))
                     .then(a.rect.size().total_cmp(&b.rect.size()))
@@ -178,12 +213,37 @@ fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
         match home {
             Some((area, lines)) => {
                 let least = match area.kind {
-                    Kind::Picture => PICTURE_TEXT,
+                    Kind::Picture | Kind::Chart => PICTURE_TEXT,
                     Kind::Running => RUNNING_TEXT,
                     _ => NOISE,
                 };
-                if line.confidence >= least {
+                if line.confidence < least {
+                    continue;
+                }
+                if line.place == Place::Text {
                     lines.push(line);
+                    continue;
+                }
+                if area.kind.is_picture() {
+                    stack(&mut shown, line);
+                    continue;
+                }
+                let same = |(home, (_, lines)): &&mut (Rect, (Area, Vec<Line>))| {
+                    *home == area.rect && lines[0].place == line.place
+                };
+                match placed.iter_mut().find(same) {
+                    Some((_, (area, lines))) => {
+                        area.rect = area.rect.union(&line.rect);
+                        lines.push(line);
+                    }
+                    None => {
+                        let part = Area {
+                            rect: line.rect,
+                            kind: area.kind,
+                            ordered: false,
+                        };
+                        placed.push((area.rect, (part, vec![line])));
+                    }
                 }
             }
             None if line.confidence >= NOISE => stack(&mut loose, line),
@@ -193,6 +253,14 @@ fn reading_order(scan: Scan) -> Vec<(Area, Vec<Line>)> {
     let (mut reading, mut rest): (Vec<_>, Vec<_>) =
         areas.into_iter().partition(|(area, _)| area.ordered);
     rest.append(&mut loose);
+    for (area, lines) in &mut shown {
+        let words = lines.iter().map(|line| line.words.len()).sum::<usize>();
+        if lines.len() < READ_LINES || words < lines.len() * 2 {
+            area.kind = Kind::Picture;
+        }
+    }
+    rest.append(&mut shown);
+    rest.extend(placed.into_iter().map(|(_, item)| item));
     rest.sort_by(|(a, _), (b, _)| a.rect.y0.total_cmp(&b.rect.y0));
     for item in rest {
         place(&mut reading, item);
@@ -249,12 +317,14 @@ fn bind(mut pieces: Vec<Piece>) -> Vec<Piece> {
         let under = |piece: &Piece| {
             let first = piece.rows[0].rect;
             piece.kind == Kind::Text
+                && piece.place == Place::Text
                 && (first.x0 - row.x0).abs() < height * 1.5
                 && (-0.5..1.0).contains(&((first.y0 - row.y1) / height))
         };
         let beside = |piece: &Piece| !piece.rect.shares_column(&title.rect);
         let found = pieces[index + 1..].iter().position(under);
         if title.rows.len() == 1
+            && title.place == Place::Text
             && let Some(ahead) = found.filter(|&ahead| ahead > 0)
             && pieces[index + 1..=index + ahead].iter().all(beside)
         {
@@ -271,6 +341,7 @@ pub(crate) fn pieces(scan: Scan) -> Vec<Piece> {
         .into_iter()
         .filter(|(_, lines)| !lines.is_empty())
         .map(|(area, lines)| {
+            let place = lines[0].place;
             let mut rows = rows(lines, area.kind == Kind::Table);
             if area.kind != Kind::Table {
                 fit(&mut rows);
@@ -279,6 +350,7 @@ pub(crate) fn pieces(scan: Scan) -> Vec<Piece> {
                 kind: area.kind,
                 rect: area.rect,
                 rows,
+                place,
             }
         });
     bind(pieces.collect())

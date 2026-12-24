@@ -6,6 +6,7 @@ mod error;
 mod files;
 mod look;
 mod pdf;
+mod pictures;
 mod series;
 mod style;
 mod table;

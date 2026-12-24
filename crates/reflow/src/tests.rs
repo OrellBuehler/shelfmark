@@ -8,11 +8,11 @@ use sha2::{Digest, Sha256};
 use shelfmark_model::Metadata;
 use zip::ZipArchive;
 
-use crate::book::{Block, Book, Inline, Shape, book};
+use crate::book::{Block, Book, Figure, Inline, Shape, book};
 use crate::look::{Look, Word, look};
 use crate::style::Style;
-use crate::text::{Area, Kind, Line, Rect, Scan, stitched};
-use crate::{Error, epub, files, pdf};
+use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
+use crate::{Error, epub, files, pdf, pictures};
 
 const WHITE: [u8; 3] = [250, 250, 250];
 const ORANGE: [u8; 3] = [240, 140, 20];
@@ -99,6 +99,7 @@ fn styled(parts: &[(&str, Ink)], x: f32, y: f32) -> Line {
         words,
         paper: WHITE,
         confidence: 0.99,
+        place: Place::Text,
     }
 }
 
@@ -117,8 +118,10 @@ fn scan(areas: Vec<Area>, lines: Vec<Line>) -> Scan {
     Scan {
         areas,
         lines,
+        pictures: Vec::new(),
         paper: WHITE,
         skew: 0.0,
+        width: 400.0,
         height: 600.0,
     }
 }
@@ -838,6 +841,7 @@ fn long_book(count: usize) -> Book {
     Book {
         blocks,
         colors: Vec::new(),
+        pictures: Vec::new(),
         listed: false,
     }
 }
@@ -990,6 +994,7 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
             ),
             block(Shape::Heading(1), text("Dogs")),
         ],
+        pictures: Vec::new(),
         colors: vec![[210, 30, 40]],
         listed: true,
     };
@@ -1039,6 +1044,368 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
     let nav = parse(&nav);
     let mut items = nav.descendants().filter(|node| node.has_tag_name("li"));
     assert!(items.all(|item| item.children().filter(|c| c.has_tag_name("ol")).count() < 2));
+    let azw3 = dir.path().join("book.azw3");
+    shelfmark_convert::epub_to_azw3(&path, &azw3, &metadata(), None).unwrap();
+}
+
+struct Sheet {
+    image: image::RgbImage,
+    areas: Vec<Area>,
+    lines: Vec<Line>,
+}
+
+impl Sheet {
+    fn new(paper: [u8; 3]) -> Self {
+        Sheet {
+            image: image::RgbImage::from_pixel(600, 900, image::Rgb(paper)),
+            areas: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn fill(mut self, rect: Rect, color: impl Fn(u32, u32) -> Option<[u8; 3]>) -> Self {
+        for y in rect.y0 as u32..rect.y1 as u32 {
+            for x in rect.x0 as u32..rect.x1 as u32 {
+                if let Some(color) = color(x, y) {
+                    self.image.put_pixel(x, y, image::Rgb(color));
+                }
+            }
+        }
+        self
+    }
+
+    fn panel(self, rect: Rect, color: [u8; 3]) -> Self {
+        self.fill(rect, |_, _| Some(color))
+    }
+
+    fn photo(self, rect: Rect, seed: u32) -> Self {
+        self.fill(rect, |x, y| Some(grain(x, y, seed)))
+    }
+
+    fn line(self, line: Line) -> Self {
+        let inked = line.words.iter().fold(self, |sheet, word| {
+            let word = rect(word.x0, line.rect.y0, word.x1, line.rect.y1);
+            sheet.fill(word, |x, _| (x % 5 < 2).then_some(BLACK))
+        });
+        let mut lines = inked.lines;
+        lines.push(line);
+        Sheet { lines, ..inked }
+    }
+
+    fn text(self, text: &str, x: f32, y: f32) -> Self {
+        self.line(line(text, x, y))
+    }
+
+    fn area(mut self, kind: Kind, rect: Rect) -> Self {
+        self.areas.push(area(kind, kind != Kind::Picture, rect));
+        self
+    }
+
+    fn scan(mut self) -> Scan {
+        let paper = crate::look::paper(&self.image);
+        Scan {
+            pictures: pictures::find(&self.image, paper, &mut self.lines, &self.areas).unwrap(),
+            areas: self.areas,
+            lines: self.lines,
+            paper,
+            skew: 0.0,
+            width: 600.0,
+            height: 900.0,
+        }
+    }
+}
+
+fn grain(x: u32, y: u32, seed: u32) -> [u8; 3] {
+    let shade = ((x / 6 * 7 + y / 6 * 13 + seed * 5) * 37 % 180) as u8;
+    [shade, shade / 2 + 40, 200 - shade]
+}
+
+fn is_near(found: &Rect, want: Rect) -> bool {
+    let pairs = [
+        (found.x0, want.x0),
+        (found.y0, want.y0),
+        (found.x1, want.x1),
+        (found.y1, want.y1),
+    ];
+    pairs.iter().all(|(a, b)| (a - b).abs() <= 6.0)
+}
+
+fn figures(book: &Book) -> Vec<&[Figure]> {
+    let shown = book.blocks.iter().filter_map(|block| match &block.shape {
+        Shape::Pictures(figures) => Some(figures.as_slice()),
+        _ => None,
+    });
+    shown.collect()
+}
+
+fn cover() -> Scan {
+    Sheet::new(WHITE).scan()
+}
+
+#[test]
+fn a_photo_is_cut_out_and_page_furniture_is_not() {
+    let photo = rect(100.0, 300.0, 400.0, 500.0);
+    let scan = Sheet::new(WHITE)
+        .panel(rect(30.0, 40.0, 570.0, 52.0), BLACK)
+        .panel(rect(30.0, 260.0, 570.0, 262.0), BLACK)
+        .panel(rect(299.0, 560.0, 301.0, 800.0), BLACK)
+        .panel(rect(40.0, 100.0, 560.0, 220.0), ORANGE)
+        .text("Words on a plain orange panel.", 60.0, 140.0)
+        .text("Words below the photo.", 100.0, 520.0)
+        .photo(photo, 1)
+        .scan();
+    let [picture] = &scan.pictures[..] else {
+        panic!("{:?}", scan.pictures.len());
+    };
+    assert!(is_near(&picture.rect, photo), "{:?}", picture.rect);
+    assert!(!picture.whole);
+    assert!(scan.lines.iter().all(|line| line.place == Place::Text));
+}
+
+#[test]
+fn a_cut_out_shape_stands_on_white() {
+    let gray = [200, 196, 190];
+    let disc = |x: u32, y: u32| (x as i32 - 300).pow(2) + (y as i32 - 450).pow(2) < 150 * 150;
+    let scan = Sheet::new(gray)
+        .fill(rect(150.0, 300.0, 450.0, 600.0), |x, y| {
+            disc(x, y).then(|| grain(x, y, 1))
+        })
+        .text("Words in the corner", 150.0, 302.0)
+        .scan();
+    let picture = &scan.pictures[0];
+    let shape = rect(150.0, 300.0, 450.0, 600.0);
+    assert!(is_near(&picture.rect, shape), "{:?}", picture.rect);
+    let image = image::load_from_memory(&picture.finished().unwrap()).unwrap();
+    let image = image.into_rgb8();
+    let (width, height) = image.dimensions();
+    for (x, y) in [(4, 4), (width - 5, 4), (4, height - 5), (60, 12)] {
+        let corner = image.get_pixel(x, y).0;
+        assert!(corner.iter().all(|&c| c > 245), "{corner:?} at {x},{y}");
+    }
+    let middle = image.get_pixel(width / 2, height / 2).0;
+    assert!(middle.iter().any(|&c| c < 200), "{middle:?}");
+}
+
+#[test]
+fn a_row_of_pictures_becomes_a_strip_with_captions() {
+    let strip = |captions: [&str; 3]| {
+        let sheet = Sheet::new(WHITE).text("What to wear on a boat", 40.0, 100.0);
+        let places = [40.0, 220.0, 400.0].into_iter().zip(captions);
+        places
+            .enumerate()
+            .fold(sheet, |sheet, (index, (x, caption))| {
+                sheet
+                    .photo(rect(x, 200.0, x + 150.0, 320.0), index as u32)
+                    .text(caption, x + 50.0, 326.0)
+            })
+    };
+    let words = ["ALWAYS", "SOMETIMES", "NEVER"];
+    let mut scans = vec![cover()];
+    scans.extend((0..5).map(|_| strip(words).scan()));
+    scans.push(strip(["ALWAVS", "SOMETIMES", "1984"]).scan());
+    for (index, scan) in scans.iter_mut().enumerate() {
+        for picture in &mut scan.pictures {
+            picture.rect.y0 += index as f32 * 40.0;
+            picture.rect.y1 += index as f32 * 40.0;
+        }
+    }
+    let book = book(scans);
+    let strips = figures(&book);
+    assert_eq!(strips.len(), 6);
+    let captions = |strip: &[Figure]| {
+        let captions = strip.iter().map(|figure| plain(&figure.caption));
+        captions.collect::<Vec<_>>()
+    };
+    assert_eq!(captions(strips[0]), words);
+    assert_eq!(captions(strips[5]), ["ALWAYS", "SOMETIMES", "1984"]);
+    assert!((strips[0][0].width - 0.25).abs() < 0.02);
+    assert!(texts(&book).iter().all(|text| !text.contains("NEVER")));
+}
+
+#[test]
+fn words_in_a_picture_describe_it_and_text_flows_past() {
+    let chart = rect(100.0, 300.0, 500.0, 600.0);
+    let sheet = Sheet::new(WHITE)
+        .photo(chart, 1)
+        .panel(rect(180.0, 380.0, 300.0, 410.0), RED)
+        .area(Kind::Text, rect(40.0, 90.0, 560.0, 130.0))
+        .area(Kind::Picture, chart)
+        .area(Kind::Text, rect(40.0, 640.0, 560.0, 680.0))
+        .text("The old boat went out to the", 40.0, 100.0)
+        .text("harbor and came back.", 40.0, 650.0)
+        .text("Fresh fish", 200.0, 390.0);
+    let book = book(vec![cover(), sheet.scan()]);
+    assert_eq!(
+        texts(&book),
+        ["The old boat went out to the harbor and came back.", ""]
+    );
+    let shown = figures(&book);
+    assert_eq!(shown[0][0].alt, "Fresh fish");
+    assert!(shown[0][0].caption.is_empty());
+}
+
+#[test]
+fn a_chart_stays_in_one_piece_with_its_labels() {
+    let place = rect(120.0, 200.0, 500.0, 420.0);
+    let mut sheet = Sheet::new(WHITE)
+        .area(Kind::Chart, place)
+        .area(Kind::Caption, rect(150.0, 440.0, 450.0, 456.0))
+        .panel(rect(140.0, 200.0, 142.0, 400.0), BLACK)
+        .panel(rect(140.0, 398.0, 500.0, 400.0), BLACK)
+        .text("Boats", 105.0, 202.0)
+        .text("Figure 2. Boats in each year", 150.0, 442.0);
+    for (index, year) in ["1900", "1920", "1940"].into_iter().enumerate() {
+        let x = 180.0 + index as f32 * 100.0;
+        let bar = rect(x, 250.0 + index as f32 * 30.0, x + 50.0, 398.0);
+        sheet = sheet.panel(bar, [RED, ORANGE, [40, 110, 150]][index]);
+        sheet = sheet.text(year, x + 10.0, 406.0);
+    }
+    let book = book(vec![cover(), sheet.scan()]);
+    assert_eq!(texts(&book), [""]);
+    let [[chart]] = figures(&book)[..] else {
+        panic!("{:?}", figures(&book));
+    };
+    let mut words: Vec<&str> = chart.alt.split(", ").collect();
+    words.sort_unstable();
+    assert_eq!(words, ["1900", "1920", "1940", "Boats"]);
+    assert_eq!(plain(&chart.caption), "Figure 2. Boats in each year");
+    let rect = &book.pictures[chart.picture].rect;
+    assert!(rect.x0 < 106.0 && rect.x1 > 498.0, "{rect:?}");
+}
+
+#[test]
+fn a_drawing_keeps_its_straight_lines() {
+    let place = rect(100.0, 300.0, 400.0, 500.0);
+    let drawing = |sheet: Sheet| {
+        sheet
+            .panel(rect(110.0, 310.0, 390.0, 312.0), BLACK)
+            .panel(rect(110.0, 488.0, 390.0, 490.0), BLACK)
+            .panel(rect(110.0, 310.0, 112.0, 490.0), BLACK)
+            .panel(rect(388.0, 310.0, 390.0, 490.0), BLACK)
+            .fill(rect(180.0, 350.0, 320.0, 450.0), |x, y| {
+                (x.abs_diff(y) % 16 < 3).then_some(BLACK)
+            })
+    };
+    let rule = rect(30.0, 200.0, 570.0, 202.0);
+    let sheet = drawing(Sheet::new(WHITE).panel(rule, BLACK)).area(Kind::Picture, place);
+    let scan = sheet.scan();
+    let [picture] = &scan.pictures[..] else {
+        panic!("{:?}", scan.pictures.len());
+    };
+    assert!(is_near(&picture.rect, rect(110.0, 310.0, 390.0, 490.0)));
+}
+
+#[test]
+fn a_photo_is_taken_out_of_a_colored_box() {
+    let photo = rect(60.0, 320.0, 200.0, 440.0);
+    let mut sheet = Sheet::new(WHITE)
+        .panel(rect(40.0, 300.0, 560.0, 500.0), ORANGE)
+        .photo(photo, 1)
+        .area(Kind::Text, rect(215.0, 320.0, 540.0, 380.0));
+    for row in 0..4 {
+        sheet = sheet.line(Line {
+            paper: ORANGE,
+            ..line(
+                "The tide decides when boats leave.",
+                220.0,
+                325.0 + row as f32 * 13.0,
+            )
+        });
+    }
+    let scan = sheet.scan();
+    let [picture] = &scan.pictures[..] else {
+        panic!("{:?}", scan.pictures.len());
+    };
+    assert!(is_near(&picture.rect, photo), "{:?}", picture.rect);
+    assert!(scan.lines.iter().all(|line| line.place == Place::Text));
+}
+
+#[test]
+fn a_title_below_a_picture_is_its_caption() {
+    let photo = rect(100.0, 300.0, 500.0, 600.0);
+    let caption = rect(100.0, 606.0, 400.0, 622.0);
+    let sheet = Sheet::new(WHITE)
+        .photo(photo, 1)
+        .area(Kind::Picture, photo)
+        .area(Kind::Caption, caption)
+        .area(Kind::Text, rect(40.0, 700.0, 560.0, 730.0))
+        .text("The harbor in the winter of 1984", 100.0, 608.0)
+        .text("Nobody was there.", 40.0, 710.0);
+    let book = book(vec![cover(), sheet.scan()]);
+    assert_eq!(texts(&book), ["", "Nobody was there."]);
+    let shown = figures(&book);
+    assert_eq!(
+        plain(&shown[0][0].caption),
+        "The harbor in the winter of 1984"
+    );
+}
+
+#[test]
+fn a_page_that_is_one_photo_is_kept_whole() {
+    let page = rect(0.0, 0.0, 600.0, 900.0);
+    let photo = || Sheet::new(WHITE).photo(page, 1).scan();
+    let scan = photo();
+    assert!(scan.pictures[0].whole);
+    assert_eq!(scan.pictures[0].rect, page);
+    let after = sheet(vec![line("The boats are back.", 0.0, 50.0)]);
+    let book = book(vec![photo(), photo(), after]);
+    assert_eq!(texts(&book), ["", "The boats are back."]);
+    assert_eq!(figures(&book)[0][0].picture, 1);
+}
+
+#[test]
+fn a_logo_on_every_page_is_left_out() {
+    let page = |seed: u32| {
+        let photo = rect(100.0, 200.0 + seed as f32 * 50.0, 400.0, 500.0);
+        Sheet::new(WHITE)
+            .photo(rect(500.0, 820.0, 550.0, 870.0), 0)
+            .photo(photo, seed)
+            .scan()
+    };
+    let scans: Vec<Scan> = (0..4).map(page).collect();
+    assert!(scans.iter().all(|scan| scan.pictures.len() == 2));
+    let book = book(scans);
+    let shown: Vec<usize> = figures(&book).iter().map(|row| row[0].picture).collect();
+    assert_eq!(shown, [2, 4, 6]);
+}
+
+#[test]
+fn the_epub_shows_pictures_with_their_words() {
+    let photo = |x: f32, seed: u32| (rect(x, 200.0, x + 150.0, 320.0), seed);
+    let strip = [photo(40.0, 1), photo(220.0, 2)]
+        .into_iter()
+        .fold(Sheet::new(WHITE), |sheet, (rect, seed)| {
+            sheet.photo(rect, seed)
+        })
+        .text("Cats", 80.0, 326.0)
+        .text("Dogs", 260.0, 326.0);
+    let chart = rect(100.0, 300.0, 400.0, 600.0);
+    let chart = Sheet::new(WHITE)
+        .photo(chart, 3)
+        .area(Kind::Picture, chart)
+        .text("Fish & <more>", 200.0, 390.0);
+    let book = book(vec![cover(), strip.scan(), chart.scan()]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    epub::write(&path, &metadata(), &book, None).unwrap();
+    let files = read(&path);
+    let part = String::from_utf8(files["OEBPS/part1.xhtml"].clone()).unwrap();
+    parse(&part);
+    let body = part.split_once("<body>\n").unwrap().1;
+    assert_eq!(
+        body.split_once("</body>").unwrap().0,
+        r#"<table class="strip" role="presentation">
+<tr><td style="width: 50%"><img src="images/1.jpg" alt=""/></td><td style="width: 50%"><img src="images/2.jpg" alt=""/></td></tr>
+<tr><td style="width: 50%">Cats</td><td style="width: 50%">Dogs</td></tr>
+</table>
+<figure><img src="images/3.jpg" alt="Fish &amp; &lt;more&gt;" style="width: 65%"/></figure>
+"#
+    );
+    let package = String::from_utf8(files["OEBPS/content.opf"].clone()).unwrap();
+    for name in ["images/1.jpg", "images/2.jpg", "images/3.jpg"] {
+        assert!(package.contains(&format!("href=\"{name}\"")));
+        assert!(image::load_from_memory(&files[&format!("OEBPS/{name}")]).is_ok());
+    }
     let azw3 = dir.path().join("book.azw3");
     shelfmark_convert::epub_to_azw3(&path, &azw3, &metadata(), None).unwrap();
 }
