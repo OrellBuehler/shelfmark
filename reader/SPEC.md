@@ -28,12 +28,12 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 5 |  |  |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
-| [Formulas in detail](#formulas-in-detail) | 13 | 9 |  | 4 |  |  |  |
+| [Formulas in detail](#formulas-in-detail) | 14 | 14 |  |  |  |  |  |
 | [Drawings in detail](#drawings-in-detail) | 11 | 11 |  |  |  |  |  |
 | [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 327 | 244 | 2 | 43 | 20 | 5 | 13 |
+| **All** | 328 | 249 | 2 | 39 | 20 | 5 | 13 |
 | **Only MUST and MUST NOT** | 111 | 84 |  | 15 | 12 |  |  |
 
 ## What is missing or left out
@@ -45,7 +45,6 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
 - AVIF and JPEG XL pictures (new in EPUB 3.4): `pub-cmt-avif`, `pub-cmt-jxl`
 - Text that flows around a shape (CSS): `css/shapes`
-- Parts of formulas (MathML): `math/fences`, `math/growing-brackets`, `math/scripts-before`, `math/scripts-together`
 - Single features: `lay-reflow-align-x-center`
 
 🚫 left out on purpose:
@@ -446,13 +445,14 @@ Spec: <https://www.w3.org/TR/mathml3/>
 | ✅ | Fractions | `math/fraction` |
 | ✅ | Roots | `math/roots` |
 | ✅ | High and low signs | `math/scripts` |
-| ❌ | High and low signs above each other | `math/scripts-together` |
-| ❌ | High and low signs before a letter | `math/scripts-before` |
+| ✅ | High and low signs above each other | `math/scripts-together` |
+| ✅ | High and low signs before a letter | `math/scripts-before` |
 | ✅ | Signs under and over sums | `math/under-and-over` |
 | ✅ | Tables and matrices | `math/tables` |
-| ❌ | Brackets with their own signs (mfenced) | `math/fences` |
-| ❌ | Brackets that grow with their content | `math/growing-brackets` |
+| ✅ | Brackets with their own signs (mfenced) | `math/fences` |
+| ✅ | Brackets that grow with their content | `math/growing-brackets` |
 | ✅ | Upright names of functions | `math/italic-letters` |
+| ✅ | Colors and kinds of letters | `math/colors-and-variants` |
 | ✅ | Space around signs | `math/spaces-around-signs` |
 | ✅ | Formulas on their own line | `math/displayed` |
 | ✅ | Notes for programs stay hidden | `math/annotations` |

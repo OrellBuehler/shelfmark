@@ -360,6 +360,7 @@ requirements = [
   { text = "Brackets with their own signs (mfenced)", tests = ["math/fences"] },
   { text = "Brackets that grow with their content", tests = ["math/growing-brackets"] },
   { text = "Upright names of functions", tests = ["math/italic-letters"] },
+  { text = "Colors and kinds of letters", tests = ["math/colors-and-variants"] },
   { text = "Space around signs", tests = ["math/spaces-around-signs"] },
   { text = "Formulas on their own line", tests = ["math/displayed"] },
   { text = "Notes for programs stay hidden", tests = ["math/annotations"] },

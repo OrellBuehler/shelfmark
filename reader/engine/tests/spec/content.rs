@@ -443,6 +443,14 @@ pub const CASES: &[Case] = &[
         }
         let (index, base) = (view.glyphs("3"), view.glyphs("b"));
         assert!(index.x < base.x && index.height < base.height && index.y < base.y);
+        let view = math("<msqrt><mfrac><mi>a</mi><mi>b</mi></mfrac></msqrt>");
+        let (a, b) = (view.glyphs("a"), view.glyphs("b"));
+        let sign = view
+            .first()
+            .bounds_in(area(20.0, 0.0, a.x - 24.0, 200.0), dark)
+            .unwrap();
+        assert!(sign.y < b.y && sign.bottom() > b.y, "the root is too small");
+        assert!(a.y > sign.y);
     }),
     ("math/scripts", |_| {
         let view = math("<msub><mi>a</mi><mn>1</mn></msub><msup><mi>b</mi><mn>2</mn></msup>");
@@ -501,6 +509,13 @@ pub const CASES: &[Case] = &[
         let left = area(20.0, a.y - 10.0, a.x - 24.0, b.bottom() - a.y + 20.0);
         let bracket = shot.bounds_in(left, dark).expect("a bracket");
         assert!(bracket.height > (b.bottom() - a.y) * 0.85, "the bracket is too small");
+        let view = math(
+            "<msup><mrow><mo>[</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>]</mo></mrow><mn>2</mn></msup><mo>(</mo><mi>x</mi><mo>)</mo>",
+        );
+        assert!(view.glyphs("2").y < view.glyphs("a").y, "the exponent is too low");
+        let small = view.glyphs("x");
+        let bracket = area(small.right(), small.y - 30.0, 12.0, 80.0);
+        assert!(view.first().bounds_in(bracket, dark).unwrap().height < 35.0);
     }),
     ("math/annotations", |_| {
         let view = math(
@@ -522,6 +537,12 @@ pub const CASES: &[Case] = &[
         let view = math("<mi>a</mi><mo>=</mo><mi>b</mi>");
         let (a, sign) = (view.glyphs("a"), view.glyphs("="));
         assert!(sign.x - a.right() > 4.0, "only {} before the sign", sign.x - a.right());
+    }),
+    ("math/colors-and-variants", |_| {
+        let view = math(r#"<mi mathcolor="red" mathvariant="normal">x</mi><mi mathvariant="bold">v</mi>"#);
+        let plain = math("<mi>x</mi><mi>v</mi>");
+        assert!(view.first().count(view.area("x"), red) > 5);
+        assert!(view.area("v").width > plain.area("v").width);
     }),
     ("math/displayed", |_| {
         let view = view(

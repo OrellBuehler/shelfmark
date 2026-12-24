@@ -27,6 +27,7 @@ use crate::error::{Error, Result};
 use crate::fixes;
 use crate::generated;
 use crate::letters::{self, FirstLines};
+use crate::math;
 use crate::package::{self, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page};
 use crate::pictures::Pictures;
@@ -359,6 +360,7 @@ impl Chapter {
         doc.resolve_stylist(0.0);
         generated::apply(&mut doc, book);
         boxes::apply(&mut doc, &text);
+        fixes::scale_shifts(&mut doc);
         letters::override_directions(&mut doc);
         letters::expand_tabs(&mut doc, &mut text);
         if !fixed {
@@ -395,6 +397,9 @@ impl Chapter {
             }
         }
 
+        if math::stretch(&mut doc) {
+            settle(&mut doc, &files, &skip);
+        }
         if drawings::place_overlays(&mut doc) {
             settle(&mut doc, &files, &skip);
         }
@@ -1036,7 +1041,7 @@ impl<'a> InlineBox<'a> {
         })
     }
 
-    fn rect(&self, left: f32, top: f32, right: f32, bottom: f32) -> Rect {
+    pub fn rect(&self, left: f32, top: f32, right: f32, bottom: f32) -> Rect {
         let rect = Rect::new(left as f64, top as f64, right as f64, bottom as f64);
         self.place.transform_rect_bbox(rect)
     }

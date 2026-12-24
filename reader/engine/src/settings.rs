@@ -107,17 +107,23 @@ math{text-indent:0;--hyphens:none}\
 math[display=block]{display:block;text-align:center;margin:1em 0}\
 mi{font-style:italic}\
 annotation,annotation-xml,semantics>:not(:first-child){display:none}\
-msub>:nth-child(2),msubsup>:nth-child(2),mmultiscripts>:nth-child(2){vertical-align:sub;font-size:.7em;line-height:0}\
-msup>:nth-child(2),msubsup>:nth-child(3),mmultiscripts>:nth-child(3){vertical-align:super;font-size:.7em;line-height:0}\
+msub>:nth-child(2){vertical-align:-.3em;font-size:.7em;line-height:0}\
+msup>:nth-child(2){vertical-align:.5em;font-size:.7em;line-height:0}\
+math-scripts{display:inline-flex;flex-direction:column-reverse;vertical-align:middle;font-size:.7em;line-height:1.15}\
+math-scripts>*{min-height:1.15em}\
+mo[data-stretch]{display:inline-block;line-height:1}\
+mo[data-stretch=wide],mo[data-stretch=large]{display:inline}\
+math[display=block] mo[data-stretch=large]{font-size:1.5em;vertical-align:-.15em}\
+:is(munder,mover,munderover)>mo[data-stretch]{display:block;line-height:1}\
+mspace{display:inline-block}\
+menclose{display:inline-block;padding:.1em .2em;line-height:1.2}\
 mfrac,munder,mover,munderover{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.2}\
 mfrac>*{padding:.1em .3em}\
 mfrac>:first-child{border-bottom:1px solid;align-self:stretch;text-align:center}\
 mover>:nth-child(2),munderover>:nth-child(3){order:-1;font-size:.7em}\
 munder>:nth-child(2),munderover>:nth-child(2){font-size:.7em}\
-msqrt,mroot{display:inline-flex;align-items:flex-end}\
-msqrt>*,mroot>:first-child{border-top:1px solid}\
-msqrt::before,mroot::before{content:'\\221a';font-style:normal}\
-mroot>:nth-child(2){order:-1;font-size:.6em;align-self:flex-start}\
+math-root{display:inline-block;border-top:1px solid;padding:.1em .1em 0 0;line-height:1.2}\
+mroot>:first-child:not(mo){font-size:.6em;vertical-align:.8em;margin-right:-.6em;line-height:0}\
 mtable{display:inline-table;vertical-align:middle}\
 mtr{display:table-row}\
 mtd{display:table-cell;padding:.1em .4em;text-align:center}\

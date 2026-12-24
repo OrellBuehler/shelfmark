@@ -10,6 +10,7 @@ mod error;
 mod fixes;
 mod generated;
 mod letters;
+mod math;
 mod package;
 mod pages;
 mod pictures;

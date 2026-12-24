@@ -67,10 +67,6 @@ why = "Text that flows around a shape (CSS)"
 tests = ["css/shapes"]
 
 [[missing]]
-why = "Parts of formulas (MathML)"
-tests = ["math/fences", "math/growing-brackets", "math/scripts-before", "math/scripts-together"]
-
-[[missing]]
 why = "Single features"
 tests = ["lay-reflow-align-x-center"]
 

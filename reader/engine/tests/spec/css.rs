@@ -714,6 +714,21 @@ pub const CASES: &[Case] = &[
             .view();
         let middle = picture.first().seen(red).middle().1;
         assert!(close(middle, picture.glyphs("x").middle().1, 4.0), "{middle}");
+        let raised = |density: f32, lift: &str| {
+            let book = Epub::styled(
+                &format!("i{{display:inline-block;vertical-align:{lift};color:red}}"),
+                "<p>base <i>lift</i></p>",
+            );
+            let view = book.view();
+            view.reader.set_screen(shelfmark_reader::Screen {
+                width: 400,
+                height: 700,
+                density,
+            });
+            view.area("lift").y - view.area("base").y
+        };
+        assert!(close(raised(2.0, "-10px") - raised(2.0, "0"), 20.0, 1.0));
+        assert!(close(raised(1.0, "-10px") - raised(1.0, "0"), 10.0, 1.0));
     }),
     ("css/text-decoration", |_| {
         let ink = |css: &str| {
