@@ -36,6 +36,7 @@ export interface Adapter {
 	startJob<E>(op: string, args: Args, onEvent: (e: E) => void): Promise<number>;
 	coverUrl(path: string): string;
 	bookUrl(id: number, format: string, download?: boolean): string;
+	reviewUrl(id: number, kind: string, index: number, version: string): string;
 	audioUrl(id: number, index: number): string;
 	fetchFile(url: string): Promise<Response>;
 	openUrl(url: string): Promise<void>;

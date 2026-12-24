@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Cloud from "@lucide/svelte/icons/cloud";
+	import FileText from "@lucide/svelte/icons/file-text";
 	import Headphones from "@lucide/svelte/icons/headphones";
 	import KeyRound from "@lucide/svelte/icons/key-round";
 	import Mail from "@lucide/svelte/icons/mail";
@@ -11,6 +12,7 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { audio } from "#lib/stores/audio.svelte";
+	import { converter } from "#lib/stores/converter.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { updater } from "#lib/updater.svelte";
 	import { cn } from "#lib/utils";
@@ -21,6 +23,7 @@
 	import AudiobookSettings from "./AudiobookSettings.svelte";
 	import IssuesPanel from "./IssuesPanel.svelte";
 	import KindleEmail from "./KindleEmail.svelte";
+	import PdfSettings from "./PdfSettings.svelte";
 	import UsersSettings from "./UsersSettings.svelte";
 
 	const issueCount = $derived(new Set(audio.status.issues.map((i) => i.set ?? `${i.rootId}|${i.path}`)).size);
@@ -45,7 +48,8 @@
 				items: session.isAdmin
 					? [
 							{ id: "audiobooks", label: "Audiobooks", icon: Headphones, count: 0 },
-							{ id: "issues", label: "Issues", icon: TriangleAlert, count: issueCount }
+							{ id: "issues", label: "Issues", icon: TriangleAlert, count: issueCount },
+							...(converter.status.supported ? [{ id: "pdf", label: "PDF conversion", icon: FileText, count: 0 }] : [])
 						]
 					: []
 			},
@@ -120,6 +124,8 @@
 					<KindleEmail />
 				{:else if shown === "tokens"}
 					<AccessTokens />
+				{:else if shown === "pdf"}
+					<PdfSettings />
 				{:else if shown === "users"}
 					<UsersSettings />
 				{:else}

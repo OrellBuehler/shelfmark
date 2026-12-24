@@ -38,14 +38,27 @@ const PAGES: [&[(u32, u32, &str)]; 2] = [
     ],
 ];
 
+const UNREADABLE: &str =
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfrange <41> <7A> <E000> endbfrange
+endcmap end end";
+
 fn pdf() -> Vec<u8> {
+    let font = |rest: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/{rest}>>");
     let mut objects = vec![
         "<</Type/Catalog/Pages 2 0 R>>".to_string(),
-        "<</Type/Pages/Kids[5 0 R 7 0 R]/Count 2>>".to_string(),
-        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_string(),
-        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>".to_string(),
+        "<</Type/Pages/Kids[8 0 R 10 0 R]/Count 2>>".to_string(),
+        font("Helvetica"),
+        font("Helvetica-Bold"),
+        font("Helvetica/ToUnicode 7 0 R"),
+        font("Helvetica-Bold/ToUnicode 7 0 R"),
+        format!(
+            "<</Length {}>>\nstream\n{UNREADABLE}\nendstream",
+            UNREADABLE.len()
+        ),
     ];
-    for page in PAGES {
+    for (page, fonts) in PAGES.iter().zip(["/F 3 0 R/B 4 0 R", "/F 5 0 R/B 6 0 R"]) {
         let mut text: String = page
             .iter()
             .map(|(size, y, text)| {
@@ -53,7 +66,7 @@ fn pdf() -> Vec<u8> {
                 format!("BT /F {size} Tf {x} {y} Td ({text}) Tj ET\n")
             })
             .collect();
-        if objects.len() > 5 {
+        if objects.len() > 8 {
             for at in 0..600 {
                 let (x, y) = (90 + at % 30 * 10, 300 + at / 30 * 10);
                 let shade = at * 37 % 19 * 5;
@@ -62,7 +75,7 @@ fn pdf() -> Vec<u8> {
         }
         let contents = objects.len() + 2;
         objects.push(format!(
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {contents} 0 R/Resources<</Font<</F 3 0 R/B 4 0 R>>>>>>"
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {contents} 0 R/Resources<</Font<<{fonts}>>>>>>"
         ));
         objects.push(format!(
             "<</Length {}>>\nstream\n{text}endstream",
@@ -268,6 +281,33 @@ fn a_pdf_is_downloaded_for_read_and_added_as_an_epub() {
     assert_eq!(meta.title.as_deref(), Some("The Lighthouse"));
     assert_eq!(meta.authors, ["Ada Keeper"]);
     assert!(formats::read_cover(&epub).unwrap().is_some());
+
+    let found = serde_json::to_value(review(&state, id).unwrap()).unwrap();
+    let blocks = found["blocks"].as_array().unwrap();
+    let title = |block: &Value| block["shape"]["heading"] == 1;
+    let title = blocks.iter().position(title).unwrap();
+    let mut changed = blocks[title].clone();
+    changed["text"] = json!([{ "text": ["The Harbour", {}] }]);
+    let mut kept: Vec<Value> = (0..blocks.len()).map(|at| json!(at)).collect();
+    kept[title] = changed;
+    let changes = json!({ "version": found["version"], "blocks": kept, "done": [] });
+    let save = || {
+        save_review(
+            &state,
+            0,
+            id,
+            serde_json::from_value(changes.clone()).unwrap(),
+        )
+    };
+    save().unwrap();
+    assert!(self::text(&epub).contains("The Harbour</h1>"));
+    assert!(save().unwrap_err().contains("changed"));
+    assert_eq!(review_spots(&state, id).unwrap(), Some(0));
+    let page = review_image(&state, id, "page", 1).unwrap().unwrap();
+    assert!(page.starts_with(&[0xff, 0xd8]));
+    let picture = review_image(&state, id, "picture", 0).unwrap().unwrap();
+    assert!(picture.starts_with(&[0xff, 0xd8]));
+    assert!(review_image(&state, id, "page", 2).unwrap().is_none());
 
     let (events, end) = convert(&state, id, true, "reading");
     assert_eq!(end, json!({"event": "cancelled"}));

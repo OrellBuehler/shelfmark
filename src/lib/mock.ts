@@ -42,6 +42,7 @@ import type {
 	TransferPlanItem,
 	TransferResult
 } from "./api";
+import { mockAnswer, mockReview, mockSaveReview } from "#lib/review/mock";
 import { generatedCover } from "./covers";
 import { EBOOK_EXTENSIONS, baseName, hashString } from "./format";
 
@@ -511,6 +512,7 @@ interface State {
 	deviceFiles: Map<string, DeviceBook[]>;
 	audio: AudioMock;
 	converter?: boolean;
+	claude?: boolean;
 }
 
 let state: State | null = null;
@@ -1480,6 +1482,30 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			return { supported: true, downloadSize: s.converter ? 0 : 185330201 };
 		case "pdf_to_epub":
 			return startConversion(s, a.id, a.onEvent);
+		case "review_spots": {
+			const b = find(s, a.id);
+			return b.formats.includes("PDF") && b.formats.includes("EPUB") ? mockReview(b.id).spots.filter((spot) => !spot.done).length : null;
+		}
+		case "review":
+			await sleep(200);
+			return structuredClone(mockReview(a.id));
+		case "claude_ready":
+			return !!s.claude;
+		case "claude_set_key":
+			await sleep(400);
+			if (a.key && !a.key.startsWith("sk-")) throw "Anthropic does not accept this API key";
+			s.claude = !!a.key;
+			return null;
+		case "ask_claude":
+			await sleep(1500);
+			return mockAnswer(a.sheet);
+		case "save_review": {
+			await sleep(500);
+			mockSaveReview(a.id, a.changes);
+			const b = find(s, a.id);
+			b.lastModified = new Date().toISOString();
+			return full(b);
+		}
 		case "remove_format": {
 			const b = find(s, a.id);
 			b.formats = b.formats.filter((f) => f !== a.format);

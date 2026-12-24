@@ -146,6 +146,14 @@ impl Service {
                 self.admit(caller, op, &mut a)?;
                 out(library::best_metadata(s, a.get("id")?).await)
             }
+            "claude_set_key" => {
+                self.admit(caller, op, &mut a)?;
+                out(reflow::claude::set_key(s, a.get("key")?).await)
+            }
+            "ask_claude" => {
+                self.admit(caller, op, &mut a)?;
+                out(reflow::claude::ask(&self.state, a.get("id")?, a.get("sheet")?).await)
+            }
             "discover_shelf" => {
                 self.admit(caller, op, &mut a)?;
                 let (id, scope, country) = (a.get("id")?, a.get("scope")?, a.get("country")?);
@@ -221,6 +229,15 @@ impl Service {
                 a.get("format")?,
             )),
             "converter_status" => out(Ok(reflow::status(s))),
+            "claude_ready" => out(Ok(reflow::claude::ready(s))),
+            "review_spots" => out(reflow::review_spots(s, a.get("id")?)),
+            "review" => out(reflow::review(s, a.get("id")?)),
+            "save_review" => out(reflow::save_review(
+                s,
+                user,
+                a.get("id")?,
+                a.get("changes")?,
+            )),
             "delete_books" => out(library::delete_books(s, a.get("ids")?)),
             "detect_devices" => out(Ok(devices::detect_devices(s))),
             "add_folder_device" => out(devices::add_folder_device(s, a.get("path")?)),
@@ -480,6 +497,12 @@ impl Service {
 
     pub fn book_file(&self, id: BookId, format: &str) -> Result<(PathBuf, &'static str), String> {
         media::book_file(&self.state, id, format)
+    }
+
+    pub fn review_image(&self, id: BookId, kind: &str, index: usize) -> Option<Vec<u8>> {
+        reflow::review_image(&self.state, id, kind, index)
+            .ok()
+            .flatten()
     }
 
     pub fn book_location(&self, id: BookId) -> Result<PathBuf, String> {
