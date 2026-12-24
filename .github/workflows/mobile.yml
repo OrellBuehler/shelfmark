@@ -62,7 +62,7 @@ jobs:
             mobile/androidApp/build/outputs/androidTest-results
 
   ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -77,11 +77,11 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.konan
-          key: konan-${{ runner.os }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
       - run: brew install --formula xcodegen
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
-      - run: ./gradlew :shared:iosSimulatorArm64Test
+      - run: ./gradlew :shared:iosX64Test
       - run: xcodegen generate
         working-directory: mobile/iosApp
       - run: |
