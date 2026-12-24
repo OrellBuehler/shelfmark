@@ -1009,10 +1009,53 @@ pub const CASES: &[Case] = &[
         assert_eq!(shot.seen(red).width, 100.0);
     }),
     ("css/shapes", |_| {
-        let css = "div{float:left;width:100px;height:200px;shape-outside:polygon(0 0,100% 0,0 100%)}p{margin:0;text-align:left}";
-        let view = view(css, &format!("<div></div><p>{LOREM} {LOREM}</p>"));
-        let lines = view.paragraph("The quick", "bright.");
-        assert!(lines[4].1.x < lines[0].1.x - 20.0);
+        let png = {
+            let mut picture = image::RgbaImage::new(50, 100);
+            for (x, y, pixel) in picture.enumerate_pixels_mut() {
+                *pixel = image::Rgba([255, 0, 0, if x * 2 + y < 100 { 255 } else { 0 }]);
+            }
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.into_inner()
+        };
+        let lines = |shape: &str| -> Vec<shelfmark_reader::Area> {
+            let css = format!("img{{float:left;width:100px;height:200px;{shape}}}p{{margin:0;text-align:left}}");
+            let view = Epub::styled(&css, &format!(r#"<img src="p.png" alt=""/><p>{LOREM} {LOREM}</p>"#))
+                .resource("p.png", "image/png", png.clone())
+                .view();
+            view.paragraph("The quick", "bright.")
+                .into_iter()
+                .map(|(_, area)| area)
+                .collect()
+        };
+        assert!(close(lines("")[4].x, lines("")[0].x, 1.0));
+        for shape in [
+            "shape-outside:polygon(0 0,100% 0,0 100%)",
+            "shape-outside:path('M0 0H100L0 200Z')",
+            "shape-outside:url(p.png)",
+            "-webkit-shape-outside:url(p.png);shape-image-threshold:50%",
+        ] {
+            let lines = lines(shape);
+            assert!(lines[4].x < lines[0].x - 20.0, "{shape}: {lines:?}");
+            assert!(close(lines[0].x, 120.0, 12.0), "{shape}: {lines:?}");
+        }
+        let inset = lines("shape-outside:inset(0 60px 0 0)");
+        assert!(close(inset[0].x, 60.0, 2.0), "{inset:?}");
+        let wider = lines("shape-outside:inset(0 60px 0 0);shape-margin:20px");
+        assert!(close(wider[0].x, 80.0, 2.0), "{wider:?}");
+        for shape in [
+            "circle(50px at 50px 100px)",
+            "ellipse(50% 25%)",
+            "border-box;border-radius:50%",
+        ] {
+            let lines = lines(&format!("shape-outside:{shape}"));
+            assert!(lines[3].x > lines[0].x + 15.0, "{shape}: {lines:?}");
+        }
+        let right = lines("float:right;shape-outside:polygon(100% 0,100% 50%,0 50%)");
+        assert!(
+            right.windows(2).any(|pair| pair[0].right() > pair[1].right() + 15.0),
+            "{right:?}"
+        );
     }),
     ("css/blending", |_| {
         let shot = boxes("#a{background:#ff0}#b{background:#0ff;margin-top:-50px;mix-blend-mode:multiply}");

@@ -30,10 +30,10 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 14 | 14 |  |  |  |  |  |
 | [Drawings in detail](#drawings-in-detail) | 11 | 11 |  |  |  |  |  |
-| [CSS in detail](#css-in-detail) | 46 | 43 |  | 3 |  |  |  |
+| [CSS in detail](#css-in-detail) | 46 | 44 |  | 2 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 328 | 250 | 2 | 38 | 20 | 5 | 13 |
+| **All** | 328 | 251 | 2 | 37 | 20 | 5 | 13 |
 | **Only MUST and MUST NOT** | 111 | 85 |  | 14 | 12 |  |  |
 
 ## What is missing or left out
@@ -43,7 +43,6 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 - Scrolling instead of pages, also for webtoons: `lay-pkg-flow-scrolled-continuous`, `lay-pkg-flow-scrolled-doc`, `lay-roll-embedded-images`, `lay-roll-embedded-images-svg`, `lay-roll-images-in-spine`, `lay-roll-images-mixed`, `layout/roll-joins-pages`, `layout/scroll-direction`
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`
 - Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
-- Text that flows around a shape (CSS): `css/shapes`
 - Single features: `lay-reflow-align-x-center`
 
 🚫 left out on purpose:
@@ -494,7 +493,7 @@ Spec: <https://www.w3.org/TR/CSS/>
 | ✅ | Margins, padding and sizes | `css/margins-and-padding`, `css/sizes`, `css/overflow` |
 | ✅ | Margins, padding and borders inside a line | `css/inline-boxes` |
 | ✅ | Text around pictures (float) | `css/float`, `css/clear`, `css/drop-capitals` |
-| ❌ | Text along shapes | `css/shapes` |
+| ✅ | Text along shapes | `css/shapes` |
 | ✅ | Positions and layers | `css/position`, `css/stacking` |
 | ✅ | Kinds of boxes | `css/display`, `css/visibility`, `css/inline-blocks` |
 | ✅ | Tables | `css/tables`, `css/table-parts` |

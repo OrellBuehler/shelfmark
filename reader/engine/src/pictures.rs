@@ -41,7 +41,7 @@ pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     Some(if turned { (height, width) } else { (width, height) })
 }
 
-fn decode(bytes: &[u8], screen: Screen) -> Option<RasterImageData> {
+pub fn decode(bytes: &[u8], screen: Screen) -> Option<RasterImageData> {
     let (decoder, orientation) = decoder(bytes)?;
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);

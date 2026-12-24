@@ -1,4 +1,5 @@
 use blitz_dom::{Attribute, BaseDocument, CopyStyleGetters, Node, NodeId, QualName, local_name, ns};
+use style::properties::ComputedValues;
 use style::values::computed::Length;
 use style::values::computed::font::LineHeight;
 use style::values::generics::box_::BaselineShift;
@@ -36,6 +37,14 @@ pub fn rename(doc: &mut BaseDocument, node: NodeId, name: &str) {
     if let Some(element) = doc.get_node_mut(node).and_then(|node| node.element_data_mut()) {
         element.name.local = name.into();
     }
+}
+
+pub fn custom(styles: &ComputedValues, name: &str) -> Option<String> {
+    let value = styles
+        .custom_properties()
+        .get_for_cssom(&style::Atom::from(name))?
+        .to_variable_value();
+    Some(value.css_text().trim().to_string())
 }
 
 pub fn apply(doc: &mut BaseDocument) {

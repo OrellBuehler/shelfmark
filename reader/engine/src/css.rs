@@ -18,6 +18,12 @@ const RENAMED: &[(&str, &str)] = &[
     ("-moz-hyphens", "--hyphens"),
     ("-epub-hyphens", "--hyphens"),
     ("adobe-hyphenate", "--hyphens"),
+    ("shape-outside", "--shape-outside"),
+    ("-webkit-shape-outside", "--shape-outside"),
+    ("shape-margin", "--shape-margin"),
+    ("-webkit-shape-margin", "--shape-margin"),
+    ("shape-image-threshold", "--shape-image-threshold"),
+    ("-webkit-shape-image-threshold", "--shape-image-threshold"),
     ("-epub-writing-mode", "writing-mode"),
     ("-epub-word-break", "word-break"),
     ("-epub-text-transform", "text-transform"),
@@ -36,6 +42,9 @@ pub const PROPERTIES: &str = "\
 @property --break-before{syntax:'*';inherits:false}\
 @property --break-after{syntax:'*';inherits:false}\
 @property --break-inside{syntax:'*';inherits:false}\
+@property --shape-outside{syntax:'*';inherits:false}\
+@property --shape-margin{syntax:'*';inherits:false}\
+@property --shape-image-threshold{syntax:'*';inherits:false}\
 @property --orphans{syntax:'*';inherits:true}\
 @property --widows{syntax:'*';inherits:true}\
 @property --hyphens{syntax:'*';inherits:true}";
@@ -76,6 +85,7 @@ const WORDS: &[&str] = &[
     "tb-rl",
     ":lang(",
     ":first-l",
+    "shape-",
 ];
 
 pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {

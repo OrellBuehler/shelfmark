@@ -59,10 +59,6 @@ tests = [
 ]
 
 [[missing]]
-why = "Text that flows around a shape (CSS)"
-tests = ["css/shapes"]
-
-[[missing]]
 why = "Single features"
 tests = ["lay-reflow-align-x-center"]
 

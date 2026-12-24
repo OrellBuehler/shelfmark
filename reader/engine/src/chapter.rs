@@ -14,7 +14,6 @@ use kurbo::{Affine, Point, Rect};
 use parley::{BreakReason, PositionedLayoutItem};
 use parley_web::Affinity;
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
-use style::properties::ComputedValues;
 use style::values::specified::box_::Display;
 
 use crate::book::Book;
@@ -24,7 +23,7 @@ use crate::css::{self, Align, Uses};
 use crate::drawings::{self, Drawings};
 use crate::embeds;
 use crate::error::{Error, Result};
-use crate::fixes;
+use crate::fixes::{self, custom};
 use crate::generated;
 use crate::letters::{self, FirstLines};
 use crate::math;
@@ -32,6 +31,7 @@ use crate::package::{self, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page};
 use crate::pictures::{self, Pictures};
 use crate::settings::{self, Screen, Settings};
+use crate::shapes;
 use crate::text::ChapterText;
 use crate::tint::Tinted;
 use crate::xml;
@@ -372,6 +372,12 @@ impl Chapter {
         let mut changed = fixes::describe_missing_pictures(&mut doc);
         changed |= !fixed && fixes::shrink_wide_tables(&mut doc);
         if changed {
+            settle(&mut doc, &files, &skip);
+        }
+        let shapes = shapes::find(&mut doc);
+        if !shapes.is_empty() {
+            settle(&mut doc, &files, &skip);
+            shapes::apply(&mut doc, book, screen, shapes);
             settle(&mut doc, &files, &skip);
         }
         let mut lines = FirstLines::find(&mut doc, &mut text, &uses.first_lines);
@@ -1058,14 +1064,6 @@ struct Walk<'a> {
     placed: Vec<NodeId>,
 }
 
-fn custom(styles: &ComputedValues, name: &str) -> Option<String> {
-    let value = styles
-        .custom_properties()
-        .get_for_cssom(&style::Atom::from(name))?
-        .to_variable_value();
-    Some(value.css_text().trim().to_ascii_lowercase())
-}
-
 impl Walk<'_> {
     fn atom(&mut self, top: f32, bottom: f32, offset: usize) {
         if let Some(from) = self.keep_from.take() {
@@ -1087,6 +1085,7 @@ impl Walk<'_> {
                 .as_deref()
                 .filter(|_| !node.is_anonymous())
                 .and_then(|styles| custom(styles, name))
+                .map(|value| value.to_ascii_lowercase())
                 .unwrap_or_default()
         };
         let forced = |value: &str| {
@@ -1302,6 +1301,7 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
         let skip = *manual.entry(parent).or_insert_with(|| {
             doc.get_node(parent)
                 .and_then(|node| custom(&*node.primary_styles()?, "hyphens"))
+                .map(|value| value.to_ascii_lowercase())
                 .is_some_and(|value| !value.starts_with("auto"))
         });
         if skip {

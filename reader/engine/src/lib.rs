@@ -17,6 +17,7 @@ mod pages;
 mod pictures;
 mod reader;
 mod settings;
+mod shapes;
 mod spreads;
 mod text;
 mod tint;
