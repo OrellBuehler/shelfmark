@@ -561,6 +561,30 @@ async fn rpc_returns_the_op_result_or_its_bare_error() {
 }
 
 #[tokio::test]
+async fn an_unchanged_answer_is_not_sent_again() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let known = async |tag: &str| {
+        let mut request = post("/api/rpc/list_books", Some(&cookie), r#"{"query":{}}"#);
+        request
+            .headers_mut()
+            .insert(header::IF_NONE_MATCH, tag.parse().unwrap());
+        send(&f.app, request).await
+    };
+    let first = rpc(&f.app, &cookie, "list_books", json!({"query": {}})).await;
+    let tag = first.header(header::ETAG).to_string();
+    let same = known(&tag).await;
+    assert_eq!(same.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(same.header(header::ETAG), tag);
+    assert!(same.body.is_empty());
+    add_book(&f, "Dune.epub").await;
+    let changed = known(&tag).await;
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(changed.json()[0]["title"], "Dune: Messiah");
+    assert_ne!(changed.header(header::ETAG), tag);
+}
+
+#[tokio::test]
 async fn an_uploaded_book_is_added_and_served_with_ranges() {
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;
@@ -8295,4 +8319,74 @@ async fn device_logs_are_shown_to_their_owner_until_the_device_takes_them_back()
     assert_eq!(shown().await, empty);
     let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
     assert!(status["devices"][0]["lastCrash"].is_null());
+}
+
+fn settle(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                match name.as_str() {
+                    "timestamp" | "lastModified" => *value = json!("2026-12-24T18:00:00+00:00"),
+                    "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
+                    "version" => *value = json!("1.0.0"),
+                    _ => settle(value),
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(settle),
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/sample");
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let alice = std::fs::read(sample.join("Alice's Adventures in Wonderland.epub")).unwrap();
+    let id = add_file(&f, "Alice.epub", alice).await;
+    let edit = async |id: i64, patch: Value| {
+        let args = json!({"id": id, "patch": patch});
+        assert_eq!(rpc(&f.app, &cookie, "update_book", args).await.status, StatusCode::OK);
+    };
+    edit(id, json!({
+        "series": "Alice", "seriesIndex": 1, "tags": ["Fantasy", "Classics"], "rating": 8,
+        "publisher": "Project Gutenberg", "pubdate": "1865-11-26",
+        "comments": "<p>Alice follows a <b>white rabbit</b> down a hole.</p><p>Nothing is the same &amp; nobody minds.</p>",
+    })).await;
+    for (title, author, series, index, tags) in [
+        ("The Quiet Orchard", "Ines Albrecht", "The Coast Road", 1.0, vec!["Fiction"]),
+        ("The Salt Road", "Ines Albrecht", "The Coast Road", 2.0, vec!["Fiction"]),
+        ("Émile und die Brücke", "Jürg Zünd", "", 1.0, vec![]),
+    ] {
+        let id = add_file(&f, &format!("{title}.epub"), epub()).await;
+        edit(id, json!({
+            "title": title, "authors": [author], "series": series, "seriesIndex": index, "tags": tags,
+        })).await;
+    }
+    let scan = add_file(&f, "Scan.fb2", fb2()).await;
+    edit(scan, json!({"title": "A Distant Almanac", "authors": ["Marek Lund", "Ada Birk"]})).await;
+    let status = json!({"id": id, "status": "reading", "rating": 5});
+    assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
+
+    let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
+    for (name, reply) in [
+        ("session", send(&f.app, get("/api/session", Some(&cookie))).await),
+        ("books", rpc(&f.app, &cookie, "list_books", query).await),
+        ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
+    ] {
+        assert_eq!(reply.status, StatusCode::OK, "{name}");
+        let mut answer = reply.json();
+        settle(&mut answer);
+        let text = serde_json::to_string_pretty(&answer).unwrap() + "\n";
+        let file = sample.join(format!("{name}.json"));
+        if std::env::var_os("UPDATE_SAMPLES").is_some() {
+            std::fs::write(&file, &text).unwrap();
+        }
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap_or_default(),
+            text,
+            "{name}.json is out of date: run this test with UPDATE_SAMPLES=1 and check the app"
+        );
+    }
 }

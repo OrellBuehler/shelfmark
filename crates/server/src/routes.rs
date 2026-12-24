@@ -10,8 +10,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, RawQuery, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE,
-    REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
-    X_FRAME_OPTIONS,
+    ETAG, IF_NONE_MATCH, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
+    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -1713,16 +1713,27 @@ async fn rpc(
     State(server): State<Server>,
     Extension(authed): Extension<Authed>,
     Params(op): Params<String>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let args = match args(&body) {
         Ok(args) => args,
         Err(err) => return error(StatusCode::BAD_REQUEST, &err),
     };
-    match server.service.call(&authed.caller(), &op, args).await {
-        Ok(raw) => ([(CONTENT_TYPE, "application/json")], raw.get().to_string()).into_response(),
-        Err(err) => refusal(&err),
+    let raw = match server.service.call(&authed.caller(), &op, args).await {
+        Ok(raw) => raw.get().to_string(),
+        Err(err) => return refusal(&err),
+    };
+    let digest = ring::digest::digest(&ring::digest::SHA256, raw.as_bytes());
+    let tag = format!("W/\"{}\"", BASE64.encode(digest));
+    if headers
+        .get(IF_NONE_MATCH)
+        .is_some_and(|known| known.as_bytes() == tag.as_bytes())
+    {
+        return (StatusCode::NOT_MODIFIED, [(ETAG, tag)]).into_response();
     }
+    let headers = [(CONTENT_TYPE, "application/json".to_string()), (ETAG, tag)];
+    (headers, raw).into_response()
 }
 
 async fn start_job(

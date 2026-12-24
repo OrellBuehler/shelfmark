@@ -1,0 +1,11 @@
+{
+  "authenticated": true,
+  "auth": "accounts",
+  "version": "1.0.0",
+  "setup": false,
+  "user": {
+    "id": 1,
+    "name": "admin",
+    "role": "admin"
+  }
+}
