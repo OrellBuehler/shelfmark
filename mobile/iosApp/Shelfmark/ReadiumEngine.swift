@@ -114,6 +114,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     }
 
     private func currentSpot() async -> String? {
+        guard publication.metadata.layout != .fixed else { return nil }
         question += 1
         answer = nil
         let asked = question
