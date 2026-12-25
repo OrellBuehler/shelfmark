@@ -1,3 +1,4 @@
+import Combine
 import Shared
 import SwiftUI
 import Translation
@@ -13,6 +14,8 @@ struct ReaderView<Pages: ReaderPages>: View {
     @Environment(\.theme) private var theme
     @StateObject private var clock = FrameClock()
     @StateObject private var finder = Finder()
+    @StateObject private var voices = VoiceControls()
+    @State private var speech = Speech.off
     @State private var chosen: Look
     @State private var minute = Int32.minuteOfDay
     @State private var reading: Reading
@@ -93,7 +96,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var turning: some View {
-        screen
+        voiced
             .task(id: Turning(pause: waits ? nil : paging, place: engine.place)) {
                 guard let paging, !waits else { return }
                 while true {
@@ -102,7 +105,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                     engine.turn(forward: true)
                 }
             }
-            .task(id: engine.place) {
+            .task(id: speech == .playing ? nil : engine.place) {
                 UIApplication.shared.isIdleTimerDisabled = true
                 try? await Task.sleep(for: .seconds(300))
                 if !Task.isCancelled { UIApplication.shared.isIdleTimerDisabled = false }
@@ -113,6 +116,20 @@ struct ReaderView<Pages: ReaderPages>: View {
     private var waits: Bool {
         controls || showsContents || showsLook || testing || phase != .active || engine.selected != nil
             || editing != nil || sharing != nil || word != nil || translation != nil
+    }
+
+    private var voiced: some View {
+        screen
+            .onAppear {
+                if let voice = engine.aloud { voices.follow(voice, of: book, in: model, reading, onRest: leave) }
+            }
+            .onReceive(speaking) { next in
+                speech = next
+                if next == .playing { paging = nil }
+            }
+            .onReceive(failing) { _ in
+                notice = Notice(text: "Your phone can't read this book aloud. Check the voices in the phone's settings under Accessibility.")
+            }
     }
 
     private var screen: some View {
@@ -128,7 +145,10 @@ struct ReaderView<Pages: ReaderPages>: View {
                 if let continued, let device = continued.device { tell(device, back: continued.back) }
                 continued = nil
             }
-            .onDisappear(perform: leave)
+            .onDisappear {
+                voices.close()
+                leave()
+            }
             .onChange(of: phase, initial: true) { _, phase in
                 if phase == .active { enter() }
                 if phase == .background { leave() }
@@ -158,6 +178,14 @@ struct ReaderView<Pages: ReaderPages>: View {
             } message: {
                 Text(report?.text ?? "The test could not turn any pages.")
             }
+    }
+
+    private var speaking: AnyPublisher<Speech, Never> {
+        engine.aloud?.$speech.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
+    }
+
+    private var failing: AnyPublisher<Void, Never> {
+        engine.aloud?.failures.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
     }
 
     private var pages: some View {
@@ -266,7 +294,9 @@ struct ReaderView<Pages: ReaderPages>: View {
     private var pause: Binding<Int?> {
         Binding(get: { paging }, set: { seconds in
             paging = seconds
-            if seconds != nil { controls = false }
+            guard seconds != nil else { return }
+            engine.aloud?.stop()
+            controls = false
         })
     }
 
@@ -301,6 +331,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 jump { $0.goTo(progress: target) }
             }
             info(place(progress, outlook), outlook.bookMinutes.map { "\(duration($0)) left in book" })
+            if let voice = engine.aloud { VoiceBar(model: model, voice: voice) }
             if let back {
                 Button("Back to \(page(at: back.totalProgression).map { "page \($0)" } ?? percent(back.totalProgression))") { goBack(to: back) }
                     .fontWeight(.semibold)
@@ -491,6 +522,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         reading.forgetReminder()
         reminder = nil
         paging = nil
+        if speech == .playing { engine.aloud?.pause() }
         notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.")
     }
 
@@ -511,7 +543,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private func leave() {
-        reading.pause()
+        if engine.aloud?.speech != .playing { reading.pause() }
         let task = UIApplication.shared.beginBackgroundTask()
         Task {
             try? await model.catalog.sync()
@@ -544,6 +576,7 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private func test() {
         testing = true
+        engine.aloud?.stop()
         reading.pause()
         clock.start()
         PageTurnTest(engine: engine, meter: clock.meter).start { result in

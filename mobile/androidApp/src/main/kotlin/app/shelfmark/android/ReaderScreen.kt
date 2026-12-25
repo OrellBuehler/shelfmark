@@ -103,10 +103,10 @@ import app.shelfmark.reader.PageTurnReport
 import app.shelfmark.reader.PageTurnTest
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.Shelf
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -127,7 +127,7 @@ private enum class Sheet { Contents, Look, Timer }
 fun ReaderScreen(
     activity: MainActivity,
     catalog: Catalog,
-    shelf: Shelf,
+    library: Library,
     open: OpenBook,
     onReopen: () -> Unit,
     onClose: () -> Unit,
@@ -135,7 +135,7 @@ fun ReaderScreen(
     val book = open.book
     val scope = rememberCoroutineScope()
     val meter = remember { FrameMeter() }
-    var chosen by remember { mutableStateOf(shelf.look()) }
+    var chosen by remember { mutableStateOf(library.shelf.look()) }
     val minute by produceState(minuteOfDay()) {
         while (true) {
             delay(30_000)
@@ -166,6 +166,9 @@ fun ReaderScreen(
     var finished by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
+    val aloud = engine?.aloud
+    val speech by remember(aloud) { aloud?.speech ?: MutableStateFlow(Speech.Off) }.collectAsState()
+
     BackHandler(onBack = onClose)
     SystemBars(activity, visible = controls)
     Frames(activity, meter, running = testing)
@@ -174,6 +177,7 @@ fun ReaderScreen(
     val finishedLabel = stringResource(R.string.finished)
     val readLabel = stringResource(R.string.mark_as_read)
     val backLabel = stringResource(R.string.go_back)
+    val noVoice = stringResource(R.string.no_voice)
     val timeUp = reminder?.minutes?.let { pluralStringResource(R.plurals.time_up, it, it) } ?: stringResource(R.string.chapter_over)
 
     fun jump(go: (Pages) -> Unit) {
@@ -220,8 +224,32 @@ fun ReaderScreen(
             }
         }
     }
+    LaunchedEffect(aloud) {
+        val voice = aloud ?: return@LaunchedEffect
+        voice.speed = catalog.voiceSpeed.value
+        launch { voice.failures.collect { scope.launch { messages.showSnackbar(noVoice, duration = SnackbarDuration.Long) } } }
+        launch {
+            voice.speech.collect {
+                if (it == Speech.Playing) {
+                    catalog.player.close()
+                    paging = null
+                    reading.resume()
+                } else if (!lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    reading.pause()
+                    catalog.send()
+                }
+            }
+        }
+        library.voice.follow(voice, book)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            engine?.aloud?.close()
+            reading.pause()
+        }
+    }
     val view = LocalView.current
-    LaunchedEffect(place) {
+    LaunchedEffect(if (speech == Speech.Playing) speech else place) {
         view.keepScreenOn = true
         delay(AWAKE)
         view.keepScreenOn = false
@@ -239,6 +267,7 @@ fun ReaderScreen(
         while (!reading.isTimeUp()) delay(1_000)
         reading.forgetReminder()
         paging = null
+        engine?.aloud?.pause()
         val text = timeUp
         scope.launch { messages.showSnackbar(text, duration = SnackbarDuration.Long) }
         reminder = null
@@ -258,7 +287,7 @@ fun ReaderScreen(
             }
         onStopOrDispose {
             check.cancel()
-            reading.pause()
+            if (engine?.aloud?.speech?.value != Speech.Playing) reading.pause()
             catalog.send()
         }
     }
@@ -325,8 +354,10 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
+                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack, {
                     jump { pages -> pages.goTo(it) }
+                }) {
+                    if (aloud != null) VoiceBar(catalog, aloud, speech)
                 }
             }
         }
@@ -365,6 +396,7 @@ fun ReaderScreen(
             val test = {
                 sheet = null
                 testing = true
+                aloud?.stop()
                 reading.pause()
                 scope.launch {
                     val report = engine?.let { PageTurnTest(it, meter).run() }
@@ -379,7 +411,7 @@ fun ReaderScreen(
                 chosen = it
                 if (switched) sheet = null
                 scope.launch {
-                    withContext(Dispatchers.IO) { shelf.saveLook(it) }
+                    withContext(Dispatchers.IO) { library.shelf.saveLook(it) }
                     if (switched) onReopen()
                 }
             }
@@ -388,6 +420,7 @@ fun ReaderScreen(
         Sheet.Timer -> {
             val turn = { seconds: Int? ->
                 paging = seconds
+                if (seconds != null) aloud?.stop()
                 sheet = null
                 controls = controls && seconds == null
             }
@@ -493,6 +526,7 @@ private fun BottomControls(
     back: Place?,
     onBack: (Place) -> Unit,
     onJump: (Double) -> Unit,
+    voice: @Composable () -> Unit,
 ) {
     var sliding by remember(place) { mutableStateOf<Double?>(null) }
     var skims by remember { mutableStateOf(false) }
@@ -548,6 +582,7 @@ private fun BottomControls(
                     outlook.page?.let { stringResource(R.string.page_of, it, outlook.pages ?: it, here) } ?: here,
                     outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) },
                 )
+                voice()
                 if (back != null) {
                     val page = reading.page(back.totalProgression)
                     TextButton({ onBack(back) }) {
@@ -562,6 +597,36 @@ private fun BottomControls(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceBar(
+    catalog: Catalog,
+    voice: ReadAloud,
+    speech: Speech,
+) {
+    if (speech == Speech.Off) {
+        TextButton(voice::play) {
+            Icon(painterResource(R.drawable.ic_aloud), null, Modifier.padding(end = 8.dp))
+            Text(stringResource(R.string.read_aloud))
+        }
+        return
+    }
+    val speed by catalog.voiceSpeed.collectAsState()
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        SpeedMenu(speed, catalog.voiceSpeeds) {
+            catalog.setVoiceSpeed(it)
+            voice.speed = it
+        }
+        Action(R.drawable.ic_chapter_back, R.string.previous_sentence, onClick = voice::previous)
+        if (speech == Speech.Playing) {
+            Action(R.drawable.ic_pause, R.string.pause, onClick = voice::pause)
+        } else {
+            Action(R.drawable.ic_play, R.string.play, onClick = voice::play)
+        }
+        Action(R.drawable.ic_chapter_next, R.string.next_sentence, onClick = voice::next)
+        Action(R.drawable.ic_stop, R.string.stop_reading, onClick = voice::stop)
     }
 }
 

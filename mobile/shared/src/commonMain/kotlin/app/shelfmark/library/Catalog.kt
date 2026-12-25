@@ -105,6 +105,7 @@ class Catalog internal constructor(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
                 ?: DailyReminder(),
         )
+    private val voicing = MutableStateFlow(table.setting(VOICE).executeAsOneOrNull()?.toFloatOrNull() ?: 1f)
     private var pace = 1f
     private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -146,6 +147,8 @@ class Catalog internal constructor(
     val audioFolders = AudioFolders(child(), ::ask) { refresh() }
 
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
+    val voiceSpeed: StateFlow<Float> = voicing.asStateFlow()
+    val voiceSpeeds = player.speeds.filter { it <= FASTEST }
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -489,6 +492,11 @@ class Catalog internal constructor(
             }
             file.toString()
         }
+
+    fun setVoiceSpeed(speed: Float) {
+        voicing.value = speed
+        scope.launch(writing) { changing.withLock { keep(VOICE, speed.toString()) } }
+    }
 
     fun setReminder(reminder: DailyReminder) {
         reminding.value = reminder
@@ -936,6 +944,8 @@ class Catalog internal constructor(
         const val SPEED = "speed"
         const val STATS = "stats"
         const val TAG = "tag"
+        const val VOICE = "voice"
+        const val FASTEST = 2f
         const val STEP = 0.01f
     }
 }

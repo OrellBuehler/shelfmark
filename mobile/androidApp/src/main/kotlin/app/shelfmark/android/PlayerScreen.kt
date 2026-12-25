@@ -201,7 +201,7 @@ fun PlayerScreen(
                 }
             }
             Row(Modifier.widthIn(max = 480.dp).fillMaxWidth(), Arrangement.SpaceEvenly) {
-                Speed(player, now)
+                SpeedMenu(now.speed, player.speeds, player::setSpeed)
                 Nap(player, now)
             }
         }
@@ -270,25 +270,26 @@ private fun Place(
 private fun Float.label() = toString().removeSuffix(".0") + "×"
 
 @Composable
-private fun Speed(
-    player: Player,
-    now: Playing,
+fun SpeedMenu(
+    now: Float,
+    speeds: List<Float>,
+    onSpeed: (Float) -> Unit,
 ) {
     var chooses by remember { mutableStateOf(false) }
     val label = stringResource(R.string.speed)
     Box {
-        TextButton({ chooses = true }, Modifier.semantics { contentDescription = "$label ${now.speed.label()}" }) {
-            Text(now.speed.label(), style = MaterialTheme.typography.titleMedium)
+        TextButton({ chooses = true }, Modifier.semantics { contentDescription = "$label ${now.label()}" }) {
+            Text(now.label(), style = MaterialTheme.typography.titleMedium)
         }
         DropdownMenu(chooses, onDismissRequest = { chooses = false }) {
-            player.speeds.forEach { speed ->
+            speeds.forEach { speed ->
                 DropdownMenuItem(
                     text = { Text(speed.label()) },
                     onClick = {
                         chooses = false
-                        player.setSpeed(speed)
+                        onSpeed(speed)
                     },
-                    trailingIcon = { if (speed == now.speed) Icon(painterResource(R.drawable.ic_check), null) },
+                    trailingIcon = { if (speed == now) Icon(painterResource(R.drawable.ic_check), null) },
                 )
             }
         }

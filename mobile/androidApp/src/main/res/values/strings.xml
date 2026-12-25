@@ -112,6 +112,11 @@
     <string name="left_in_chapter">%1$s left in chapter</string>
     <string name="left_in_book">%1$s left in book</string>
     <string name="timer">Reading timer</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="previous_sentence">Previous sentence</string>
+    <string name="next_sentence">Next sentence</string>
+    <string name="stop_reading">Stop reading aloud</string>
+    <string name="no_voice">Your phone can\'t read this book aloud. Check the voices in the phone\'s settings under text-to-speech.</string>
     <string name="timer_hint">You get a quiet notice when the time is over.</string>
     <string name="timer_off">Turn off</string>
     <string name="end_of_chapter">End of chapter</string>

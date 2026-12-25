@@ -43,6 +43,7 @@ class Library(
     private val catalog: Catalog,
 ) {
     val speaker by lazy { PhoneSpeaker(context, catalog.player).also { catalog.player.speaker = it } }
+    val voice by lazy { VoiceControls(context, catalog) }
     val shelf = Shelf(context.filesDir.resolve("books").path)
     private val assets = AssetRetriever(context.contentResolver, DefaultHttpClient())
     private val opener = PublicationOpener(EpubParser())

@@ -124,7 +124,7 @@ class MainActivity : FragmentActivity() {
                     ReaderScreen(
                         activity = this,
                         catalog = catalog,
-                        shelf = library.shelf,
+                        library = library,
                         open = book,
                         onReopen = { scope.launch { open = library.open(book.book) } },
                         onClose = { open = null },

@@ -16,10 +16,12 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     func isInLastSection() -> Bool
     func draw(_ marks: [Marking]) async
     var sheets: SheetEngine? { get }
+    var aloud: ReadAloud? { get }
 }
 
 extension ReaderPages {
     var sheets: SheetEngine? { nil }
+    var aloud: ReadAloud? { nil }
 }
 
 struct Found {

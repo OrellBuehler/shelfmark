@@ -70,6 +70,7 @@ class RustEngine(
     override var place: Place? = null
         private set
 
+    override val aloud = ReadAloud(view)
     private val ranges = HashMap<String, TextRange?>()
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null

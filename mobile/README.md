@@ -14,6 +14,8 @@ Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the
 
 *Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open.
 
+*Read aloud*, at the bottom of an open EPUB, reads the book with a voice of the phone from the page you are on. It marks the sentence, turns the pages and goes on with the screen off, with controls on the lock screen. The reading timer pauses it, and the time counts as reading time.
+
 The settings, behind the person icon in the library, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.

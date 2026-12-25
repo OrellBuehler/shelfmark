@@ -28,6 +28,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private var drawn: [(id: String, mark: Mark)] = []
     private var asking: Task<Void, Never>?
     private var shown: Mark?
+    private(set) lazy var aloud: ReadAloud? = ReadAloud(view: host.pages)
 
     init(path: String, place: Place?, look: Look) throws {
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
@@ -42,6 +43,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         host.pages.onPage = { [weak self] page, locator in
             self?.page = page
             self?.place = locator.place
+            if let place = locator.place { self?.aloud?.onPlace(place) }
         }
         host.pages.onSelect = { [weak self] selection in self?.select(selection) }
         host.pages.onMark = { [weak self] index, _ in self?.open(index) }

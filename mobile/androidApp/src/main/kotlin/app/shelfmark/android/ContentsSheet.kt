@@ -71,6 +71,7 @@ class Found(
 
 interface Pages : ReaderEngine {
     val hasText: Boolean get() = true
+    val aloud: ReadAloud? get() = null
 
     fun search(text: String): Flow<List<Found>>
 

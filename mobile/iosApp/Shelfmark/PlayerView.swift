@@ -162,7 +162,7 @@ struct PlayerView: View {
             }
             .labelStyle(.iconOnly)
             HStack {
-                SpeedMenu(player: player, speed: now.speed).frame(maxWidth: .infinity)
+                SpeedMenu(speeds: player.speeds, speed: now.speed) { player.setSpeed(speed: $0) }.frame(maxWidth: .infinity)
                 SleepMenu(player: player, now: now).frame(maxWidth: .infinity)
             }
             .padding(.vertical, 8)
@@ -205,14 +205,15 @@ private struct PlaceBar: View {
     }
 }
 
-private struct SpeedMenu: View {
-    let player: Player
+struct SpeedMenu: View {
+    let speeds: [KotlinFloat]
     let speed: Float
+    let onSpeed: (Float) -> Void
 
     var body: some View {
         Menu {
-            Picker("Speed", selection: Binding(get: { speed }, set: { player.setSpeed(speed: $0) })) {
-                ForEach(player.speeds.map(\.floatValue), id: \.self) { Text(name($0)).tag($0) }
+            Picker("Speed", selection: Binding(get: { speed }, set: onSpeed)) {
+                ForEach(speeds.map(\.floatValue), id: \.self) { Text(name($0)).tag($0) }
             }
         } label: {
             Text(name(speed)).font(.headline).frame(minWidth: 60, minHeight: 44)
