@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Shelfmark app</title>
+<meta name="description" content="What the Shelfmark app for iPhone and Android stores and where it sends data.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root {
+	--bg: #fcfefd;
+	--bg-alt: #f2f7f4;
+	--ink: #111e18;
+	--muted: #56645e;
+	--line: #d9e2de;
+	--card: #ffffff;
+	--accent: #0d5e42;
+	--accent-ink: #0d5e42;
+	--on-accent: #ffffff;
+	--ribbon: #eb6528;
+	--shadow: 0 1px 2px rgb(16 36 27 / 6%), 0 12px 32px -8px rgb(16 36 27 / 18%), 0 40px 80px -24px rgb(16 36 27 / 22%);
+	--serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+	--sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #080e0b;
+		--bg-alt: #111916;
+		--ink: #ebf2ef;
+		--muted: #9fada6;
+		--line: #29332e;
+		--card: #1b2420;
+		--accent: #71d6a3;
+		--accent-ink: #71d6a3;
+		--on-accent: #07180f;
+		--ribbon: #fc9252;
+		--shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px -8px rgb(0 0 0 / 55%), 0 40px 80px -24px rgb(0 0 0 / 60%);
+	}
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: 17px/1.6 var(--sans);
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-inline: 24px; }
+
+header {
+	position: sticky; top: 0; z-index: 10;
+	background: color-mix(in srgb, var(--bg) 82%, transparent);
+	backdrop-filter: blur(12px);
+	border-bottom: 1px solid var(--line);
+}
+header .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; text-decoration: none; letter-spacing: -0.01em; }
+.brand img { width: 28px; height: 28px; }
+nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; }
+nav a { text-decoration: none; color: var(--muted); }
+nav a:hover { color: var(--ink); }
+
+main { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+main h1 { font: 500 clamp(36px, 6vw, 56px)/1.08 var(--serif); letter-spacing: -0.025em; margin: 0 0 14px; }
+main h2 { font: 600 21px/1.3 var(--sans); letter-spacing: -0.01em; margin: 40px 0 10px; }
+main p, main ul { margin: 0 0 16px; }
+main ul { padding-left: 24px; }
+main li { margin-bottom: 6px; }
+main a { text-decoration-color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.lede { font-size: clamp(18px, 2.2vw, 21px); color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; border-radius: 4px; }
+
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14.5px; }
+footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+footer a { color: var(--muted); }
+footer .sp { margin-left: auto; }
+</style>
+</head>
+<body>
+
+<header>
+	<div class="wrap">
+		<a class="brand" href="index.html"><img src="icon.svg" alt="">Shelfmark</a>
+		<nav>
+			<a href="docs.html">Docs</a>
+			<a href="https://github.com/OrellBuehler/shelfmark">GitHub</a>
+		</nav>
+	</div>
+</header>
+
+<main>
+<h1>Privacy</h1>
+<p class="lede">The Shelfmark app talks to the Shelfmark server you sign in to. Its developer receives no data from it.</p>
+<p>This page is about the Shelfmark app for iPhone and Android. Last changed on 25 December 2026.</p>
+
+<h2>On your phone</h2>
+<p>The app keeps your sign-in, your book list, covers, downloaded books and audiobooks, reading positions, reading times, highlights, notes, bookmarks, ratings and settings on the phone. Signing out removes your sign-in, the book list and the downloaded books.</p>
+
+<h2>On your server</h2>
+<p>The app sends these to the server whose address you enter, so that they are the same on all your devices:</p>
+<ul>
+<li>your user name and password when you sign in</li>
+<li>where you are in a book or an audiobook, and how long you read or listen</li>
+<li>highlights, notes, bookmarks, looked-up words, ratings, reading status and goals</li>
+<li>searches in your library and in Discover, and your wishlist</li>
+<li>books, covers and details that you add or change</li>
+</ul>
+<p>You or a person you know runs this server, and that person decides how long the data is kept. The developer of Shelfmark has no access to it. The server itself can ask outside catalogs for book details, covers and suggestions. <a href="docs.html">The documentation</a> describes this.</p>
+
+<h2>Outside services</h2>
+<ul>
+<li><strong>Covers in Discover:</strong> the app loads the covers of suggested and searched books directly from the catalog they come from: for example Open Library, Google Books, Apple Books or Audible. As with any website, the catalog can see the internet address of your phone.</li>
+<li><strong>Wikipedia:</strong> when you choose Wikipedia for a marked text, your browser opens Wikipedia with this text as the search.</li>
+<li><strong>Dictionary and translation:</strong> both are features of your phone. Apple or Google provides them under its own privacy policy.</li>
+<li><strong>Links:</strong> links in books and links to shops open in your browser.</li>
+</ul>
+
+<h2>What the app does not do</h2>
+<p>It has no ads, no tracking, no usage statistics and no crash reports to the developer. Apple and Google can share crash reports and download numbers with the developer if you allowed that in your phone's settings, and people who test the app through TestFlight share crash reports and their feedback with the developer.</p>
+
+<h2>Delete your data</h2>
+<p>Sign out in the app, then delete it, to remove the data from your phone. To delete your account and its data on the server, ask the person who runs the server.</p>
+
+<h2>Questions</h2>
+<p>Shelfmark is developed by Orell Bühler. Its source code is public. Ask questions about privacy <a href="https://github.com/OrellBuehler/shelfmark/issues">on GitHub</a>.</p>
+</main>
+
+<footer>
+	<div class="wrap">
+		<a class="brand" href="index.html" style="color:var(--ink)"><img src="icon.svg" alt="" style="width:22px;height:22px">Shelfmark</a>
+		<span>GPL-3.0-or-later. Not affiliated with calibre.</span>
+		<span class="sp"><a href="docs.html">Docs</a> · <a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a></span>
+	</div>
+</footer>
+
+</body>
+</html>
