@@ -79,7 +79,7 @@ pagesView.onMark = { index, areas -> showNote(index, areas) }
 - A tap beside the selection, a turned page, new `marks`, a new style and `clearSelection()` end the selection.
 - `selectionColor` is the color of the selection and its handles, as `0xRRGGBB`.
 - To keep a mark, save `reader.locator(range)` and get the range back with `findLocator`.
-- `onMark` gets the index of the tapped mark in `marks`. If several marks cover the place, it is the last one. A link in a mark still works as a link.
+- `onMark` gets the index of the tapped mark in `marks`. If several marks cover the place, it is the last one. A tap just beside a mark counts as well. A link in a mark still works as a link.
 
 ## Read aloud
 

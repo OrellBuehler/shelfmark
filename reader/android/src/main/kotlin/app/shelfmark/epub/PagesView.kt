@@ -28,7 +28,7 @@ private const val STIFFNESS = 20f
 private const val FLING = 0.8f
 private const val PULL = 0.25f
 private const val EDGE = 0.3f
-private const val LINK_SLOP = 8f
+private const val SLOP = 8f
 private const val PUSH = 6f
 private const val CORNER = 0.15f
 private const val BORDER = 0.08f
@@ -839,8 +839,11 @@ class PagesView(
         if (selector.tap(x, y)) return
         val spot = spot(x, y) ?: return
         val sheet = sheets[spot.index]
-        val linked = sheet?.links.orEmpty().any { it.contains(spot.x, spot.y, LINK_SLOP * density) }
-        val marked = sheet?.marks.orEmpty().findLast { (_, areas) -> areas.any { it.contains(spot.x, spot.y) } }
+        val linked = sheet?.links.orEmpty().any { it.contains(spot.x, spot.y, SLOP * density) }
+        val marked =
+            listOf(0f, SLOP * density).firstNotNullOfOrNull { slop ->
+                sheet?.marks.orEmpty().findLast { (_, areas) -> areas.any { it.contains(spot.x, spot.y, slop) } }
+            }
         when {
             sheet != null && linked -> {
                 ask({ it.hit(sheet.page, spot.x, spot.y) }) { hit ->

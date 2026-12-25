@@ -3,7 +3,7 @@ import UIKit
 private let edge = 0.3
 private let fling = 0.8
 private let pull = 0.25
-private let linkSlop = 8.0
+private let slop = 8.0
 private let middle = 1_000_000.0
 private let farthest = 500_000.0
 private let nudge = 6.0
@@ -702,11 +702,15 @@ public final class PagesView: UIView {
         tap(at: gesture.location(in: self))
     }
 
+    private func mark(at point: CGPoint, on index: Int, within slop: CGFloat) -> (mark: Mark, areas: [Area])? {
+        sheets[index]?.marks.last { $0.areas.contains { CGRect($0, scale: scale).insetBy(dx: -slop, dy: -slop).contains(point) } }
+    }
+
     func tap(at point: CGPoint) {
         if selector.tap(at: point) { return }
         let (index, inPage) = place(of: point)
-        let marked = sheets[index]?.marks.last { $0.areas.contains { CGRect($0, scale: scale).contains(inPage) } }
-        if let sheet = sheets[index], sheet.links.contains(where: { $0.insetBy(dx: -linkSlop, dy: -linkSlop).contains(inPage) }) {
+        let marked = mark(at: inPage, on: index, within: 0) ?? mark(at: inPage, on: index, within: slop)
+        if let sheet = sheets[index], sheet.links.contains(where: { $0.insetBy(dx: -slop, dy: -slop).contains(inPage) }) {
             let (x, y) = pixels(inPage)
             ask({ try $0.hit(page: sheet.page, x: x, y: y) }) { hit in
                 if case let .page(page) = hit {
