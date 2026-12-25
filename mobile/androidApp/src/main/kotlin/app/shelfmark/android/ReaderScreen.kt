@@ -12,6 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -76,7 +80,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Ink
 import app.shelfmark.library.Marking
@@ -106,12 +113,15 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DecimalFormat
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private const val ALMOST = 0.9999
+private const val AWAKE = 300_000L
 private val TIMES = listOf(15, 30, 45, 60)
+private val PAUSES = listOf(null, 15, 30, 45, 60, 90, 120)
 
 private enum class Sheet { Contents, Look, Timer }
 
@@ -153,6 +163,8 @@ fun ReaderScreen(
     var editing by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
+    var paging by remember { mutableStateOf<Int?>(null) }
+    var skipped by remember { mutableStateOf(reading.skipped) }
     var finished by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
@@ -195,9 +207,29 @@ fun ReaderScreen(
     LaunchedEffect(engine, marks) { engine?.draw(marks) }
     LaunchedEffect(engine, place) {
         end = engine?.pageEnd() ?: 0.0
-        if (end > ALMOST && !testing && engine?.isInLastSection() == true) finished = true
+        val pages = engine?.takeIf { !testing } ?: return@LaunchedEffect
+        if (end > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, end)) finished = true
     }
+    val lifecycle = LocalLifecycleOwner.current
+    val waits = controls || sheet != null || testing || editing != null || sharing != null || engine?.selected != null
+    LaunchedEffect(paging, place, waits) {
+        val seconds = paging?.takeIf { !waits } ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(seconds * 1_000L)
+                engine?.turn(true)
+            }
+        }
+    }
+    val view = LocalView.current
+    LaunchedEffect(place) {
+        view.keepScreenOn = true
+        delay(AWAKE)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
     LaunchedEffect(finished) {
+        if (finished) paging = null
         val done = entry?.takeIf { finished && it.state != Status.Read } ?: return@LaunchedEffect
         val answer = messages.showSnackbar(finishedLabel, readLabel, duration = SnackbarDuration.Long, withDismissAction = true)
         if (answer == SnackbarResult.ActionPerformed) catalog.setStatus(done, Status.Read)
@@ -207,6 +239,7 @@ fun ReaderScreen(
         if (reminder == null) return@LaunchedEffect
         while (!reading.isTimeUp()) delay(1_000)
         reading.forgetReminder()
+        paging = null
         val text = timeUp
         scope.launch { messages.showSnackbar(text, duration = SnackbarDuration.Long) }
         reminder = null
@@ -251,7 +284,7 @@ fun ReaderScreen(
             val bookmark = place?.let { marks.bookmark(it, end) }
             TopControls(
                 title = book.title,
-                reminds = reminder != null,
+                reminds = reminder != null || paging != null,
                 bookmarked = bookmark != null,
                 onBookmark = {
                     val here = place
@@ -291,7 +324,7 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), marks, reading, back, onBack = ::goBack) {
+                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
                     jump { pages -> pages.goTo(it) }
                 }
             }
@@ -311,7 +344,8 @@ fun ReaderScreen(
                 pages = pages,
                 current = current,
                 finder = finder,
-                pageAt = reading::page,
+                reading = reading,
+                onSkip = { skipped = reading.skipped },
                 onDismiss = { sheet = null },
                 onOpen = { leave { pages -> pages.goTo(it) } },
                 onShow = { leave { pages -> pages.show(it) } },
@@ -351,7 +385,12 @@ fun ReaderScreen(
         }
 
         Sheet.Timer -> {
-            TimerSheet(reminder, onDismiss = { sheet = null }) { minutes ->
+            val turn = { seconds: Int? ->
+                paging = seconds
+                sheet = null
+                controls = controls && seconds == null
+            }
+            TimerSheet(reminder, paging, onDismiss = { sheet = null }, onTurn = turn) { minutes ->
                 when (minutes) {
                     null -> reading.forgetReminder()
                     0 -> reading.remindAfterChapter(engine?.chapters.orEmpty())
@@ -449,6 +488,7 @@ private fun BottomControls(
     chapters: List<Chapter>,
     marks: List<Marking>,
     reading: Reading,
+    skipped: Set<String>,
     back: Place?,
     onBack: (Place) -> Unit,
     onJump: (Double) -> Unit,
@@ -457,7 +497,7 @@ private fun BottomControls(
     var skims by remember { mutableStateOf(false) }
     val state = remember(place) { SliderState((place?.totalProgression ?: 0.0).toFloat()) }
     val progress = sliding ?: place?.totalProgression ?: 0.0
-    val outlook = remember(progress, chapters) { reading.outlook(chapters, progress) }
+    val outlook = remember(progress, chapters, skipped) { reading.outlook(chapters, progress) }
     val here = percent(progress)
     val mark = MaterialTheme.colorScheme.surface
     val ribbon = MaterialTheme.colorScheme.onSurface
@@ -548,7 +588,9 @@ private fun duration(minutes: Int) =
 @Composable
 private fun TimerSheet(
     reminder: Reminder?,
+    paging: Int?,
     onDismiss: () -> Unit,
+    onTurn: (Int?) -> Unit,
     onChoose: (Int?) -> Unit,
 ) {
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
@@ -559,6 +601,19 @@ private fun TimerSheet(
                 SheetRow(stringResource(R.string.minutes, minutes), chosen = reminder?.minutes == minutes) { onChoose(minutes) }
             }
             SheetRow(stringResource(R.string.end_of_chapter), chosen = reminder != null && reminder.minutes == null) { onChoose(0) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.paging), Modifier.padding(16.dp, 8.dp))
+            FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                PAUSES.forEach { seconds ->
+                    val label =
+                        when {
+                            seconds == null -> stringResource(R.string.off)
+                            seconds < 60 -> stringResource(R.string.seconds, seconds)
+                            else -> stringResource(R.string.minutes_part, DecimalFormat("#.#").format(seconds / 60.0))
+                        }
+                    FilterChip(seconds == paging, { onTurn(seconds) }, { Text(label) })
+                }
+            }
         }
     }
 }

@@ -77,6 +77,7 @@ class Catalog internal constructor(
     private val running = MutableStateFlow(emptyMap<Long, Float>())
     private val searches = MutableStateFlow(emptyList<Search>())
     private val figures = MutableStateFlow<Stats?>(null)
+    private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
@@ -110,6 +111,7 @@ class Catalog internal constructor(
                     table.setting(Discover.COUNTRY).executeAsOneOrNull() ?: country,
                     table.setting(Discover.WISHES).executeAsOneOrNull(),
                 )
+                table.setting(SKIPPED).executeAsOneOrNull()?.let { skipped.value = json.decodeFromString(it) }
                 devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
                 load()
@@ -205,6 +207,11 @@ class Catalog internal constructor(
                         rate(entry, Status.Reading.sent, null, read.start)
                     }
                 }
+            },
+            skipped = skipped.value[id].orEmpty(),
+            onSkip = { chapters ->
+                skipped.update { it + (id to chapters) }
+                scope.launch(writing) { changing.withLock { keep(SKIPPED, json.encodeToString(skipped.value)) } }
             },
         )
 
@@ -526,6 +533,7 @@ class Catalog internal constructor(
         entries.value = null
         searches.value = emptyList()
         figures.value = null
+        skipped.value = emptyMap()
         discover.clear()
         devices.clear()
         filtering.value = Filter()
@@ -550,6 +558,7 @@ class Catalog internal constructor(
         const val DEVICES = "devices"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
+        const val SKIPPED = "skipped"
         const val STATS = "stats"
         const val TAG = "tag"
         const val STEP = 0.01f

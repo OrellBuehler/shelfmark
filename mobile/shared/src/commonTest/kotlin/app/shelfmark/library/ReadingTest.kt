@@ -12,6 +12,7 @@ class ReadingTest {
     private var clock = 0L
     private val places = mutableListOf<Double>()
     private val reads = mutableListOf<Read>()
+    private var skipped = emptySet<String>()
 
     private fun place(
         at: Double,
@@ -21,7 +22,7 @@ class ReadingTest {
     private fun reading(
         opened: Place? = null,
         pace: Pace = Pace(),
-    ) = Reading(opened, { pace }, { clock }, { place, _ -> places += place.progression }, { reads += it })
+    ) = Reading(opened, { pace }, { clock }, { place, _ -> places += place.progression }, { reads += it }, onSkip = { skipped = it })
 
     @Test
     fun everyPageIsSavedAndTimed() {
@@ -95,6 +96,36 @@ class ReadingTest {
         assertNull(reading().page(0.4))
         val reading = reading(pace = Pace(pages = 200))
         assertEquals(listOf(1, 1, 81, 200, 200), listOf(0.0, 0.004, 80 / 200.0, 0.996, 1.0).map { reading.page(it) })
+    }
+
+    @Test
+    fun sectionsCanBeLeftOut() {
+        val chapters =
+            listOf(
+                Chapter("Preface", "preface.xhtml", 0, 0.0),
+                Chapter("One", "one.xhtml", 0, 0.1),
+                Chapter("Notes", "one.xhtml#notes", 1, 0.4),
+                Chapter("Two", "two.xhtml", 0, 0.5),
+                Chapter("Appendix", "appendix.xhtml", 0, 0.8),
+                Chapter("Table", "appendix.xhtml#table", 1, 0.85),
+                Chapter("Index", "index.xhtml", 0, 0.9),
+            )
+        val reading = reading(place(7.5), Pace(6000.0, 1.0, 200))
+        assertEquals(Outlook(chapters[3], 30, 50, 101, 200), reading.outlook(chapters, 0.5))
+        listOf(2, 4, 6).forEach { reading.setCounts(chapters, it, on = false) }
+        assertEquals(listOf(true, true, false, true, false, false, false), reading.counts(chapters))
+        assertEquals(Outlook(chapters[3], 30, 30, 101, 160), reading.outlook(chapters, 0.5))
+        assertEquals(60, reading.outlook(chapters, 0.1).bookMinutes)
+        assertEquals(Outlook(chapters[5], 3, null, 175, 200), reading.outlook(chapters, 0.87))
+        assertFalse(reading.isOver(chapters, 0.79))
+        assertTrue(reading.isOver(chapters, 0.8))
+        reading.reached(place(8.2))
+        assertFalse(reading.isOver(chapters, 0.85))
+        reading.setCounts(chapters, 5, on = true)
+        assertEquals(listOf(true, true, false, true, true, true, false), reading.counts(chapters))
+        assertEquals(180, reading.outlook(chapters, 0.5).pages)
+        assertEquals(setOf("one.xhtml#notes Notes", "index.xhtml Index"), skipped)
+        assertFalse(reading().isOver(chapters, 1.0))
     }
 
     @Test

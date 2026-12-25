@@ -2,6 +2,7 @@ package app.shelfmark.library
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.shelfmark.library.db.Database
+import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Place
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -370,6 +371,7 @@ class CatalogTest {
                     .single()
             assertEquals(id to Ink.Yellow, mark.id to catalog.ink)
             catalog.change(mark.copy(ink = Ink.Blue, note = " Sand\n"))
+            reading.setCounts(listOf(Chapter("Two", "c2.xhtml", 0)), 0, on = false)
             catalog.sync()
             assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
             assertEquals(Spot(here, clock), catalog.spots.value[2])
@@ -377,6 +379,7 @@ class CatalogTest {
             shown { it.size == 5 }
             assertEquals(setOf(1L, 2L), catalog.marks.value.keys)
             assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
+            assertEquals(setOf("c2.xhtml Two"), catalog.reading(2).skipped)
 
             online = true
             clock += 5_000
