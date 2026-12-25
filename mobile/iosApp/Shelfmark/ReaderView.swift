@@ -32,6 +32,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var marks: [Marking] = []
     @State private var end = 0.0
     @State private var editing: Editing?
+    @State private var sharing: Sharing?
     @State private var word: Word?
     @State private var translation: String?
 
@@ -66,8 +67,11 @@ struct ReaderView<Pages: ReaderPages>: View {
             .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
             .sheet(item: $editing) { editing in
                 if let mark = marks.first(where: { $0.id == editing.id }) {
-                    MarkView(catalog: model.catalog, entry: entry, mark: mark)
+                    MarkView(model: model, entry: entry, mark: mark)
                 }
+            }
+            .sheet(item: $sharing) { sharing in
+                if let entry { ShareView(model: model, text: sharing.id, entry: entry) }
             }
             .sheet(item: $word) { DictionaryPage(word: $0.id).ignoresSafeArea() }
             .translationPresentation(
@@ -161,6 +165,9 @@ struct ReaderView<Pages: ReaderPages>: View {
                 mark(quote, ink)
             } onNote: {
                 editing = Editing(id: mark(quote, model.catalog.ink))
+            } onShare: {
+                engine.clearSelection()
+                sharing = Sharing(id: quote.text)
             } onCopy: {
                 engine.clearSelection()
             }
@@ -280,7 +287,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
             finder: finder,
             page: page,
-            marks: MarksView(catalog: model.catalog, entry: entry, marks: marks, page: page) { mark in
+            marks: MarksView(model: model, entry: entry, marks: marks, page: page) { mark in
                 if let place = mark.place { leaveContents { $0.goTo(place: place) } }
             },
             onJump: leaveContents

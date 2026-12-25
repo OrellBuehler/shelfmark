@@ -44,6 +44,7 @@ struct SelectionBar: View {
     @Binding var translation: String?
     let onInk: (Ink) -> Void
     let onNote: () -> Void
+    let onShare: () -> Void
     let onCopy: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -56,7 +57,7 @@ struct SelectionBar: View {
                     UIPasteboard.general.string = text
                     onCopy()
                 }
-                ShareLink(item: entry.signed(text)) { Text("Share") }
+                Button("Share", action: onShare)
                 Menu("Look up") {
                     Button("Dictionary") { word = Word(id: text) }
                     Button("Translate") { translation = text }
@@ -86,15 +87,16 @@ struct DictionaryPage: UIViewControllerRepresentable {
 }
 
 struct MarkView: View {
-    let catalog: Catalog
+    let model: Model
     let entry: Entry?
     let mark: Marking
     @Environment(\.dismiss) private var dismiss
     @State private var note: String
     @State private var removed = false
+    @State private var sharing: Sharing?
 
-    init(catalog: Catalog, entry: Entry?, mark: Marking) {
-        self.catalog = catalog
+    init(model: Model, entry: Entry?, mark: Marking) {
+        self.model = model
         self.entry = entry
         self.mark = mark
         _note = State(initialValue: mark.note ?? "")
@@ -105,18 +107,18 @@ struct MarkView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if !mark.text.isEmpty { Quoted(mark: mark, lines: 6) }
-                    if let ink = mark.ink { Inks(chosen: ink) { catalog.change(mark: mark.with(ink: $0, note: note)) } }
+                    if let ink = mark.ink { Inks(chosen: ink) { model.catalog.change(mark: mark.with(ink: $0, note: note)) } }
                     TextField("Note", text: $note, axis: .vertical)
                         .lineLimit(2 ... 10)
                         .textFieldStyle(.roundedBorder)
                     HStack {
                         Button("Remove", role: .destructive) {
                             removed = true
-                            catalog.remove(mark: mark)
+                            model.catalog.remove(mark: mark)
                             dismiss()
                         }
                         Spacer()
-                        if !mark.text.isEmpty { ShareLink(item: entry.signed(mark.text)) { Text("Share") } }
+                        if !mark.text.isEmpty, entry != nil { Button("Share") { sharing = Sharing(id: mark.text) } }
                     }
                 }
                 .padding()
@@ -126,8 +128,11 @@ struct MarkView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .sheet(item: $sharing) { sharing in
+            if let entry { ShareView(model: model, text: sharing.id, entry: entry) }
+        }
         .onDisappear {
-            if !removed, note != mark.note ?? "" { catalog.change(mark: mark.with(ink: mark.ink, note: note)) }
+            if !removed, note != mark.note ?? "" { model.catalog.change(mark: mark.with(ink: mark.ink, note: note)) }
         }
     }
 }
@@ -148,7 +153,7 @@ private struct Quoted: View {
 }
 
 struct MarksView: View {
-    let catalog: Catalog
+    let model: Model
     let entry: Entry?
     let marks: [Marking]
     let page: (Double) -> Int?
@@ -173,7 +178,7 @@ struct MarksView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .swipeActions { Button("Remove", role: .destructive) { catalog.remove(mark: mark) } }
+                .swipeActions { Button("Remove", role: .destructive) { model.catalog.remove(mark: mark) } }
             }
         }
         .overlay {
@@ -185,7 +190,7 @@ struct MarksView: View {
             }
         }
         .sheet(item: $editing) { editing in
-            if let mark = marks.first(where: { $0.id == editing.id }) { MarkView(catalog: catalog, entry: entry, mark: mark) }
+            if let mark = marks.first(where: { $0.id == editing.id }) { MarkView(model: model, entry: entry, mark: mark) }
         }
     }
 
@@ -208,12 +213,6 @@ struct MarksView: View {
             if !mark.text.isEmpty { Quoted(mark: mark, lines: 3) }
             if let note = mark.note { Text(note).font(.subheadline).lineLimit(3) }
         }
-    }
-}
-
-private extension Entry? {
-    func signed(_ text: String) -> String {
-        MarkingKt.signed(text: text, title: self?.title ?? "", authors: self?.authors ?? [])
     }
 }
 

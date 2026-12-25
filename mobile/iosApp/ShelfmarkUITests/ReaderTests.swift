@@ -132,6 +132,11 @@ final class ReaderTests: XCTestCase {
         shot("\(engine)-93-highlight")
         held.tap()
         XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 10))
+        app.buttons["Share"].tap()
+        XCTAssertTrue(app.buttons["Picture"].waitForExistence(timeout: 20))
+        shot("\(engine)-93-share")
+        app.navigationBars["Share"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Picture"].waitForNonExistence(timeout: 10))
         let note = app.textFields["Note"].exists ? app.textFields["Note"] : app.textViews.firstMatch
         note.tap()
         note.typeText("Ask the Gryphon")

@@ -110,7 +110,7 @@ struct BookView: View {
             Button(marks.count == 1 ? "1 highlight or bookmark" : "\(marks.count) highlights and bookmarks") { showsMarks = true }
                 .sheet(isPresented: $showsMarks) {
                     NavigationStack {
-                        MarksView(catalog: model.catalog, entry: entry, marks: marks, page: { reading.page(at: $0)?.intValue }, onOpen: nil)
+                        MarksView(model: model, entry: entry, marks: marks, page: { reading.page(at: $0)?.intValue }, onOpen: nil)
                             .navigationTitle("Highlights")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
