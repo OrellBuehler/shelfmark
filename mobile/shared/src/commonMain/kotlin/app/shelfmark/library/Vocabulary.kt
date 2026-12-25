@@ -26,6 +26,7 @@ data class Vocable(
     val around get() =
         Snippet(
             if (before.lastOrNull()?.isLetterOrDigit() == true) "$before " else before,
+            word,
             if (after.firstOrNull()?.isLetterOrDigit() == true) " $after" else after,
         )
 }

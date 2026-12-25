@@ -291,11 +291,11 @@ private extension Locator {
     }
 
     var found: Found {
-        let snippet = Snippet(before: text.before ?? "", after: text.after ?? "")
+        let snippet = Snippet(before: text.before ?? "", text: text.highlight ?? "", after: text.after ?? "")
         return Found(
             chapter: title,
             before: snippet.before,
-            text: text.highlight ?? "",
+            text: snippet.text,
             after: snippet.after,
             progress: locations.totalProgression ?? 0,
             spot: self

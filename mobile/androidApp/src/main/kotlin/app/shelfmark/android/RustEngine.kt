@@ -125,8 +125,8 @@ class RustEngine(
 
     private fun found(match: Match): Found {
         val place = reader.locator(match.range)
-        val snippet = Snippet(match.before, match.after)
-        return Found(place.title, snippet.before, match.text, snippet.after, place.totalProgress ?: 0.0, Spot(match.range, place))
+        val snippet = Snippet(match.before, match.text, match.after)
+        return Found(place.title, snippet.before, snippet.text, snippet.after, place.totalProgress ?: 0.0, Spot(match.range, place))
     }
 
     override fun show(found: Found) {

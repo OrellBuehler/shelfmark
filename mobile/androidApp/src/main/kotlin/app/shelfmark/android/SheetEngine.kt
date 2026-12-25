@@ -142,7 +142,7 @@ private class SheetEngine(
                 val hits = open.ask { search(index, words) }.orEmpty()
                 val at = sheets.place(index).totalProgression
                 val chapter = chapters.lastOrNull { (it.start ?: 0.0) <= at }?.title
-                emit(hits.map { Found(chapter, it.snippet.before, it.text, it.snippet.after, at, Here(index, it)) })
+                emit(hits.map { Found(chapter, it.snippet.before, it.snippet.text, it.snippet.after, at, Here(index, it)) })
             }
         }
 

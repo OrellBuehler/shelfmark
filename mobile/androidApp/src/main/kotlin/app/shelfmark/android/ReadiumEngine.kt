@@ -354,8 +354,8 @@ private fun Look.toPreferences() =
 private fun Locator.toPlace() = Place(href.toString(), locations.progression ?: 0.0, locations.totalProgression ?: 0.0)
 
 private fun Locator.toFound() =
-    Snippet(text.before.orEmpty(), text.after.orEmpty()).let {
-        Found(title, it.before, text.highlight.orEmpty(), it.after, locations.totalProgression ?: 0.0, this)
+    Snippet(text.before.orEmpty(), text.highlight.orEmpty(), text.after.orEmpty()).let {
+        Found(title, it.before, it.text, it.after, locations.totalProgression ?: 0.0, this)
     }
 
 private fun Link.flatten(level: Int): List<Pair<Link, Int>> = listOf(this to level) + children.flatMap { it.flatten(level + 1) }

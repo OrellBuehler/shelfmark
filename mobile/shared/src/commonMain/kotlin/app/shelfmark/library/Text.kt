@@ -31,9 +31,14 @@ internal fun String.withoutTags(): String =
 
 class Snippet(
     before: String,
+    text: String,
     after: String,
 ) {
-    val before = before.replace(spaces, " ").let { if (it.length > LEAD) "…" + it.takeLast(LEAD).substringAfter(' ') else it }
+    val before =
+        before.replace(spaces, " ").trimStart().let {
+            if (it.length > LEAD) "…" + it.takeLast(LEAD).substringAfter(' ') else it
+        }
+    val text = text.replace(spaces, " ")
     val after = after.replace(spaces, " ")
 }
 

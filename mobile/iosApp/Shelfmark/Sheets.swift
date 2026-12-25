@@ -13,7 +13,6 @@ protocol Source {
 
 struct TextHit {
     let snippet: Snippet
-    let text: String
     let areas: [CGRect]
 }
 

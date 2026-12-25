@@ -74,7 +74,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
                         Found(
                             chapter: chapter,
                             before: $0.snippet.before,
-                            text: $0.text,
+                            text: $0.snippet.text,
                             after: $0.snippet.after,
                             progress: at,
                             spot: Spot(index: index, areas: $0.areas)

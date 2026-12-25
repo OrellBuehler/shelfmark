@@ -41,9 +41,9 @@ final class PdfSource: Source {
             return TextHit(
                 snippet: Snippet(
                     before: text.substring(with: NSRange(location: from, length: start - from)),
+                    text: text.substring(with: match.range),
                     after: text.substring(with: NSRange(location: end, length: min(around, text.length - end)))
                 ),
-                text: text.substring(with: match.range),
                 areas: lines.map { line in
                     let area = line.bounds(for: page).applying(turn)
                     return CGRect(

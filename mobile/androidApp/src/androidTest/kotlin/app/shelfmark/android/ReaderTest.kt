@@ -77,7 +77,7 @@ class ReaderTest {
         shot("library-5-book")
         tap(By.text("Want to read"))
         tap(By.desc("4 stars"))
-        find(By.text("Want to read").checked(true))
+        find(By.checked(true).hasDescendant(By.text("Want to read")))
         shot("library-5-rated")
         tap(By.text("Reading"))
         if (device.wait(Until.hasObject(By.text("Download")), 2_000)) tap(By.text("Download"))
@@ -126,7 +126,7 @@ class ReaderTest {
         find(By.clazz("android.widget.EditText")).text = "both lights"
         find(By.textContains("both lights"))
         shot("pdf-6-found")
-        tap(By.textContains("both lights"))
+        tap(By.textContains("bench stands"))
         Thread.sleep(3_000)
         shot("pdf-7-match")
         showControls()
@@ -411,6 +411,7 @@ class ReaderTest {
         showControls()
         tap(By.desc("Contents"))
         tap(By.text("Leave sections out"))
+        reach(By.textStartsWith("CHAPTER XII."))
         tap(By.textStartsWith("CHAPTER XII."))
         shot("$engine-96-sections")
         tap(By.text("Done"))
@@ -463,7 +464,9 @@ class ReaderTest {
         server("online")
         start()
         device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click()
-        if (device.wait(Until.findObject(title), 10_000) == null) signIn()
+        if (device.wait(Until.findObject(title), 10_000) == null) {
+            if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
+        }
         find(title)
     }
 

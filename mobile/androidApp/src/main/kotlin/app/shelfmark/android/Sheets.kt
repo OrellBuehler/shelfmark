@@ -51,7 +51,6 @@ interface Source : Closeable {
 
 class Hit(
     val snippet: Snippet,
-    val text: String,
     val areas: List<Rect>,
 )
 
@@ -142,7 +141,7 @@ class PdfSource(
                             }
                         val before = all.substring((match.range.first - AROUND).coerceAtLeast(0), match.range.first)
                         val after = all.substring(match.range.last + 1, (match.range.last + 1 + AROUND).coerceAtMost(all.length))
-                        Hit(Snippet(before, after), match.value, areas)
+                        Hit(Snippet(before, match.value, after), areas)
                     }
                 }
             }.orEmpty()

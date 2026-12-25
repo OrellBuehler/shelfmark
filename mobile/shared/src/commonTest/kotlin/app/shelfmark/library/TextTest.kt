@@ -8,9 +8,10 @@ import kotlin.test.assertNull
 class TextTest {
     @Test
     fun aSnippetStartsCloseToTheMatch() {
-        val short = Snippet("they came upon\n a ", " lying\tfast asleep")
+        val short = Snippet(" they came upon\n a ", "sleeping\r\nGryphon", " lying\tfast asleep")
         assertEquals("they came upon a " to " lying fast asleep", short.before to short.after)
-        val long = Snippet("word ".repeat(40), "")
+        assertEquals("sleeping Gryphon", short.text)
+        val long = Snippet("word ".repeat(40), "", "")
         assertEquals("…" + "word ".repeat(11), long.before)
     }
 
