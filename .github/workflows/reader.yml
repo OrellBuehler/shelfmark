@@ -50,7 +50,7 @@ jobs:
           workspaces: reader
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: 17
           cache: gradle
       - run: sudo apt-get update && sudo apt-get install -y nasm
