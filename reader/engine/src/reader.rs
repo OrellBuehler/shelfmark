@@ -665,11 +665,11 @@ impl Reader {
         let book = self.book.clone();
         self.with_text(section, move |doc, text| {
             let progress = range.start as f64 / text.len().max(1) as f64;
-            let (before, after) = text.quote(range.start, 40, 80);
+            let (before, after) = text.around(&range, 40, 40);
             let (text_quote, text_after) = if range.end > range.start {
-                (text.plain(range.clone()), text.quote(range.end, 0, 40).1)
+                (text.plain(range.clone()), after)
             } else {
-                (after, String::new())
+                (text.quote(range.start, 0, 80).1, String::new())
             };
             let package = &book.package;
             let title = book
@@ -870,12 +870,15 @@ impl Reader {
         self.with_text(section, move |_, text| {
             text.find(&query)
                 .into_iter()
-                .map(|range| Match {
-                    section,
-                    before: text.quote(range.start, 40, 0).0,
-                    text: text.plain(range.clone()),
-                    after: text.quote(range.end, 0, 60).1,
-                    range,
+                .map(|range| {
+                    let (before, after) = text.around(&range, 80, 160);
+                    Match {
+                        section,
+                        before,
+                        text: text.plain(range.clone()),
+                        after,
+                        range,
+                    }
                 })
                 .collect()
         })

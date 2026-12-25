@@ -30,6 +30,7 @@ import app.shelfmark.epub.PagesView
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Style
 import app.shelfmark.epub.TextRange
+import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
@@ -90,7 +91,8 @@ class RustEngine(
 
     private fun found(match: Match): Found {
         val place = reader.locator(match.range)
-        return Found(place.title, match.before, match.text, match.after, place.totalProgress ?: 0.0, Spot(match.range, place))
+        val snippet = Snippet(match.before, match.after)
+        return Found(place.title, snippet.before, match.text, snippet.after, place.totalProgress ?: 0.0, Spot(match.range, place))
     }
 
     override fun show(found: Found) {

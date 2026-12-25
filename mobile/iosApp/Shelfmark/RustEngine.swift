@@ -151,11 +151,12 @@ private extension ContentsEntry {
 private extension EpubReader {
     func found(_ match: Match) -> Found? {
         guard let place = try? locator(range: match.range) else { return nil }
+        let snippet = Snippet(before: match.before, after: match.after)
         return Found(
             chapter: place.title,
-            before: match.before,
+            before: snippet.before,
             text: match.text,
-            after: match.after,
+            after: snippet.after,
             progress: place.totalProgress ?? 0,
             spot: Spot(range: match.range, place: place)
         )
