@@ -342,6 +342,25 @@ fn lines_of_a_selection_have_no_gaps() {
 }
 
 #[test]
+fn a_selection_has_no_gaps_between_the_pages_of_a_strip() {
+    let text = "The harbour lay quiet that morning. ".repeat(100);
+    let reader = single(&format!("<style>p{{margin:0}}</style><p>{text}</p>"));
+    for size in 14..30 {
+        reader.set_settings(Settings {
+            font_size: size as f32,
+            scroll: Some(true),
+            ..Default::default()
+        });
+        let first = reader.first_page().unwrap();
+        let second = reader.next(first).unwrap().unwrap();
+        let areas = |page: Page| reader.shade(page, page.start..page.end).unwrap().areas;
+        let last = *areas(first).last().unwrap();
+        assert_eq!(last.y + last.height, first.height as f32, "{size}");
+        assert_eq!(areas(second)[0].y, 0.0, "{size}");
+    }
+}
+
+#[test]
 fn edges_of_a_selection_follow_the_direction_of_the_text() {
     let edges = |body: &str, word: &str| {
         let reader = single(body);
