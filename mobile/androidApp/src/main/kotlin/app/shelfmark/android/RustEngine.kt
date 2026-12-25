@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -26,10 +27,15 @@ import app.shelfmark.epub.Hit
 import app.shelfmark.epub.Locator
 import app.shelfmark.epub.Mark
 import app.shelfmark.epub.Match
+import app.shelfmark.epub.Page
 import app.shelfmark.epub.PagesView
 import app.shelfmark.epub.ReaderException
+import app.shelfmark.epub.Selection
 import app.shelfmark.epub.Style
 import app.shelfmark.epub.TextRange
+import app.shelfmark.library.Ink
+import app.shelfmark.library.Marking
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
@@ -38,34 +44,62 @@ import app.shelfmark.reader.Palette
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
 import app.shelfmark.reader.Typeface
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val FONT_SIZE = 16
+private const val FAINT = 0x99000000u
 
 class RustEngine(
     private val reader: EpubReader,
     private val view: PagesView,
     private var look: Look,
     private var edges: PaddingValues,
+    private val scope: CoroutineScope,
     private val onPlace: (Place) -> Unit,
+    onMark: (String) -> Unit,
 ) : Pages {
     override var chapters by mutableStateOf(reader.contents().mapNotNull { it.toChapter() })
         private set
     override var place: Place? = null
         private set
 
+    private val ranges = HashMap<String, TextRange?>()
+    private var drawn = emptyList<Pair<String, Mark>>()
+    private var shown: Mark? = null
+    private var page: Page? = null
+    private val sections = reader.info().sections.size
+    private var asking: Job? = null
+    override var selected by mutableStateOf<Selected?>(null)
+        private set
+
     init {
         view.slide = look.slide
-        view.onPage = { _, locator ->
+        view.onPage = { page, locator ->
+            this.page = page
             locator.toPlace()?.let {
                 place = it
                 onPlace(it)
             }
         }
+        view.onSelect = { selection ->
+            asking?.cancel()
+            if (selection == null) selected = null else asking = scope.launch { selected = ask { select(selection) } }
+        }
+        view.onMark = { index, _ -> drawn.getOrNull(index)?.let { (id) -> onMark(id) } ?: view.onTap() }
+    }
+
+    private fun select(selection: Selection): Selected? {
+        val locator = reader.locator(selection.range)
+        val place = locator.toPlace() ?: return null
+        val quote = Quote(place, locator.textBefore.orEmpty(), selection.text, locator.textAfter.orEmpty(), locator.title)
+        return Selected(quote, selection.areas.map { it.centerY() }.average() > view.height / 2)
     }
 
     fun open(place: Place?) = view.open(reader, look.toStyle(edges), place?.toLocator())
@@ -97,13 +131,38 @@ class RustEngine(
 
     override fun show(found: Found) {
         val spot = found.spot as Spot
-        view.marks = listOf(Mark(spot.range, MARK.toUInt()))
+        shown = Mark(spot.range, MARK.toUInt())
+        paint()
         view.goTo(spot.place)
     }
 
     override fun clearFound() {
-        if (view.marks.isNotEmpty()) view.marks = emptyList()
+        if (shown == null) return
+        shown = null
+        paint()
     }
+
+    private fun paint() {
+        view.marks = drawn.map { it.second } + listOfNotNull(shown)
+    }
+
+    override fun clearSelection() = view.clearSelection()
+
+    override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).toPlace() } }
+
+    override fun isInLastSection() = page?.section?.toInt() == sections - 1
+
+    override suspend fun draw(marks: List<Marking>) {
+        val fresh = marks.filter { !it.isBookmark && it.id !in ranges }
+        ranges += fresh.associate { mark -> mark.id to ask { find(mark) } }
+        drawn = marks.mapNotNull { mark -> ranges[mark.id]?.let { mark.id to Mark(it, (mark.ink ?: Ink.Yellow).color.toUInt() - FAINT) } }
+        paint()
+    }
+
+    private fun find(mark: Marking) =
+        mark.place?.toLocator()?.let {
+            reader.findLocator(it.copy(textBefore = mark.before, text = mark.text, textAfter = mark.after))
+        }
 
     private suspend fun <T : Any> ask(question: () -> T?): T? =
         withContext(Dispatchers.Default) {
@@ -137,8 +196,10 @@ fun RustPages(
     onEngine: (Pages) -> Unit,
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
+    onMark: (String) -> Unit,
 ) {
     val edges = pageEdges()
+    val scope = rememberCoroutineScope()
     var engine by remember { mutableStateOf<RustEngine?>(null) }
     var hit by remember { mutableStateOf<Hit?>(null) }
 
@@ -148,7 +209,7 @@ fun RustPages(
             val view = PagesView(context)
             view.onTap = onMiddleTap
             view.onHit = { hit = it }
-            RustEngine(reader, view, look, edges, onPlace).also {
+            RustEngine(reader, view, look, edges, scope, onPlace, onMark).also {
                 it.open(place)
                 engine = it
                 onEngine(it)

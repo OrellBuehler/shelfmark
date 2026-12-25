@@ -1,0 +1,56 @@
+[
+  {
+    "id": "series",
+    "group": "forYou",
+    "title": "Next in your series",
+    "reason": "The volume after the last one you have"
+  },
+  {
+    "id": "authors",
+    "group": "forYou",
+    "title": "More from authors you read",
+    "reason": "Ada Birk, Jürg Zünd, Lewis Carroll, Marek Lund, Ines Albrecht"
+  },
+  {
+    "id": "new-releases",
+    "group": "forYou",
+    "title": "New from your authors",
+    "reason": "Released on Audible this year or last"
+  },
+  {
+    "id": "tag:Classics",
+    "group": "forYou",
+    "title": "Popular in Classics",
+    "reason": "Most read on Open Library"
+  },
+  {
+    "id": "tag:Fantasy",
+    "group": "forYou",
+    "title": "Popular in Fantasy",
+    "reason": "Most read on Open Library"
+  },
+  {
+    "id": "trending",
+    "group": "popular",
+    "title": "Trending this week",
+    "reason": "Most read on Open Library"
+  },
+  {
+    "id": "apple-ebooks",
+    "group": "popular",
+    "title": "Top ebooks",
+    "reason": "Apple Books chart for Switzerland"
+  },
+  {
+    "id": "awards",
+    "group": "popular",
+    "title": "Award winners",
+    "reason": "Booker, Pulitzer, Hugo, Nebula and other prizes since 2000"
+  },
+  {
+    "id": "free-classics",
+    "group": "popular",
+    "title": "Free classics",
+    "reason": "Most downloaded on Project Gutenberg"
+  }
+]

@@ -26,6 +26,23 @@ final class ReaderTests: XCTestCase {
         shot("library-3-saved")
         button("By the coast").tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Statistics"].tap()
+        XCTAssertTrue(app.staticTexts["Time per month"].waitForExistence(timeout: 10))
+        shot("library-4-stats")
+        app.buttons["Edit goals"].tap()
+        XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 10))
+        app.steppers.element(boundBy: 1).buttons.element(boundBy: 1).tap()
+        shot("library-4-goals")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
+        app.swipeUp()
+        shot("library-4-calendar")
+        app.swipeDown()
+        words()
+        discover()
+        devices()
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("zund")
@@ -36,13 +53,22 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         server("read")
         book.tap()
-        let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
-        XCTAssertTrue(app.descendants(matching: .any).matching(about).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
         XCTAssertTrue(button("Read on, 40%").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Last read on Firefox on Linux"].waitForExistence(timeout: 10))
         shot("library-5-book")
+        app.buttons["Want to read"].tap()
+        app.buttons["4 stars"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Want to read"].isSelected)
+        shot("library-5-rated")
+        app.buttons["Reading"].tap()
         if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+        app.swipeUp()
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.buttons["Don't send"].waitForExistence(timeout: 10))
+        shot("library-5-send")
 
         server("offline")
         app.terminate()
@@ -54,6 +80,254 @@ final class ReaderTests: XCTestCase {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    func testPdfsAndComicsAreRead() {
+        openLibrary()
+        openBook("Harbour Walks", "Read on, 25%")
+        XCTAssertTrue(text("Continued from Firefox on Linux").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.images["Page 3"].waitForExistence(timeout: 10))
+        shot("pdf-1")
+        turn()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 4 of 12 · 33%"].waitForExistence(timeout: 10))
+        app.buttons["Bookmark"].tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
+        skim("pdf-2-skim")
+        openLook()
+        XCTAssertFalse(app.steppers.firstMatch.exists)
+        app.buttons["Dark"].tap()
+        shot("pdf-3-look")
+        closeLook()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(button("Along the Breakwater").waitForExistence(timeout: 10))
+        shot("pdf-4-contents")
+        app.buttons["Highlights"].tap()
+        Thread.sleep(forTimeInterval: 2)
+        shot("pdf-5-bookmarks")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("both lights")
+        XCTAssertTrue(button("both lights").waitForExistence(timeout: 30))
+        shot("pdf-6-found")
+        button("both lights").tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        shot("pdf-7-match")
+        showControls()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11))
+        XCTAssertTrue(button("Along the Breakwater").waitForExistence(timeout: 10))
+        button("Along the Breakwater").tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        turn()
+        turn()
+        shot("pdf-8-turned")
+        app.images["Page 7"].pinch(withScale: 2.5, velocity: 2)
+        Thread.sleep(forTimeInterval: 2)
+        shot("pdf-9-zoom")
+        turn()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 8 of 12 · 67%"].waitForExistence(timeout: 10))
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(button("Read on, 67%").waitForExistence(timeout: 30))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        openBook("The Lighthouse Cat", "Read")
+        XCTAssertTrue(app.images["Page 1"].waitForExistence(timeout: 10))
+        (1 ... 4).forEach { _ in turn() }
+        shot("comic-1")
+        app.swipeLeft()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 6 of 8 · 75%"].waitForExistence(timeout: 10))
+        shot("comic-2-controls")
+        openLook()
+        app.buttons["Auto"].tap()
+        closeLook()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(button("Read on, 75%").waitForExistence(timeout: 30))
+    }
+
+    func testAnAudiobookPlaysInTheBackground() {
+        openLibrary()
+        app.buttons["Sort and filter"].tap()
+        XCTAssertTrue(app.buttons["Audiobooks"].waitForExistence(timeout: 10))
+        app.buttons["Audiobooks"].tap()
+        XCTAssertTrue(button("Alice's Adventures").waitForNonExistence(timeout: 10))
+        shot("audio-1-library")
+        button("Songs of the Estuary").tap()
+        XCTAssertTrue(app.buttons["Listen on, 1 min left"].waitForExistence(timeout: 10))
+        app.buttons["Listen on, 1 min left"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30))
+        shot("audio-2-book")
+        button("Songs of the Estuary 1").tap()
+        XCTAssertTrue(app.buttons["Speed 1×"].waitForExistence(timeout: 10))
+        app.buttons["Speed 1×"].tap()
+        app.buttons["3×"].tap()
+        XCTAssertTrue(app.staticTexts["Songs of the Estuary 2"].waitForExistence(timeout: 60))
+        shot("audio-3-player")
+        app.buttons["Speed 3×"].tap()
+        app.buttons["1×"].tap()
+        app.buttons["Contents"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Songs of the Estuary 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        shot("audio-4-chapters")
+        first.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 10))
+        let before = heard()
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 15)
+        app.activate()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(heard(), before + 10)
+        last("Pause").tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        shot("audio-5-paused")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 10))
+        button("Download audiobook").tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+        app.buttons["Stop listening"].tap()
+
+        server("offline")
+        button("Listen").tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30))
+        shot("audio-6-offline")
+        app.buttons["Pause"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        server("online")
+    }
+
+    func testABookIsEdited() {
+        openLibrary()
+        button("A Distant Almanac").tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Find details online"].waitForExistence(timeout: 10))
+        shot("edit-1-form")
+        app.buttons["Find details online"].tap()
+        XCTAssertTrue(button("The Almanac of Distant Places").waitForExistence(timeout: 10))
+        shot("edit-2-matches")
+        button("Marek Lund & Ada Birk").tap()
+        XCTAssertTrue(app.buttons["Use (7)"].waitForExistence(timeout: 10))
+        shot("edit-3-offers")
+        app.buttons["Use (7)"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
+        shot("edit-4-taken")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("2004 · Kittiwake Press").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 10))
+        shot("edit-5-saved")
+    }
+
+    func testABookIsAddedAndDeleted() throws {
+        openLibrary()
+        let file = URL.temporaryDirectory.appending(path: "Tom & Huck.epub")
+        try Data("words".utf8).write(to: file)
+        app.open(file)
+        XCTAssertTrue(text("1 book added").waitForExistence(timeout: 30))
+        shot("add-1")
+        button("Tom & Huck").tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Find details online"].waitForExistence(timeout: 10))
+        let delete = app.buttons["Delete book"]
+        for _ in 0 ..< 8 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        shot("add-2-delete")
+        delete.tap()
+        XCTAssertTrue(app.alerts.buttons["Delete"].waitForExistence(timeout: 10))
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(button("Alice's Adventures").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Tom & Huck").waitForNonExistence(timeout: 10))
+    }
+
+    private func heard() -> Int {
+        let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9]+")).firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 10))
+        return clock.label.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+    }
+
+    private func last(_ label: String) -> XCUIElement {
+        let found = app.buttons.matching(identifier: label)
+        return found.element(boundBy: max(found.count - 1, 0))
+    }
+
+    private func turn() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func openBook(_ title: String, _ read: String) {
+        let book = button(title)
+        XCTAssertTrue(book.waitForExistence(timeout: 30))
+        if !book.isHittable { app.swipeUp() }
+        book.tap()
+        let read = button(read)
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+    }
+
+    private func words() {
+        button("to practise").tap()
+        XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
+        shot("words-1")
+        button("Practise ").tap()
+        XCTAssertTrue(app.buttons["Got it"].waitForExistence(timeout: 10))
+        shot("words-2-practice")
+        app.buttons["Got it"].tap()
+        XCTAssertTrue(text("Nothing to practise now").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Got it"].waitForNonExistence(timeout: 10))
+    }
+
+    private func discover() {
+        app.tabBars.buttons["Discover"].tap()
+        XCTAssertTrue(app.staticTexts["Next in your series"].waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Through the Looking-Glass").waitForExistence(timeout: 10))
+        shot("discover-1")
+        app.segmentedControls.buttons["Wishlist"].tap()
+        XCTAssertTrue(button("Glass Harbour").waitForExistence(timeout: 10))
+        button("Glass Harbour").tap()
+        XCTAssertTrue(text("lighthouse").waitForExistence(timeout: 10))
+        shot("discover-2-tip")
+        app.buttons["Not interested"].tap()
+        XCTAssertTrue(app.buttons["Suggest again"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text("These are left out").exists)
+        shot("discover-3-wishlist")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("carroll\n")
+        XCTAssertTrue(button("Glass Harbour").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(button("Through the Looking-Glass").waitForExistence(timeout: 10))
+        shot("discover-4-search")
+        button("Through the Looking-Glass").tap()
+        XCTAssertTrue(app.buttons["Add to library"].waitForExistence(timeout: 10))
+        app.buttons["Add to library"].tap()
+        XCTAssertTrue(app.buttons["Show in your library"].waitForExistence(timeout: 10))
+        app.buttons["Show in your library"].tap()
+        XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
+    }
+
+    private func devices() {
+        app.tabBars.buttons["Devices"].tap()
+        XCTAssertTrue(app.staticTexts["Paperwhite"].waitForExistence(timeout: 10))
+        shot("devices-1")
+        app.buttons["Don't send"].tap()
+        XCTAssertTrue(app.buttons["Don't send"].waitForNonExistence(timeout: 10))
+        button("2 files on the device").tap()
+        XCTAssertTrue(text("washing-machine.pdf").waitForExistence(timeout: 10))
+        text("washing-machine.pdf").tap()
+        XCTAssertTrue(app.buttons["Remove (1)"].waitForExistence(timeout: 10))
+        app.buttons["Remove (1)"].tap()
+        XCTAssertTrue(app.alerts.buttons["Remove"].waitForExistence(timeout: 10))
+        shot("devices-2-remove")
+        app.alerts.buttons["Remove"].tap()
+        XCTAssertTrue(text("Will be removed at the next sync").waitForExistence(timeout: 10))
+        shot("devices-3-files")
     }
 
     private func read(with engine: String) {
@@ -110,11 +384,109 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         shot("\(engine)-91-match")
-        showControls()
+        highlight(engine)
+        leaveOut(engine)
+        turnByItself(engine)
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-92-progress")
+        shot("\(engine)-98-progress")
+        lookUp(engine)
+    }
+
+    private func lookUp(_ engine: String) {
+        let read = button("Read on")
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertNotNil(hold())
+        app.buttons["Look up"].tap()
+        XCTAssertTrue(app.buttons["Dictionary"].waitForExistence(timeout: 10))
+        app.buttons["Dictionary"].tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("\(engine)-99-dictionary")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Statistics"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Statistics"].tap()
+        XCTAssertTrue(button("words looked up").waitForExistence(timeout: 10))
+        button("words looked up").tap()
+        XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
+        shot("\(engine)-99-words")
+    }
+
+    private func hold() -> XCUICoordinate? {
+        [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }.first { spot in
+            spot.press(forDuration: 1.5)
+            return app.buttons["Green"].waitForExistence(timeout: 10)
+        }
+    }
+
+    private func highlight(_ engine: String) {
+        let held = hold()
+        shot("\(engine)-92-selected")
+        guard let held else { return XCTFail("No text was selected") }
+        app.buttons["Green"].tap()
+        XCTAssertTrue(app.buttons["Green"].waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        shot("\(engine)-93-highlight")
+        held.tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 10))
+        app.buttons["Share"].tap()
+        XCTAssertTrue(app.buttons["Picture"].waitForExistence(timeout: 20))
+        shot("\(engine)-93-share")
+        app.navigationBars["Share"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Picture"].waitForNonExistence(timeout: 10))
+        let note = app.textFields["Note"].exists ? app.textFields["Note"] : app.textViews.firstMatch
+        note.tap()
+        note.typeText("Ask the Gryphon")
+        shot("\(engine)-94-note")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForNonExistence(timeout: 10))
+        showControls()
+        app.buttons["Bookmark"].tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(app.buttons["Highlights"].waitForExistence(timeout: 10))
+        app.buttons["Highlights"].tap()
+        XCTAssertTrue(button("Ask the Gryphon").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Mind the baby.").exists)
+        shot("\(engine)-95-highlights")
+        button("Ask the Gryphon").tap()
+        XCTAssertTrue(app.buttons["Highlights"].waitForNonExistence(timeout: 10))
+    }
+
+    private func leaveOut(_ engine: String) {
+        showControls()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(app.buttons["Leave sections out"].waitForExistence(timeout: 10))
+        app.buttons["Leave sections out"].tap()
+        let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER XII.")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        last.tap()
+        shot("\(engine)-96-sections")
+        app.navigationBars.buttons["Done"].tap()
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.99)))
+        XCTAssertTrue(last.waitForNonExistence(timeout: 10))
+        let pages = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page [0-9]+ of 1[0-9][0-9] .*")).firstMatch
+        XCTAssertTrue(pages.waitForExistence(timeout: 10))
+    }
+
+    private func turnByItself(_ engine: String) {
+        let page = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Page ")).firstMatch
+        let before = page.label
+        app.buttons["Reading timer"].tap()
+        let menu = button("Turn pages automatically")
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        XCTAssertTrue(app.buttons["After 15 s"].waitForExistence(timeout: 10))
+        shot("\(engine)-97-timer")
+        app.buttons["After 15 s"].tap()
+        Thread.sleep(forTimeInterval: 50)
+        showControls()
+        shot("\(engine)-97-turned")
+        XCTAssertNotEqual(page.label, before)
     }
 
     private func scrollUp(to row: XCUIElement) {
@@ -174,6 +546,10 @@ final class ReaderTests: XCTestCase {
         app.secureTextFields["Password"].typeText("correct horse")
         shot("0-sign-in")
         app.typeText("\n")
+    }
+
+    private func text(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func button(_ text: String) -> XCUIElement {

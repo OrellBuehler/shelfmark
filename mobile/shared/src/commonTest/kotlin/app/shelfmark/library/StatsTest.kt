@@ -1,0 +1,70 @@
+package app.shelfmark.library
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class StatsTest {
+    private val stats =
+        Stats(
+            seconds = 5_000_000,
+            pages = 12_345,
+            streak = 1,
+            longestStreak = 12,
+            goalStreak = 3,
+            today = 20_812,
+            days = listOf(Day(20_781, 600, 10), Day(20_788, 3_900, 40, true), Day(20_812, 60, 1, false)),
+            goals = mapOf("secondsDay" to 1_800, "booksYear" to 4),
+            progress = Achieved(Amount(60, 1), Amount(60, days = 1), Amount(3_960), Amount(4_560, books = 5)),
+            months = emptyList(),
+            devices = emptyList(),
+            years = emptyList(),
+            finished = listOf(Finished(1, "Alice", listOf("Lewis Carroll"), "2026-12-01"), Finished(2, date = "2026-12-01")),
+            books = emptyList(),
+        )
+
+    @Test
+    fun aMonthStartsOnItsWeekday() {
+        val sheet = stats.sheet(0)
+        assertEquals(1 to 31, sheet.blanks to sheet.cells.size)
+        assertEquals(20_788, sheet.first)
+        assertEquals("2 days, 1 h 6 min", sheet.text)
+        assertEquals(
+            "1 h 5 min, 40 pages, goal reached\nFinished: Alice\nFinished: A book no longer in the library",
+            sheet.cells.first().text,
+        )
+        assertEquals("Nothing read", sheet.cells[1].text)
+        assertEquals(listOf(26, 27, 28, 29, 30, 31), sheet.cells.filter { it.isAhead }.map { it.number })
+        assertEquals(1, stats.monthsBack)
+        assertEquals(6 to 30, stats.sheet(1).let { it.blanks to it.cells.size })
+        assertEquals("1 day, 10 min", stats.sheet(1).text)
+        assertEquals(29, stats.sheet(34).cells.size)
+        assertEquals("Nothing read", stats.sheet(34).text)
+    }
+
+    @Test
+    fun goalsAreCounted() {
+        val (minutes, pages, _, _, books) = stats.aims
+        assertEquals("30 min" to "1 min", minutes.text to minutes.doneText)
+        assertEquals(listOf(false, true), listOf(minutes.isReached, books.isReached))
+        assertEquals(listOf(1f / 30, 0f, 1f), listOf(minutes.part, pages.part, books.part))
+        assertEquals(
+            listOf("35 min", "25 min", "25 min"),
+            listOf(minutes.more(), minutes.less(), minutes.copy(amount = 1_640).less()).map {
+                it.text
+            },
+        )
+        assertEquals(listOf("20 pages", "Off", "Off"), listOf(pages.more(), pages.copy(amount = 3).less(), pages.less()).map { it.text })
+        assertEquals("365 books", books.copy(amount = 365).more().text)
+    }
+
+    @Test
+    fun numbersAreShort() {
+        assertEquals(
+            listOf("1,389 h", "12,345", "1 day", "12 days", "3 days"),
+            stats.totals.map { it.value },
+        )
+        assertEquals(listOf("0 min", "59 min", "1 h", "2 h 1 min"), listOf(0L, 3_560, 3_590, 7_260).map(::duration))
+        assertNull(stats.copy(goals = emptyMap()).totals.find { it.name == "Daily goal streak" })
+    }
+}

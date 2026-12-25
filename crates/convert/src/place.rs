@@ -521,9 +521,21 @@ impl Places {
 
     pub fn characters(&mut self) -> usize {
         (0..self.epub.refs.len())
-            .filter_map(|section| self.words(section))
-            .map(|words| words.ink.len() + words.apart.iter().filter(|apart| **apart).count())
+            .map(|section| self.characters_in(section))
             .sum()
+    }
+
+    fn characters_in(&mut self, section: usize) -> usize {
+        self.words(section).map_or(0, |words| {
+            words.ink.len() + words.apart.iter().filter(|apart| **apart).count()
+        })
+    }
+
+    pub fn fraction(&mut self, spot: &Spot) -> Option<f64> {
+        let section = self.at_cfi(&spot.cfi, false)?.section;
+        let before: usize = (0..section).map(|s| self.characters_in(s)).sum();
+        let here = spot.progression * self.characters_in(section) as f64;
+        Some((before as f64 + here) / self.characters().max(1) as f64)
     }
 
     pub fn range(&mut self, spot: &Spot, text: &str) -> Option<String> {
@@ -1201,6 +1213,8 @@ mod tests {
     fn characters_are_counted_as_they_are_read() {
         let (_dir, mut places) = places("<html><body><p>Two \n words</p><p>and</p></body></html>");
         assert_eq!(places.characters(), " Two words and Two".len());
+        let spot = places.find_locator("two.xhtml", 0.0, "").unwrap();
+        assert_eq!(places.fraction(&spot), Some(14.0 / 18.0));
     }
 
     #[test]

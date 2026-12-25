@@ -1,5 +1,6 @@
 package app.shelfmark.android
 
+import android.view.ActionMode
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -9,10 +10,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
+import app.shelfmark.library.Marking
 import app.shelfmark.library.Note
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
@@ -22,14 +24,17 @@ import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.HyperlinkNavigator
+import org.readium.r2.navigator.Selection
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
@@ -63,25 +68,34 @@ class ReadiumEngine(
     private val navigator: EpubNavigatorFragment,
     private var slide: Boolean,
     private val onMiddleTap: () -> Unit,
+    private val onMark: (String) -> Unit,
 ) : Pages,
-    InputListener {
+    InputListener,
+    DecorableNavigator.Listener {
     private val links = publication.tableOfContents.flatMap { it.flatten(0) }
     override var chapters by mutableStateOf(links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) })
         private set
     override val place get() = navigator.currentLocator.value.toPlace()
+    private var starts = emptyList<Pair<Url, Double>>()
     private var turns = 0
     private var heading = 0
     private var moving: Job? = null
+    private var selecting: Job? = null
+    private var selection: ActionMode? = null
+    override var selected by mutableStateOf<Selected?>(null)
+        private set
     val places: Flow<Place> = navigator.currentLocator.map { it.toPlace() }
 
     init {
         navigator.addInputListener(this)
+        navigator.addDecorationListener("marks", this)
         navigator.lifecycleScope.launch {
-            val starts =
-                publication.positionsByReadingOrder().mapNotNull { it.firstOrNull() }.associate {
-                    it.href.removeFragment() to it.locations.totalProgression
+            starts =
+                publication.positionsByReadingOrder().mapNotNull { it.firstOrNull() }.map {
+                    it.href.removeFragment() to (it.locations.totalProgression ?: 0.0)
                 }
-            chapters = chapters.zip(links) { chapter, (link) -> chapter.copy(start = starts[link.url().removeFragment()]) }
+            val found = starts.toMap()
+            chapters = chapters.zip(links) { chapter, (link) -> chapter.copy(start = found[link.url().removeFragment()]) }
         }
     }
 
@@ -126,6 +140,70 @@ class ReadiumEngine(
     }
 
     override fun clearFound() = mark(emptyList())
+
+    fun select(callback: ActionMode.Callback): ActionMode {
+        val mode =
+            SelectionMode(
+                callback,
+                onShow = { after ->
+                    selecting?.cancel()
+                    selecting =
+                        navigator.lifecycleScope.launch {
+                            delay(after)
+                            selected = navigator.currentSelection()?.toSelected()
+                        }
+                },
+                onHide = {
+                    selecting?.cancel()
+                    selected = null
+                },
+            )
+        selection = mode
+        return mode
+    }
+
+    private fun Selection.toSelected(): Selected? {
+        val text = locator.text.highlight?.takeIf { it.isNotBlank() } ?: return null
+        val quote = Quote(locator.toPlace(), locator.text.before.orEmpty(), text, locator.text.after.orEmpty(), locator.title)
+        return Selected(quote, (rect?.centerY() ?: 0f) > navigator.publicationView.height / 2)
+    }
+
+    override fun clearSelection() {
+        navigator.clearSelection()
+        selection?.finish()
+    }
+
+    override suspend fun pageEnd(): Place {
+        val share = navigator.evaluateJavascript("window.innerWidth / document.scrollingElement.scrollWidth")?.toDoubleOrNull()
+        val here = place
+        val end = (here.progression + (share ?: 0.0)).coerceAtMost(1.0)
+        val index = starts.indexOfFirst { (href) -> href.toString() == here.href }
+        val start = starts.getOrNull(index)?.second ?: return here.copy(progression = end)
+        val next = starts.getOrNull(index + 1)?.second ?: 1.0
+        return here.copy(progression = end, totalProgression = start + end * (next - start))
+    }
+
+    override fun isInLastSection() =
+        publication.readingOrder
+            .lastOrNull()
+            ?.url()
+            ?.toString() == place.href
+
+    override suspend fun draw(marks: List<Marking>) {
+        val decorations =
+            marks.mapNotNull { mark ->
+                val ink = mark.ink ?: return@mapNotNull null
+                val text = Locator.Text(mark.after, mark.before, mark.text)
+                val locator = mark.place?.let { publication.locator(it) }?.copy(text = text) ?: return@mapNotNull null
+                Decoration(mark.id, locator, Decoration.Style.Highlight(ink.color.toInt()))
+            }
+        navigator.applyDecorations(decorations, "marks")
+    }
+
+    override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
+        onMark(event.decoration.id)
+        return true
+    }
 
     private fun mark(decorations: List<Decoration>) {
         navigator.lifecycleScope.launch { navigator.applyDecorations(decorations, "found") }
@@ -184,13 +262,14 @@ class ReadiumEngine(
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
 fun ReadiumPages(
-    activity: FragmentActivity,
+    activity: MainActivity,
     publication: Publication,
     place: Place?,
     look: Look,
     onEngine: (Pages) -> Unit,
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
+    onMark: (String) -> Unit,
 ) {
     var engine by remember { mutableStateOf<ReadiumEngine?>(null) }
     var hit by remember { mutableStateOf<Hint?>(null) }
@@ -201,12 +280,16 @@ fun ReadiumPages(
                 initialPreferences = look.toPreferences(),
                 listener = LinkListener { hit = it },
             )
-        onDispose { publication.close() }
+        onDispose {
+            activity.onSelecting = null
+            publication.close()
+        }
     }
     LaunchedEffect(engine) { engine?.places?.collect(onPlace) }
     AndroidFragment<EpubNavigatorFragment>(Modifier.fillMaxSize()) {
-        ReadiumEngine(publication, it, look.slide, onMiddleTap).let { opened ->
+        ReadiumEngine(publication, it, look.slide, onMiddleTap, onMark).let { opened ->
             engine = opened
+            activity.onSelecting = opened::select
             onEngine(opened)
         }
     }

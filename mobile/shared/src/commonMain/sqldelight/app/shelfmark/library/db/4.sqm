@@ -1,0 +1,23 @@
+CREATE TABLE audiobook (
+  id INTEGER NOT NULL PRIMARY KEY,
+  answer TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  saved INTEGER NOT NULL
+);
+
+CREATE TABLE heard (
+  audiobook INTEGER NOT NULL PRIMARY KEY,
+  position INTEGER NOT NULL,
+  fraction REAL NOT NULL,
+  at INTEGER NOT NULL
+);
+
+CREATE TABLE listening (
+  id TEXT NOT NULL PRIMARY KEY,
+  audiobook INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  seconds INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  fraction REAL NOT NULL
+);

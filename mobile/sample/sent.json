@@ -39,5 +39,53 @@
   ],
   "books": [
     2
+  ],
+  "annotations": [
+    {
+      "id": "mark",
+      "book": 2,
+      "updated": 1798000060001,
+      "locator": {
+        "href": "c1.xhtml",
+        "locations": {
+          "progression": 0.02,
+          "totalProgression": 0.01
+        },
+        "text": {
+          "before": "One Ar",
+          "highlight": "rakis.",
+          "after": ""
+        }
+      },
+      "text": "rakis.",
+      "note": "Sand",
+      "color": "blue",
+      "chapter": "One",
+      "created": "2026-12-23T04:27:40Z"
+    }
+  ],
+  "words": [
+    {
+      "word": "Arrakis",
+      "book": 2,
+      "before": "One ",
+      "after": ". The spice",
+      "looked": 1798000060000,
+      "streak": 1,
+      "due": 1798086460000,
+      "updated": 1798000060001
+    }
+  ],
+  "audio": true,
+  "listened": [
+    {
+      "id": "listening",
+      "audiobook": 1,
+      "start": 1798000000000,
+      "at": 1798000060000,
+      "seconds": 60,
+      "position": 42000,
+      "fraction": 0.7
+    }
   ]
 }

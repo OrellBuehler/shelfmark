@@ -2,6 +2,7 @@ package app.shelfmark.library
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.shelfmark.library.db.Database
+import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Place
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -15,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -37,7 +38,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private const val NOTHING_NEW = """{"cursor":"9","more":false,"positions":[]}"""
+private const val NOTHING_NEW = """{"cursor":"9","more":false,"positions":[],"words":[]}"""
 
 class CatalogTest {
     private val sample = File("../sample")
@@ -62,6 +63,7 @@ class CatalogTest {
     private var session = answer("session")
     private var books = answer("books")
     private var searches = answer("searches")
+    private var wishes = "[]"
     private val requests = mutableListOf<String>()
     private val sent = mutableListOf<JsonObject>()
 
@@ -128,6 +130,95 @@ class CatalogTest {
                         respond(answer("book"))
                     }
 
+                    path == "/api/rpc/reading_stats" -> {
+                        assertEquals("""{"offset":60}""", request.body.toByteArray().decodeToString())
+                        respond(answer("stats"))
+                    }
+
+                    path == "/api/rpc/set_reading_goals" -> {
+                        assertEquals("""{"goals":{"secondsDay":2100}}""", request.body.toByteArray().decodeToString())
+                        respond("{}")
+                    }
+
+                    path == "/api/rpc/discover_shelves" -> {
+                        assertEquals("""{"scope":"ebooks","country":"ch"}""", request.body.toByteArray().decodeToString())
+                        respond(answer("ideas"))
+                    }
+
+                    path == "/api/rpc/discover_countries" -> {
+                        respond(answer("countries"))
+                    }
+
+                    path == "/api/rpc/discover_shelf" && "awards" in request.body.toByteArray().decodeToString() -> {
+                        respond("{}", HttpStatusCode.BadGateway)
+                    }
+
+                    path == "/api/rpc/discover_shelf" || path == "/api/rpc/discover_search" -> {
+                        respond(answer("wishes").replace("\"want\"", "null"))
+                    }
+
+                    path == "/api/rpc/wishlist" -> {
+                        respond(wishes)
+                    }
+
+                    path == "/api/rpc/wishlist_set" -> {
+                        val wish = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                        wishes = "[${wish["item"]}]"
+                        respond("null")
+                    }
+
+                    path == "/api/rpc/discover_description" -> {
+                        respond("\"A harbour\\r\\nof glass.\"")
+                    }
+
+                    path == "/api/rpc/discover_add" -> {
+                        assertEquals("""{"gutenbergId":1}""", request.body.toByteArray().decodeToString())
+                        respond("7")
+                    }
+
+                    path == "/api/rpc/kindle_status" -> {
+                        respond(devices)
+                    }
+
+                    path == "/api/rpc/kindle_device_files" -> {
+                        respond(answer("files").replace("\"removing\": false", "\"removing\": $removing"))
+                    }
+
+                    path == "/api/rpc/kindle_remove_files" -> {
+                        val asked = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                        assertEquals("""["manuals/washing-machine.pdf"]""", asked["paths"].toString())
+                        removing = asked["remove"].toString()
+                        respond("1")
+                    }
+
+                    path.startsWith("/api/rpc/kindle_") -> {
+                        changes += path.substringAfterLast('/') + request.body.toByteArray().decodeToString()
+                        respond("null")
+                    }
+
+                    path == "/api/rpc/audiobook" -> {
+                        val id = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject["id"].toString()
+                        respond(
+                            json
+                                .parseToJsonElement(answer("audiobooks"))
+                                .jsonObject
+                                .getValue(id)
+                                .toString(),
+                        )
+                    }
+
+                    path.startsWith("/api/audiobooks/2/files/") -> {
+                        val song = File(sample, "Songs of the Estuary ${path.takeLast(1).toInt() + 1}.m4a").readBytes()
+                        val range = request.headers[HttpHeaders.Range]
+                        val start = range?.filter { it.isDigit() }?.toInt() ?: 0
+                        if (start > 0) continued += start
+                        respond(song.drop(start).toByteArray(), if (start == 0) HttpStatusCode.OK else HttpStatusCode.PartialContent)
+                    }
+
+                    path == "/api/books/6/PDF" -> {
+                        respond(byteArrayOf(4, 5))
+                    }
+
                     path == "/api/books/1/EPUB" -> {
                         respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                     }
@@ -144,6 +235,10 @@ class CatalogTest {
         )
 
     private var catalog = open()
+    private var devices = answer("devices")
+    private var removing = "false"
+    private val changes = mutableListOf<String>()
+    private val continued = mutableListOf<Int>()
 
     private fun answer(name: String) = File(sample, "$name.json").readText()
 
@@ -151,7 +246,17 @@ class CatalogTest {
         val fresh = !File(folder, "library.db").exists()
         val driver = JdbcSqliteDriver(database)
         if (fresh) Database.Schema.create(driver)
-        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path, "App on Phone", { clock })
+        return Catalog(
+            driver,
+            http,
+            vault,
+            File(folder, "books").path,
+            File(folder, "covers").path,
+            "App on Phone",
+            "ch",
+            { 60 },
+            { clock },
+        )
     }
 
     private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
@@ -164,7 +269,7 @@ class CatalogTest {
     private suspend fun signIn() = catalog.signIn("https://books.example.com/", " admin ", "correct horse")
 
     private suspend fun downloadAlice() {
-        assertNotNull(catalog.download(shown { it.size == 5 }.first { it.id == 1L }))
+        assertNotNull(catalog.download(shown { it.size == 8 }.first { it.id == 1L }))
         shown { all -> all.any { it.file != null } }
     }
 
@@ -183,7 +288,7 @@ class CatalogTest {
             assertEquals("admin", account.name)
             assertTrue(account.signedIn)
             catalog.show(Filter(order = Order.Title))
-            val alice = shown { it.size == 5 && it.first().id == 1L }.first()
+            val alice = shown { it.size == 8 && it.first().id == 1L }.first()
             assertEquals("Lewis Carroll", alice.byline)
             assertEquals("Alice #1", alice.place)
             assertEquals("1865", alice.year)
@@ -199,7 +304,7 @@ class CatalogTest {
             catalog.account.filterNotNull().first()
             signingIn.cancel()
             assertNull(catalog.shown.value)
-            shown { it.size == 5 }
+            shown { it.size == 8 }
             val signingOut = launch(Dispatchers.IO) { catalog.signOut() }
             catalog.account.first { it == null }
             signingOut.cancel()
@@ -231,13 +336,13 @@ class CatalogTest {
             withTimeout(10_000) { while (saved.setting("order").executeAsOneOrNull() != "Author") delay(10) }
             online = false
             catalog = open()
-            val books = shown { it.size == 5 }
+            val books = shown { it.size == 8 }
             val file = books.first { it.id == 1L }.file
             assertContentEquals(alice, File(assertNotNull(file)).readBytes())
             assertEquals(Problem.Unreachable, catalog.refresh())
             assertEquals(Problem.Unreachable, catalog.problem.value)
-            assertEquals(5, shown().size)
-            assertEquals(1, catalog.about(1).toList().size)
+            assertEquals(8, shown().size)
+            assertTrue(catalog.about(1).first().startsWith("Alice follows"))
             assertEquals(Order.Author, catalog.filter.value.order)
         }
 
@@ -252,7 +357,7 @@ class CatalogTest {
             assertEquals(setOf(2L, 3L), shown { it.size == 2 }.map { it.id }.toSet())
             online = false
             catalog = open()
-            shown { it.size == 5 }
+            shown { it.size == 8 }
             catalog.browse(coast)
             assertEquals(2, shown { it.size == 2 }.size)
             online = true
@@ -270,6 +375,12 @@ class CatalogTest {
             assertEquals("Firefox on Linux", there.device)
             assertEquals(0.4, there.place.totalProgression)
             assertNull(there.back)
+            val marks = catalog.marks.value.getValue(1)
+            assertEquals(listOf("b1" to null, "a1" to Ink.Green), marks.map { it.id to it.ink })
+            assertEquals("the poor little thing" to "Mind the baby.", marks[1].text to marks[1].note)
+            assertTrue(marks[0].text.startsWith("against the roof"))
+
+            assertEquals(listOf("hookah" to 1L), catalog.words.value.map { it.word to it.book })
 
             online = false
             val reading = catalog.reading(2)
@@ -277,11 +388,31 @@ class CatalogTest {
             clock += 60_000
             val here = Place("c1.xhtml", 0.02, 0.01)
             reading.reached(here)
+            assertEquals(Ink.Green, catalog.ink)
+            val id = catalog.mark(2, Quote(here, "One Ar", "rakis.", "", "One"), Ink.Yellow)
+            val mark =
+                catalog.marks
+                    .first { 2L in it }
+                    .getValue(2)
+                    .single()
+            assertEquals(id to Ink.Yellow, mark.id to catalog.ink)
+            catalog.change(mark.copy(ink = Ink.Blue, note = " Sand\n"))
+            catalog.lookedUp(2, Quote(here, "One ", "Arrakis.", " The spice", "One"))
+            catalog.lookedUp(2, Quote(here, "", "One Arrakis. The spice", "", "One"))
+            val word = catalog.words.first { it.size == 2 }.first()
+            assertEquals("Arrakis", word.word)
+            assertEquals(listOf("hookah", "Arrakis"), catalog.due().map { it.word })
+            catalog.answer(word, known = true)
+            reading.setCounts(listOf(Chapter("Two", "c2.xhtml", 0)), 0, on = false)
             catalog.sync()
+            assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
             assertEquals(Spot(here, clock), catalog.spots.value[2])
             catalog = open()
-            shown { it.size == 5 }
-            assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
+            shown { it.size == 8 }
+            assertEquals(setOf(1L, 2L, 6L), catalog.marks.value.keys)
+            assertEquals(setOf(1L, 2L, 6L), catalog.spots.value.keys)
+            assertEquals(setOf("c2.xhtml Two"), catalog.reading(2).skipped)
+            assertEquals(listOf("hookah"), catalog.due().map { it.word })
 
             online = true
             clock += 5_000
@@ -289,13 +420,31 @@ class CatalogTest {
             catalog.sync()
             val expected = json.parseToJsonElement(answer("sent")).jsonObject
             val first = sent.single()
-            for (part in listOf("sentAt", "positions", "statuses", "books")) assertEquals(expected[part], first[part], part)
-            val span = { body: JsonObject -> body.getValue("spans").jsonArray.map { it.jsonObject - "id" } }
-            assertEquals(span(expected), span(first))
+            for (part in listOf(
+                "sentAt",
+                "positions",
+                "statuses",
+                "books",
+                "words",
+                "audio",
+            )) {
+                assertEquals(expected[part], first[part], part)
+            }
+            val named = { body: JsonObject ->
+                listOf("spans", "annotations").map { part ->
+                    body.getValue(part).jsonArray.map {
+                        it.jsonObject -
+                            "id"
+                    }
+                }
+            }
+            assertEquals(named(expected), named(first))
+            val listening = SentListening("listening", 1, 1_798_000_000_000, 1_798_000_060_000, 60, 42_000, 0.7)
+            assertEquals(expected["listened"], json.encodeToJsonElement(listOf(listening)))
             catalog.sync()
             assertEquals(
-                listOf(0, 0),
-                listOf("positions", "spans").map {
+                listOf(0, 0, 0, 0),
+                listOf("positions", "spans", "annotations", "words").map {
                     sent
                         .last()
                         .getValue(it)
@@ -303,6 +452,50 @@ class CatalogTest {
                 },
             )
             assertEquals(first["device"], sent.last()["device"])
+            catalog.remove(mark)
+            catalog.sync()
+            assertEquals(setOf(1L, 6L), catalog.marks.value.keys)
+            val removal =
+                sent
+                    .last()
+                    .getValue("annotations")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(JsonPrimitive(mark.id) to JsonPrimitive(true), removal["id"] to removal["deleted"])
+            catalog.remove(word)
+            catalog.sync()
+            assertEquals(listOf("hookah"), catalog.words.value.map { it.word })
+            assertTrue("\"Arrakis\"" in sent.last()["words"].toString() && "\"deleted\":true" in sent.last()["words"].toString())
+
+            val dune = assertNotNull(catalog.entry(2).first())
+            assertEquals(Status.Reading, dune.state)
+            catalog.rate(dune, 8)
+            catalog.setStatus(dune, Status.Read)
+            catalog.sync()
+            val rated = catalog.entry(2).first()
+            assertEquals(Status.Read to 8, rated?.state to rated?.myRating)
+            val opinion =
+                sent
+                    .last()
+                    .getValue("statuses")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(listOf("2", "\"read\"", "8"), listOf("book", "status", "rating").map { opinion[it].toString() })
+            catalog.rate(dune, null)
+            catalog.sync()
+            assertEquals(null, catalog.entry(2).first()?.myRating)
+            assertEquals(
+                listOf(Status.Read),
+                catalog.shown
+                    .first { it != null }
+                    ?.filter { it.id == 2L }
+                    ?.map { it.state },
+            )
+            catalog.browse(Pick(Kind.Status, "Read"))
+            assertEquals(listOf(2L), shown { it.size == 1 }.map { it.id })
+            catalog.browse(null)
 
             val alice = catalog.reading(1)
             alice.reached(Place("one.xhtml", 0.0, 0.0))
@@ -317,6 +510,242 @@ class CatalogTest {
             catalog.sync()
             assertEquals(110, alice.outlook(emptyList(), 0.4).bookMinutes)
             assertEquals(JsonArray(listOf(JsonPrimitive(1))), sent.last()["books"])
+        }
+
+    @Test
+    fun aPdfIsReadPageByPage() =
+        runBlocking<Unit> {
+            signIn()
+            val walks = shown { it.size == 8 }.first { it.id == 6L }
+            assertEquals("PDF" to "CBZ", walks.format to catalog.find(7)?.format)
+            assertEquals(Place("3", 0.0, 0.25), catalog.spots.value[6]?.place)
+            assertEquals(
+                "6",
+                catalog.marks.value
+                    .getValue(6)
+                    .single()
+                    .place
+                    ?.href,
+            )
+            val file = assertNotNull(catalog.download(walks))
+            assertTrue(file.endsWith("6.pdf"))
+
+            val reading = catalog.reading(6)
+            reading.count(12)
+            reading.resume()
+            clock += 60_000
+            reading.reached(Place("4", 0.0, 4 / 12.0))
+            catalog.mark(6, Quote(Place("4", 0.0, 4 / 12.0), "", "", "", null), null)
+            catalog.sync()
+
+            fun part(name: String) =
+                sent
+                    .last()
+                    .getValue(name)
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(listOf("\"PDF\"", "4"), listOf("format", "page").map { part("positions")[it].toString() })
+            assertNull(part("positions")["locator"])
+            assertEquals("12", part("spans")["pages"].toString())
+            assertEquals("\"epubcfi(/6/8)\"", part("annotations")["cfi"].toString())
+            assertEquals(Outlook(null, null, null, 4, 12), reading.outlook(emptyList(), 4 / 12.0))
+
+            catalog.removeDownload(6)
+            assertEquals(emptyList(), files("books"))
+            assertNull(catalog.find(6)?.file)
+        }
+
+    @Test
+    fun anAudiobookIsSavedAndItsPlaceIsShared() =
+        runBlocking<Unit> {
+            signIn()
+            val songs = shown { it.size == 8 }.first { it.isAudiobook }
+            assertEquals(listOf(-2L, 2L), shown().filter { it.playable }.map { it.id }.sorted())
+            catalog.show(Filter(audio = true, search = "reyes"))
+            assertEquals(listOf(-2L), shown { it.size == 1 }.map { it.id })
+            catalog.show(Filter())
+            assertEquals("Two walks along the water, told in sound.", catalog.about(-2).first())
+            assertEquals(42_000, catalog.heard.value[2]?.position)
+
+            catalog.downloadAudio(songs)
+            shown { all -> all.any { it.audioSaved } }
+            assertEquals(2, files("books").size)
+            online = false
+            catalog = open()
+            val saved = shown { it.size == 8 }.first { it.isAudiobook }
+            assertTrue(saved.audioSaved)
+            assertEquals(42_000, catalog.heard.value[2]?.position)
+            online = true
+            catalog.show(Filter(downloaded = true))
+            assertEquals(listOf(-2L), shown { it.size == 1 }.map { it.id })
+            catalog.removeAudio(saved)
+            assertEquals(emptyList(), files("books"))
+        }
+
+    @Test
+    fun aCutDownloadGoesOnWhereItStopped() =
+        runBlocking<Unit> {
+            signIn()
+            val songs = shown { it.size == 8 }.first { it.isAudiobook }
+            val second = File(sample, "Songs of the Estuary 2.m4a").readBytes()
+            catalog.downloadAudio(songs)
+            catalog.cancelDownload(songs.audioKey)
+            withTimeout(10_000) { catalog.downloads.first { it.isEmpty() } }
+            catalog.downloadAudio(songs)
+            shown { all -> all.any { it.audioSaved } }
+            assertEquals(emptyList(), continued)
+            catalog.removeAudio(songs)
+            assertEquals(emptyList(), files("books"))
+
+            File(folder, "books/audio-2-1-${second.size}.m4a.part").writeBytes(second.copyOf(1000))
+            shown { all -> all.none { it.audioSaved } }
+            catalog.downloadAudio(songs)
+            shown { all -> all.any { it.audioSaved } }
+            assertEquals(listOf(1000), continued)
+            assertContentEquals(second, File(folder, "books/audio-2-1-${second.size}.m4a").readBytes())
+        }
+
+    @Test
+    fun statisticsStayWithoutAConnection() =
+        runBlocking<Unit> {
+            signIn()
+            assertNull(catalog.stats.value)
+            assertNull(catalog.refreshStats())
+            val stats = assertNotNull(catalog.stats.value)
+            assertEquals(listOf("30 min", "Off", "5 days", "Off", "12 books"), stats.aims.map { it.text })
+            assertEquals(listOf("11 min", "11 pages", "1 day", "11 min", "1 book"), stats.aims.map { it.doneText })
+            assertNull(catalog.setGoals(listOf(stats.aims.first().more())))
+            online = false
+            catalog = open()
+            assertEquals(stats, catalog.stats.filterNotNull().first())
+            assertEquals(Problem.Unreachable, catalog.refreshStats())
+            catalog.signOut()
+            assertNull(catalog.stats.value)
+        }
+
+    @Test
+    fun suggestionsBecomeWishes() =
+        runBlocking<Unit> {
+            signIn()
+            val discover = catalog.discover
+            assertNull(discover.refresh())
+            val ideas = assertNotNull(discover.ideas.value)
+            assertEquals(listOf(5, 4), listOf(true, false).map { personal -> ideas.count { it.isPersonal == personal } })
+            assertEquals(
+                "Switzerland",
+                discover.countries.value
+                    .find { it.code == discover.country.value }
+                    ?.name,
+            )
+            discover.load(ideas.first())
+
+            fun tips() =
+                assertNotNull(
+                    discover.ideas.value
+                        ?.first()
+                        ?.tips,
+                )
+            val (fires, harbour, ferry) = tips()
+            assertEquals("The Coast Road #3", fires.place)
+            assertEquals("A family across three winters on a coast.\n\nThe coast is slowly changing.", discover.text(fires))
+            assertEquals("A harbour of glass.", discover.text(harbour))
+            assertTrue(fires.isAudiobook && ferry.isFree)
+
+            assertNull(discover.mark(fires, Wish.Hidden))
+            assertEquals(listOf(harbour, ferry), tips())
+            assertNull(discover.mark(harbour, Wish.Wanted))
+            assertEquals(Wish.Wanted, discover.tip(harbour.key)?.wish)
+            assertEquals(listOf("Glass Harbour"), discover.wishes.value.map { it.title })
+            assertNull(discover.add(ferry))
+            assertEquals(7, discover.tip(ferry.key)?.owned)
+
+            discover.load(ideas.first { it.id == "awards" })
+            val awards = discover.ideas.value?.first { it.id == "awards" }
+            assertEquals(Problem.Failed to null, awards?.problem to awards?.tips)
+            assertNull(catalog.problem.value)
+
+            discover.search("  glass ")
+            assertEquals("glass" to 3, discover.found.value?.let { it.search to it.tips?.size })
+            discover.search("g")
+            assertNull(discover.found.value)
+
+            online = false
+            assertEquals(Problem.Unreachable, discover.mark(harbour.copy(mark = "want"), null))
+            assertEquals(Wish.Wanted, discover.tip(harbour.key)?.wish)
+            catalog = open()
+            assertEquals(
+                listOf("Glass Harbour"),
+                catalog.discover.wishes
+                    .first { it.isNotEmpty() }
+                    .map { it.title },
+            )
+            catalog.signOut()
+            assertEquals(emptyList(), catalog.discover.wishes.value)
+        }
+
+    @Test
+    fun booksGoToDevices() =
+        runBlocking<Unit> {
+            signIn()
+            val books = shown { it.size == 8 }
+            val kindle = catalog.devices
+            val reader = assertNotNull(kindle.readers.value).single()
+            assertEquals("Keeps 5 unread books on it, in The Coast Road or by Marek Lund", reader.sends)
+            assertEquals(
+                listOf("KindlePaperWhite5", "82%", "20.2 GB free of 23.7 GB", "2 new, 1 removed"),
+                reader.facts.map { it.value },
+            )
+
+            fun parcel(id: Long) = kindle.parcels(books.first { it.id == id }, listOf(reader), kindle.parcels.value).single()
+            assertEquals(Delivery.Absent, parcel(1).state)
+            assertEquals("Waiting for the next sync", parcel(5).text)
+            assertNull(kindle.move(parcel(1)))
+            assertNull(kindle.move(parcel(5)))
+            devices = devices.replace("\"onDevice\": false", "\"onDevice\": true")
+            kindle.refresh()
+            assertNull(kindle.move(parcel(5)))
+            assertNull(kindle.setAuto(reader, false))
+            assertEquals(
+                listOf(
+                    """kindle_send{"target":"device:1","ids":[1]}""",
+                    """kindle_remove{"target":"device:1","bookId":5}""",
+                    """kindle_remove_from_device{"target":"device:1","bookId":5}""",
+                    """kindle_set_auto{"target":"device:1","auto":false}""",
+                ),
+                changes,
+            )
+
+            assertNull(kindle.open(reader.target))
+            val folder = assertNotNull(kindle.folder.value)
+            assertEquals(listOf("The Quiet Orchard"), folder.find("quiet ines", false)?.map { it.name })
+            val manual = assertNotNull(folder.find("", true)).single()
+            assertEquals("washing-machine.pdf" to "5.2 MB · manuals/washing-machine.pdf", manual.name to manual.facts)
+            assertEquals("Remove washing-machine.pdf?", kindle.removal(listOf(manual)).name)
+            assertEquals(
+                "They are deleted from the device at its next sync. 1 of them is not in your library, so this may be the only copy.",
+                kindle.removal(folder.find("", false).orEmpty()).value,
+            )
+            assertNull(kindle.setRemoving(reader.target, listOf(manual), true))
+            assertTrue(
+                kindle.folder.value
+                    ?.find("", true)
+                    ?.single()
+                    ?.removing == true,
+            )
+
+            online = false
+            assertEquals(Problem.Unreachable, kindle.setRemoveFinished(reader, false))
+            assertEquals(listOf(true), kindle.readers.value?.map { it.removeFinished })
+            catalog = open()
+            assertEquals(
+                "Paperwhite",
+                catalog.devices.readers
+                    .filterNotNull()
+                    .first()
+                    .single()
+                    .name,
+            )
         }
 
     @Test
@@ -347,7 +776,7 @@ class CatalogTest {
     fun aFailedDownloadLeavesNothingBehind() =
         runBlocking<Unit> {
             signIn()
-            assertNull(catalog.download(shown { it.size == 5 }.first { it.id == 2L }))
+            assertNull(catalog.download(shown { it.size == 8 }.first { it.id == 2L }))
             assertEquals(Problem.Failed, catalog.problem.value)
             assertEquals(emptyMap(), catalog.downloads.value)
             assertEquals(emptyList(), files("books"))
@@ -357,7 +786,7 @@ class CatalogTest {
     fun coversAreKeptUntilTheBookChanges() =
         runBlocking<Unit> {
             signIn()
-            val alice = shown { it.size == 5 }.first { it.id == 1L }
+            val alice = shown { it.size == 8 }.first { it.id == 1L }
             val cover = assertNotNull(catalog.cover(alice, 400))
             assertContentEquals(byteArrayOf(1, 2, 3), File(cover).readBytes())
             online = false
@@ -377,7 +806,7 @@ class CatalogTest {
             token = "b".repeat(64)
             assertEquals(Problem.SignedOut, catalog.refresh())
             assertFalse(assertNotNull(catalog.account.value).signedIn)
-            assertEquals(5, shown().size)
+            assertEquals(8, shown().size)
             assertNull(signIn())
             assertNotNull(shown().first { it.id == 1L }.file)
         }
@@ -389,7 +818,7 @@ class CatalogTest {
             downloadAlice()
             session = session.replace("\"id\": 1", "\"id\": 2").replace("\"name\": \"admin\"", "\"name\": \"mia\"")
             assertNull(signIn())
-            assertEquals(5, shown { all -> all.size == 5 && all.none { it.file != null } }.size)
+            assertEquals(8, shown { all -> all.size == 8 && all.none { it.file != null } }.size)
             assertEquals(emptyList(), files("books"))
         }
 
@@ -406,5 +835,6 @@ class CatalogTest {
             assertTrue("/api/logout" in requests)
             withTimeout(10_000) { catalog.shown.first { it == null } }
             assertEquals(emptyList(), saved.entries().executeAsList())
+            assertEquals(emptyList(), catalog.words.value)
         }
 }

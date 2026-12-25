@@ -78,6 +78,11 @@ stars away on the device does not clear the rating on the server. "Ask for a
 rating at the end of a book" in the menu switches the question off. It is not
 asked when KOReader is set to open "Book status" at the end of a book.
 
+Words you look up in the dictionary while reading a book from Shelfmark are
+sent at the next sync, with the text around them, so that you can practise
+them in the Shelfmark app. "Collect the words you look up" in the menu
+switches this off.
+
 Reading goals set in the SimpleUI plugin (books a year, time a month, time
 and pages a day, days a week) are kept the same on the device and on the
 server: a goal changed on either side is taken over by the other at the next

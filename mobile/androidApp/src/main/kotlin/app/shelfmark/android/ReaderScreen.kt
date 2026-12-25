@@ -12,16 +12,20 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -48,6 +52,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,6 +66,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -73,11 +79,19 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
+import app.shelfmark.library.Ink
+import app.shelfmark.library.Marking
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Reading
 import app.shelfmark.library.Reminder
 import app.shelfmark.library.Spot
+import app.shelfmark.library.Status
+import app.shelfmark.library.bookmark
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Engine
@@ -98,17 +112,21 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DecimalFormat
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
+private const val ALMOST = 0.9999
+private const val AWAKE = 300_000L
 private val TIMES = listOf(15, 30, 45, 60)
+private val PAUSES = listOf(null, 15, 30, 45, 60, 90, 120)
 
 private enum class Sheet { Contents, Look, Timer }
 
 @Composable
 fun ReaderScreen(
-    activity: FragmentActivity,
+    activity: MainActivity,
     catalog: Catalog,
     shelf: Shelf,
     open: OpenBook,
@@ -127,7 +145,7 @@ fun ReaderScreen(
     }
     val look = chosen.shown(isSystemInDarkTheme(), minute)
     val opened = remember { catalog.spots.value[book.id] }
-    val reading = remember { catalog.reading(book.id) }
+    val reading = remember { catalog.reading(book.id).also { if (open is SheetBook) it.count(open.sheets.count) } }
     val messages = remember { SnackbarHostState() }
     var known by remember { mutableStateOf(opened) }
     var place by remember { mutableStateOf(opened?.place) }
@@ -137,7 +155,16 @@ fun ReaderScreen(
     var testing by remember { mutableStateOf(false) }
     var back by remember { mutableStateOf<Place?>(null) }
     val finder = remember { Finder() }
+    val entry by remember { catalog.entry(book.id) }.collectAsState(null)
+    val all by catalog.marks.collectAsState()
+    val marks = all[book.id].orEmpty()
+    var end by remember { mutableStateOf<Place?>(null) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var sharing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
+    var paging by remember { mutableStateOf<Int?>(null) }
+    var skipped by remember { mutableStateOf(reading.skipped) }
+    var finished by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
     BackHandler(onBack = onClose)
@@ -145,6 +172,8 @@ fun ReaderScreen(
     Frames(activity, meter, running = testing)
 
     val continuedOn = stringResource(R.string.continued)
+    val finishedLabel = stringResource(R.string.finished)
+    val readLabel = stringResource(R.string.mark_as_read)
     val backLabel = stringResource(R.string.go_back)
     val timeUp = reminder?.minutes?.let { pluralStringResource(R.plurals.time_up, it, it) } ?: stringResource(R.string.chapter_over)
 
@@ -174,10 +203,43 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(look) { engine?.apply(look) }
+    LaunchedEffect(engine, marks) { engine?.draw(marks) }
+    LaunchedEffect(engine, place) {
+        end = engine?.pageEnd()
+        val pages = engine?.takeIf { !testing } ?: return@LaunchedEffect
+        val last = end ?: return@LaunchedEffect
+        if (last.progression > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, last.totalProgression)) finished = true
+    }
+    val lifecycle = LocalLifecycleOwner.current
+    val waits = controls || sheet != null || testing || editing != null || sharing != null || engine?.selected != null
+    LaunchedEffect(paging, place, waits) {
+        val seconds = paging?.takeIf { !waits } ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(seconds * 1_000L)
+                engine?.turn(true)
+            }
+        }
+    }
+    val view = LocalView.current
+    LaunchedEffect(place) {
+        view.keepScreenOn = true
+        delay(AWAKE)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
+    LaunchedEffect(finished) {
+        if (finished) paging = null
+        val done = entry?.takeIf { finished && it.state != Status.Read } ?: return@LaunchedEffect
+        val answer = messages.showSnackbar(finishedLabel, readLabel, duration = SnackbarDuration.Long, withDismissAction = true)
+        if (answer == SnackbarResult.ActionPerformed) catalog.setStatus(done, Status.Read)
+    }
+    LaunchedEffect(engine?.selected != null) { if (engine?.selected != null) controls = false }
     LaunchedEffect(reminder) {
         if (reminder == null) return@LaunchedEffect
         while (!reading.isTimeUp()) delay(1_000)
         reading.forgetReminder()
+        paging = null
         val text = timeUp
         scope.launch { messages.showSnackbar(text, duration = SnackbarDuration.Long) }
         reminder = null
@@ -213,22 +275,58 @@ fun ReaderScreen(
             engine?.clearFound()
             controls = !controls
         }
+        val onMark = { id: String -> editing = id }
         when (open) {
-            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap)
-            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap)
+            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+            val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
             TopControls(
                 title = book.title,
-                reminds = reminder != null,
+                reminds = reminder != null || paging != null,
+                bookmarked = bookmark != null,
+                onBookmark = {
+                    val here = place
+                    if (bookmark != null) {
+                        catalog.remove(bookmark)
+                    } else if (here != null) {
+                        val chapter = reading.outlook(engine?.chapters.orEmpty(), here.totalProgression).chapter?.title
+                        catalog.mark(book.id, Quote(here, "", "", "", chapter), null)
+                    }
+                },
                 onClose = onClose,
                 onSheet = { sheet = it },
+            )
+        }
+        engine?.selected?.let { selected ->
+            val mark = { ink: Ink ->
+                engine?.clearSelection()
+                catalog.mark(book.id, selected.quote, ink)
+            }
+            SelectionBar(
+                selected = selected,
+                entry = entry,
+                onInk = { mark(it) },
+                onNote = { editing = mark(catalog.ink) },
+                onShare = {
+                    engine?.clearSelection()
+                    sharing = selected.quote.text
+                },
+                onLookUp = { catalog.lookedUp(book.id, selected.quote) },
+                onDone = { engine?.clearSelection() },
+                modifier =
+                    Modifier
+                        .align(if (selected.isLow) Alignment.TopCenter else Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .padding(16.dp),
             )
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), reading, back, onBack = ::goBack) {
+                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
                     jump { pages -> pages.goTo(it) }
                 }
             }
@@ -248,11 +346,20 @@ fun ReaderScreen(
                 pages = pages,
                 current = current,
                 finder = finder,
-                pageAt = reading::page,
+                reading = reading,
+                onSkip = { skipped = reading.skipped },
                 onDismiss = { sheet = null },
                 onOpen = { leave { pages -> pages.goTo(it) } },
                 onShow = { leave { pages -> pages.show(it) } },
-            )
+            ) {
+                MarksList(
+                    marks = marks,
+                    entry = entry,
+                    pageAt = reading::page,
+                    onOpen = { mark -> mark.place?.let { place -> leave { pages -> pages.goTo(place) } } },
+                    onEdit = { editing = it.id },
+                )
+            }
         }
 
         Sheet.Look -> {
@@ -268,7 +375,7 @@ fun ReaderScreen(
                 }
                 Unit
             }
-            LookSheet(chosen, onDismiss = { sheet = null }, onTest = test) {
+            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }, onTest = test) {
                 val switched = it.engine != chosen.engine
                 chosen = it
                 if (switched) sheet = null
@@ -280,7 +387,12 @@ fun ReaderScreen(
         }
 
         Sheet.Timer -> {
-            TimerSheet(reminder, onDismiss = { sheet = null }) { minutes ->
+            val turn = { seconds: Int? ->
+                paging = seconds
+                sheet = null
+                controls = controls && seconds == null
+            }
+            TimerSheet(reminder, paging, onDismiss = { sheet = null }, onTurn = turn) { minutes ->
                 when (minutes) {
                     null -> reading.forgetReminder()
                     0 -> reading.remindAfterChapter(engine?.chapters.orEmpty())
@@ -293,6 +405,8 @@ fun ReaderScreen(
 
         null -> {}
     }
+    marks.find { it.id == editing }?.let { MarkSheet(catalog, entry, it, onDismiss = { editing = null }) }
+    sharing?.let { text -> entry?.let { ShareSheet(text, it, onDismiss = { sharing = null }) } }
     result?.let { ReportDialog(it.getOrNull(), onDismiss = { result = null }) }
 }
 
@@ -335,6 +449,8 @@ private fun Frames(
 private fun TopControls(
     title: String,
     reminds: Boolean,
+    bookmarked: Boolean,
+    onBookmark: () -> Unit,
     onClose: () -> Unit,
     onSheet: (Sheet) -> Unit,
 ) {
@@ -343,6 +459,11 @@ private fun TopControls(
         navigationIcon = { Action(R.drawable.ic_back, R.string.back, onClick = onClose) },
         actions = {
             val color = if (reminds) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            if (bookmarked) {
+                Action(R.drawable.ic_bookmarked, R.string.remove_bookmark, MaterialTheme.colorScheme.primary, onBookmark)
+            } else {
+                Action(R.drawable.ic_bookmark, R.string.bookmark, onClick = onBookmark)
+            }
             Action(R.drawable.ic_timer, R.string.timer, color) { onSheet(Sheet.Timer) }
             Action(R.drawable.ic_look, R.string.look) { onSheet(Sheet.Look) }
             Action(R.drawable.ic_contents, R.string.contents) { onSheet(Sheet.Contents) }
@@ -363,11 +484,13 @@ private fun Action(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BottomControls(
-    path: String,
+    open: OpenBook,
     look: Look,
     place: Place?,
     chapters: List<Chapter>,
+    marks: List<Marking>,
     reading: Reading,
+    skipped: Set<String>,
     back: Place?,
     onBack: (Place) -> Unit,
     onJump: (Double) -> Unit,
@@ -376,12 +499,15 @@ private fun BottomControls(
     var skims by remember { mutableStateOf(false) }
     val state = remember(place) { SliderState((place?.totalProgression ?: 0.0).toFloat()) }
     val progress = sliding ?: place?.totalProgression ?: 0.0
-    val outlook = remember(progress, chapters) { reading.outlook(chapters, progress) }
+    val outlook = remember(progress, chapters, skipped) { reading.outlook(chapters, progress) }
     val here = percent(progress)
     val mark = MaterialTheme.colorScheme.surface
+    val ribbon = MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.place)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PagePreview(path, look, sliding.takeIf { skims }, Modifier.padding(bottom = 16.dp))
+        val at = sliding.takeIf { skims }
+        val above = Modifier.padding(bottom = 16.dp)
+        if (open is SheetBook) SheetPreview(open, look, at, above) else PagePreview(open.book.path, look, at, above)
         Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Info(
@@ -408,6 +534,11 @@ private fun BottomControls(
                                 chapters.forEach { chapter ->
                                     val x = (chapter.start?.takeIf { it > 0 && chapter.level == 0 } ?: return@forEach) * size.width
                                     drawLine(mark, Offset(x.toFloat(), 0f), Offset(x.toFloat(), size.height), 2.dp.toPx())
+                                }
+                                marks.forEach { marking ->
+                                    val x = (marking.place?.totalProgression ?: return@forEach) * size.width
+                                    val color = marking.ink?.let { Color(it.color) } ?: ribbon
+                                    drawCircle(color, 3.dp.toPx(), Offset(x.toFloat(), -8.dp.toPx()))
                                 }
                             },
                             drawStopIndicator = null,
@@ -461,7 +592,9 @@ private fun duration(minutes: Int) =
 @Composable
 private fun TimerSheet(
     reminder: Reminder?,
+    paging: Int?,
     onDismiss: () -> Unit,
+    onTurn: (Int?) -> Unit,
     onChoose: (Int?) -> Unit,
 ) {
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
@@ -472,6 +605,19 @@ private fun TimerSheet(
                 SheetRow(stringResource(R.string.minutes, minutes), chosen = reminder?.minutes == minutes) { onChoose(minutes) }
             }
             SheetRow(stringResource(R.string.end_of_chapter), chosen = reminder != null && reminder.minutes == null) { onChoose(0) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.paging), Modifier.padding(16.dp, 8.dp))
+            FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                PAUSES.forEach { seconds ->
+                    val label =
+                        when {
+                            seconds == null -> stringResource(R.string.off)
+                            seconds < 60 -> stringResource(R.string.seconds, seconds)
+                            else -> stringResource(R.string.minutes_part, DecimalFormat("#.#").format(seconds / 60.0))
+                        }
+                    FilterChip(seconds == paging, { onTurn(seconds) }, { Text(label) })
+                }
+            }
         }
     }
 }
@@ -480,18 +626,20 @@ private fun TimerSheet(
 @Composable
 private fun LookSheet(
     look: Look,
+    flows: Boolean,
     onDismiss: () -> Unit,
     onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
-        LookSettings(look, onTest, onChange)
+        LookSettings(look, flows, onTest, onChange)
     }
 }
 
 @Composable
 private fun LookSettings(
     look: Look,
+    flows: Boolean,
     onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
@@ -499,13 +647,15 @@ private fun LookSettings(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Setting(R.string.text_size) {
-            val smaller = stringResource(R.string.smaller)
-            val larger = stringResource(R.string.larger)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton({ onChange(look.smaller()) }, Modifier.semantics { contentDescription = smaller }) { Text("−") }
-                Text(stringResource(R.string.percent, (look.size * 100).roundToInt()))
-                OutlinedButton({ onChange(look.larger()) }, Modifier.semantics { contentDescription = larger }) { Text("+") }
+        if (flows) {
+            Setting(R.string.text_size) {
+                val smaller = stringResource(R.string.smaller)
+                val larger = stringResource(R.string.larger)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton({ onChange(look.smaller()) }, Modifier.semantics { contentDescription = smaller }) { Text("−") }
+                    Text(stringResource(R.string.percent, (look.size * 100).roundToInt()))
+                    OutlinedButton({ onChange(look.larger()) }, Modifier.semantics { contentDescription = larger }) { Text("+") }
+                }
             }
         }
         Setting(R.string.paper) {
@@ -524,23 +674,27 @@ private fun LookSettings(
                 TimeButton(R.string.to, night.to) { onChange(look.copy(night = night.copy(to = it))) }
             }
         }
-        Setting(R.string.font) {
-            Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
-        }
-        Setting(R.string.lines) {
-            Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) {
-                onChange(look.copy(lines = it))
+        if (flows) {
+            Setting(R.string.font) {
+                Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
+            }
+            Setting(R.string.lines) {
+                Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) {
+                    onChange(look.copy(lines = it))
+                }
+            }
+            Setting(R.string.margins) {
+                Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
+            }
+            Setting(R.string.align) {
+                Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
             }
         }
-        Setting(R.string.margins) {
-            Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
-        }
-        Setting(R.string.align) {
-            Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
-        }
         Setting(R.string.slide) { Switch(look.slide, { onChange(look.copy(slide = it)) }) }
-        Setting(R.string.engine) {
-            Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
+        if (flows) {
+            Setting(R.string.engine) {
+                Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
+            }
         }
         TextButton(onTest) { Text(stringResource(R.string.test)) }
     }

@@ -4,10 +4,13 @@ import ShelfmarkReader
 import UIKit
 
 private let fontSize = 16.0
+private typealias Mark = ShelfmarkReader.Mark
 
 @MainActor
 final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
+    @Published private(set) var selected: Selected?
+    var onMark: (String) -> Void = { _ in }
     @Published private(set) var chapters: [Chapter]
     var controller: UIViewController { host }
     var onMiddleTap: () -> Void {
@@ -19,17 +22,29 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private let host = PagesController()
     private var look: Look
     private var edges: UIEdgeInsets?
+    private let sections: Int
+    private var page: Page?
+    private var ranges: [String: TextRange] = [:]
+    private var drawn: [(id: String, mark: Mark)] = []
+    private var asking: Task<Void, Never>?
+    private var shown: Mark?
 
     init(path: String, place: Place?, look: Look) throws {
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
+        sections = reader.info().sections.count
         chapters = reader.contents().compactMap(\.chapter)
         self.place = place
         self.look = look
         super.init()
         host.pages.slides = look.slide
-        host.pages.onPage = { [weak self] _, locator in self?.place = locator.place }
+        host.pages.onPage = { [weak self] page, locator in
+            self?.page = page
+            self?.place = locator.place
+        }
+        host.pages.onSelect = { [weak self] selection in self?.select(selection) }
+        host.pages.onMark = { [weak self] index, _ in self?.open(index) }
         host.pages.onHit = { [weak self] hit in self?.show(hit) }
         host.onLayout = { [weak self] edges in self?.fit(edges) }
         measure()
@@ -75,12 +90,80 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 
     func show(_ found: Found) {
         guard let spot = found.spot as? Spot else { return }
-        host.pages.marks = [Mark(range: spot.range, color: 0x80F5_B83D)]
+        shown = Mark(range: spot.range, color: 0x80F5_B83D)
+        paint()
         host.pages.go(to: spot.place)
     }
 
     func clearFound() {
-        if !host.pages.marks.isEmpty { host.pages.marks = [] }
+        guard shown != nil else { return }
+        shown = nil
+        paint()
+    }
+
+    private func paint() {
+        host.pages.marks = drawn.map { $0.mark } + (shown.map { [$0] } ?? [])
+    }
+
+    func clearSelection() {
+        host.pages.clearSelection()
+    }
+
+    private func open(_ index: Int) {
+        if index < drawn.count { onMark(drawn[index].id) } else { onMiddleTap() }
+    }
+
+    private func select(_ selection: ShelfmarkReader.Selection?) {
+        asking?.cancel()
+        guard let selection else {
+            selected = nil
+            return
+        }
+        let reader = reader
+        let range = selection.range
+        let middle = selection.areas.map(\.midY).reduce(0, +) / CGFloat(max(selection.areas.count, 1))
+        asking = Task {
+            let found = await Task.detached { try? reader.locator(range: range) }.value
+            guard !Task.isCancelled, let found, let place = found.place else { return }
+            let quote = Quote(
+                place: place,
+                before: found.textBefore ?? "",
+                text: selection.text,
+                after: found.textAfter ?? "",
+                chapter: found.title
+            )
+            selected = Selected(quote: quote, isLow: middle > host.pages.bounds.midY)
+        }
+    }
+
+    func pageEnd() async -> Place? {
+        guard let page else { return nil }
+        let reader = reader
+        let end = TextRange(section: page.section, start: page.end, end: page.end)
+        return await Task.detached { try? reader.locator(range: end) }.value?.place
+    }
+
+    func isInLastSection() -> Bool { page.map { Int($0.section) == sections - 1 } ?? false }
+
+    func draw(_ marks: [Marking]) async {
+        let reader = reader
+        for mark in marks where !mark.isBookmark && ranges[mark.id] == nil {
+            guard let place = mark.place else { continue }
+            let quote = Locator(
+                href: place.href,
+                progress: place.progression,
+                totalProgress: place.totalProgression,
+                textBefore: mark.before,
+                text: mark.text,
+                textAfter: mark.after
+            )
+            ranges[mark.id] = await Task.detached { reader.findLocator(locator: quote) }.value
+        }
+        drawn = marks.compactMap { mark -> (id: String, mark: Mark)? in
+            guard let ink = mark.ink, let range = ranges[mark.id] else { return nil }
+            return (id: mark.id, mark: Mark(range: range, color: UInt32(truncatingIfNeeded: ink.color) - 0x9900_0000))
+        }
+        paint()
     }
 
     func apply(look: Look) {

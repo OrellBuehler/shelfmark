@@ -13,7 +13,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -58,7 +58,7 @@ fun BrowseScreen(
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 )
-                PrimaryTabRow(kind.ordinal, containerColor = background) {
+                PrimaryScrollableTabRow(kind.ordinal, containerColor = background, edgePadding = 0.dp) {
                     Kind.entries.forEach { Tab(it == kind, onClick = { kind = it }, text = { Text(stringResource(it.label)) }) }
                 }
             }
@@ -94,5 +94,6 @@ private val Kind.label
             Kind.Authors -> R.string.authors
             Kind.Series -> R.string.order_series
             Kind.Tags -> R.string.tags
+            Kind.Status -> R.string.status
             Kind.Saved -> R.string.saved
         }

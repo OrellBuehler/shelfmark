@@ -8,6 +8,7 @@ struct PagePreview: View {
     let path: String
     let look: Look
     let progress: Double?
+    let sheets: SheetEngine?
     @StateObject private var painter = Painter()
 
     var body: some View {
@@ -17,6 +18,7 @@ struct PagePreview: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: UIScreen.main.bounds.width / 3)
+                    .frame(maxHeight: UIScreen.main.bounds.height / 3)
                     .clipShape(.rect(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).stroke(.separator) }
                     .shadow(radius: 8)
@@ -24,7 +26,7 @@ struct PagePreview: View {
                     .accessibilityHidden(true)
             }
         }
-        .onChange(of: progress, initial: true) { _, progress in painter.show(progress, path: path, look: look) }
+        .onChange(of: progress, initial: true) { _, progress in painter.show(progress, path: path, look: look, sheets: sheets) }
     }
 }
 
@@ -35,7 +37,7 @@ private final class Painter: ObservableObject {
     private var wanted: Double?
     private var paints = false
 
-    func show(_ progress: Double?, path: String, look: Look) {
+    func show(_ progress: Double?, path: String, look: Look, sheets: SheetEngine?) {
         wanted = progress
         guard progress != nil else {
             picture = nil
@@ -51,14 +53,21 @@ private final class Painter: ObservableObject {
         Task {
             var painted: Double?
             while let next = wanted, next != painted {
-                let opened = reader
-                let (book, found) = await Task.detached {
-                    let book = try? opened ?? EpubReader.open(path: path, screen: screen, style: style)
-                    return (book, book?.picture(at: next, width: Int(screen.width)))
-                }.value
+                let found: UIImage?
+                if let sheets {
+                    let window = CGSize(width: size.width / 3, height: size.height / 3)
+                    found = await sheets.preview(at: next, in: window, paper: look.paper)
+                } else {
+                    let opened = reader
+                    let (book, page) = await Task.detached {
+                        let book = try? opened ?? EpubReader.open(path: path, screen: screen, style: style)
+                        return (book, book?.picture(at: next, width: Int(screen.width)))
+                    }.value
+                    if wanted != nil { reader = book }
+                    found = page
+                }
                 painted = next
                 guard wanted != nil else { break }
-                reader = book
                 picture = found
             }
             paints = false

@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import Translation
 
 struct ReaderView<Pages: ReaderPages>: View {
     let model: Model
@@ -16,6 +17,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var reading: Reading
     @State private var known: Spot?
     @State private var notice: Notice?
+    @State private var continued: Spot?
     @State private var back: Place?
     @State private var reminder: Reminder?
     @State private var sliding: Double?
@@ -27,6 +29,15 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var testing = false
     @State private var showsReport = false
     @State private var report: PageTurnReport?
+    @State private var entry: Entry?
+    @State private var marks: [Marking] = []
+    @State private var end: Place?
+    @State private var finished = false
+    @State private var paging: Int?
+    @State private var editing: Editing?
+    @State private var sharing: Sharing?
+    @State private var word: Word?
+    @State private var translation: String?
 
     init(model: Model, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
         self.model = model
@@ -35,9 +46,11 @@ struct ReaderView<Pages: ReaderPages>: View {
         self.engine = engine
         let spot = model.spots[KotlinLong(value: book.id)]
         _chosen = State(initialValue: model.library.shelf.look())
-        _reading = State(initialValue: model.catalog.reading(id: book.id))
+        let reading = model.catalog.reading(id: book.id)
+        if let sheets = engine.sheets { reading.count(sheets: Int32(sheets.count)) }
+        _reading = State(initialValue: reading)
         _known = State(initialValue: spot)
-        _notice = State(initialValue: spot?.device.map { Notice(text: "Continued from \($0)", back: spot?.back) })
+        _continued = State(initialValue: spot)
     }
 
     private var look: Look { chosen.shown(dark: scheme == .dark, minute: minute) }
@@ -51,28 +64,67 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     var body: some View {
-        Page(controller: engine.controller)
-            .ignoresSafeArea()
-            .background(Color(argb: look.paper.background).ignoresSafeArea())
-            .overlay(alignment: .top) { if controls, !testing { top } }
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    if let notice { banner(notice) }
-                    if controls, !testing {
-                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil)
-                        bottom
-                    }
+        turning
+            .onReceive(model.$marks) { marks = $0[KotlinLong(value: book.id)] ?? [] }
+            .task(id: marks) { await engine.draw(marks) }
+            .task(id: engine.place) {
+                end = await engine.pageEnd()
+                guard !testing, let end else { return }
+                if end.progression > 0.9999 && engine.isInLastSection()
+                    || reading.isOver(chapters: engine.chapters, end: end.totalProgression) { finish() }
+            }
+            .task { for await found in model.catalog.entry(id: book.id) { entry = found } }
+            .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
+            .sheet(item: $editing) { editing in
+                if let mark = marks.first(where: { $0.id == editing.id }) {
+                    MarkView(model: model, entry: entry, mark: mark)
                 }
             }
-            .animation(.easeOut(duration: 0.15), value: controls)
-            .statusBarHidden(!controls)
-            .persistentSystemOverlays(controls ? .automatic : .hidden)
-            .preferredColorScheme(colors)
+            .sheet(item: $sharing) { sharing in
+                if let entry { ShareView(model: model, text: sharing.id, entry: entry) }
+            }
+            .sheet(item: $word) { DictionaryPage(word: $0.id).ignoresSafeArea() }
+            .translationPresentation(
+                isPresented: Binding { translation != nil } set: { if !$0 { translation = nil } },
+                text: translation ?? ""
+            )
+    }
+
+    private var turning: some View {
+        screen
+            .task(id: Turning(pause: waits ? nil : paging, place: engine.place)) {
+                guard let paging, !waits else { return }
+                while true {
+                    try? await Task.sleep(for: .seconds(paging))
+                    if Task.isCancelled { return }
+                    engine.turn(forward: true)
+                }
+            }
+            .task(id: engine.place) {
+                UIApplication.shared.isIdleTimerDisabled = true
+                try? await Task.sleep(for: .seconds(300))
+                if !Task.isCancelled { UIApplication.shared.isIdleTimerDisabled = false }
+            }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private var waits: Bool {
+        controls || showsContents || showsLook || testing || phase != .active || engine.selected != nil
+            || editing != nil || sharing != nil || word != nil || translation != nil
+    }
+
+    private var screen: some View {
+        pages
             .onAppear {
                 engine.onMiddleTap = {
                     engine.clearFound()
                     controls.toggle()
                 }
+                engine.onMark = { editing = Editing(id: $0) }
+            }
+            .onAppear {
+                if let continued, let device = continued.device { tell(device, back: continued.back) }
+                continued = nil
             }
             .onDisappear(perform: leave)
             .onChange(of: phase, initial: true) { _, phase in
@@ -106,6 +158,27 @@ struct ReaderView<Pages: ReaderPages>: View {
             }
     }
 
+    private var pages: some View {
+        Page(controller: engine.controller)
+            .ignoresSafeArea()
+            .background(Color(argb: look.paper.background).ignoresSafeArea())
+            .overlay(alignment: .top) { if controls, !testing { top } }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if let notice { banner(notice) }
+                    if controls, !testing {
+                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil, sheets: engine.sheets)
+                        bottom
+                    }
+                }
+            }
+            .overlay(alignment: engine.selected?.isLow == true ? .top : .bottom) { selection }
+            .animation(.easeOut(duration: 0.15), value: controls)
+            .statusBarHidden(!controls)
+            .persistentSystemOverlays(controls ? .automatic : .hidden)
+            .preferredColorScheme(colors)
+    }
+
     private var top: some View {
         HStack(spacing: 20) {
             Button("Back to books", systemImage: "chevron.left") { dismiss() }
@@ -113,6 +186,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 .font(.headline)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            bookmark
             timer
             Button("Look", systemImage: "textformat.size") { showsLook = true }
             Button("Contents", systemImage: "list.bullet") { showsContents = true }
@@ -120,6 +194,42 @@ struct ReaderView<Pages: ReaderPages>: View {
         .labelStyle(.iconOnly)
         .padding()
         .background(.bar)
+    }
+
+    @ViewBuilder private var selection: some View {
+        if let quote = engine.selected?.quote {
+            SelectionBar(text: quote.text, entry: entry, word: $word, translation: $translation) { ink in
+                mark(quote, ink)
+            } onNote: {
+                editing = Editing(id: mark(quote, model.catalog.ink))
+            } onShare: {
+                engine.clearSelection()
+                sharing = Sharing(id: quote.text)
+            } onLookUp: {
+                model.catalog.lookedUp(book: book.id, quote: quote)
+            } onCopy: {
+                engine.clearSelection()
+            }
+            .padding()
+        }
+    }
+
+    @discardableResult private func mark(_ quote: Quote, _ ink: Ink) -> String {
+        engine.clearSelection()
+        return model.catalog.mark(book: book.id, quote: quote, ink: ink)
+    }
+
+    private var bookmark: some View {
+        let found = engine.place.flatMap { MarkingKt.bookmark(marks, place: $0, end: end?.progression ?? 0) }
+        return Button(found == nil ? "Bookmark" : "Remove bookmark", systemImage: found == nil ? "bookmark" : "bookmark.fill") {
+            if let found {
+                model.catalog.remove(mark: found)
+            } else if let place = engine.place {
+                let chapter = reading.outlook(chapters: engine.chapters, at: place.totalProgression).chapter?.title
+                let quote = Quote(place: place, before: "", text: "", after: "", chapter: chapter)
+                _ = model.catalog.mark(book: book.id, quote: quote, ink: nil)
+            }
+        }
     }
 
     private var timer: some View {
@@ -136,11 +246,26 @@ struct ReaderView<Pages: ReaderPages>: View {
                 if reminder != nil {
                     timerButton("Turn off", chosen: false) { reading.forgetReminder() }
                 }
+                Divider()
+                Picker("Turn pages automatically", selection: pause) {
+                    Text("Off").tag(Int?.none)
+                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { seconds in
+                        Text(seconds < 60 ? "After \(seconds) s" : "After \((Double(seconds) / 60).formatted()) min").tag(Int?.some(seconds))
+                    }
+                }
+                .pickerStyle(.menu)
             }
             .labelStyle(.titleAndIcon)
         } label: {
-            Label("Reading timer", systemImage: reminder == nil ? "timer" : "timer.circle.fill")
+            Label("Reading timer", systemImage: reminder == nil && paging == nil ? "timer" : "timer.circle.fill")
         }
+    }
+
+    private var pause: Binding<Int?> {
+        Binding(get: { paging }, set: { seconds in
+            paging = seconds
+            if seconds != nil { controls = false }
+        })
     }
 
     private func timerButton(_ title: String, chosen: Bool, change: @escaping () -> Void) -> some View {
@@ -160,9 +285,12 @@ struct ReaderView<Pages: ReaderPages>: View {
         let progress = sliding ?? engine.place?.totalProgression ?? 0
         let outlook = reading.outlook(chapters: engine.chapters, at: progress)
         let starts: [Double] = engine.chapters.filter { $0.level == 0 }.compactMap { $0.start?.doubleValue }
+        let dots = marks.compactMap { mark in
+            mark.place.map { (place: $0.totalProgression, color: mark.ink.map { Color(argb: $0.color) } ?? .primary) }
+        }
         return VStack(spacing: 4) {
             info(outlook.chapter?.title ?? "", outlook.chapterMinutes.map { "\(duration($0)) left in chapter" })
-            PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted()) {
+            PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted(), dots: dots) {
                 sliding = $0
                 skims = true
             } onEnd: { target in
@@ -212,12 +340,18 @@ struct ReaderView<Pages: ReaderPages>: View {
             engine: engine,
             current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
             finder: finder,
-            page: page
-        ) { go in
-            jump(go)
-            showsContents = false
-            controls = false
-        }
+            reading: reading,
+            marks: MarksView(model: model, entry: entry, marks: marks, page: page) { mark in
+                if let place = mark.place { leaveContents { $0.goTo(place: place) } }
+            },
+            onJump: leaveContents
+        )
+    }
+
+    private func leaveContents(_ go: (Pages) -> Void) {
+        jump(go)
+        showsContents = false
+        controls = false
     }
 
     private var lookSettings: some View {
@@ -253,12 +387,14 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var settings: some View {
         Form {
-            Stepper {
-                LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
-            } onIncrement: {
-                change(chosen.larger())
-            } onDecrement: {
-                change(chosen.smaller())
+            if engine.sheets == nil {
+                Stepper {
+                    LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
+                } onIncrement: {
+                    change(chosen.larger())
+                } onDecrement: {
+                    change(chosen.smaller())
+                }
             }
             choice("Paper", binding(\.paper) { $0.with(paper: $1) }) {
                 Text("Auto").tag(Paper.phone)
@@ -276,28 +412,32 @@ struct ReaderView<Pages: ReaderPages>: View {
                     time("To", night.to) { Night(from: night.from, to: $0) }
                 }
             }
-            choice("Font", binding(\.font) { $0.with(font: $1) }) {
-                Text("Book").tag(Typeface.book)
-                Text("Serif").tag(Typeface.serif)
-                Text("Sans").tag(Typeface.sans)
-            }
-            choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
-                ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
-            }
-            choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
-                Text("Narrow").tag(Margins.narrow)
-                Text("Medium").tag(Margins.medium)
-                Text("Wide").tag(Margins.wide)
-            }
-            choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
-                Text("Book").tag(Align.book)
-                Text("Left").tag(Align.left)
-                Text("Justified").tag(Align.justify)
+            if engine.sheets == nil {
+                choice("Font", binding(\.font) { $0.with(font: $1) }) {
+                    Text("Book").tag(Typeface.book)
+                    Text("Serif").tag(Typeface.serif)
+                    Text("Sans").tag(Typeface.sans)
+                }
+                choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
+                    ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
+                }
+                choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
+                    Text("Narrow").tag(Margins.narrow)
+                    Text("Medium").tag(Margins.medium)
+                    Text("Wide").tag(Margins.wide)
+                }
+                choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
+                    Text("Book").tag(Align.book)
+                    Text("Left").tag(Align.left)
+                    Text("Justified").tag(Align.justify)
+                }
             }
             Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
-            choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
-                Text("Readium").tag(Engine.readium)
-                Text("Rust").tag(Engine.rust)
+            if engine.sheets == nil {
+                choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
+                    Text("Readium").tag(Engine.readium)
+                    Text("Rust").tag(Engine.rust)
+                }
             }
             Button("Test page turns") {
                 afterLook = test
@@ -331,6 +471,15 @@ struct ReaderView<Pages: ReaderPages>: View {
         engine.goTo(place: place)
     }
 
+    private func finish() {
+        paging = nil
+        guard !finished, let entry, entry.state != .read else { return }
+        finished = true
+        notice = Notice(text: "You have finished this book.", action: "Mark as read") {
+            model.catalog.setStatus(entry: entry, status: .read)
+        }
+    }
+
     private func remind() async {
         guard let set = reminder else { return }
         while !reading.isTimeUp() {
@@ -339,7 +488,8 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
         reading.forgetReminder()
         reminder = nil
-        notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.", back: nil)
+        paging = nil
+        notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.")
     }
 
     private func enter() {
@@ -350,8 +500,12 @@ struct ReaderView<Pages: ReaderPages>: View {
             known = spot
             reading.follow(place: spot.place)
             engine.goTo(place: spot.place)
-            notice = Notice(text: "Continued from \(spot.device ?? "")", back: back)
+            tell(spot.device ?? "", back: back)
         }
+    }
+
+    private func tell(_ device: String, back: Place?) {
+        notice = Notice(text: "Continued from \(device)", action: "Go back", act: back.map { back in { goBack(to: back) } })
     }
 
     private func leave() {
@@ -366,9 +520,9 @@ struct ReaderView<Pages: ReaderPages>: View {
     private func banner(_ shown: Notice) -> some View {
         HStack(spacing: 16) {
             Text(shown.text)
-            if let back = shown.back {
-                Button("Go back") {
-                    goBack(to: back)
+            if let act = shown.act {
+                Button(shown.action) {
+                    act()
                     notice = nil
                 }
                 .fontWeight(.semibold)
@@ -403,7 +557,13 @@ struct ReaderView<Pages: ReaderPages>: View {
 private struct Notice: Identifiable {
     let id = UUID()
     let text: String
-    let back: Place?
+    var action = ""
+    var act: (() -> Void)?
+}
+
+private struct Turning: Equatable {
+    let pause: Int?
+    let place: Place?
 }
 
 private struct Page: UIViewControllerRepresentable {

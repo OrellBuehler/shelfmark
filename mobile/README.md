@@ -2,12 +2,14 @@
 
 Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
-There are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default.
+It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
-- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books and shares reading places and times. `ReaderEngine` is all the apps know about the reader.
+Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward and a sleep timer. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place is shared like the place in a book.
+
+- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
 - `iosApp`: SwiftUI
-- `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), for the tests
+- `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), with a made-up PDF, comic and audiobook, for the tests
 
 The app needs a server that signs people in itself. A server that leaves this to a proxy is not supported yet.
 

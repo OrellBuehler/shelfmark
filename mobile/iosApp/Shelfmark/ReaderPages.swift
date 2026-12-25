@@ -9,6 +9,17 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     func search(_ text: String) -> AsyncStream<[Found]>
     func show(_ found: Found)
     func clearFound()
+    var selected: Selected? { get }
+    var onMark: (String) -> Void { get set }
+    func clearSelection()
+    func pageEnd() async -> Place?
+    func isInLastSection() -> Bool
+    func draw(_ marks: [Marking]) async
+    var sheets: SheetEngine? { get }
+}
+
+extension ReaderPages {
+    var sheets: SheetEngine? { nil }
 }
 
 struct Found {
@@ -25,3 +36,5 @@ extension ReadiumEngine: ReaderPages {
 }
 
 extension RustEngine: ReaderPages {}
+
+extension SheetEngine: ReaderPages {}

@@ -1,0 +1,26 @@
+CREATE TABLE mark (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  href TEXT,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  before TEXT NOT NULL,
+  text TEXT NOT NULL,
+  after TEXT NOT NULL,
+  color TEXT,
+  note TEXT,
+  chapter TEXT,
+  created TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  own INTEGER NOT NULL,
+  gone INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
+CREATE TABLE status (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  status TEXT,
+  rating INTEGER,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);

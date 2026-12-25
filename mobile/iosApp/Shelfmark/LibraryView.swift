@@ -2,22 +2,25 @@ import Shared
 import SwiftUI
 
 struct LibraryView: View {
+    @Binding var opened: [Int64]
+    let onBrowse: (Pick) -> Void
+    let onSignIn: () -> Void
+    let onImports: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
-    @State private var path: [Int64] = []
-    @State private var search = ""
     @State private var browses = false
     @State private var showsAccount = false
-    @State private var signsIn = false
+    @State private var adds = false
 
     var body: some View {
         let palette = scheme.palette
-        NavigationStack(path: $path) {
+        NavigationStack(path: $opened) {
             ScrollView {
                 VStack(spacing: 16) {
-                    notice
+                    ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
+                    if !model.imports.isEmpty { Button(ImportsKt.summary(imports: model.imports), action: onImports) }
                     if let pick = model.filter.pick {
-                        Button { browse(nil) } label: {
+                        Button { model.browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
                         }
                         .buttonStyle(.bordered)
@@ -27,7 +30,7 @@ struct LibraryView: View {
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
                         ForEach(model.books ?? [], id: \.id) { entry in
-                            NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id)) }
+                            NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id) ?? model.progress(of: entry.audioKey)) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -39,7 +42,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(search.isEmpty && !model.filter.downloaded && model.filter.pick == nil ? "Your library is empty." : "No books found.")
+                    Text(model.search.isEmpty && !model.filter.downloaded && !model.filter.audio && model.filter.pick == nil ? "Your library is empty." : "No books found.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -47,13 +50,13 @@ struct LibraryView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
             .searchable(
-                text: $search,
+                text: $model.search,
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: prompt
             )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .onChange(of: search) { _, search in model.show(search: search) }
+            .onChange(of: model.search) { _, search in model.show(search: search) }
             .toolbar {
                 Button("Browse", systemImage: "books.vertical") { browses = true }
                 Menu("Sort and filter", systemImage: "line.3.horizontal.decrease") {
@@ -66,29 +69,25 @@ struct LibraryView: View {
                         }
                     }
                     Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
+                    if model.hasAudio {
+                        Toggle("Audiobooks", isOn: Binding(get: { model.filter.audio }, set: { model.show(audio: $0) }))
+                    }
                 }
+                if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
-            .navigationDestination(for: Int64.self) { id in
-                BookView(id: id) { pick in
-                    browse(pick)
-                    path = []
-                }
-            }
+            .opensBooks(onBrowse)
         }
-        .sheet(isPresented: $browses) { BrowseView { browse($0) } }
-        .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
+        .fileImporter(isPresented: $adds, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case let .success(files) = result, !files.isEmpty { model.add(files) }
+        }
+        .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
         .alert(model.account?.name ?? "", isPresented: $showsAccount) {
             Button("Sign out", role: .destructive) { Task { try? await model.catalog.signOut() } }
             Button("Close", role: .cancel) {}
         } message: {
             Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
         }
-    }
-
-    private func browse(_ pick: Pick?) {
-        search = ""
-        model.catalog.browse(pick: pick)
     }
 
     private var prompt: String {
@@ -98,19 +97,26 @@ struct LibraryView: View {
         case let count: "Search \(count) books"
         }
     }
+}
 
-    @ViewBuilder private var notice: some View {
+struct ConnectionNotice: View {
+    let problem: Problem?
+    let onSignIn: () -> Void
+    @EnvironmentObject private var model: Model
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         let signedOut = model.account?.signedIn == false
-        if signedOut || model.problem != nil {
+        if signedOut || problem != nil {
             HStack {
                 Text(signedOut
                     ? "Your sign-in has ended."
-                    : model.problem == .unreachable
+                    : problem == .unreachable
                     ? "No connection to your server. Downloaded books still open."
                     : "The server reported an error.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if signedOut { Button("Sign in") { signsIn = true }.fontWeight(.semibold) }
+                if signedOut { Button("Sign in", action: onSignIn).fontWeight(.semibold) }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -120,7 +126,7 @@ struct LibraryView: View {
     }
 }
 
-private struct Loading: View {
+struct Loading: View {
     @State private var shows = false
 
     var body: some View {
@@ -142,7 +148,7 @@ private struct BookCell: View {
         let palette = scheme.palette
         VStack(alignment: .leading, spacing: 2) {
             CoverView(entry: entry)
-                .overlay(alignment: .bottomTrailing) { badge.padding(6) }
+                .overlay(alignment: .bottomTrailing) { badges.padding(6) }
                 .padding(.bottom, 4)
             Text(entry.title)
                 .font(.subheadline.weight(.semibold))
@@ -155,8 +161,22 @@ private struct BookCell: View {
         .contentShape(.rect)
     }
 
+    private var badges: some View {
+        HStack(spacing: 4) {
+            if entry.playable {
+                Image(systemName: "headphones")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(.black.opacity(0.55), in: .circle)
+                    .accessibilityLabel("Audiobook")
+            }
+            badge
+        }
+    }
+
     @ViewBuilder private var badge: some View {
-        if progress != nil || entry.file != nil {
+        if progress != nil || entry.file != nil || (entry.isAudiobook && entry.audioSaved) {
             ZStack {
                 if let progress {
                     Circle()

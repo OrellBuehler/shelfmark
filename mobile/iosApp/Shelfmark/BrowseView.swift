@@ -41,6 +41,7 @@ struct BrowseView: View {
                     Text("Authors").tag(Kind.authors)
                     Text("Series").tag(Kind.series)
                     Text("Tags").tag(Kind.tags)
+                    Text("Status").tag(Kind.status)
                     Text("Saved").tag(Kind.saved)
                 }
                 .pickerStyle(.segmented)

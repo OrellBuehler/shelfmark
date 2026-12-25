@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
+import app.shelfmark.library.Match
+import app.shelfmark.library.Tip
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.decode.DataSource
@@ -74,20 +76,46 @@ fun Cover(
     entry: Entry,
     modifier: Modifier = Modifier,
     width: Int = 400,
+    titled: Boolean = true,
 ) {
-    val image = remember(entry.id, entry.lastModified, width) { CoverImage(entry, width) }
-    var missing by remember(image) { mutableStateOf(!entry.hasCover) }
+    val image = remember(entry.id, entry.lastModified, width) { if (entry.pictured) CoverImage(entry, width) else null }
+    Cover(image, entry.title, entry.byline, entry.paint, modifier, whole = entry.isAudiobook, titled)
+}
+
+@Composable
+fun Cover(
+    tip: Tip,
+    modifier: Modifier = Modifier,
+) = Cover(tip.coverUrl, tip.title, tip.byline, tip.paint, modifier, whole = tip.isAudiobook)
+
+@Composable
+fun Cover(
+    match: Match,
+    modifier: Modifier = Modifier,
+) = Cover(match.coverUrl, match.title, match.byline, match.paint, modifier)
+
+@Composable
+fun Cover(
+    image: Any?,
+    title: String,
+    byline: String,
+    paint: Long,
+    modifier: Modifier,
+    whole: Boolean = false,
+    titled: Boolean = true,
+) {
+    var missing by remember(image) { mutableStateOf(image == null) }
     Box(
         modifier
             .aspectRatio(2f / 3)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(entry.paint))
+            .background(Color(paint))
             .clearAndSetSemantics {},
     ) {
-        if (missing) {
+        if (missing && titled) {
             Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.SpaceBetween) {
                 Text(
-                    entry.title,
+                    title,
                     color = Color.White,
                     fontFamily = FontFamily.Serif,
                     overflow = TextOverflow.Ellipsis,
@@ -95,7 +123,7 @@ fun Cover(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    entry.byline,
+                    byline,
                     color = Color.White.copy(alpha = 0.8f),
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 2,
@@ -103,14 +131,14 @@ fun Cover(
                 )
             }
         }
-        if (entry.hasCover) {
+        if (image != null) {
             AsyncImage(
                 image,
                 null,
                 Modifier.fillMaxSize(),
-                onSuccess = { missing = false },
+                onSuccess = { missing = it.result.image.width < 2 },
                 onError = { missing = true },
-                contentScale = ContentScale.Crop,
+                contentScale = if (whole) ContentScale.Fit else ContentScale.Crop,
             )
         }
     }
