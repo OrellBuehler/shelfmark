@@ -8,6 +8,7 @@
 		label,
 		shortcut,
 		pressed,
+		disabled,
 		class: className,
 		onclick,
 		children
@@ -15,6 +16,7 @@
 		label: string;
 		shortcut?: string;
 		pressed?: boolean;
+		disabled?: boolean;
 		class?: string;
 		onclick: () => void;
 		children: Snippet;
@@ -31,6 +33,7 @@
 				class={cn("pointer-coarse:size-9", className)}
 				aria-label={label}
 				aria-pressed={pressed}
+				{disabled}
 				{onclick}
 			>
 				{@render children()}

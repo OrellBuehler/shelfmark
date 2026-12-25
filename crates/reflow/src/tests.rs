@@ -8,10 +8,15 @@ use sha2::{Digest, Sha256};
 use shelfmark_model::Metadata;
 use zip::ZipArchive;
 
-use crate::book::{Block, Book, Figure, Inline, Shape, book};
+use crate::book::{Block, Book, Figure, Inline, Shape, line_text};
+use crate::digital::Text;
+use crate::engine::settle;
 use crate::look::{Look, Word, look};
-use crate::style::Style;
+use crate::outline::Mark;
+use crate::review::{closeups, review, revise};
+use crate::style::{Script, Style};
 use crate::text::{Area, Kind, Line, Place, Rect, Scan, stitched};
+use crate::unread::unread;
 use crate::{Error, epub, files, pdf, pictures};
 
 const WHITE: [u8; 3] = [250, 250, 250];
@@ -55,11 +60,17 @@ const NORMAL: Style = Style {
     bold: false,
     italic: false,
     color: None,
+    script: Script::Line,
+    code: false,
 };
 const STRONG: Style = Style {
     bold: true,
     ..NORMAL
 };
+
+fn book(scans: Vec<Scan>) -> Book {
+    crate::book::book(scans, &[])
+}
 
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
     Rect { x0, y0, x1, y1 }
@@ -88,7 +99,7 @@ fn styled(parts: &[(&str, Ink)], x: f32, y: f32) -> Line {
                 slant: ink.slant,
                 base: y + ink.size,
                 color: ink.color,
-                seams: Vec::new(),
+                ..Word::default()
             });
             at += width + ink.size * 0.3;
         }
@@ -118,11 +129,10 @@ fn scan(areas: Vec<Area>, lines: Vec<Line>) -> Scan {
     Scan {
         areas,
         lines,
-        pictures: Vec::new(),
         paper: WHITE,
-        skew: 0.0,
         width: 400.0,
         height: 600.0,
+        ..Scan::default()
     }
 }
 
@@ -717,6 +727,75 @@ fn the_printed_contents_page_names_the_chapters() {
     );
 }
 
+fn mark(title: &str, level: u8, sheet: usize) -> Mark {
+    Mark {
+        title: title.into(),
+        level,
+        sheet,
+        height: None,
+    }
+}
+
+#[test]
+fn bookmarks_name_the_chapters_and_their_level() {
+    let text = "The keeper climbed the stairs and lit the lamp before the first ship came.";
+    let page = |rows: &[(&str, f32)]| {
+        let areas = rows
+            .iter()
+            .map(|&(_, y)| area(Kind::Text, true, rect(0.0, y - 5.0, 400.0, y + 15.0)));
+        let lines = rows.iter().map(|&(text, y)| line(text, 0.0, y));
+        scan(areas.collect(), lines.collect())
+    };
+    let sheets = || {
+        vec![
+            page(&[("CHAPTER ONE", 40.0), ("The Stairs", 70.0), (text, 200.0)]),
+            page(&[
+                ("The Lamp", 40.0),
+                (text, 100.0),
+                ("The Lamp", 300.0),
+                (text, 360.0),
+            ]),
+            page(&[(text, 100.0), ("2 The Harbour", 200.0), (text, 300.0)]),
+        ]
+    };
+    let marks = [
+        mark("The Stairs", 2, 0),
+        Mark {
+            height: Some(0.49),
+            ..mark("The Lamp", 4, 1)
+        },
+        mark("The Harbour", 2, 2),
+        mark("Not in the book", 4, 2),
+    ];
+    let shapes = |book: &Book| -> Vec<(u8, String)> {
+        let named = book.blocks.iter().filter_map(|block| match block.shape {
+            Shape::Heading(level) => Some((level, plain(&block.text))),
+            _ => None,
+        });
+        named.collect()
+    };
+    let found = crate::book::book(sheets(), &marks);
+    assert_eq!(
+        shapes(&found),
+        [
+            (1, "CHAPTER ONE / The Stairs".to_string()),
+            (2, "The Lamp".to_string()),
+            (1, "2 The Harbour".to_string()),
+        ]
+    );
+    let strange = [
+        mark("Page 1", 1, 0),
+        mark("Page 2", 1, 1),
+        mark("Page 3", 1, 2),
+    ];
+    let found = crate::book::book(sheets(), &strange);
+    assert!(
+        !shapes(&found)
+            .iter()
+            .any(|(_, title)| title.contains("Page"))
+    );
+}
+
 #[test]
 fn words_without_a_space_are_split_where_the_page_shows_a_gap() {
     let mut glued = line("Oldboats leak and houseboats creak.", 0.0, 50.0);
@@ -829,6 +908,7 @@ fn long_book(count: usize) -> Book {
         large: false,
         boxed: false,
         id: None,
+        origins: Vec::new(),
     };
     let mut blocks = Vec::new();
     for n in 0..count {
@@ -840,9 +920,7 @@ fn long_book(count: usize) -> Book {
     }
     Book {
         blocks,
-        colors: Vec::new(),
-        pictures: Vec::new(),
-        listed: false,
+        ..Book::default()
     }
 }
 
@@ -864,6 +942,11 @@ fn read(path: &Path) -> HashMap<String, Vec<u8>> {
             (file.name().unwrap().to_string(), data)
         })
         .collect()
+}
+
+fn write(path: &Path, book: &Book, cover: Option<&[u8]>) {
+    let picture = &mut |at: usize| book.pictures[at].finished();
+    epub::write(path, &metadata(), book, cover, picture).unwrap();
 }
 
 fn metadata() -> Metadata {
@@ -899,13 +982,13 @@ fn check_links(files: &HashMap<String, Vec<u8>>) -> Vec<String> {
 fn the_epub_lists_its_parts_and_pages_and_converts_to_azw3() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    let cover = pdf::jpeg(&image::RgbImage::from_pixel(
+    let cover = pdf::cover(&image::RgbImage::from_pixel(
         60,
         90,
         image::Rgb([200, 30, 30]),
     ))
     .unwrap();
-    epub::write(&path, &metadata(), &long_book(60), Some(&cover)).unwrap();
+    write(&path, &long_book(60), Some(&cover));
 
     let raw = fs::read(&path).unwrap();
     assert_eq!(&raw[30..58], b"mimetypeapplication/epub+zip");
@@ -929,7 +1012,7 @@ fn the_epub_lists_its_parts_and_pages_and_converts_to_azw3() {
             "part4.xhtml"
         ]
     );
-    assert_eq!(files.len(), items.len() + 3);
+    assert_eq!(files.len(), items.len() + 4);
     let links = check_links(&files);
     assert_eq!(links.len(), 4 + 58);
     assert!(links[0].starts_with("Pages 1–"), "{links:?}");
@@ -948,6 +1031,7 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
         large: false,
         boxed: false,
         id: None,
+        origins: Vec::new(),
     };
     let mut title = text("Chapter 1");
     title.push(Inline::Break);
@@ -994,13 +1078,13 @@ fn the_epub_keeps_headings_lists_boxes_and_tables() {
             ),
             block(Shape::Heading(1), text("Dogs")),
         ],
-        pictures: Vec::new(),
         colors: vec![[210, 30, 40]],
         listed: true,
+        ..Book::default()
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    epub::write(&path, &metadata(), &book, None).unwrap();
+    write(&path, &book, None);
     let files = read(&path);
     assert_eq!(
         check_links(&files),
@@ -1083,13 +1167,16 @@ impl Sheet {
     }
 
     fn line(self, line: Line) -> Self {
-        let inked = line.words.iter().fold(self, |sheet, word| {
+        let mut inked = self.ink(&line, BLACK);
+        inked.lines.push(line);
+        inked
+    }
+
+    fn ink(self, line: &Line, color: [u8; 3]) -> Self {
+        line.words.iter().fold(self, |sheet, word| {
             let word = rect(word.x0, line.rect.y0, word.x1, line.rect.y1);
-            sheet.fill(word, |x, _| (x % 5 < 2).then_some(BLACK))
-        });
-        let mut lines = inked.lines;
-        lines.push(line);
-        Sheet { lines, ..inked }
+            sheet.fill(word, |x, _| (x % 5 < 2).then_some(color))
+        })
     }
 
     fn text(self, text: &str, x: f32, y: f32) -> Self {
@@ -1103,8 +1190,10 @@ impl Sheet {
 
     fn scan(mut self) -> Scan {
         let paper = crate::look::paper(&self.image);
+        let pictures = pictures::find(&self.image, paper, &mut self.lines, &self.areas).unwrap();
         Scan {
-            pictures: pictures::find(&self.image, paper, &mut self.lines, &self.areas).unwrap(),
+            unread: unread(&self.image, &self.lines, &self.areas, &pictures),
+            pictures,
             areas: self.areas,
             lines: self.lines,
             paper,
@@ -1387,7 +1476,7 @@ fn the_epub_shows_pictures_with_their_words() {
     let book = book(vec![cover(), strip.scan(), chart.scan()]);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.epub");
-    epub::write(&path, &metadata(), &book, None).unwrap();
+    write(&path, &book, None);
     let files = read(&path);
     let part = String::from_utf8(files["OEBPS/part1.xhtml"].clone()).unwrap();
     parse(&part);
@@ -1408,6 +1497,153 @@ fn the_epub_shows_pictures_with_their_words() {
     }
     let azw3 = dir.path().join("book.azw3");
     shelfmark_convert::epub_to_azw3(&path, &azw3, &metadata(), None).unwrap();
+}
+
+fn blurred() -> Line {
+    line("Nobody could read this caption", 60.0, 130.0)
+}
+
+fn unclear() -> Scan {
+    let red = rect(40.0, 100.0, 560.0, 170.0);
+    Sheet::new(WHITE)
+        .panel(rect(40.0, 40.0, 560.0, 52.0), BLACK)
+        .panel(red, RED)
+        .ink(&blurred(), WHITE)
+        .area(Kind::Text, red)
+        .photo(rect(100.0, 500.0, 500.0, 800.0), 1)
+        .line(sure("The first line was hard to raed", 60.0, 300.0, 0.7))
+        .line(sure("and so was the secomd line.", 60.0, 314.0, 0.8))
+        .text("This one was easy to read.", 60.0, 328.0)
+        .scan()
+}
+
+#[test]
+fn unsure_lines_and_text_that_was_not_read_are_marked() {
+    let book = book(vec![cover(), unclear()]);
+    let spots: Vec<&str> = book.spots.iter().map(|spot| spot.text.as_str()).collect();
+    let unsure = "The first line was hard to raed and so was the secomd line.";
+    assert_eq!(spots, ["", unsure]);
+    assert!(book.spots.iter().all(|spot| spot.page == 1 && !spot.done));
+    let [x0, y0, x1, y1] = book.spots[0].rect;
+    let found = rect(x0 * 600.0, y0 * 900.0, x1 * 600.0, y1 * 900.0);
+    assert!(is_near(&found, blurred().rect));
+    let read = book.blocks.iter().find(|block| !block.text.is_empty());
+    let [origin] = read.unwrap().origins.as_slice() else {
+        panic!("the text stands on one page");
+    };
+    assert_eq!(origin.page, 1);
+    assert_eq!(origin.rect[1], 0.3333);
+}
+
+#[test]
+fn a_corrected_book_is_written_without_reading_the_pdf_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (
+        dir.path().join("first.epub"),
+        dir.path().join("second.epub"),
+    );
+    write(
+        &first,
+        &book(vec![cover(), unclear(), prose()]),
+        Some(b"cover"),
+    );
+    let saved = serde_json::to_value(review(&first).unwrap().unwrap()).unwrap();
+    let blocks = saved["blocks"].as_array().unwrap();
+    let place = |wanted: &str| {
+        let texts = blocks.iter().map(|block| block["text"].to_string());
+        texts
+            .into_iter()
+            .position(|text| text.contains(wanted))
+            .unwrap()
+    };
+    let shown = blocks
+        .iter()
+        .position(|block| block["shape"]["pictures"].is_array());
+    let picture = shown.unwrap();
+    let mut fixed = blocks[place("raed")].clone();
+    fixed["text"] = serde_json::json!([
+        { "text": ["The first line was ", {}] },
+        { "text": ["easy", { "bold": true, "color": 7 }] },
+        { "page": 5 },
+        { "text": [" & short.", {}] },
+    ]);
+    let added = serde_json::json!({
+        "shape": { "heading": 9 },
+        "text": [{ "text": ["A new title", {}] }],
+        "large": false,
+        "boxed": false,
+        "id": "\" onload=\"",
+        "origins": [{ "page": 99, "rect": [0.0, 0.0, 1.0, 1.0] }],
+    });
+    let empty = serde_json::json!({
+        "shape": "bullet",
+        "text": [{ "text": ["  ", {}] }, { "page": 5 }, { "page": 6 }],
+        "large": false, "boxed": false, "id": null, "origins": [],
+    });
+    let changes = |version: &serde_json::Value| {
+        let blocks = serde_json::json!([added, fixed, empty, picture, picture, 9999]);
+        let changes = serde_json::json!({ "version": version, "blocks": blocks, "done": [1], "read": { "0": "easy" } });
+        serde_json::from_value(changes).unwrap()
+    };
+    revise(&first, &second, &metadata(), changes(&saved["version"])).unwrap();
+
+    let (before, files) = (read(&first), read(&second));
+    let body = std::str::from_utf8(&files["OEBPS/part1.xhtml"]).unwrap();
+    parse(body);
+    assert!(body.contains("<h4 id=\"h1\">A new title</h4>"));
+    assert!(body.contains("The first line was <b>easy</b><span epub:type=\"pagebreak\""));
+    assert!(body.contains("</span> &amp; short.</p>"));
+    assert!(body.contains("id=\"p6\""));
+    assert_eq!(body.matches("<img").count(), 1);
+    assert_eq!(files["OEBPS/images/1.jpg"], before["OEBPS/images/1.jpg"]);
+    assert_eq!(files["OEBPS/cover.jpg"], b"cover");
+    check_links(&files);
+
+    let again = review(&second).unwrap().unwrap();
+    assert_eq!(again.open_spots(), 1);
+    let again = serde_json::to_value(again).unwrap();
+    assert_ne!(again["version"], saved["version"]);
+    assert_eq!(again["spots"][0]["text"], "easy");
+    assert_eq!(again["blocks"].as_array().unwrap().len(), 4);
+    let late = revise(&second, &first, &metadata(), changes(&saved["version"]));
+    assert!(matches!(late, Err(Error::Changed)));
+}
+
+#[test]
+fn closeups_show_the_page_and_its_spots() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.pdf");
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]));
+    let draw = "BT /F 10 Tf 20 200 Td (The lamp) Tj ET";
+    fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
+    let rects = [[0.4, 0.3, 0.6, 0.4], [0.9, 0.95, 1.0, 1.0], [0.0; 4]];
+    let shown = closeups(&path, 0, &rects).unwrap().unwrap();
+    let size = |jpeg: &[u8]| {
+        let image = image::load_from_memory(jpeg).unwrap();
+        (image.width(), image.height())
+    };
+    assert_eq!(size(&shown.page), (833, 1250));
+    let spots: Vec<_> = shown.spots.iter().map(|jpeg| size(jpeg)).collect();
+    assert_eq!(spots, [(500, 350), (250, 176), (82, 50)]);
+    assert!(closeups(&path, 1, &rects).unwrap().is_none());
+}
+
+#[test]
+fn an_epub_that_was_edited_elsewhere_is_not_reviewed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write(&path, &long_book(2), None);
+    assert!(review(&path).unwrap().is_some());
+    let mut files = read(&path);
+    files.get_mut("OEBPS/part1.xhtml").unwrap().push(b' ');
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    for (name, data) in &files {
+        zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+    assert!(review(&path).unwrap().is_none());
 }
 
 #[test]
@@ -1451,18 +1687,26 @@ fn files_that_are_not_a_pdf_are_named_as_such() {
     assert!(matches!(pdf::Pdf::open(&path), Err(Error::Damaged)));
 }
 
-fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let draw = "q 200 0 0 300 0 0 cm /Im Do Q";
+fn file(draw: &str, jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
     let image = format!(
         "<</Type/XObject/Subtype/Image/Width {width}/Height {height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length {}>>\nstream\n",
         jpeg.len()
     );
-    let objects: [Vec<u8>; 5] = [
+    let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfrange <41> <7A> <E000> endbfrange\nendcmap end end";
+    let stream = |text: &str| format!("<</Length {}>>\nstream\n{text}\nendstream", text.len());
+    let font = |name: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/{name}>>");
+    let objects: [Vec<u8>; 11] = [
         b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
         b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
-        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>>>>>".to_vec(),
-        format!("<</Length {}>>\nstream\n{draw}\nendstream", draw.len()).into_bytes(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<</XObject<</Im 5 0 R>>/Font<</F 6 0 R/B 7 0 R/I 8 0 R/U 9 0 R/C 11 0 R>>>>>>".to_vec(),
+        stream(draw).into_bytes(),
         [image.as_bytes(), jpeg, b"\nendstream"].concat(),
+        font("Helvetica").into_bytes(),
+        font("Helvetica-Bold").into_bytes(),
+        font("Helvetica-Oblique").into_bytes(),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 10 0 R>>".to_vec(),
+        stream(map).into_bytes(),
+        font("Courier").into_bytes(),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
     for (index, object) in objects.iter().enumerate() {
@@ -1470,8 +1714,233 @@ fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
         out.extend(object);
         out.extend(b"\nendobj\n");
     }
-    out.extend(b"trailer\n<</Size 6/Root 1 0 R>>\n%%EOF\n");
+    out.extend(b"trailer\n<</Size 12/Root 1 0 R>>\n%%EOF\n");
     out
+}
+
+fn scanned(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
+    file("q 200 0 0 300 0 0 cm /Im Do Q", jpeg, width, height)
+}
+
+fn digital(draw: &str) -> Text {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("digital.pdf");
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]));
+    fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
+    let pdf = pdf::Pdf::open(&path).unwrap();
+    pdf.text(0, &pdf.fonts(), &pdf.render(0))
+}
+
+fn rows(text: &Text) -> Vec<String> {
+    text.lines
+        .iter()
+        .map(|line| line_text(&line.words))
+        .collect()
+}
+
+#[test]
+fn letters_are_read_from_a_digital_pdf_with_their_look() {
+    let text = digital(
+        "BT /F 10 Tf 20 200 Td (The ) Tj /B 10 Tf (strong) Tj /F 10 Tf ( and ) Tj /I 10 Tf (slanted) Tj /F 10 Tf (, then ) Tj 0.8 0.1 0.1 rg (red) Tj ET
+         BT 0 g /F 10 Tf 20 180 Td (Water is H) Tj /F 6 Tf -2 Ts (2) Tj 0 Ts /F 10 Tf (O and a note) Tj /F 6 Tf 4 Ts (12) Tj ET",
+    );
+    assert_eq!(
+        rows(&text),
+        [
+            "The strong and slanted, then red",
+            "Water is H2O and a note12"
+        ]
+    );
+    assert!(!text.missing);
+    let words: Vec<&Word> = text.lines.iter().flat_map(|line| &line.words).collect();
+    let find = |wanted: &str| {
+        let word = words.iter().find(|word| word.text == wanted).unwrap();
+        (word.face.unwrap(), word.color, word.glued)
+    };
+    assert!(find("strong").0.bold && !find("strong").0.italic);
+    assert!(find("slanted").0.italic && !find("slanted").0.bold);
+    assert_eq!(find("red").1, [204, 26, 26]);
+    assert!(!find(",").0.italic && find(",").2);
+    assert_eq!(find("2").0.script, Script::Lowered);
+    assert_eq!(find("12").0.script, Script::Raised);
+    assert!(find("12").2 && !find("note").2);
+}
+
+#[test]
+fn spaced_letters_columns_and_large_initials_are_put_together() {
+    let text = digital(
+        "BT /F 10 Tf 20 280 Td 4 Tc (CHAPTER ONE) Tj ET
+         BT 0 Tc /F 8 Tf 20 250 Td (Left column) Tj ET BT /F 8 Tf 110 250 Td (Right column) Tj ET
+         BT /F 40 Tf 20 180 Td (T) Tj ET
+         BT /F 10 Tf 45 200 Td (he lamp was lit) Tj 0 -12 Td (by the keeper) Tj ET
+         BT /F 10 Tf 20 100 Td [(No)-250(space)-250(sign)] TJ ET",
+    );
+    let mut found = rows(&text);
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "CHAPTER ONE",
+            "Left column",
+            "No space sign",
+            "Right column",
+            "The lamp was lit",
+            "by the keeper",
+        ]
+    );
+    let first = text.lines.iter().find(|line| line.words[0].text == "by");
+    assert!(first.unwrap().rect.x0 < 100.0);
+}
+
+fn digital_page(draw: &str) -> Scan {
+    let mut scan = sheet(digital(draw).lines);
+    (scan.width, scan.height) = (833.0, 1250.0);
+    scan.areas[0].rect = rect(0.0, 0.0, 833.0, 1100.0);
+    scan
+}
+
+#[test]
+fn code_keeps_its_lines_and_indents() {
+    let first = digital_page(
+        "BT /F 10 Tf 20 280 Td (The shed runs ) Tj /C 10 Tf (water\\(20\\)) Tj /F 10 Tf ( daily, as) Tj 0 -12 Td (shown in this listing:) Tj ET
+         BT /C 8 Tf 20 240 Td 10 TL (fn water\\(minutes\\) {) Tj T* (    open\\(valve\\);) Tj T* T* (    if dry {) Tj T* (        wait\\(1\\);) Tj ET",
+    );
+    let second = digital_page(
+        "BT /C 8 Tf 20 280 Td 10 TL (    }) Tj T* (}) Tj ET
+         BT /F 10 Tf 20 240 Td (Then the valve is shut again.) Tj ET",
+    );
+    let made = book(vec![first, second]);
+    let code = |text: &str| {
+        Inline::Text(
+            text.into(),
+            Style {
+                code: true,
+                ..NORMAL
+            },
+        )
+    };
+    assert_eq!(made.blocks[0].text[1], code("water(20)"));
+    assert!(matches!(made.blocks[1].shape, Shape::Code));
+    assert_eq!(made.blocks.len(), 3);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("code.epub");
+    write(&path, &made, None);
+    let files = read(&path);
+    let text = String::from_utf8(files["OEBPS/part1.xhtml"].clone()).unwrap();
+    assert!(text.contains("runs <code>water(20)</code> daily"), "{text}");
+    let listing = "<pre><code>fn water(minutes) {\n    open(valve);\n\n    if dry {\n        wait(1);\n    }\n}</code></pre>";
+    assert!(text.contains(listing), "{text}");
+    let saved = serde_json::to_value(review(&path).unwrap().unwrap()).unwrap();
+    assert_eq!(saved["blocks"][1]["shape"], "code");
+    assert_eq!(saved["blocks"][0]["text"][1]["text"][1]["code"], true);
+}
+
+#[test]
+fn a_book_set_in_typewriter_letters_is_no_listing() {
+    let made = book(vec![digital_page(
+        "BT /C 8 Tf 20 280 Td 10 TL (It was late when the) Tj T* (keeper lit the lamp) Tj T* (and went to bed.) Tj ET",
+    )]);
+    assert_eq!(
+        texts(&made),
+        ["It was late when the keeper lit the lamp and went to bed."]
+    );
+    assert!(matches!(made.blocks[0].shape, Shape::Paragraph));
+    assert_eq!(made.blocks[0].text.len(), 1);
+}
+
+#[test]
+fn a_footnote_does_not_cut_a_paragraph_in_two() {
+    let mut first = digital_page(
+        "BT /F 10 Tf 20 280 Td 12 TL (The keeper lit the lamp and) Tj T* (went up to look at the sea) Tj ET
+         BT /F 7 Tf 20 40 Td (1 Lamps were lit by hand then.) Tj ET",
+    );
+    first.areas[0].rect = rect(0.0, 0.0, 833.0, 900.0);
+    first
+        .areas
+        .push(area(Kind::Note, true, rect(0.0, 1000.0, 833.0, 1120.0)));
+    let second = digital_page("BT /F 10 Tf 20 280 Td (until the storm was over.) Tj ET");
+    assert_eq!(
+        texts(&book(vec![first, second])),
+        [
+            "The keeper lit the lamp and went up to look at the sea until the storm was over.",
+            "1 Lamps were lit by hand then.",
+        ]
+    );
+}
+
+#[test]
+fn a_drawing_with_turned_labels_is_not_read_as_a_table() {
+    let text = digital(
+        "BT /F 10 Tf 0 1 -1 0 40 100 Tm (Turned words) Tj ET BT /F 10 Tf 0 1 -1 0 80 100 Tm (Turned words) Tj ET
+         BT /F 10 Tf 20 60 Td (No) Tj ET BT /F 10 Tf 20 20 Td (Words below the drawing) Tj ET",
+    );
+    let mut areas = [
+        area(Kind::Table, true, rect(0.0, 0.0, 833.0, 1040.0)),
+        area(Kind::Table, true, rect(0.0, 1100.0, 833.0, 1250.0)),
+    ];
+    settle(&mut areas, &text);
+    assert_eq!(areas.map(|area| area.kind), [Kind::Chart, Kind::Table]);
+}
+
+#[test]
+fn words_from_a_digital_pdf_stay_as_they_are() {
+    let page = digital_page;
+    let first = page(
+        "BT /F 10 Tf 20 200 Td (The newBook of H) Tj /F 6 Tf -2 Ts (2) Tj 0 Ts /F 10 Tf (O was his,) Tj 0 -12 Td (\"it's 5 > 4\", and he read) Tj /F 6 Tf 4 Ts (7) Tj /I 10 Tf 0 Ts 0 -12 Td (Rain) Tj /F 10 Tf (.) Tj ET
+         BT /F 8 Tf 95 10 Td (4) Tj ET",
+    );
+    let second =
+        page("BT /F 10 Tf 20 200 Td (Then it was late.) Tj ET BT /F 8 Tf 95 10 Td (5) Tj ET");
+    let book = book(vec![first, second]);
+    let text = |text: &str| Inline::Text(text.into(), NORMAL);
+    let script = |text: &str, script: Script| Inline::Text(text.into(), Style { script, ..NORMAL });
+    assert_eq!(
+        book.blocks[1].text,
+        [
+            text("The newBook of H"),
+            script("2", Script::Lowered),
+            text("O was his, \"it’s 5 > 4\", and he read"),
+            script("7", Script::Raised),
+            Inline::Text(
+                " Rain".into(),
+                Style {
+                    italic: true,
+                    ..NORMAL
+                }
+            ),
+            text("."),
+        ]
+    );
+    assert_eq!(texts(&book)[2..], ["[5]", "Then it was late."]);
+}
+
+#[test]
+fn text_that_a_page_does_not_show_is_left_out() {
+    let text = digital(
+        "BT /F 10 Tf 20 250 Td 3 Tr (Hidden words) Tj ET
+         BT 0 Tr 1 g /F 10 Tf 20 220 Td (White words) Tj ET
+         q 0 0 100 100 re W n BT 0 g /F 10 Tf 20 170 Td (Clipped words) Tj ET Q
+         BT 0 g /F 10 Tf 20 190 Td (Painted words) Tj ET
+         BT 0 g /F 10 Tf 100 150 Td (Framed words) Tj ET 0 0 300 200 re 2 2 296 196 re f*
+         BT 0 g /F 10 Tf 0 1 -1 0 280 20 Tm (Turned words) Tj ET
+         1 1 0 rg 10 180 100 30 re f 0 g BT /F 10 Tf 22 191 Td (Later words) Tj ET
+         BT 0 g /F 10 Tf 20 100 Td (Covered words) Tj ET
+         q 200 0 0 60 0 80 cm /Im Do Q
+         BT /F 10 Tf 20 20 Td (Shown words) Tj ET",
+    );
+    assert_eq!(rows(&text), ["Shown words", "Later words", "Framed words"]);
+    assert_eq!(text.turned.len(), 11);
+    assert!(!text.missing);
+}
+
+#[test]
+fn a_line_with_letters_that_have_no_meaning_is_left_to_the_text_recognition() {
+    let text = digital(
+        "BT /F 10 Tf 20 250 Td (Known words) Tj ET BT /U 10 Tf 20 220 Td (Other words) Tj ET",
+    );
+    assert_eq!(rows(&text), ["Known words"]);
+    assert!(text.missing);
 }
 
 #[test]
@@ -1482,7 +1951,7 @@ fn a_scanned_page_renders_its_picture() {
         true => image::Rgb([220, 20, 20]),
         false => image::Rgb([250, 250, 250]),
     });
-    fs::write(&path, scanned(&pdf::jpeg(&picture).unwrap(), 40, 60)).unwrap();
+    fs::write(&path, scanned(&pdf::cover(&picture).unwrap(), 40, 60)).unwrap();
     let pdf = pdf::Pdf::open(&path).unwrap();
     assert_eq!(pdf.len(), 1);
     let page = pdf.render(0);
@@ -1496,6 +1965,44 @@ fn a_scanned_page_renders_its_picture() {
     };
     near(400, 300, [220, 20, 20]);
     near(400, 1000, [250, 250, 250]);
+}
+
+#[test]
+fn bookmarks_are_read_from_the_pdf() {
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R/Outlines 5 0 R/Names<</Dests 10 0 R>>>>",
+        "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 200 400]>>",
+        "<</Type/Page/Parent 2 0 R>>",
+        "<</Type/Page/Parent 2 0 R>>",
+        "<</First 6 0 R/Last 6 0 R>>",
+        "<</Title(The Book)/First 7 0 R/Dest[3 0 R/Fit]>>",
+        "<</Title(One \\204 \\215two\\216)/Next 8 0 R/A<</S/GoTo/D[4 0 R/XYZ 0 300 0]>>>>",
+        "<</Title<FEFF004200FC00630068000D>/Next 9 0 R/Dest(second)/First 11 0 R>>",
+        "<</Title(Web)/A<</S/URI/URI(https://example.org)>>/Next 7 0 R>>",
+        "<</Kids[<</Names[(first)[3 0 R/Fit](second)<</D[3 0 R/FitH 400]>>]>>]>>",
+        "<</Title(Inner)/Dest[1/Fit]>>",
+    ];
+    let mut file = "%PDF-1.4\n".to_string();
+    for (index, object) in objects.iter().enumerate() {
+        file += &format!("{} 0 obj\n{object}\nendobj\n", index + 1);
+    }
+    file += "trailer\n<</Size 12/Root 1 0 R>>\n%%EOF\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("marks.pdf");
+    fs::write(&path, file).unwrap();
+    let marks = pdf::Pdf::open(&path).unwrap().outline();
+    let at = |height: f32, mark: Mark| Mark {
+        height: Some(height),
+        ..mark
+    };
+    assert_eq!(marks[0], at(0.0, mark("Büch", 1, 0)));
+    assert!(marks.contains(&at(0.25, mark("One — “two”", 1, 1))));
+    assert!(marks.contains(&mark("Inner", 2, 1)));
+    assert!(
+        !marks
+            .iter()
+            .any(|mark| mark.title == "Web" || mark.title == "The Book")
+    );
 }
 
 #[test]

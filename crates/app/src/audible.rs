@@ -127,7 +127,7 @@ fn import(from: &Path, to: &Path) -> R<()> {
     write_private(to, text.as_bytes())
 }
 
-fn write_private(to: &Path, bytes: &[u8]) -> R<()> {
+pub(crate) fn write_private(to: &Path, bytes: &[u8]) -> R<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(e)?;
     }

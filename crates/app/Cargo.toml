@@ -23,6 +23,7 @@ tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 ring = "0.17"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls", "ring", "rustls-platform-verifier"] }
+anthropic = { version = "0.5.0", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate"] }
@@ -30,3 +31,4 @@ tempfile = "3"
 lofty = "0.26.0"
 aes = "0.9"
 cbc = "0.2"
+anthropic = { version = "0.5.0", default-features = false, features = ["test-util"] }

@@ -26,7 +26,7 @@ Needs Xcode, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `bre
 
 ## Page turn test
 
-Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one and 20 more quickly:
+Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
 
 - *Lost taps*: quick taps that turned no page
 - *Tap to new page*: time until the reader reports the new page. On Android, Readium waits a fixed 100 ms before it does that. The Rust reader reports a page as soon as it can slide in.

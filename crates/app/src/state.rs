@@ -45,6 +45,7 @@ pub struct AppState {
     pub jobs: crate::jobs::Jobs,
     pub downloading: Arc<AtomicBool>,
     pub converting: Arc<AtomicBool>,
+    pub reviewing: Mutex<()>,
     pub pace: crate::audible_download::Pace,
     pub hosted: Option<Policy>,
     pub prefs: Option<Arc<dyn PrefsStore>>,
@@ -84,6 +85,7 @@ impl AppState {
             jobs: crate::jobs::Jobs::default(),
             downloading: Arc::new(AtomicBool::new(false)),
             converting: Arc::new(AtomicBool::new(false)),
+            reviewing: Mutex::new(()),
             pace: crate::audible_download::Pace::default(),
             hosted,
             prefs,
@@ -122,6 +124,10 @@ impl AppState {
             return self.config_path.with_file_name(NAME);
         }
         self.user_dir(user).join(NAME)
+    }
+
+    pub(crate) fn claude_file(&self) -> PathBuf {
+        self.config_path.with_file_name("claude.json")
     }
 
     fn user_dir(&self, user: i64) -> PathBuf {

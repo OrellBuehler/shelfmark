@@ -548,6 +548,7 @@ pub fn router(server: Server) -> Router {
         .route("/api/covers/{id}", get(book_cover))
         .route("/api/covers/a/{id}", get(audiobook_cover))
         .route("/api/books/{id}/{format}", get(book_file))
+        .route("/api/books/{id}/review/{kind}/{index}", get(review_image))
         .route("/api/audiobooks/{id}/files/{n}", get(audio_file))
         .route("/api/{*rest}", any(|| async { not_found() }))
         .route_layer(TimeoutLayer::with_status_code(
@@ -1902,6 +1903,29 @@ async fn book_file(
         return not_found();
     };
     serve(request, path, mime).await
+}
+
+async fn review_image(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params((id, kind, index)): Params<(String, String, String)>,
+) -> Result<Response, Denied> {
+    admin(&authed)?;
+    let (Ok(id), Ok(index)) = (id.parse(), index.parse()) else {
+        return Ok(not_found());
+    };
+    let service = server.service.clone();
+    let load = move || service.review_image(id, &kind, index);
+    Ok(match tokio::task::spawn_blocking(load).await {
+        Ok(Some(image)) => {
+            let headers = [
+                (CONTENT_TYPE, "image/jpeg"),
+                (CACHE_CONTROL, PRIVATE_IMMUTABLE),
+            ];
+            (headers, image).into_response()
+        }
+        _ => not_found(),
+    })
 }
 
 async fn audio_file(

@@ -7831,7 +7831,8 @@ async fn junk_in_a_reported_look_is_dropped_or_clamped_and_never_refused() {
         look["dictionaries"],
         json!([{"name": "A", "language": null, "words": null, "enabled": true, "catalogue": null}])
     );
-    let keys: Vec<&String> = look.as_object().unwrap().keys().collect();
+    let mut keys: Vec<&String> = look.as_object().unwrap().keys().collect();
+    keys.sort();
     assert_eq!(
         keys,
         [

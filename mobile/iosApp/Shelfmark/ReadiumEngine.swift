@@ -5,6 +5,19 @@ import Shared
 import UIKit
 
 private let edge = 0.3
+private let spotScript = """
+[...document.querySelectorAll("head > style")].some(style => style.textContent.includes("--decoration-z-index"))
+    ? {
+        href: readium.link.href,
+        x: Math.min(Math.abs(window.scrollX), document.scrollingElement.scrollWidth - window.innerWidth)
+    }
+    : null
+"""
+
+private struct Spot {
+    let href: String
+    let x: Double
+}
 
 @MainActor
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
@@ -18,7 +31,9 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private var turns = 0
     private var target: Locator?
     private var moving = false
-    private var loaded = false
+    private var spot: Spot?
+    private var answer: Spot?
+    private var question = 0
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -64,6 +79,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private func move() {
         guard !moving else { return }
         moving = true
+        spot = nil
         Task {
             var misses = 0
             while target != nil || turns != 0, misses < 120 {
@@ -84,7 +100,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         if let target {
             turns = 0
             guard await navigator.go(to: target) else { return false }
-            await load()
+            spot = await currentSpot()
             if self.target == target { self.target = nil }
             if let total = target.locations.totalProgression {
                 place = Place(
@@ -98,23 +114,41 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         let turn = turns.signum()
         let options = NavigatorGoOptions(animated: slide && abs(turns) == 1)
         guard await (turn > 0 ? navigator.goForward(options: options) : navigator.goBackward(options: options)) else { return false }
-        turns -= turn
-        await load()
-        return true
+        let before = spot
+        for _ in 0 ..< 6 {
+            spot = await currentSpot()
+            if hasMoved(from: before, by: turn) {
+                turns -= turn
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        spot = before
+        return false
     }
 
-    private func load() async {
-        loaded = false
-        Task {
-            for _ in 0 ..< 1000 {
-                if case .success = await navigator.evaluateJavaScript("0") { break }
-                try? await Task.sleep(for: .milliseconds(10))
+    private func hasMoved(from before: Spot?, by turn: Int) -> Bool {
+        guard let before, let spot, spot.href == before.href else { return true }
+        return (spot.x - before.x) * Double(turn) > 1
+    }
+
+    private func currentSpot() async -> Spot? {
+        guard publication.metadata.layout != .fixed else { return nil }
+        question += 1
+        answer = nil
+        let asked = question
+        for tick in 0 ..< 3000 where answer == nil {
+            if tick % 5 == 0 {
+                Task {
+                    let result = await navigator.evaluateJavaScript(spotScript)
+                    guard asked == question, case let .success(value) = result, let found = value as? [String: Any] else { return }
+                    guard let href = found["href"] as? String, let x = found["x"] as? Double else { return }
+                    answer = Spot(href: href, x: x)
+                }
             }
-            loaded = true
-        }
-        for _ in 0 ..< 3000 where !loaded {
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return answer
     }
 
     func apply(look: Look) {

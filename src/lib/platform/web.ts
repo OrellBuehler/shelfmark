@@ -266,6 +266,10 @@ export function bookUrl(id: number, format: string, download = false) {
 	return `/api/books/${id}/${encodeURIComponent(format)}${download ? "?download" : ""}`;
 }
 
+export function reviewUrl(id: number, kind: string, index: number, version: string) {
+	return `/api/books/${id}/review/${kind}/${index}?v=${version}`;
+}
+
 export function audioUrl(id: number, index: number) {
 	return `/api/audiobooks/${id}/files/${index}`;
 }

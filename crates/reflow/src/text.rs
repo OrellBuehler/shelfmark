@@ -24,6 +24,7 @@ pub(crate) enum Kind {
     Picture,
     Chart,
     Caption,
+    Note,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,6 +56,7 @@ pub(crate) struct Scan {
     pub(crate) areas: Vec<Area>,
     pub(crate) lines: Vec<Line>,
     pub(crate) pictures: Vec<Picture>,
+    pub(crate) unread: Vec<Rect>,
     pub(crate) paper: [u8; 3],
     pub(crate) skew: f32,
     pub(crate) width: f32,
@@ -301,7 +303,8 @@ fn fit(rows: &mut [Row]) {
             .flatten()
             .filter_map(|other| Some((centers.get(other)? - centers[index]).abs()))
             .fold(f32::MAX, f32::min);
-        for word in row.words.iter_mut().filter(|word| word.size > step) {
+        let close = |word: &&mut Word| word.face.is_none() && word.size > step;
+        for word in row.words.iter_mut().filter(close) {
             word.weight *= word.size / step;
             word.size = step;
         }
