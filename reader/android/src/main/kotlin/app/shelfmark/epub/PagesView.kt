@@ -79,7 +79,7 @@ private class Line(
 class PagesView(
     context: Context,
 ) : View(context) {
-    private val selector = Selector(this)
+    private val selector = TextSelector(this)
 
     var slide = true
     var onPage: (Page, Locator) -> Unit = { _, _ -> }
@@ -360,7 +360,7 @@ class PagesView(
             findPlace()
         }
         load()
-        selector.scrolled()
+        selector.settle()
         invalidate()
     }
 
@@ -649,7 +649,7 @@ class PagesView(
     private fun jumpToTarget() {
         position = target.toFloat()
         velocity = 0f
-        selector.scrolled()
+        selector.settle()
         invalidate()
     }
 

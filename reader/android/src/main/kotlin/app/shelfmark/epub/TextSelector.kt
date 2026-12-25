@@ -33,7 +33,7 @@ private class Knob(
     val center: Pair<Float, Float>,
 )
 
-internal class Selector(
+internal class TextSelector(
     private val view: PagesView,
 ) {
     var color = 0x1F5FBFu
@@ -57,7 +57,7 @@ internal class Selector(
     private var turn = 0
     private var isBusy = false
     private var isStale = false
-    private var isTold = false
+    private var told: List<RectF>? = null
     private var isMoving = false
     private var way = 0
     private var downX = 0f
@@ -144,7 +144,7 @@ internal class Selector(
         isHeld = false
         isMoving = isStale
         view.removeCallbacks(push)
-        if (!isBusy) tell()
+        settle()
     }
 
     fun tap(
@@ -169,11 +169,11 @@ internal class Selector(
 
     fun refresh() = found?.range?.let(::update)
 
-    fun scrolled() {
+    fun settle() {
         when {
             !isActive || isHeld -> Unit
             !view.rests -> hide()
-            !isTold && !isBusy -> tell()
+            !isBusy && visible() != told -> tell()
         }
     }
 
@@ -195,25 +195,23 @@ internal class Selector(
             isBusy = false
             this.found = found ?: this.found
             view.invalidate()
-            if (isStale) {
-                refresh()
-            } else if (!isHeld && !isTold) {
-                tell()
-            }
+            if (isStale) refresh() else settle()
         }
     }
 
     private fun tell() {
         val found = found ?: return
-        if (!view.rests) return
-        isTold = true
-        onSelect(Selection(found.range, found.text, areas().filter { it.intersect(0f, 0f, view.width.toFloat(), view.height.toFloat()) }))
+        val areas = visible()
+        told = areas
+        onSelect(Selection(found.range, found.text, areas.map(::RectF)))
     }
 
     private fun hide() {
-        if (isTold) onSelect(null)
-        isTold = false
+        if (told != null) onSelect(null)
+        told = null
     }
+
+    private fun visible() = areas().filter { it.intersect(0f, 0f, view.width.toFloat(), view.height.toFloat()) }
 
     private fun areas() =
         found?.shades.orEmpty().flatMap { (index, shade) ->
@@ -247,7 +245,9 @@ internal class Selector(
     fun draw(canvas: Canvas) {
         if (!isActive) return
         paint.color = color.toInt() and 0xFFFFFF or (TINT shl 24)
-        areas().forEach { canvas.drawRect(it, paint) }
+        val lines = Path()
+        areas().forEach { lines.addRect(it, Path.Direction.CW) }
+        canvas.drawPath(lines, paint)
         paint.color = color.toInt() or 0xFF000000.toInt()
         for (knob in knobs().toList().filterNotNull()) {
             val (x, y) = knob.center
