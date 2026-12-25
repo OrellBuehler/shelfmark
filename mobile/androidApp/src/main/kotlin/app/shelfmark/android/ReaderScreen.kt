@@ -149,6 +149,7 @@ fun ReaderScreen(
     val marks = all[book.id].orEmpty()
     var end by remember { mutableDoubleStateOf(0.0) }
     var editing by remember { mutableStateOf<String?>(null) }
+    var sharing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
@@ -261,6 +262,10 @@ fun ReaderScreen(
                 entry = entry,
                 onInk = { mark(it) },
                 onNote = { editing = mark(catalog.ink) },
+                onShare = {
+                    engine?.clearSelection()
+                    sharing = selected.quote.text
+                },
                 onDone = { engine?.clearSelection() },
                 modifier =
                     Modifier
@@ -346,6 +351,7 @@ fun ReaderScreen(
         null -> {}
     }
     marks.find { it.id == editing }?.let { MarkSheet(catalog, entry, it, onDismiss = { editing = null }) }
+    sharing?.let { text -> entry?.let { ShareSheet(text, it, onDismiss = { sharing = null }) } }
     result?.let { ReportDialog(it.getOrNull(), onDismiss = { result = null }) }
 }
 

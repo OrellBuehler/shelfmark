@@ -126,6 +126,11 @@ class ReaderTest {
         shot("$engine-93-highlight")
         device.click(x, y)
         find(By.text("Remove"))
+        find(By.text("Share")).click()
+        find(By.text("Picture"))
+        shot("$engine-93-share")
+        device.pressBack()
+        device.wait(Until.gone(By.text("Picture")), 10_000)
         find(By.clazz("android.widget.EditText")).text = "Ask the Gryphon"
         shot("$engine-94-note")
         find(By.text("Done")).click()

@@ -63,15 +63,9 @@ import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Ink
 import app.shelfmark.library.Marking
-import app.shelfmark.library.signed
 import app.shelfmark.library.toMarkdown
 import app.shelfmark.library.wikipedia
 import kotlinx.coroutines.launch
-
-fun Context.share(text: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    startActivity(Intent.createChooser(send, null))
-}
 
 private fun Context.lookUp(
     text: String,
@@ -130,6 +124,7 @@ fun SelectionBar(
     entry: Entry?,
     onInk: (Ink) -> Unit,
     onNote: () -> Unit,
+    onShare: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -148,10 +143,7 @@ fun SelectionBar(
                         onDone()
                     }
                 }) { Text(stringResource(R.string.copy)) }
-                TextButton({
-                    context.share(signed(text, entry?.title.orEmpty(), entry?.authors.orEmpty()))
-                    onDone()
-                }) { Text(stringResource(R.string.share)) }
+                TextButton(onShare) { Text(stringResource(R.string.share)) }
                 TextButton({ context.lookUp(text, entry?.languages.orEmpty()) }) { Text(stringResource(R.string.look_up)) }
             }
         }
@@ -166,11 +158,11 @@ fun MarkSheet(
     mark: Marking,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     var note by remember { mutableStateOf(mark.note.orEmpty()) }
     val latest by rememberUpdatedState(mark)
     val written by rememberUpdatedState(note)
     var removed by remember { mutableStateOf(false) }
+    var shares by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose { if (!removed && written.trim() != latest.note.orEmpty()) catalog.change(latest.copy(note = written)) }
     }
@@ -192,15 +184,12 @@ fun MarkSheet(
                     catalog.remove(mark)
                     onDismiss()
                 }) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
-                if (mark.text.isNotBlank()) {
-                    TextButton({ context.share(signed(mark.text, entry?.title.orEmpty(), entry?.authors.orEmpty())) }) {
-                        Text(stringResource(R.string.share))
-                    }
-                }
+                if (mark.text.isNotBlank()) TextButton({ shares = true }) { Text(stringResource(R.string.share)) }
                 TextButton(onDismiss) { Text(stringResource(R.string.done)) }
             }
         }
     }
+    if (shares && entry != null) ShareSheet(mark.text, entry, onDismiss = { shares = false })
 }
 
 @Composable
