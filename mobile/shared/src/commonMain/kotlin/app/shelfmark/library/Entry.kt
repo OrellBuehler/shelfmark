@@ -32,10 +32,12 @@ data class Entry(
     val readable get() = EPUB in formats
     val authorSorts get() = authorSort.split(" & ").takeIf { it.size == authors.size } ?: authors
     val state get() = Status.entries.find { it.sent == status }
-    val paint get() = paints[id.mod(paints.size)]
+    val paint get() = paint(id)
 }
 
 private val paints = listOf(0xFF0D4F4A, 0xFF6B2D3E, 0xFF1D2B53, 0xFF7A4A1E, 0xFF2F5D35, 0xFF4A3A6B, 0xFF24505F)
+
+internal fun paint(seed: Long) = paints[seed.mod(paints.size)]
 
 enum class Status(
     val label: String,

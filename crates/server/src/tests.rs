@@ -8334,7 +8334,7 @@ fn settle(value: &mut Value) {
                     "version" => *value = json!("1.0.0"),
                     "at" | "updated" => *value = json!(1_798_000_000_000i64),
                     "today" | "day" if value.is_i64() => *value = json!(20_811),
-                    "year" if value.is_i64() => *value = json!(2026),
+                    "year" if value.as_i64().is_some_and(|year| year > 2025) => *value = json!(2026),
                     "month" if value.is_string() => *value = json!("2026-12"),
                     "date" | "last" if value.is_string() => *value = json!("2026-12-24"),
                     _ => settle(value),
@@ -8412,6 +8412,27 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let saved = rpc(&f.app, &cookie, "set_saved_searches", searches).await;
     assert_eq!(saved.status, StatusCode::OK);
 
+    let place = json!({"scope": "ebooks", "country": "ch"});
+    for item in [
+        json!({
+            "key": "gutenberg:1", "kind": "ebook", "title": "The Last Ferry North", "authors": ["Callum Whitby"], "year": 1898,
+            "subjects": ["Travel"], "gutenbergId": 1, "url": "https://example.com/ferry", "language": "en",
+        }),
+        json!({
+            "key": "ol:OL1W", "kind": "ebook", "title": "Glass Harbour", "authors": ["Sofia Lindqvist"], "year": 2017,
+            "rating": 4.2, "ratingCount": 1840, "subjects": ["Fiction", "Coastal towns"], "isbn": "9780000000002",
+        }),
+        json!({
+            "key": "audible:B000000001", "kind": "audiobook", "title": "Signal Fires", "authors": ["Tomas Reyes"],
+            "narrators": ["Mira Castell"], "series": "The Coast Road", "seriesIndex": 3, "year": 2014, "asin": "B000000001",
+            "description": "<p>A family across <b>three winters</b> on a coast.</p><p>The coast is slowly changing.</p>",
+        }),
+    ] {
+        let args = json!({"item": item, "mark": "want"});
+        let wish = rpc(&f.app, &cookie, "wishlist_set", args).await;
+        assert_eq!(wish.status, StatusCode::OK, "{}", wish.json());
+    }
+
     let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
     let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
     let stats = async {
@@ -8434,6 +8455,9 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         ("found", rpc(&f.app, &cookie, "list_books", search).await),
         ("news", rpc(&f.app, &cookie, "sync", sent).await),
         ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
+        ("ideas", rpc(&f.app, &cookie, "discover_shelves", place).await),
+        ("countries", rpc(&f.app, &cookie, "discover_countries", json!({})).await),
+        ("wishes", rpc(&f.app, &cookie, "wishlist", json!({"country": "ch"})).await),
         ("stats", stats.await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");

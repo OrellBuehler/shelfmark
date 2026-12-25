@@ -61,6 +61,7 @@ class TextTest {
 
     @Test
     fun aNoteIsPlainText() {
+        assertEquals("One line.\n\nThe next.", "One\r\nline.\r\n\r\nThe next.\n".withoutTags())
         assertEquals("1. See the cat & hat.", Note("<p>1. See the <i>cat</i> &amp; hat.</p>").text)
     }
 }

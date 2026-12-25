@@ -43,6 +43,7 @@ import kotlin.uuid.Uuid
 
 private const val COOKIE = "shelfmark_session"
 private const val CHUNK = 64L * 1024
+private const val PATIENCE = 180_000L
 
 enum class Problem {
     Unreachable,
@@ -70,6 +71,7 @@ internal data class Session(
 internal data class User(
     val id: Long,
     val name: String,
+    val role: String? = null,
 )
 
 internal class Books(
@@ -145,6 +147,46 @@ internal class Server(
 
     suspend fun setGoals(goals: Map<String, Long>) = call("set_reading_goals", mapOf("goals" to json.encodeToJsonElement(goals))) {}
 
+    suspend fun countries(): List<Country> = call("discover_countries", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun ideas(country: String): List<Idea> = call("discover_shelves", ebooks(country)) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun tips(
+        shelf: String,
+        country: String,
+    ): List<Tip> =
+        call("discover_shelf", ebooks(country) + ("id" to JsonPrimitive(shelf)), patient = true) {
+            json.decodeFromString(it.bodyAsText())
+        }
+
+    suspend fun search(
+        text: String,
+        country: String,
+    ): List<Tip> =
+        call("discover_search", ebooks(country) + ("text" to JsonPrimitive(text)), patient = true) {
+            json.decodeFromString(it.bodyAsText())
+        }
+
+    suspend fun wishes(country: String): String = call("wishlist", mapOf("country" to JsonPrimitive(country))) { it.bodyAsText() }
+
+    suspend fun setWish(
+        tip: Tip,
+        wish: Wish?,
+    ) = call("wishlist_set", mapOf("item" to json.encodeToJsonElement(tip), "mark" to JsonPrimitive(wish?.sent))) {}
+
+    suspend fun text(key: String): String =
+        call("discover_description", mapOf("key" to JsonPrimitive(key)), patient = true) { response ->
+            json
+                .parseToJsonElement(response.bodyAsText())
+                .jsonPrimitive.contentOrNull
+                .orEmpty()
+        }
+
+    suspend fun add(book: Long): Long =
+        call("discover_add", mapOf("gutenbergId" to JsonPrimitive(book)), patient = true) { json.decodeFromString(it.bodyAsText()) }
+
+    private fun ebooks(country: String) = mapOf("scope" to JsonPrimitive("ebooks"), "country" to JsonPrimitive(country))
+
     suspend fun about(id: Long): String =
         call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->
             val book = json.parseToJsonElement(response.bodyAsText()).jsonObject
@@ -179,10 +221,12 @@ internal class Server(
         op: String,
         args: Map<String, JsonElement>,
         known: String? = null,
+        patient: Boolean = false,
         read: suspend (HttpResponse) -> T,
     ): T =
         send(HttpMethod.Post, "/api/rpc/$op", {
             json(JsonObject(args))
+            if (patient) timeout { socketTimeoutMillis = PATIENCE }
             if (known != null) header(HttpHeaders.IfNoneMatch, known)
         }) { response ->
             check(response)

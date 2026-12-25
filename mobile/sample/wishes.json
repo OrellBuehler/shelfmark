@@ -1,0 +1,139 @@
+[
+  {
+    "key": "audible:B000000001",
+    "kind": "audiobook",
+    "title": "Signal Fires",
+    "authors": [
+      "Tomas Reyes"
+    ],
+    "narrators": [
+      "Mira Castell"
+    ],
+    "series": "The Coast Road",
+    "seriesIndex": 3.0,
+    "year": 2014,
+    "description": "<p>A family across <b>three winters</b> on a coast.</p><p>The coast is slowly changing.</p>",
+    "coverUrl": null,
+    "rating": null,
+    "ratingCount": null,
+    "subjects": [],
+    "language": null,
+    "isbn": null,
+    "asin": "B000000001",
+    "url": null,
+    "links": [
+      {
+        "label": "Open Library",
+        "url": "https://openlibrary.org/search?q=Signal+Fires+Tomas+Reyes"
+      },
+      {
+        "label": "Audible",
+        "url": "https://www.audible.de/pd/B000000001"
+      },
+      {
+        "label": "Google Books",
+        "url": "https://www.google.com/search?tbm=bks&q=Signal+Fires+Tomas+Reyes"
+      },
+      {
+        "label": "Amazon",
+        "url": "https://www.amazon.de/s?k=Signal+Fires+Tomas+Reyes"
+      }
+    ],
+    "gutenbergId": null,
+    "owned": null,
+    "mark": "want"
+  },
+  {
+    "key": "ol:OL1W",
+    "kind": "ebook",
+    "title": "Glass Harbour",
+    "authors": [
+      "Sofia Lindqvist"
+    ],
+    "narrators": [],
+    "series": null,
+    "seriesIndex": null,
+    "year": 2017,
+    "description": null,
+    "coverUrl": null,
+    "rating": 4.2,
+    "ratingCount": 1840,
+    "subjects": [
+      "Fiction",
+      "Coastal towns"
+    ],
+    "language": null,
+    "isbn": "9780000000002",
+    "asin": null,
+    "url": null,
+    "links": [
+      {
+        "label": "Open Library",
+        "url": "https://openlibrary.org/works/OL1W"
+      },
+      {
+        "label": "Audible",
+        "url": "https://www.audible.de/search?keywords=Glass+Harbour+Sofia+Lindqvist"
+      },
+      {
+        "label": "Google Books",
+        "url": "https://www.google.com/search?tbm=bks&q=Glass+Harbour+Sofia+Lindqvist"
+      },
+      {
+        "label": "Amazon",
+        "url": "https://www.amazon.de/s?k=Glass+Harbour+Sofia+Lindqvist"
+      }
+    ],
+    "gutenbergId": null,
+    "owned": null,
+    "mark": "want"
+  },
+  {
+    "key": "gutenberg:1",
+    "kind": "ebook",
+    "title": "The Last Ferry North",
+    "authors": [
+      "Callum Whitby"
+    ],
+    "narrators": [],
+    "series": null,
+    "seriesIndex": null,
+    "year": 1898,
+    "description": null,
+    "coverUrl": null,
+    "rating": null,
+    "ratingCount": null,
+    "subjects": [
+      "Travel"
+    ],
+    "language": "en",
+    "isbn": null,
+    "asin": null,
+    "url": "https://example.com/ferry",
+    "links": [
+      {
+        "label": "Project Gutenberg",
+        "url": "https://www.gutenberg.org/ebooks/1"
+      },
+      {
+        "label": "Open Library",
+        "url": "https://openlibrary.org/search?q=The+Last+Ferry+North+Callum+Whitby"
+      },
+      {
+        "label": "Audible",
+        "url": "https://www.audible.de/search?keywords=The+Last+Ferry+North+Callum+Whitby"
+      },
+      {
+        "label": "Google Books",
+        "url": "https://www.google.com/search?tbm=bks&q=The+Last+Ferry+North+Callum+Whitby"
+      },
+      {
+        "label": "Amazon",
+        "url": "https://www.amazon.de/s?k=The+Last+Ferry+North+Callum+Whitby"
+      }
+    ],
+    "gutenbergId": 1,
+    "owned": null,
+    "mark": "want"
+  }
+]

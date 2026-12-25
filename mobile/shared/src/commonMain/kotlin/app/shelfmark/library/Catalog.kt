@@ -46,6 +46,7 @@ data class Account(
     val user: Long,
     val name: String,
     internal val token: String? = null,
+    val isAdmin: Boolean = false,
 ) {
     val signedIn get() = token != null
 }
@@ -57,6 +58,7 @@ class Catalog internal constructor(
     private val books: String,
     private val covers: String,
     private val phone: String,
+    private val country: String = "us",
     private val offset: () -> Int = { 0 },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
@@ -91,6 +93,8 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val discover = Discover(::reach, { name, text -> table.setSetting(name, text) }, { refresh() })
+
     init {
         scope.launch(Dispatchers.IO) {
             listOf(books, covers).forEach { SystemFileSystem.createDirectories(Path(it)) }
@@ -101,6 +105,10 @@ class Catalog internal constructor(
                 table.setting(SEARCHES).executeAsOneOrNull()?.let { searches.value = json.decodeFromString(it) }
                 figures.value =
                     table.setting(STATS).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Stats>(it) }.getOrNull() }
+                discover.load(
+                    table.setting(Discover.COUNTRY).executeAsOneOrNull() ?: country,
+                    table.setting(Discover.WISHES).executeAsOneOrNull(),
+                )
                 journal.load()
                 load()
             }
@@ -149,7 +157,7 @@ class Catalog internal constructor(
                 }
                 val token = Server(http, found).login(name.trim(), password)
                 val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
-                val next = Account(found, user.id, user.name, token)
+                val next = Account(found, user.id, user.name, token, user.role == "admin")
                 changing.withLock {
                     val before = current.value
                     if (before != null && (before.address != next.address || before.user != next.user)) wipe()
@@ -449,7 +457,11 @@ class Catalog internal constructor(
         }
     }
 
-    private suspend fun attempt(work: suspend () -> Unit): Problem? =
+    private suspend fun attempt(work: suspend () -> Unit): Problem? = run(work).also { trouble.value = it }
+
+    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = run { work(server(signedIn())) }
+
+    private suspend fun run(work: suspend () -> Unit): Problem? =
         withContext(Dispatchers.IO) {
             val found =
                 try {
@@ -459,7 +471,6 @@ class Catalog internal constructor(
                     refused.problem
                 }
             if (found == Problem.SignedOut) current.value?.let { keep(it.copy(token = null)) }
-            trouble.value = found
             found
         }
 
@@ -499,6 +510,7 @@ class Catalog internal constructor(
         entries.value = null
         searches.value = emptyList()
         figures.value = null
+        discover.clear()
         filtering.value = Filter()
     }
 

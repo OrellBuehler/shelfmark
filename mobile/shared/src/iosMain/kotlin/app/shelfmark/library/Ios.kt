@@ -5,8 +5,11 @@ import app.shelfmark.library.db.Database
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import platform.Foundation.NSDiacriticInsensitiveSearch
+import platform.Foundation.NSLocale
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
+import platform.Foundation.countryCode
+import platform.Foundation.currentLocale
 import platform.Foundation.localTimeZone
 import platform.Foundation.secondsFromGMT
 import platform.Foundation.stringByFoldingWithOptions
@@ -26,5 +29,9 @@ fun openCatalog(
     books = books,
     covers = covers,
     phone = "App on ${UIDevice.currentDevice.name}",
+    country =
+        NSLocale.currentLocale.countryCode
+            ?.lowercase()
+            .orEmpty(),
     offset = { (NSTimeZone.localTimeZone.secondsFromGMT / 60).toInt() },
 )

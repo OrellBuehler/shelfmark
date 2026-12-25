@@ -62,6 +62,7 @@ class CatalogTest {
     private var session = answer("session")
     private var books = answer("books")
     private var searches = answer("searches")
+    private var wishes = "[]"
     private val requests = mutableListOf<String>()
     private val sent = mutableListOf<JsonObject>()
 
@@ -138,6 +139,42 @@ class CatalogTest {
                         respond("{}")
                     }
 
+                    path == "/api/rpc/discover_shelves" -> {
+                        assertEquals("""{"scope":"ebooks","country":"ch"}""", request.body.toByteArray().decodeToString())
+                        respond(answer("ideas"))
+                    }
+
+                    path == "/api/rpc/discover_countries" -> {
+                        respond(answer("countries"))
+                    }
+
+                    path == "/api/rpc/discover_shelf" && "awards" in request.body.toByteArray().decodeToString() -> {
+                        respond("{}", HttpStatusCode.BadGateway)
+                    }
+
+                    path == "/api/rpc/discover_shelf" || path == "/api/rpc/discover_search" -> {
+                        respond(answer("wishes").replace("\"want\"", "null"))
+                    }
+
+                    path == "/api/rpc/wishlist" -> {
+                        respond(wishes)
+                    }
+
+                    path == "/api/rpc/wishlist_set" -> {
+                        val wish = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                        wishes = "[${wish["item"]}]"
+                        respond("null")
+                    }
+
+                    path == "/api/rpc/discover_description" -> {
+                        respond("\"A harbour\\r\\nof glass.\"")
+                    }
+
+                    path == "/api/rpc/discover_add" -> {
+                        assertEquals("""{"gutenbergId":1}""", request.body.toByteArray().decodeToString())
+                        respond("7")
+                    }
+
                     path == "/api/books/1/EPUB" -> {
                         respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                     }
@@ -161,7 +198,17 @@ class CatalogTest {
         val fresh = !File(folder, "library.db").exists()
         val driver = JdbcSqliteDriver(database)
         if (fresh) Database.Schema.create(driver)
-        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path, "App on Phone", { 60 }, { clock })
+        return Catalog(
+            driver,
+            http,
+            vault,
+            File(folder, "books").path,
+            File(folder, "covers").path,
+            "App on Phone",
+            "ch",
+            { 60 },
+            { clock },
+        )
     }
 
     private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
@@ -407,6 +454,66 @@ class CatalogTest {
             assertEquals(Problem.Unreachable, catalog.refreshStats())
             catalog.signOut()
             assertNull(catalog.stats.value)
+        }
+
+    @Test
+    fun suggestionsBecomeWishes() =
+        runBlocking<Unit> {
+            signIn()
+            val discover = catalog.discover
+            assertNull(discover.refresh())
+            val ideas = assertNotNull(discover.ideas.value)
+            assertEquals(listOf(5, 4), listOf(true, false).map { personal -> ideas.count { it.isPersonal == personal } })
+            assertEquals(
+                "Switzerland",
+                discover.countries.value
+                    .find { it.code == discover.country.value }
+                    ?.name,
+            )
+            discover.load(ideas.first())
+
+            fun tips() =
+                assertNotNull(
+                    discover.ideas.value
+                        ?.first()
+                        ?.tips,
+                )
+            val (fires, harbour, ferry) = tips()
+            assertEquals("The Coast Road #3", fires.place)
+            assertEquals("A family across three winters on a coast.\n\nThe coast is slowly changing.", discover.text(fires))
+            assertEquals("A harbour of glass.", discover.text(harbour))
+            assertTrue(fires.isAudiobook && ferry.isFree)
+
+            assertNull(discover.mark(fires, Wish.Hidden))
+            assertEquals(listOf(harbour, ferry), tips())
+            assertNull(discover.mark(harbour, Wish.Wanted))
+            assertEquals(Wish.Wanted, discover.tip(harbour.key)?.wish)
+            assertEquals(listOf("Glass Harbour"), discover.wishes.value.map { it.title })
+            assertNull(discover.add(ferry))
+            assertEquals(7, discover.tip(ferry.key)?.owned)
+
+            discover.load(ideas.first { it.id == "awards" })
+            val awards = discover.ideas.value?.first { it.id == "awards" }
+            assertEquals(Problem.Failed to null, awards?.problem to awards?.tips)
+            assertNull(catalog.problem.value)
+
+            discover.search("  glass ")
+            assertEquals("glass" to 3, discover.found.value?.let { it.search to it.tips?.size })
+            discover.search("g")
+            assertNull(discover.found.value)
+
+            online = false
+            assertEquals(Problem.Unreachable, discover.mark(harbour.copy(mark = "want"), null))
+            assertEquals(Wish.Wanted, discover.tip(harbour.key)?.wish)
+            catalog = open()
+            assertEquals(
+                listOf("Glass Harbour"),
+                catalog.discover.wishes
+                    .first { it.isNotEmpty() }
+                    .map { it.title },
+            )
+            catalog.signOut()
+            assertEquals(emptyList(), catalog.discover.wishes.value)
         }
 
     @Test

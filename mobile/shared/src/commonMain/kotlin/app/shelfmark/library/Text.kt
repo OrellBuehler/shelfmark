@@ -1,7 +1,7 @@
 package app.shelfmark.library
 
 private const val LEAD = 60
-private val breaks = Regex("""<br\s*/?>|</(p|div|li|h\d|blockquote)>""", RegexOption.IGNORE_CASE)
+private val breaks = Regex("""<br\s*/?>|</(p|div|li|h\d|blockquote)>|\n\s*\n""", RegexOption.IGNORE_CASE)
 private val tags = Regex("<[^>]*>")
 private val entities = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
 private val spaces = Regex("""[ \t\r\n\u00A0]+""")
