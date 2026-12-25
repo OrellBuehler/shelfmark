@@ -121,10 +121,10 @@ jobs:
       - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - run: |
           xcrun simctl bootstatus "$DEVICE" -b
-          for try in {1..40}; do
+          for try in {1..100}; do
             sleep 15
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            echo "Load $load"
+            echo "Load $load $(ps -Acro pcpu,comm | sed -n 2,5p | xargs)"
             if [ "$load" -lt 20 ]; then break; fi
           done
           xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
