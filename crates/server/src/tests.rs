@@ -4040,6 +4040,7 @@ async fn the_kindle_client_is_packed_with_this_server_and_the_device_token() {
             "shelfmark.koplugin/shelfmark_ratings.lua",
             "shelfmark.koplugin/shelfmark_screens.lua",
             "shelfmark.koplugin/shelfmark_shelves.lua",
+            "shelfmark.koplugin/shelfmark_words.lua",
         ]
     );
     let mut config = String::new();
@@ -5343,6 +5344,7 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             "shelfmark_notes.lua",
             "shelfmark_positions.lua",
             "shelfmark_ratings.lua",
+            "shelfmark_words.lua",
             "shelfmark_screens.lua",
             "shelfmark_dictionaries.lua",
             "README.txt"

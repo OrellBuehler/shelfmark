@@ -33,6 +33,7 @@ local Positions = require("shelfmark_positions")
 local Ratings = require("shelfmark_ratings")
 local Screens = require("shelfmark_screens")
 local Shelves = require("shelfmark_shelves")
+local Words = require("shelfmark_words")
 
 local logger = Log.logger
 
@@ -158,6 +159,13 @@ Shelfmark.onPosUpdate = Shelfmark.onPageUpdate
 
 function Shelfmark:onAnnotationsModified(items)
     Notes.modified(self, items)
+end
+
+function Shelfmark:onWordLookedUp(word)
+    local ok, err = pcall(Words.looked, self, word)
+    if not ok then
+        logger.warn("Shelfmark: could not keep the word:", err)
+    end
 end
 
 function Shelfmark:onPowerOff()
@@ -888,7 +896,7 @@ function Shelfmark:syncReading(result)
         paths[done.book], done.path = done.path, nil
     end
     result.rating = Ratings.collect(self)
-    local body = { finished = result.finishing, ratings = Ratings.body(result.rating) }
+    local body = { finished = result.finishing, ratings = Ratings.body(result.rating), words = Words.body(self) }
     local device = {}
     if store then
         local changed = {}
@@ -934,6 +942,9 @@ function Shelfmark:syncReading(result)
     local found = self:decode(answer)
     if found and found.rated then
         Ratings.sent(self, result.rating)
+    end
+    if found and found.words then
+        Words.sent(self, body.words)
     end
     if not store or not found or type(found.goals) ~= "table" then
         return true
@@ -2158,6 +2169,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     settings:flipNilOrTrue("ask_rating")
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Collect the words you look up"),
+                checked_func = function()
+                    return settings:nilOrTrue("collect_words")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("collect_words")
                     settings:flush()
                 end,
             },
