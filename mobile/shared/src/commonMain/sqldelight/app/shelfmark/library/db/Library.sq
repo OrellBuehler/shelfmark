@@ -46,6 +46,25 @@ CREATE TABLE pace (
   pages INTEGER
 );
 
+CREATE TABLE mark (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  href TEXT,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  before TEXT NOT NULL,
+  text TEXT NOT NULL,
+  after TEXT NOT NULL,
+  color TEXT,
+  note TEXT,
+  chapter TEXT,
+  created TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  own INTEGER NOT NULL,
+  gone INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -122,3 +141,27 @@ INSERT OR REPLACE INTO pace (entry, seconds, fraction, pages) VALUES (?, ?, ?, ?
 
 removePaces:
 DELETE FROM pace;
+
+marks:
+SELECT * FROM mark WHERE gone = 0;
+
+mark:
+SELECT * FROM mark WHERE id = ?;
+
+waitingMarks:
+SELECT * FROM mark WHERE waiting = 1 LIMIT 200;
+
+setMark:
+INSERT OR REPLACE INTO mark VALUES ?;
+
+markSent:
+UPDATE mark SET waiting = 0 WHERE id = ? AND updated = ?;
+
+removeMark:
+DELETE FROM mark WHERE id = ?;
+
+removeGoneMarks:
+DELETE FROM mark WHERE gone = 1 AND waiting = 0;
+
+removeMarks:
+DELETE FROM mark;

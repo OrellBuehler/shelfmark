@@ -270,6 +270,9 @@ class CatalogTest {
             assertEquals("Firefox on Linux", there.device)
             assertEquals(0.4, there.place.totalProgression)
             assertNull(there.back)
+            val marks = catalog.marks.value.getValue(1)
+            assertEquals(listOf("b1" to null, "a1" to Ink.Green), marks.map { it.id to it.ink })
+            assertEquals("the poor little thing" to "Mind the baby.", marks[1].text to marks[1].note)
 
             online = false
             val reading = catalog.reading(2)
@@ -277,10 +280,21 @@ class CatalogTest {
             clock += 60_000
             val here = Place("c1.xhtml", 0.02, 0.01)
             reading.reached(here)
+            assertEquals(Ink.Green, catalog.ink)
+            val id = catalog.mark(2, Quote(here, "One Ar", "rakis.", "", "One"), Ink.Yellow)
+            val mark =
+                catalog.marks
+                    .first { 2L in it }
+                    .getValue(2)
+                    .single()
+            assertEquals(id to Ink.Yellow, mark.id to catalog.ink)
+            catalog.change(mark.copy(ink = Ink.Blue, note = " Sand\n"))
             catalog.sync()
+            assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
             assertEquals(Spot(here, clock), catalog.spots.value[2])
             catalog = open()
             shown { it.size == 5 }
+            assertEquals(setOf(1L, 2L), catalog.marks.value.keys)
             assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
 
             online = true
@@ -290,12 +304,19 @@ class CatalogTest {
             val expected = json.parseToJsonElement(answer("sent")).jsonObject
             val first = sent.single()
             for (part in listOf("sentAt", "positions", "statuses", "books")) assertEquals(expected[part], first[part], part)
-            val span = { body: JsonObject -> body.getValue("spans").jsonArray.map { it.jsonObject - "id" } }
-            assertEquals(span(expected), span(first))
+            val named = { body: JsonObject ->
+                listOf("spans", "annotations").map { part ->
+                    body.getValue(part).jsonArray.map {
+                        it.jsonObject -
+                            "id"
+                    }
+                }
+            }
+            assertEquals(named(expected), named(first))
             catalog.sync()
             assertEquals(
-                listOf(0, 0),
-                listOf("positions", "spans").map {
+                listOf(0, 0, 0),
+                listOf("positions", "spans", "annotations").map {
                     sent
                         .last()
                         .getValue(it)
@@ -303,6 +324,17 @@ class CatalogTest {
                 },
             )
             assertEquals(first["device"], sent.last()["device"])
+            catalog.remove(mark)
+            catalog.sync()
+            assertEquals(setOf(1L), catalog.marks.value.keys)
+            val removal =
+                sent
+                    .last()
+                    .getValue("annotations")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(JsonPrimitive(mark.id) to JsonPrimitive(true), removal["id"] to removal["deleted"])
 
             val alice = catalog.reading(1)
             alice.reached(Place("one.xhtml", 0.0, 0.0))

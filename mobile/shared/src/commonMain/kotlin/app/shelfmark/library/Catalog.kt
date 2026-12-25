@@ -79,6 +79,7 @@ class Catalog internal constructor(
     val filter: StateFlow<Filter> = filtering.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val spots: StateFlow<Map<Long, Spot>> = journal.spots
+    val marks: StateFlow<Map<Long, List<Marking>>> = journal.marks
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
         combine(index, filtering, searches) { index, filter, searches -> index?.find(filter, searches) }
@@ -173,6 +174,29 @@ class Catalog internal constructor(
             onRead = { read -> write { journal.save(id, read) } },
         )
 
+    val ink: Ink
+        get() =
+            marks.value.values
+                .flatten()
+                .filter { it.ink != null }
+                .maxByOrNull { it.created }
+                ?.ink ?: Ink.Yellow
+
+    @OptIn(ExperimentalUuidApi::class)
+    fun mark(
+        book: Long,
+        quote: Quote,
+        ink: Ink?,
+    ): String {
+        val id = Uuid.random().toHexString()
+        write { journal.add(id, book, quote, ink, now()) }
+        return id
+    }
+
+    fun change(mark: Marking) = write { journal.change(mark, gone = false, now()) }
+
+    fun remove(mark: Marking) = write { journal.change(mark, gone = true, now()) }
+
     suspend fun newer(
         id: Long,
         known: Spot?,
@@ -220,6 +244,7 @@ class Catalog internal constructor(
             val known = entries.value ?: return
             val id = table.setting(DEVICE).executeAsOneOrNull() ?: Uuid.random().toHexString().also { table.setSetting(DEVICE, it) }
             val spans = journal.spans()
+            val annotations = journal.annotations()
             val started =
                 spans.distinctBy { it.book }.filter { span ->
                     known.find { it.id == span.book }?.let { it.status == null || it.status == "want" } == true
@@ -232,6 +257,7 @@ class Catalog internal constructor(
                     positions = journal.positions(),
                     spans = spans,
                     statuses = started.map { SentStatus(it.book, "reading", it.start) },
+                    annotations = annotations,
                     books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
             val news = server(account).sync(sent)
@@ -240,7 +266,7 @@ class Catalog internal constructor(
                 journal.keep(sent, news)
                 table.setSetting(CURSOR, news.cursor)
             }
-        } while (news.more || spans.size == 500)
+        } while (news.more || spans.size == 500 || annotations.size == 200)
     }
 
     fun about(id: Long): Flow<String> =

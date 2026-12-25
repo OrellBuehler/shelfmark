@@ -7,10 +7,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import app.shelfmark.library.db.Mark as Row
 
 private const val OWN = ""
+private const val HIGHLIGHT = "highlight"
+private const val BOOKMARK = "bookmark"
 
 @Serializable
 internal data class Device(
@@ -27,6 +31,7 @@ internal data class Sent(
     val spans: List<SentSpan>,
     val statuses: List<SentStatus>,
     val books: List<Long>,
+    val annotations: List<Annotation>,
 )
 
 @Serializable
@@ -61,6 +66,22 @@ internal data class News(
     val more: Boolean,
     val positions: List<Position>,
     val books: List<Total> = emptyList(),
+    val annotations: List<Annotation> = emptyList(),
+)
+
+@Serializable
+internal data class Annotation(
+    val id: String,
+    val book: Long,
+    val updated: Long,
+    val deleted: Boolean = false,
+    val kind: String = HIGHLIGHT,
+    val locator: Locator? = null,
+    val text: String? = null,
+    val note: String? = null,
+    val color: String? = null,
+    val chapter: String? = null,
+    val created: String? = null,
 )
 
 @Serializable
@@ -85,6 +106,14 @@ internal data class Total(
 internal data class Locator(
     val href: String,
     val locations: Locations,
+    val text: Around? = null,
+)
+
+@Serializable
+internal data class Around(
+    val before: String? = null,
+    val highlight: String? = null,
+    val after: String? = null,
 )
 
 @Serializable
@@ -100,8 +129,11 @@ internal class Journal(
     private val measured = MutableStateFlow(emptyMap<Long, Pace>())
     val spots: StateFlow<Map<Long, Spot>> = newest.asStateFlow()
     val paces: StateFlow<Map<Long, Pace>> = measured.asStateFlow()
+    private val marked = MutableStateFlow(emptyMap<Long, List<Marking>>())
+    val marks: StateFlow<Map<Long, List<Marking>>> = marked.asStateFlow()
 
     fun load() {
+        loadMarks()
         measured.value = table.paces().executeAsList().associate { it.entry to Pace(it.seconds, it.fraction, it.pages?.toInt()) }
         newest.value =
             table.places().executeAsList().groupBy { it.entry }.mapValues { (_, places) ->
@@ -111,6 +143,122 @@ internal class Journal(
                 fun place(at: app.shelfmark.library.db.Place) = Place(at.href, at.progression, at.total)
                 if (last == own) Spot(place(last), last.at) else Spot(place(last), last.at, last.device, own?.let(::place))
             }
+    }
+
+    private fun loadMarks() {
+        marked.value =
+            table
+                .marks()
+                .executeAsList()
+                .map { row ->
+                    Marking(
+                        id = row.id,
+                        book = row.entry,
+                        place = row.href?.let { Place(it, row.progression, row.total) },
+                        before = row.before,
+                        text = row.text,
+                        after = row.after,
+                        ink = row.color?.let(Ink::of),
+                        note = row.note,
+                        chapter = row.chapter,
+                        created = row.created,
+                    )
+                }.sortedWith(compareBy({ it.place?.totalProgression ?: 1.0 }, { it.created }))
+                .groupBy { it.book }
+    }
+
+    fun add(
+        id: String,
+        book: Long,
+        quote: Quote,
+        ink: Ink?,
+        at: Long,
+    ) {
+        val created = Instant.fromEpochMilliseconds(at).toString()
+        val place = quote.place
+        table.setMark(
+            Row(
+                id = id,
+                entry = book,
+                href = place.href,
+                progression = place.progression,
+                total = place.totalProgression,
+                before = quote.before,
+                text = quote.text,
+                after = quote.after,
+                color = ink?.sent,
+                note = null,
+                chapter = quote.chapter,
+                created = created,
+                updated = at,
+                own = 1,
+                gone = 0,
+                waiting = 1,
+            ),
+        )
+        loadMarks()
+    }
+
+    fun change(
+        mark: Marking,
+        gone: Boolean,
+        at: Long,
+    ) {
+        val row = table.mark(mark.id).executeAsOneOrNull() ?: return
+        table.setMark(
+            row.copy(
+                color = mark.ink?.sent,
+                note = mark.note?.trim()?.ifEmpty { null },
+                updated = maxOf(at, row.updated + 1),
+                gone = if (gone) 1 else 0,
+                waiting = 1,
+            ),
+        )
+        loadMarks()
+    }
+
+    fun annotations() =
+        table.waitingMarks().executeAsList().map { row ->
+            if (row.gone == 1L) return@map Annotation(row.id, row.entry, row.updated, deleted = true)
+            val around = Around(row.before, row.text, row.after)
+            Annotation(
+                id = row.id,
+                book = row.entry,
+                updated = row.updated,
+                kind = if (row.color == null) BOOKMARK else HIGHLIGHT,
+                locator = row.href?.takeIf { row.own == 1L }?.let { Locator(it, Locations(row.progression, row.total), around) },
+                text = row.text,
+                note = row.note,
+                color = row.color,
+                chapter = row.chapter,
+                created = row.created,
+            )
+        }
+
+    private fun keep(found: Annotation) {
+        if (table.mark(found.id).executeAsOneOrNull()?.waiting == 1L) return
+        if (found.deleted) return table.removeMark(found.id).let {}
+        val at = found.locator
+        table.setMark(
+            Row(
+                id = found.id,
+                entry = found.book,
+                href = at?.href,
+                progression = at?.locations?.progression ?: 0.0,
+                total = at?.locations?.totalProgression ?: 1.0,
+                before = at?.text?.before.orEmpty(),
+                text = found.text ?: at?.text?.highlight.orEmpty(),
+                after = at?.text?.after.orEmpty(),
+                color = if (found.kind == BOOKMARK) null else Ink.of(found.color).sent,
+                note = found.note,
+                chapter = found.chapter,
+                created = found.created.orEmpty(),
+                updated = found.updated,
+                own = 0,
+                gone = 0,
+                waiting = 0,
+            ),
+        )
     }
 
     fun save(
@@ -150,6 +298,9 @@ internal class Journal(
         table.transaction {
             sent.positions.forEach { table.placeSent(it.book, OWN, it.at) }
             sent.spans.forEach { table.removeSpan(it.id) }
+            sent.annotations.forEach { table.markSent(it.id, it.updated) }
+            table.removeGoneMarks()
+            news.annotations.forEach(::keep)
             news.positions.forEach { found ->
                 val at = found.locator ?: return@forEach
                 val device = found.device ?: "another device"
@@ -167,7 +318,9 @@ internal class Journal(
         table.removePlaces()
         table.removeSpans()
         table.removePaces()
+        table.removeMarks()
         newest.value = emptyMap()
         measured.value = emptyMap()
+        marked.value = emptyMap()
     }
 }

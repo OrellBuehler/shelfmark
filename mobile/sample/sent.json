@@ -39,5 +39,29 @@
   ],
   "books": [
     2
+  ],
+  "annotations": [
+    {
+      "id": "mark",
+      "book": 2,
+      "updated": 1798000060001,
+      "locator": {
+        "href": "c1.xhtml",
+        "locations": {
+          "progression": 0.02,
+          "totalProgression": 0.01
+        },
+        "text": {
+          "before": "One Ar",
+          "highlight": "rakis.",
+          "after": ""
+        }
+      },
+      "text": "rakis.",
+      "note": "Sand",
+      "color": "blue",
+      "chapter": "One",
+      "created": "2026-12-23T04:27:40Z"
+    }
   ]
 }
