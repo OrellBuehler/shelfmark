@@ -17,6 +17,8 @@ final class StripTests: XCTestCase {
         XCTAssertEqual((-1 ... 2).map { strip.tops[$0] }, [-900, 0, 1000, 1400])
         XCTAssertEqual(strip.bottoms[2], 2400)
         XCTAssertEqual([-2000, -1, 0, 1399, 1400, 9000].map { strip.index(at: $0) }, [-1, -1, 0, 1, 2, 2])
+        XCTAssertEqual([-901, -900, 2399, 2400].map { strip.isPlaced($0, first: -5, last: 5) }, [false, true, true, false])
+        XCTAssertEqual([-901, 2400].map { strip.isPlaced($0, first: -1, last: 2) }, [true, true])
     }
 
     func testFindsPlacesInPagesBesideEachOther() {

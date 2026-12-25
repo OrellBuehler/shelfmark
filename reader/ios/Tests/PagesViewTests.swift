@@ -26,7 +26,7 @@ final class PagesViewTests: XCTestCase {
     private func wait(_ what: String, until done: @escaping () -> Bool) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in done() }, object: nil)
         expectation.expectationDescription = what
-        wait(for: [expectation], timeout: 30)
+        wait(for: [expectation], timeout: 90)
     }
 
     private func shot(_ view: UIView, _ name: String) {

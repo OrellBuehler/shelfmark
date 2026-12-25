@@ -99,8 +99,19 @@ jobs:
           TARGETS: aarch64-apple-ios x86_64-apple-ios
       - run: |
           set -o pipefail
-          device=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+ Pro' | sort -V | tail -1)
-          xcodebuild test -scheme ShelfmarkReader -destination "platform=iOS Simulator,name=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+          device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -scheme ShelfmarkReader -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/build" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: reader/ios
+      - run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          for try in {1..40}; do
+            sleep 15
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "Load $load"
+            if [ "$load" -lt 20 ]; then break; fi
+          done
+          xcodebuild test-without-building -scheme ShelfmarkReader -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
         working-directory: reader/ios
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"

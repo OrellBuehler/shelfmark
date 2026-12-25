@@ -386,7 +386,7 @@ public final class PagesView: UIView {
 
     private func findPlace() {
         let offset = offset
-        guard !asking, !fresh else { return }
+        guard !asking, !fresh, strip.isPlaced(offset + Double(margin), first: first, last: last) else { return }
         guard offset != asked else {
             if rests { arrive() }
             return

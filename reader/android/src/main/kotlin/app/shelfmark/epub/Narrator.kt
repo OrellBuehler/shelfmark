@@ -170,11 +170,12 @@ class Narrator(
         prepareNext(part)
         val clip = part.clip ?: return speak(part, resumes)
         voice?.stop()
+        player?.let { if (clip.path == source) return play(it, clip, resumes) }
         val current = turn
         view.query({ it.saveSound(clip.path, folder.path, false) }) { path ->
             when {
                 current != turn -> Unit
-                path != null -> play(path, clip, resumes)
+                path != null -> load(path, clip)
                 part.text.isNotEmpty() -> speak(part, resumes = false)
                 else -> end()
             }
@@ -254,12 +255,10 @@ class Narrator(
     }
 
     private fun play(
-        path: String,
+        player: MediaPlayer,
         clip: Clip,
         resumes: Boolean,
     ) {
-        val player = player
-        if (player == null || path != source) return load(path, clip)
         if (!isReady) return
         val at = player.currentPosition / 1000.0
         val isInside = at >= clip.start && at < (clip.end ?: Double.MAX_VALUE)
@@ -275,14 +274,14 @@ class Narrator(
         clip: Clip,
     ) {
         player?.release()
-        source = path
+        source = clip.path
         isReady = false
         val player = MediaPlayer()
         this.player = player
         player.setAudioAttributes(attributes)
         player.setOnPreparedListener {
             isReady = true
-            val start = part?.clip?.takeIf { source == path }?.start ?: clip.start
+            val start = part?.clip?.takeIf { it.path == clip.path }?.start ?: clip.start
             if (start > 0) it.seekTo((start * 1000).roundToLong(), MediaPlayer.SEEK_CLOSEST) else go(it)
         }
         player.setOnSeekCompleteListener(::go)

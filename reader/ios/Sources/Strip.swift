@@ -42,6 +42,11 @@ struct Strip {
         tops.filter { Double($0.value) <= y }.keys.max() ?? tops.keys.min()
     }
 
+    func isPlaced(_ y: Double, first: Int, last: Int) -> Bool {
+        guard let highest = tops.min(by: { $0.key < $1.key }), let lowest = bottoms.max(by: { $0.key < $1.key }) else { return false }
+        return (highest.key <= first || Double(highest.value) <= y) && (lowest.key >= last || Double(lowest.value) > y)
+    }
+
     func spot(x: Double, y: Double, from offset: Double) -> Spot? {
         switch axis {
         case .down: line(at: y, across: x, from: offset)

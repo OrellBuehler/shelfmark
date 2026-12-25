@@ -32,7 +32,7 @@ public final class Narrator: NSObject {
     private var followed = Date.distantPast
     private var watch: Timer?
 
-    private var player: AVAudioPlayer?
+    private(set) var player: AVAudioPlayer?
     private var source: String?
     private var utterance: AVSpeechUtterance?
     private var spokenFrom = 0
@@ -137,18 +137,22 @@ public final class Narrator: NSObject {
         prepareNext(after: part)
         guard let clip = part.clip else { return speak(part, resumes: resumes) }
         hush()
-        let (current, source, folder) = (turn, source, folder.path)
+        if let player, clip.path == source { return play(clip, with: player, resumes: resumes) }
+        let (current, folder) = (turn, folder.path)
         view.query({ book in
             let path = try book.saveSound(path: clip.path, folder: folder, caf: true)
-            if path == source { return (path, nil) }
             let player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
             player.enableRate = true
             player.prepareToPlay()
-            return (path, player)
-        }, then: { (found: (String, AVAudioPlayer?)?) in
+            return player
+        }, then: { (found: AVAudioPlayer?) in
             guard current == self.turn else { return }
-            if let (path, player) = found {
-                self.play(clip, path, player, resumes: resumes)
+            if let found {
+                self.player?.stop()
+                self.player = found
+                self.source = clip.path
+                found.delegate = self
+                self.play(clip, with: found, resumes: resumes)
             } else if part.text.isEmpty {
                 self.end()
             } else {
@@ -202,6 +206,7 @@ public final class Narrator: NSObject {
     }
 
     private func hush() {
+        guard utterance != nil else { return }
         utterance = nil
         voice.stopSpeaking(at: .immediate)
     }
@@ -239,14 +244,7 @@ public final class Narrator: NSObject {
             ?? AVSpeechSynthesisVoice.speechVoices().first { $0.language.lowercased().hasPrefix(primary + "-") }
     }
 
-    private func play(_ clip: Clip, _ path: String, _ new: AVAudioPlayer?, resumes: Bool) {
-        if let new {
-            player?.stop()
-            player = new
-            source = path
-            new.delegate = self
-        }
-        guard let player else { return }
+    private func play(_ clip: Clip, with player: AVAudioPlayer, resumes: Bool) {
         let at = player.currentTime
         let isInside = at >= clip.start && at < clip.end ?? .infinity
         let goesOn = player.isPlaying && abs(at - clip.start) < seam
