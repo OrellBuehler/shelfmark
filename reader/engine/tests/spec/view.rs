@@ -385,7 +385,7 @@ impl View {
             static COUNT: AtomicUsize = AtomicUsize::new(0);
             let name = crate::NAME.get().replace('/', "-");
             let file = format!("{name}-{}.png", COUNT.fetch_add(1, Ordering::Relaxed));
-            let (width, height) = (self.size.0, page.height);
+            let (width, height) = (page.width, page.height);
             image::save_buffer(
                 Path::new(&folder).join(file),
                 &pixels,
@@ -396,7 +396,7 @@ impl View {
             .unwrap();
         }
         Shot {
-            width: self.size.0 as usize,
+            width: page.width as usize,
             height: page.height as usize,
             pixels: pixels.as_chunks::<4>().0.to_vec(),
         }

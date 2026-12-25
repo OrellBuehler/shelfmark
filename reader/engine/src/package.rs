@@ -115,6 +115,7 @@ pub struct Section {
     pub kind: SectionKind,
     pub linear: bool,
     pub fixed: bool,
+    pub centered: bool,
     pub spread: PageSpread,
     pub spreads: Spreads,
     pub scrolling: Scrolling,
@@ -232,6 +233,20 @@ fn reading_direction(languages: &[String]) -> Direction {
         }
         _ => Direction::LeftToRight,
     }
+}
+
+fn runs_down(container: &Container, languages: &[String], items: &HashMap<&str, Item>) -> bool {
+    let is_asian = |language: &String| {
+        ["ja", "zh"]
+            .iter()
+            .any(|start| language.to_ascii_lowercase().starts_with(start))
+    };
+    languages.first().is_some_and(is_asian)
+        && items
+            .values()
+            .filter(|item| item.media_type == "text/css")
+            .filter_map(|item| container.read_text(&item.path).ok())
+            .any(|css| css.contains("vertical-rl") || css.contains("tb-rl"))
 }
 
 fn text_direction(node: Node, text: &str) -> Direction {
@@ -448,6 +463,7 @@ impl Package {
                 kind: kind(&item.media_type),
                 linear: node.attribute("linear") != Some("no"),
                 fixed,
+                centered: has("rendition:align-x-center"),
                 spread,
                 spreads: match roll {
                     true => Spreads::Never,
@@ -514,6 +530,8 @@ impl Package {
             direction: match spine.attribute("page-progression-direction") {
                 Some("rtl") => Direction::RightToLeft,
                 Some("ltr") => Direction::LeftToRight,
+                _ if named("primary-writing-mode").is_some_and(|mode| mode.ends_with("-rl")) => Direction::RightToLeft,
+                _ if runs_down(container, &metadata.languages, &items) => Direction::RightToLeft,
                 _ => reading_direction(&metadata.languages),
             },
             cover,
@@ -581,9 +599,7 @@ impl Package {
     }
 
     pub fn right_to_left(&self) -> bool {
-        let sideways = |language: &String| language.starts_with("ja") || language.starts_with("zh");
-        let sideways = self.metadata.languages.first().is_some_and(sideways);
-        self.direction == Direction::RightToLeft && (!sideways || self.sections.iter().any(|section| section.fixed))
+        self.direction == Direction::RightToLeft
     }
 
     pub fn section_of(&self, path: &str) -> Option<usize> {

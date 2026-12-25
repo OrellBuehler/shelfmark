@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let pixels = reader.render(current, &[])?;
             println!("{number}: {current:?} {:?}", started.elapsed());
             let file = std::fs::File::create(folder.join(format!("{number:04}.png")))?;
-            let mut encoder = png::Encoder::new(file, screen.width, current.height);
+            let mut encoder = png::Encoder::new(file, current.width, current.height);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             encoder.write_header()?.write_image_data(&pixels)?;

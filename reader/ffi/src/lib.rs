@@ -69,6 +69,13 @@ pub enum Scrolling {
     Book,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum ScrollDirection {
+    Down,
+    Left,
+    Right,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Identifier {
     pub value: String,
@@ -135,6 +142,7 @@ pub struct Page {
     pub count: u32,
     pub start: u32,
     pub end: u32,
+    pub width: u32,
     pub height: u32,
     pub at: u32,
 }
@@ -289,6 +297,7 @@ fn from_page(page: engine::Page) -> Page {
         count: page.count as u32,
         start: page.start as u32,
         end: page.end as u32,
+        width: page.width,
         height: page.height,
         at: page.at,
     }
@@ -301,6 +310,7 @@ fn to_page(page: Page) -> engine::Page {
         count: page.count as usize,
         start: page.start as usize,
         end: page.end as usize,
+        width: page.width,
         height: page.height,
         at: page.at,
     }
@@ -521,6 +531,14 @@ impl EpubReader {
             engine::Scrolling::No => Scrolling::No,
             engine::Scrolling::Chapter => Scrolling::Chapter,
             engine::Scrolling::Book => Scrolling::Book,
+        }
+    }
+
+    pub fn scroll_direction(&self) -> ScrollDirection {
+        match self.reader.axis() {
+            None => ScrollDirection::Down,
+            Some(engine::Turn::LeftToRight) => ScrollDirection::Right,
+            Some(engine::Turn::RightToLeft) => ScrollDirection::Left,
         }
     }
 

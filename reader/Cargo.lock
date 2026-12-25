@@ -2474,6 +2474,7 @@ dependencies = [
  "toml",
  "unicode-bidi",
  "unicode-normalization",
+ "unicode-vo",
  "url",
  "usvg",
  "zip",

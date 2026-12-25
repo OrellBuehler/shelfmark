@@ -212,7 +212,7 @@ title = "Styles (CSS)"
 requirements = [
   { at = "confreq-rs-epub3-css", level = "MUST", text = "Use the styles of the book", tests = ["css/cascade", "css/selectors"] },
   { at = "confreq-css-rs-support", level = "MUST", text = "Support CSS as the W3C defines it (see “CSS in detail”)", tests = ["css/cascade", "css/selectors", "css/imports", "css/media", "css/margins-and-padding", "css/float", "css/tables", "css/counters", "css/first-letter", "css/first-line", "css/inline-boxes"] },
-  { at = "confreq-css-rs-modules", level = "SHOULD", text = "Support newer CSS modules", tests = ["css/flexible-boxes", "css/grids", "css/columns", "css/transforms", "css/gradients", "css/variables-and-math", "css/vertical-writing", "css/text-shadows"] },
+  { at = "confreq-css-rs-modules", level = "SHOULD", text = "Support newer CSS modules", tests = ["css/flexible-boxes", "css/grids", "css/columns", "css/transforms", "css/gradients", "css/variables-and-math", "css/vertical-writing", "css/vertical-boxes", "css/text-shadows"] },
   { at = "confreq-css-rs-fonts", level = "MUST", text = "Use fonts of the book: OpenType, TrueType, WOFF, WOFF2", tests = ["cnt-css-fonts_ot", "cnt-css-fonts_tt", "cnt-css-fonts_woff", "cnt-css-fonts_woff2"] },
   { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-hyphens", tests = ["css-epub-hyphens"] },
   { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-line-break", tests = ["css-epub-line-break"] },
@@ -425,7 +425,8 @@ requirements = [
   { text = "Width of tabs", tests = ["css/tabs"] },
   { text = "Text from right to left", tests = ["css/direction"] },
   { text = "Reversed text", tests = ["css/direction-override"] },
-  { text = "Vertical text", tests = ["css/vertical-writing"] },
+  { text = "Vertical text", tests = ["css/vertical-writing", "css/vertical-boxes", "css/vertical-places"] },
+  { text = "Pictures in vertical text", tests = ["css/vertical-pictures"] },
   { text = "Position of ruby", tests = ["css/ruby"] },
   { text = "First letter and first line", tests = ["css/first-letter", "css/first-line"] },
   { text = "Page breaks", tests = ["css/page-breaks", "css/pages-without-breaks", "css/orphans-and-widows", "css/cut-boxes"] },

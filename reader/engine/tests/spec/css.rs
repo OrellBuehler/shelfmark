@@ -1,4 +1,4 @@
-use shelfmark_reader::{Settings, Theme};
+use shelfmark_reader::{Area, Hit, Mark, Settings, Theme};
 
 use crate::Case;
 use crate::view::*;
@@ -822,6 +822,111 @@ pub const CASES: &[Case] = &[
         );
         let (first, second) = (view.area("日"), view.area("次"));
         assert!(first.x > second.x && view.area("本").y > first.y);
+        assert!(close(first.width, first.height * 1.45, 1.0) && close(first.y, 20.0, 1.0));
+    }),
+    ("css/vertical-boxes", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let css = format!(
+                "html{{-epub-writing-mode:{mode}}}p{{margin:0}}.b{{margin:0 30px 0 10px;padding-top:50px}}\
+                 div{{border:solid;border-width:2px 4px 6px 8px;border-color:red #0f0 blue #ff0;\
+                 width:60px;height:200px;box-sizing:border-box}}"
+            );
+            let view = view(&css, r#"<p>one</p><div></div><p class="b">two</p><p>three</p>"#);
+            let shot = view.first();
+            let (left, right) = (
+                shot.seen(|c| c == [255, 255, 0, 255]),
+                shot.seen(|c| c == [0, 255, 0, 255]),
+            );
+            assert!(close(right.right() - left.x, 60.0, 1.0));
+            assert!(close(left.width, 8.0, 1.0) && close(right.width, 4.0, 1.0));
+            let (top, bottom) = (shot.seen(red), shot.seen(blue));
+            assert!(close(top.y, 20.0, 1.0) && close(bottom.bottom(), 220.0, 1.0));
+            assert!(close(top.height, 2.0, 1.0) && close(bottom.height, 6.0, 1.0));
+            let [one, two, three] = ["one", "two", "three"].map(|text| view.area(text));
+            let is_left = mode == "vertical-lr";
+            let gaps = match is_left {
+                true => (two.x - one.right(), three.x - two.right()),
+                false => (one.x - two.right(), two.x - three.right()),
+            };
+            assert!(
+                close(gaps.0, if is_left { 70.0 } else { 90.0 }, 1.0),
+                "{mode}: {gaps:?}"
+            );
+            assert!(
+                close(gaps.1, if is_left { 30.0 } else { 10.0 }, 1.0),
+                "{mode}: {gaps:?}"
+            );
+            assert!(close(two.y, 70.0, 1.0));
+        }
+    }),
+    ("css/vertical-places", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let paragraphs: String = (0..40).map(|n| format!("<p>row{n} 山川 more words</p>")).collect();
+            let body = format!(r#"<p>日本語 <a href="http://x.y/">link</a></p>{paragraphs}"#);
+            let view = view(&format!("html{{writing-mode:{mode}}}"), &body);
+            let link = view.area("link");
+            assert!(link.height > link.width && link.y > view.area("語").bottom());
+            let page = view.page(0);
+            assert_eq!(view.reader.links(page).unwrap(), [link]);
+            let (x, y) = link.middle();
+            assert!(matches!(view.reader.hit(page, x, y).unwrap(), Some(Hit::Link { .. })));
+            let inside = |area: Area| {
+                (19.0..=381.0).contains(&area.x) && area.right() <= 381.0 && area.y >= 19.0 && area.bottom() <= 681.0
+            };
+            for n in [0, 9, 25, 39] {
+                let (page, area) = view.place(&format!("row{n} "));
+                assert!(inside(area), "{mode}: {area:?}");
+                let range = view.reader.search(0, &format!("row{n} ")).unwrap()[0].range.clone();
+                let near = view.reader.offset_near(page, area.middle().0, area.y + 2.0).unwrap();
+                assert_eq!(near, Some(range.start), "{mode}: row{n}");
+                let marks = [Mark {
+                    section: 0,
+                    range,
+                    color: 0xffff00,
+                }];
+                let pixels = view.reader.render(page, &marks).unwrap();
+                let at = (area.y as usize + 1) * 400 + area.x as usize + 1;
+                assert_eq!(pixels[at * 4..at * 4 + 3], [255, 255, 0]);
+            }
+            assert!(view.pages().len() > 1);
+        }
+    }),
+    ("css/vertical-pictures", |_| {
+        let halves = |size: (u32, u32)| {
+            let picture = image::RgbImage::from_fn(size.0, size.1, |_, y| {
+                image::Rgb(if y < size.1 / 2 { [255, 0, 0] } else { [0, 0, 255] })
+            });
+            let mut png = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            png.into_inner()
+        };
+        let drawing = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 60"><rect width="30" height="30" fill="#f00"/><rect y="30" width="30" height="30" fill="#00f"/></svg>"##;
+        let size = r#"width="60" height="120""#;
+        for mode in ["vertical-rl", "vertical-lr"] {
+            for body in [
+                format!(r#"<img src="p.png" alt="" {size}/>"#),
+                r#"<img src="p.png" alt="" style="width:60px"/>"#.to_string(),
+                format!(r#"<img src="p.svg" alt="" {size}/>"#),
+                drawing.replace("<svg", &format!("<svg {size}")),
+                r#"<div style="background:url(p.png);width:60px;height:120px"></div>"#.to_string(),
+            ] {
+                let png = halves(if body.contains("div") { (60, 120) } else { (30, 60) });
+                let view = Epub::styled(&format!("html{{writing-mode:{mode}}}"), &body)
+                    .resource("p.png", "image/png", png)
+                    .resource("p.svg", "image/svg+xml", drawing)
+                    .view();
+                let shot = view.first();
+                let (top, bottom) = (shot.seen(red), shot.seen(blue));
+                assert!(
+                    close(top.width, 60.0, 1.0) && close(top.height, 60.0, 1.0),
+                    "{mode} {body}: {top:?}"
+                );
+                assert!(
+                    close(top.x, bottom.x, 1.0) && close(top.bottom(), bottom.y, 1.0),
+                    "{mode} {body}"
+                );
+            }
+        }
     }),
     ("css/columns", |_| {
         let view = view(

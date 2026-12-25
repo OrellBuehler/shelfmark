@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 
 use blitz_dom::{BaseDocument, FontContext};
@@ -18,6 +18,7 @@ use crate::settings::{Screen, Settings};
 use crate::speech::{Part, Skip};
 use crate::spreads::{self, Seat};
 use crate::text::{ChapterText, fold};
+use crate::turn::Turn;
 use crate::{cfi, container};
 
 const CACHED_CHAPTERS: usize = 6;
@@ -36,6 +37,7 @@ pub struct Page {
     pub count: usize,
     pub start: usize,
     pub end: usize,
+    pub width: u32,
     pub height: u32,
     pub at: u32,
 }
@@ -159,6 +161,7 @@ impl Layout {
 pub struct Reader {
     book: Arc<Book>,
     seats: Vec<Seat>,
+    axis: OnceLock<Option<Turn>>,
     layout: Mutex<Layout>,
     speech: Mutex<HashMap<usize, Arc<Vec<Part>>>>,
 }
@@ -190,6 +193,7 @@ impl Reader {
     pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
         Self {
             seats: spreads::plan(&book.package),
+            axis: OnceLock::new(),
             speech: Mutex::default(),
             book,
             layout: Mutex::new(Layout {
@@ -265,9 +269,13 @@ impl Reader {
         let fits = match planned {
             Seat::Columns { .. } => spreads::fits_text(sections[section].spreads, screen, &settings),
             Seat::Half { partner, .. } => fits(section) && partner.is_none_or(fits),
-            Seat::Whole => false,
+            _ => false,
         };
-        let seat = if fits { planned } else { Seat::Whole };
+        let seat = match planned {
+            _ if !fits => Seat::Whole,
+            Seat::Columns { .. } if sections[section].centered => Seat::Middle,
+            _ => planned,
+        };
         let mut layout = lock(&self.layout);
         if layout.screen == screen && layout.settings == settings {
             layout.seats.insert(section, seat);
@@ -277,7 +285,7 @@ impl Reader {
 
     fn is_right(&self, page: Page) -> Option<bool> {
         match self.seat(page.section) {
-            Seat::Whole => None,
+            Seat::Whole | Seat::Middle => None,
             Seat::Half { right, .. } => Some(right),
             Seat::Columns { right } => Some(right ^ (page.index % 2 == 1)),
         }
@@ -317,8 +325,23 @@ impl Reader {
         Ok(*under.unwrap_or(&page))
     }
 
+    pub fn axis(&self) -> Option<Turn> {
+        if self.scrolling() == Scrolling::No {
+            return None;
+        }
+        *self.axis.get_or_init(|| {
+            let sections = self.book.package.sections.iter().enumerate();
+            let texts = sections.filter(|(_, section)| section.linear && !section.fixed);
+            let (longest, _) = texts.max_by_key(|(_, section)| section.size)?;
+            let book = self.book.clone();
+            let read = move || chapter::read_turn(&book, longest);
+            large_stack().spawn(read).ok()?.join().ok()?
+        })
+    }
+
     fn worker(&self, section: usize) -> Result<Worker> {
         let seat = self.seat(section);
+        let axis = self.axis();
         let mut layout = lock(&self.layout);
         layout.clock += 1;
         let clock = layout.clock;
@@ -337,13 +360,15 @@ impl Reader {
         let (screen, settings, fonts) = (layout.screen, layout.settings.clone(), layout.fonts.clone());
         let (broken, playing) = (layout.broken.contains(&section), layout.spoken.is_some());
         let (screen, align) = match seat {
-            Seat::Whole => (screen, 0.5),
+            Seat::Whole | Seat::Middle => (screen, 0.5),
             Seat::Half { right, .. } => (spreads::half(screen), if right { 0.0 } else { 1.0 }),
             Seat::Columns { .. } => (spreads::half(screen), 0.5),
         };
         let frame = Frame {
             screen,
             align,
+            narrow: seat == Seat::Middle,
+            axis,
             broken,
             playing,
         };
@@ -430,15 +455,17 @@ impl Reader {
     }
 
     pub fn page(&self, section: usize, index: usize) -> Result<Page> {
-        self.with_chapter(section, move |chapter| describe(section, chapter, index))
+        let screen = lock(&self.layout).screen;
+        self.with_chapter(section, move |chapter| describe(section, chapter, index, screen))
     }
 
     pub fn page_of(&self, place: Place) -> Result<Page> {
+        let screen = lock(&self.layout).screen;
         self.with_chapter(place.section, move |chapter| {
             let index = page_at(&chapter.pages, place.offset);
             Page {
                 at: chapter.line_at(index, place.offset),
-                ..describe(place.section, chapter, index)
+                ..describe(place.section, chapter, index, screen)
             }
         })
     }
@@ -839,16 +866,21 @@ fn external(url: &Url) -> Option<String> {
     matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then(|| url.to_string())
 }
 
-fn describe(section: usize, chapter: &Chapter, index: usize) -> Page {
+fn describe(section: usize, chapter: &Chapter, index: usize, screen: Screen) -> Page {
     let index = index.min(chapter.pages.len() - 1);
     let page = &chapter.pages[index];
+    let (width, height) = match chapter.scrolls() {
+        true => chapter.size(index),
+        false => (screen.width, screen.height),
+    };
     Page {
         section,
         index,
         count: chapter.pages.len(),
         start: page.start,
         end: page.end,
-        height: page.height,
+        width,
+        height,
         at: 0,
     }
 }

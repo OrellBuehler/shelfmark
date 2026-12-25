@@ -153,7 +153,7 @@ impl Flow {
         }
     }
 
-    pub fn paginate(mut self, height: f32, length: usize) -> Vec<Page> {
+    pub fn paginate(mut self, height: f32, length: usize, centered: bool) -> Vec<Page> {
         let height = height.max(1.0);
         let end = self.sort();
         let lines = || self.atoms.iter().map(|atom| (atom.top, atom.bottom));
@@ -214,13 +214,23 @@ impl Flow {
                 bottom: slice.end,
                 start: 0,
                 end: length,
+                above: match centered {
+                    true => self.space_above(&slice, height),
+                    false => 0.0,
+                },
                 head: self.head_at(slice.start, height),
-                above: 0.0,
                 height: 0,
             })
             .collect();
         self.fill(&mut pages);
         pages
+    }
+
+    fn space_above(&self, slice: &Range<f32>, height: f32) -> f32 {
+        let atoms = || self.atoms.iter().filter(|atom| slice.contains(&atom.top));
+        let top = atoms().map(|atom| atom.top).fold(slice.end, f32::min);
+        let bottom = atoms().map(|atom| atom.bottom).fold(top, f32::max);
+        ((height - (bottom - top)) / 2.0 - (top - slice.start)).max(0.0)
     }
 
     fn head_at(&self, top: f32, height: f32) -> Option<(f32, f32)> {
@@ -294,7 +304,7 @@ mod tests {
             bottom: 70.0,
             end: 250.0,
         });
-        let pages = flow.paginate(100.0, 300);
+        let pages = flow.paginate(100.0, 300, false);
         let slices: Vec<_> = pages.iter().map(|page| (page.top, page.bottom, page.head)).collect();
         let head = Some((50.0, 70.0));
         assert_eq!(
@@ -316,14 +326,14 @@ mod tests {
             atom.bottom -= 0.3;
         }
         flow.keep = vec![(20.0, 60.0), (59.7, 99.7)];
-        let pages = flow.paginate(70.0, 100);
+        let pages = flow.paginate(70.0, 100, false);
         assert_eq!(cuts(&pages)[0], (0.0, 59.7));
         assert_eq!(pages[1].start, 30);
     }
 
     #[test]
     fn cuts_between_lines() {
-        let pages = lines(10, 20.0).paginate(70.0, 100);
+        let pages = lines(10, 20.0).paginate(70.0, 100, false);
         assert_eq!(
             cuts(&pages),
             [(0.0, 60.0), (60.0, 120.0), (120.0, 180.0), (180.0, 200.0)]
@@ -340,10 +350,13 @@ mod tests {
     fn keeps_groups_together_when_they_fit() {
         let mut flow = lines(10, 20.0);
         flow.keep.push((40.0, 100.0));
-        assert_eq!(cuts(&flow.paginate(70.0, 100))[..2], [(0.0, 40.0), (40.0, 100.0)]);
+        assert_eq!(
+            cuts(&flow.paginate(70.0, 100, false))[..2],
+            [(0.0, 40.0), (40.0, 100.0)]
+        );
         let mut flow = lines(10, 20.0);
         flow.keep.push((0.0, 200.0));
-        assert_eq!(cuts(&flow.paginate(70.0, 100))[0], (0.0, 60.0));
+        assert_eq!(cuts(&flow.paginate(70.0, 100, false))[0], (0.0, 60.0));
     }
 
     #[test]
@@ -351,7 +364,7 @@ mod tests {
         let mut flow = lines(6, 20.0);
         flow.breaks = vec![0.0, 40.0, 40.0];
         assert_eq!(
-            cuts(&flow.paginate(70.0, 60)),
+            cuts(&flow.paginate(70.0, 60, false)),
             [(0.0, 40.0), (40.0, 100.0), (100.0, 120.0)]
         );
     }
@@ -375,13 +388,13 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            cuts(&flow.paginate(80.0, 6)),
+            cuts(&flow.paginate(80.0, 6, false)),
             [(0.0, 80.0), (90.0, 170.0), (170.0, 250.0), (250.0, 320.0)]
         );
     }
 
     #[test]
     fn always_has_a_page() {
-        assert_eq!(Flow::default().paginate(80.0, 0).len(), 1);
+        assert_eq!(Flow::default().paginate(80.0, 0, false).len(), 1);
     }
 }

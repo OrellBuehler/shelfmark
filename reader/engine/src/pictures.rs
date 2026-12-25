@@ -6,17 +6,21 @@ use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
 use blitz_dom::{BaseDocument, LocalName, NodeId};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader};
+use url::Url;
 
 use crate::book::Book;
 use crate::container;
 use crate::embeds::DENSITY;
+use crate::fixes::all;
 use crate::settings::Screen;
+use crate::turn::Turn;
 
 const MAX_PIXELS: u64 = 50_000_000;
 const KEEP: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct Pictures {
+    turn: Option<Turn>,
     nodes: Vec<(NodeId, String)>,
     decoded: Vec<(String, RasterImageData)>,
 }
@@ -41,10 +45,13 @@ pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     Some(if turned { (height, width) } else { (width, height) })
 }
 
-pub fn decode(bytes: &[u8], screen: Screen) -> Option<RasterImageData> {
+pub fn decode(bytes: &[u8], screen: Screen, turn: Option<Turn>) -> Option<RasterImageData> {
     let (decoder, orientation) = decoder(bytes)?;
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(orientation);
+    if let Some(turn) = turn {
+        picture = turn.picture(picture);
+    }
     let factor = (picture.width() / screen.width.max(1)).min(picture.height() / screen.height.max(1));
     if factor >= 2 {
         picture = picture.thumbnail(picture.width() / factor, picture.height() / factor);
@@ -63,31 +70,29 @@ fn set(doc: &mut BaseDocument, node: NodeId, image: ImageData) {
     }
 }
 
+fn source(doc: &BaseDocument, id: NodeId) -> Option<Url> {
+    let element = doc.get_node(id)?.element_data()?;
+    let attribute = element
+        .attrs()
+        .iter()
+        .find(|a| matches!(&*a.name.local, "src" | "href" | "xlink:href"))?;
+    container::resolve(&container::path(doc.base_url()).unwrap_or_default(), &attribute.value)
+}
+
+pub fn drawn(doc: &BaseDocument) -> HashSet<String> {
+    let nodes = all(doc, "image, feImage").into_iter();
+    nodes
+        .filter_map(|id| source(doc, id).map(|url| url.to_string()))
+        .collect()
+}
+
 impl Pictures {
-    pub fn find(doc: &mut BaseDocument, book: &Book) -> (Self, HashSet<String>) {
-        let base = container::path(doc.base_url()).unwrap_or_default();
-        let source = |id: NodeId| {
-            let element = doc.get_node(id)?.element_data()?;
-            let attribute = element
-                .attrs()
-                .iter()
-                .find(|a| matches!(&*a.name.local, "src" | "href" | "xlink:href"))?;
-            container::resolve(&base, &attribute.value)
-        };
-        let all = |selector: &str| {
-            doc.query_selector_all(selector)
-                .map(|found| found.to_vec())
-                .unwrap_or_default()
-        };
-        let drawings: HashSet<String> = ["image", "feImage"]
-            .into_iter()
-            .flat_map(all)
-            .filter_map(|id| source(id).map(|url| url.to_string()))
-            .collect();
+    pub fn find(doc: &mut BaseDocument, book: &Book, turn: Option<Turn>) -> (Self, HashSet<String>) {
+        let drawings = drawn(doc);
         let mut sizes: HashMap<String, Option<(u32, u32)>> = HashMap::new();
         let mut found = Vec::new();
-        for id in all("img") {
-            let Some(url) = source(id).filter(|url| !drawings.contains(url.as_str())) else {
+        for id in all(doc, "img") {
+            let Some(url) = source(doc, id).filter(|url| !drawings.contains(url.as_str())) else {
                 continue;
             };
             let Some(path) = container::path(&url).map(|path| book.package.replacement(path)) else {
@@ -97,6 +102,11 @@ impl Pictures {
                 .entry(url.to_string())
                 .or_insert_with(|| size(&book.container.read(&path).ok()?));
             if let Some((width, height)) = size {
+                let (width, height) = if turn.is_some() {
+                    (height, width)
+                } else {
+                    (width, height)
+                };
                 let density = doc
                     .get_node(id)
                     .and_then(|node| node.element_data()?.attr_parsed(LocalName::from(DENSITY)));
@@ -112,6 +122,7 @@ impl Pictures {
         }
         let known = sizes.into_iter().filter(|(_, size)| size.is_some()).map(|(url, _)| url);
         let pictures = Self {
+            turn,
             nodes,
             decoded: Vec::new(),
         };
@@ -144,7 +155,7 @@ impl Pictures {
                 Some(index) => self.decoded.remove(index).1,
                 None => {
                     let bytes = book.container.read(path).ok();
-                    let Some(image) = bytes.and_then(|bytes| decode(&bytes, screen)) else {
+                    let Some(image) = bytes.and_then(|bytes| decode(&bytes, screen, self.turn)) else {
                         continue;
                     };
                     image

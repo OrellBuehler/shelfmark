@@ -25,6 +25,7 @@ html-escape = "0.2"
 icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data"] }
 unicode-bidi = "0.3"
 unicode-normalization = "0.1"
+unicode-vo = "0.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 skrifa = "0.50"

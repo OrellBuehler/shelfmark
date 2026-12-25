@@ -7,6 +7,7 @@ const LINE: f32 = 20.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Seat {
     Whole,
+    Middle,
     Half { right: bool, partner: Option<usize> },
     Columns { right: bool },
 }

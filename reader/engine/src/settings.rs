@@ -84,7 +84,6 @@ const BASE: &str = "\
 html{font-family:serif;font-size:16px;line-height:1.45;text-align:justify;overflow-wrap:break-word;--align:start;--orphans:2;--widows:2;--hyphens:auto}\
 html,body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;\
 max-width:none!important;max-height:none!important;overflow:visible!important;columns:auto!important;position:static!important;float:none!important}\
-*{writing-mode:horizontal-tb!important}\
 h1,h2,h3,h4,h5,h6{text-align:var(--align);line-height:1.25;--break-after:avoid;--break-inside:avoid;--hyphens:none}\
 figure,tr,img,svg,hr{--break-inside:avoid}\
 figcaption,th,td{text-align:var(--align)}\
@@ -104,6 +103,8 @@ rp{display:none}\
 rt{font-size:.5em}\
 span[data-ruby]{display:inline-block;position:relative;padding-top:.45em;line-height:1.1;text-align:center;text-indent:0}\
 span[data-ruby]>rt{position:absolute;top:0;left:-1em;right:-1em;line-height:1;white-space:nowrap}\
+span[data-ruby][data-under]{padding-top:0;padding-bottom:.45em}span[data-under]>rt{top:auto;bottom:0}\
+[data-combined]{display:inline-block;width:1em;height:1em;line-height:1!important;white-space:nowrap;letter-spacing:0;visibility:hidden}\
 caption{display:block;text-align:center}\
 ol[type='a' s]{list-style-type:lower-alpha}ol[type='A' s]{list-style-type:upper-alpha}\
 ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-roman}\

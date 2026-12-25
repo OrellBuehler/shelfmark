@@ -29,7 +29,7 @@ fn has_ancestor(node: &Node, local: &str) -> bool {
     std::iter::successors(node.parent_node(), |node| node.parent_node()).any(|node| is_drawn(node, local))
 }
 
-fn outer(doc: &BaseDocument) -> Vec<NodeId> {
+pub fn outer(doc: &BaseDocument) -> Vec<NodeId> {
     let mut found = all(doc, "svg");
     found.retain(|id| {
         doc.get_node(*id)

@@ -1,22 +1,3 @@
-[[missing]]
-why = "Vertical writing and marks for Chinese and Japanese"
-tests = [
-  "css-epub-line-break",
-  "css-epub-text-combine-horizontal",
-  "css-epub-text-emphasis",
-  "css-epub-text-orientation",
-  "css-epub-text-transform",
-  "css-epub-text-underline-position",
-  "css-epub-writing-mode",
-  "css/ruby",
-  "css/vertical-writing",
-  "layout/scroll-direction",
-]
-
-[[missing]]
-why = "Single features"
-tests = ["lay-reflow-align-x-center"]
-
 [[off]]
 why = "Scripts never run, for safety"
 tests = [

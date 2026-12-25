@@ -234,7 +234,7 @@ fn picture(doc: &BaseDocument, book: &Book, screen: Screen, shaped: &Shaped, are
     let href = shaped.value.strip_prefix("url(")?.split(')').next()?;
     let own = || read(doc.get_node(shaped.node)?.attr(local_name!("src"))?);
     let bytes = read(href.trim().trim_matches(['"', '\''])).or_else(own)?;
-    let image = pictures::decode(&bytes, screen)?;
+    let image = pictures::decode(&bytes, screen, None)?;
     let across = area.width() / image.width as f64;
     let down = area.height() / image.height as f64;
     let mut points = Vec::new();

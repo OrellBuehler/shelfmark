@@ -19,7 +19,7 @@ fn wide(name: &str) -> View {
 
 fn widths(name: &str) -> impl Iterator<Item = View> {
     let book = Book::from_bytes(zip(&w3c_files(name))).unwrap();
-    (240..=420)
+    (220..=420)
         .step_by(20)
         .map(move |width| View::on(book.clone(), width, 700))
 }
@@ -397,7 +397,7 @@ fn underline(view: &View, text: &str) -> (f32, f32) {
     let shot = view.shot(page);
     let row = |y: f32| shot.share(area(line.x, y, line.width, 1.0), dark);
     let start = line.y.floor() as usize;
-    let rows: Vec<(f32, f32)> = (start..start + line.height as usize + 8)
+    let rows: Vec<(f32, f32)> = (start..start + line.height as usize + 1)
         .map(|y| (y as f32, row(y as f32)))
         .collect();
     let stroke = rows.iter().find(|(_, ink)| *ink > 0.6).expect("an underline").0;
@@ -501,7 +501,7 @@ pub const CASES: &[Case] = &[
                     .flat_map(|sign| view.reader.search(0, sign).unwrap())
                 {
                     if text.contains(&hit.range.start) {
-                        early[index] |= close(view.at(0, hit.range).x, 20.0, 1.0);
+                        early[index] |= close(view.at(0, hit.range).x, view.area(kind).x, 1.0);
                     }
                 }
             }
@@ -581,10 +581,23 @@ pub const CASES: &[Case] = &[
     ("css-epub-text-underline-position", |name| {
         let view = open(name);
         let (line, lowest) = underline(&view, "Spear-Danes' glory");
-        assert!(lowest > line + 1.0, "the underline should cross the descenders");
+        assert!(lowest > line, "the underline should cross the descenders");
         let (line, lowest) = underline(&view, "folk-kings' former");
-        assert!(lowest < line + 3.0, "the underline should be below the descenders");
-        vertical(&view, "或日の暮方の事である。");
+        assert_eq!(lowest, line, "the underline should be below the descenders");
+        for (text, at_left) in [("或日の暮方の事である。", true), ("一人の下人が", false)] {
+            vertical(&view, text);
+            let (page, line) = view.place(text);
+            let shot = view.shot(page);
+            let columns = (0..line.width as usize).map(|n| line.x + n as f32);
+            let stroke = columns
+                .filter(|x| shot.share(area(*x, line.y, 1.0, line.height), dark) > 0.9)
+                .collect::<Vec<f32>>();
+            assert!(!stroke.is_empty(), "“{text}” has no underline");
+            assert!(
+                stroke.iter().all(|x| (*x < line.middle().0) == at_left),
+                "“{text}” has it on the wrong side"
+            );
+        }
     }),
     ("css-epub-word-break", |name| {
         let view = open(name);
@@ -596,10 +609,16 @@ pub const CASES: &[Case] = &[
     ("css-epub-writing-mode", |name| {
         let view = open(name);
         assert!(!runs_down(&view, "1. これはテストです。"));
-        vertical(&view, "2. これはテストです。");
-        assert!(view.area("2. これはテストです。").x > 300.0);
-        vertical(&view, "3. これはテストです。");
-        assert!(view.area("3. これはテストです。").x < 100.0);
+        let across = |section: usize, text: &str| {
+            let head = view.found("-epub-writing-mode Tests");
+            let head = head.iter().find(|(page, _)| page.section == section).unwrap().1[0];
+            vertical(&view, text);
+            (head.x, view.area(text).x)
+        };
+        let (head, text) = across(1, "2. これはテストです。");
+        assert!(head > text && text > 200.0);
+        let (head, text) = across(2, "3. これはテストです。");
+        assert!(head < text && text < 200.0);
     }),
     ("fxl-page-spread-break", |name| {
         spread(name, LANDSCAPE, Some(0), Some(1));
@@ -679,6 +698,21 @@ pub const CASES: &[Case] = &[
     ("lay-page-layout-both-spread", |name| {
         spread(name, LANDSCAPE, Some(1), None);
         spread(name, LANDSCAPE, Some(4), None);
+    }),
+    ("lay-reflow-align-x-center", |name| {
+        let middle = |shot: &Shot| shot.seen(dark).middle().0;
+        for (width, height) in [(400, 700), (1000, 600)] {
+            let view = View::on(Book::from_bytes(zip(&w3c_files(name))).unwrap(), width, height);
+            let page = view.page(1);
+            assert_eq!((view.reader.spread(page).unwrap().len(), page.count), (1, 1));
+            let half = width as f32 / 2.0;
+            assert!(close(middle(&view.shot(page)), half, 12.0));
+        }
+        let mut book = Epub::single("<p>word</p>");
+        assert!(close(View::on(book.book(), 1000, 600).area("word").x, 20.0, 1.0));
+        book.spine = r#"<spine><itemref idref="a" properties="rendition:align-x-center"/>"#.into();
+        let view = View::on(book.book(), 1000, 600);
+        assert!(close(view.area("word").x, 270.0, 1.0));
     }),
     ("lay-pkg-flow-paginated", |name| {
         let view = open(name);

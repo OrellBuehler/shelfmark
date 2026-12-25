@@ -30,7 +30,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
-      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core libfontconfig-dev nasm
+      - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-ipafont-gothic libfontconfig-dev nasm
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked
       - run: spec/fetch.sh
