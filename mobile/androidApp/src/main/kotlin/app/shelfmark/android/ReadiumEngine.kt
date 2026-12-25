@@ -14,10 +14,13 @@ import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
 import app.shelfmark.library.Note
 import app.shelfmark.library.Snippet
+import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.Lines
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -35,6 +38,7 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.Color
 import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.preferences.ReadingProgression
+import org.readium.r2.navigator.preferences.TextAlign
 import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Link
@@ -236,8 +240,22 @@ private fun Look.toPreferences() =
                 Paper.Sepia -> Theme.SEPIA
                 Paper.Dark -> Theme.DARK
             },
-        fontFamily = if (serif) FontFamily.SERIF else FontFamily.SANS_SERIF,
+        fontFamily =
+            when (font) {
+                Typeface.Book -> null
+                Typeface.Serif -> FontFamily.SERIF
+                Typeface.Sans -> FontFamily.SANS_SERIF
+            },
         fontSize = size,
+        lineHeight = lines.height,
+        pageMargins = margins.points / 24.0,
+        publisherStyles = lines == Lines.Book && align == Align.Book,
+        textAlign =
+            when (align) {
+                Align.Book -> null
+                Align.Left -> TextAlign.START
+                Align.Justify -> TextAlign.JUSTIFY
+            },
     )
 
 private fun Locator.toPlace() = Place(href.toString(), locations.progression ?: 0.0, locations.totalProgression ?: 0.0)

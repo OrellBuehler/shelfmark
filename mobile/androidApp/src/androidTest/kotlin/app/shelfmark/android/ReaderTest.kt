@@ -77,6 +77,7 @@ class ReaderTest {
         shot("$engine-2-controls")
         find(By.desc("Look")).click()
         find(By.text("Sepia")).click()
+        find(By.text("1.5")).click()
         shot("$engine-3-look")
         find(By.text("Test page turns")).click()
         Thread.sleep(40_000)

@@ -67,9 +67,9 @@ final class ReaderTests: XCTestCase {
         }
         showControls()
         shot("\(engine)-2-controls")
-        app.buttons["Look"].tap()
-        XCTAssertTrue(app.buttons["Sepia"].waitForExistence(timeout: 10))
+        openLook()
         app.buttons["Sepia"].tap()
+        app.buttons["1.5"].tap()
         shot("\(engine)-3-look")
         app.buttons["Test page turns"].tap()
         Thread.sleep(forTimeInterval: 90)
@@ -183,7 +183,7 @@ final class ReaderTests: XCTestCase {
 
     private func choose(_ engine: String) {
         showControls()
-        app.buttons["Look"].tap()
+        openLook()
         let option = app.buttons[engine]
         XCTAssertTrue(option.waitForExistence(timeout: 10))
         if option.isSelected {
@@ -195,9 +195,18 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 30))
     }
 
+    private func openLook() {
+        app.buttons["Look"].tap()
+        let bar = app.navigationBars["Look"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        let grip = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
+        XCTAssertTrue(app.buttons["Test page turns"].waitForExistence(timeout: 10))
+    }
+
     private func closeLook() {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-        XCTAssertTrue(app.buttons["Sepia"].waitForNonExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
     }
 
     private func showControls() {

@@ -12,6 +12,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @StateObject private var clock = FrameClock()
     @StateObject private var finder = Finder()
     @State private var chosen: Look
+    @State private var minute = Int32.minuteOfDay
     @State private var reading: Reading
     @State private var known: Spot?
     @State private var notice: Notice?
@@ -39,11 +40,11 @@ struct ReaderView<Pages: ReaderPages>: View {
         _notice = State(initialValue: spot?.device.map { Notice(text: "Continued from \($0)", back: spot?.back) })
     }
 
-    private var look: Look { chosen.shown(dark: scheme == .dark) }
+    private var look: Look { chosen.shown(dark: scheme == .dark, minute: minute) }
 
     private var colors: ColorScheme? {
         switch chosen.paper {
-        case .phone: nil
+        case .phone: chosen.night == nil ? nil : look.paper == .dark ? .dark : .light
         case .dark: .dark
         default: .light
         }
@@ -85,12 +86,18 @@ struct ReaderView<Pages: ReaderPages>: View {
             }
             .onChange(of: look) { _, look in engine.apply(look: look) }
             .task(id: reminder) { await remind() }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    minute = .minuteOfDay
+                }
+            }
             .sheet(isPresented: $showsContents) { contents }
             .sheet(isPresented: $showsLook, onDismiss: {
                 afterLook?()
                 afterLook = nil
             }) {
-                lookSettings.presentationDetents([.medium])
+                lookSettings.presentationDetents([.medium, .large])
             }
             .alert("Test page turns", isPresented: $showsReport) {
                 Button("Close") {}
@@ -214,6 +221,37 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var lookSettings: some View {
+        NavigationStack {
+            settings
+                .navigationTitle("Look")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showsLook = false } }
+                }
+        }
+    }
+
+    private func choice<Value: Hashable>(
+        _ title: String,
+        _ value: Binding<Value>,
+        @ViewBuilder options: () -> some View
+    ) -> some View {
+        LabeledContent(title) {
+            Picker(title, selection: value, content: options)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+        }
+    }
+
+    private func time(_ title: String, _ minute: Int32, night: @escaping (Int32) -> Night) -> some View {
+        let start = Calendar.current.startOfDay(for: .now)
+        let date = Calendar.current.date(bySettingHour: Int(minute) / 60, minute: Int(minute) % 60, second: 0, of: start) ?? start
+        let shown = Binding { date } set: { change(chosen.with(night: night($0.minuteOfDay))) }
+        return DatePicker(title, selection: shown, displayedComponents: .hourAndMinute)
+    }
+
+    private var settings: some View {
         Form {
             Stepper {
                 LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
@@ -222,20 +260,45 @@ struct ReaderView<Pages: ReaderPages>: View {
             } onDecrement: {
                 change(chosen.smaller())
             }
-            Picker("Paper", selection: binding(\.paper) { look, paper in look.with(paper: paper) }) {
+            choice("Paper", binding(\.paper) { $0.with(paper: $1) }) {
                 Text("Auto").tag(Paper.phone)
                 Text("Light").tag(Paper.light)
                 Text("Sepia").tag(Paper.sepia)
                 Text("Dark").tag(Paper.dark)
             }
-            .pickerStyle(.segmented)
-            Toggle("Serif font", isOn: binding(\.serif) { look, serif in look.with(serif: serif) })
-            Toggle("Slide pages", isOn: binding(\.slide) { look, slide in look.with(slide: slide) })
-            Picker("Reader", selection: binding(\.engine) { look, engine in look.with(engine: engine) }) {
+            if chosen.paper == .phone {
+                choice("Dark pages", binding(\.nightly) { $0.with(night: $1 ? Night(from: 22 * 60, to: 7 * 60) : nil) }) {
+                    Text("As phone").tag(false)
+                    Text("Set times").tag(true)
+                }
+                if let night = chosen.night {
+                    time("From", night.from) { Night(from: $0, to: night.to) }
+                    time("To", night.to) { Night(from: night.from, to: $0) }
+                }
+            }
+            choice("Font", binding(\.font) { $0.with(font: $1) }) {
+                Text("Book").tag(Typeface.book)
+                Text("Serif").tag(Typeface.serif)
+                Text("Sans").tag(Typeface.sans)
+            }
+            choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
+                ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
+            }
+            choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
+                Text("Narrow").tag(Margins.narrow)
+                Text("Medium").tag(Margins.medium)
+                Text("Wide").tag(Margins.wide)
+            }
+            choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
+                Text("Book").tag(Align.book)
+                Text("Left").tag(Align.left)
+                Text("Justified").tag(Align.justify)
+            }
+            Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
+            choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
                 Text("Readium").tag(Engine.readium)
                 Text("Rust").tag(Engine.rust)
             }
-            .pickerStyle(.segmented)
             Button("Test page turns") {
                 afterLook = test
                 showsLook = false
@@ -373,14 +436,53 @@ private final class FrameClock: NSObject, ObservableObject {
     }
 }
 
+extension Int32 {
+    static var minuteOfDay: Int32 { Date.now.minuteOfDay }
+}
+
+private extension Date {
+    var minuteOfDay: Int32 {
+        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
+        return Int32((time.hour ?? 0) * 60 + (time.minute ?? 0))
+    }
+}
+
 private extension Look {
-    func with(paper: Paper? = nil, serif: Bool? = nil, slide: Bool? = nil, engine: Engine? = nil) -> Look {
+    var nightly: Bool { night != nil }
+
+    func with(
+        paper: Paper? = nil,
+        font: Typeface? = nil,
+        lines: Lines? = nil,
+        margins: Margins? = nil,
+        align: Align? = nil,
+        slide: Bool? = nil,
+        engine: Engine? = nil
+    ) -> Look {
         doCopy(
             size: size,
             paper: paper ?? self.paper,
-            serif: serif ?? self.serif,
+            night: night,
+            font: font ?? self.font,
+            lines: lines ?? self.lines,
+            margins: margins ?? self.margins,
+            align: align ?? self.align,
             slide: slide ?? self.slide,
             engine: engine ?? self.engine
+        )
+    }
+
+    func with(night: Night?) -> Look {
+        doCopy(
+            size: size,
+            paper: paper,
+            night: night,
+            font: font,
+            lines: lines,
+            margins: margins,
+            align: align,
+            slide: slide,
+            engine: engine
         )
     }
 }

@@ -28,11 +28,13 @@ import app.shelfmark.epub.PagesView
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Style
 import app.shelfmark.epub.TextRange
+import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Palette
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
@@ -178,10 +180,17 @@ fun HintDialog(
 }
 
 fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
-    val sides = maxOf(edges.calculateLeftPadding(LayoutDirection.Ltr), edges.calculateRightPadding(LayoutDirection.Ltr)) + 24.dp
+    val sides = maxOf(edges.calculateLeftPadding(LayoutDirection.Ltr), edges.calculateRightPadding(LayoutDirection.Ltr)) + margins.points.dp
     return Style(
         fontSize = (FONT_SIZE * size).toFloat(),
-        fontFamily = if (serif) "serif" else "sans-serif",
+        fontFamily =
+            when (font) {
+                Typeface.Book -> null
+                Typeface.Serif -> "serif"
+                Typeface.Sans -> "sans-serif"
+            },
+        lineHeight = lines.height?.toFloat(),
+        justify = if (align == Align.Book) null else align == Align.Justify,
         marginTop = (edges.calculateTopPadding() + 16.dp).value,
         marginRight = sides.value,
         marginBottom = (edges.calculateBottomPadding() + 16.dp).value,

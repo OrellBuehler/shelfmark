@@ -267,8 +267,12 @@ private extension Look {
     var preferences: EPUBPreferences {
         EPUBPreferences(
             backgroundColor: Color(hex: String(format: "#%06X", paper.background & 0xFFFFFF)),
-            fontFamily: serif ? .serif : .sansSerif,
+            fontFamily: font == .book ? nil : font == .serif ? .serif : .sansSerif,
             fontSize: size,
+            lineHeight: lines.height?.doubleValue,
+            pageMargins: Double(margins.points) / 24,
+            publisherStyles: lines == .book && align == .book,
+            textAlign: align == .book ? nil : align == .left ? .start : .justify,
             textColor: Color(hex: String(format: "#%06X", paper.ink & 0xFFFFFF)),
             theme: paper == .dark ? .dark : paper == .sepia ? .sepia : .light
         )

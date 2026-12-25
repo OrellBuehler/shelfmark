@@ -151,10 +151,12 @@ private extension EpubReader {
 
 extension Look {
     func style(edges: UIEdgeInsets) -> Style {
-        let sides = Float(max(edges.left, edges.right)) + 24
+        let sides = Float(max(edges.left, edges.right)) + Float(margins.points)
         return Style(
             fontSize: Float(fontSize * size),
-            fontFamily: serif ? "serif" : "sans-serif",
+            fontFamily: font == .book ? nil : font == .serif ? "serif" : "sans-serif",
+            lineHeight: lines.height?.floatValue,
+            justify: align == .book ? nil : align == .justify,
             marginTop: Float(max(edges.top, 20)) + 16,
             marginRight: sides,
             marginBottom: Float(edges.bottom) + 16,

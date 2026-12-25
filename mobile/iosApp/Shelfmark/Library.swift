@@ -29,7 +29,7 @@ final class Library {
     }
 
     func open(_ book: Book, place: Place?, dark: Bool) async -> OpenBook? {
-        let look = shelf.look().shown(dark: dark)
+        let look = shelf.look().shown(dark: dark, minute: .minuteOfDay)
         if look.engine == .rust {
             return (try? RustEngine(path: book.path, place: place, look: look)).map { OpenBook(book: book, engine: $0) }
         }
