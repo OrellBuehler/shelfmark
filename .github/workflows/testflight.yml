@@ -1,0 +1,116 @@
+name: testflight
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mobile/gradle/**
+      - mobile/iosApp/**
+      - mobile/shared/**
+      - reader/Cargo.*
+      - reader/engine/**
+      - reader/ffi/**
+      - reader/ios/**
+      - .github/workflows/testflight.yml
+  pull_request:
+    paths:
+      - mobile/iosApp/project.yml
+      - mobile/iosApp/testflight.yml
+      - mobile/iosApp/testflight/**
+      - .github/workflows/testflight.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: mobile/iosApp
+
+jobs:
+  testflight:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == github.repository_owner
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.6'
+      - name: Get the certificate and the profile
+        env:
+          KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          CERTIFICATE: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 -d <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security find-certificate -c 'Apple Distribution' -p "$keychain" > "$RUNNER_TEMP/certificate.pem"
+
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.p8"
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+          KEY_FILE="$RUNNER_TEMP/key.p8" node testflight/profile.mjs "$RUNNER_TEMP/certificate.pem" "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          profiles="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$profiles"
+          cp "$profile" "$profiles/$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist").mobileprovision"
+          echo "TEAM_ID=$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+      - run: |
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: ../../reader/ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
+      - run: xcodegen generate --spec testflight.yml
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm/repositories
+          key: swiftpm-${{ hashFiles('mobile/iosApp/project.yml') }}
+      - run: |
+          for try in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Shelfmark.xcodeproj -scheme Shelfmark -derivedDataPath "$RUNNER_TEMP/build" && exit
+            sleep 20
+          done
+          exit 1
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild archive -project Shelfmark.xcodeproj -scheme Shelfmark -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/build" -archivePath "$RUNNER_TEMP/Shelfmark.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+      - name: ${{ github.event_name == 'pull_request' && 'Sign the app' || 'Send the app to TestFlight' }}
+        env:
+          DESTINATION: ${{ github.event_name == 'pull_request' && 'export' || 'upload' }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          plutil -insert destination -string "$DESTINATION" testflight/export.plist
+          plutil -insert teamID -string "$TEAM_ID" testflight/export.plist
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Shelfmark.xcarchive" -exportOptionsPlist testflight/export.plist -exportPath "$RUNNER_TEMP/export" -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"

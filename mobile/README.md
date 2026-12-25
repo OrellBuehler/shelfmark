@@ -26,6 +26,13 @@ Needs Xcode, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `bre
 3. Pick your team under *Signing & Capabilities*.
 4. Choose the *Release* configuration in the scheme for a fair speed test, then run it on your iPhone.
 
+### TestFlight
+
+The `testflight` workflow builds, signs and uploads the app after each merge that changes it. A pull request that changes the signing only builds and signs. The build number is the number of the workflow run, the version is in `iosApp/project.yml`.
+
+- Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
+- `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
+
 ## Page turn test
 
 Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
