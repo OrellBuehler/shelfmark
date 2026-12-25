@@ -36,6 +36,7 @@ pub struct SentGoals(#[schemars(with = "BTreeMap<String, i64>")] Map<String, Val
 pub struct ReadingStats {
     seconds: i64,
     pages: i64,
+    listened: i64,
     streak: i64,
     longest_streak: i64,
     goal_streak: i64,
@@ -48,6 +49,7 @@ pub struct ReadingStats {
     years: Vec<YearStats>,
     finished: Vec<FinishedBook>,
     books: Vec<BookStats>,
+    audiobooks: Vec<AudiobookStats>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -56,6 +58,7 @@ struct DayStats {
     date: String,
     seconds: i64,
     pages: i64,
+    listened: i64,
     met: Option<bool>,
 }
 
@@ -83,6 +86,7 @@ struct MonthStats {
     month: String,
     seconds: i64,
     pages: i64,
+    listened: i64,
     days: i64,
 }
 
@@ -100,6 +104,7 @@ struct YearStats {
     year: i64,
     seconds: i64,
     pages: i64,
+    listened: i64,
     days: i64,
     books: i64,
 }
@@ -120,6 +125,14 @@ struct BookStats {
     title: String,
     seconds: i64,
     pages: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct AudiobookStats {
+    audiobook_id: AudiobookId,
+    title: String,
+    listened: i64,
 }
 
 fn now() -> i64 {
@@ -325,7 +338,7 @@ fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {
     let end = (day.day + 1) * DAY - offset - 1;
     let seconds = in_force(history, "seconds_day", end);
     let pages = in_force(history, "pages_day", end);
-    (seconds > 0 || pages > 0).then(|| day.seconds >= seconds && day.pages >= pages)
+    (seconds > 0 || pages > 0).then(|| day.seconds + day.listened >= seconds && day.pages >= pages)
 }
 
 fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<Vec<DeviceStats>> {
@@ -369,8 +382,8 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
 
     let (mut longest, mut run, mut last) = (0, 0, i64::MIN);
     let (mut goal_run, mut goal_last) = (0, i64::MIN);
-    let mut years: BTreeMap<i64, [i64; 4]> = BTreeMap::new();
-    let mut months: HashMap<(i64, i64), [i64; 3]> = HashMap::new();
+    let mut years: BTreeMap<i64, [i64; 5]> = BTreeMap::new();
+    let mut months: HashMap<(i64, i64), [i64; 4]> = HashMap::new();
     let (mut now_seconds, mut now_pages) = (0, 0);
     let (mut week_days, mut week_seconds, mut month_seconds, mut year_seconds) = (0, 0, 0, 0);
     let mut listed = Vec::new();
@@ -391,29 +404,32 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
         let total = years.entry(y).or_default();
         total[0] += d.seconds;
         total[1] += d.pages;
-        total[2] += 1;
+        total[2] += d.listened;
+        total[3] += 1;
         let total = months.entry((y, m)).or_default();
         total[0] += d.seconds;
         total[1] += d.pages;
-        total[2] += 1;
+        total[2] += d.listened;
+        total[3] += 1;
         if d.day == today {
-            (now_seconds, now_pages) = (d.seconds, d.pages);
+            (now_seconds, now_pages) = (d.seconds + d.listened, d.pages);
         }
         if (monday..=today).contains(&d.day) {
             week_days += 1;
-            week_seconds += d.seconds;
+            week_seconds += d.seconds + d.listened;
         }
         if (y, m) == (year, month) {
-            month_seconds += d.seconds;
+            month_seconds += d.seconds + d.listened;
         }
         if y == year {
-            year_seconds += d.seconds;
+            year_seconds += d.seconds + d.listened;
         }
         listed.push(DayStats {
             day: d.day,
             date: d.date.clone(),
             seconds: d.seconds,
             pages: d.pages,
+            listened: d.listened,
             met: reached,
         });
     }
@@ -423,22 +439,23 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
     let mut year_books = 0;
     for (_, date) in &finished {
         let y: i64 = date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
-        years.entry(y).or_default()[3] += 1;
+        years.entry(y).or_default()[4] += 1;
         if y == year {
             year_books += 1;
         }
     }
 
     let top = open.reading.books_read(user, TOP_BOOKS).map_err(e)?;
+    let heard = open.reading.books_heard(user, TOP_BOOKS).map_err(e)?;
     let mut titles: HashMap<BookId, (String, Vec<String>)> = HashMap::new();
     if !top.is_empty() || !finished.is_empty() {
         for book in open.library.list_books(&ListQuery::default()).map_err(e)? {
             titles.insert(book.id, (book.title, book.authors));
         }
-        if finished.iter().any(|(id, _)| *id < 0) {
-            for row in open.audio.list(user).map_err(e)?.iter() {
-                titles.insert(-row.id, (row.title.clone(), row.authors.clone()));
-            }
+    }
+    if !heard.is_empty() || finished.iter().any(|(id, _)| *id < 0) {
+        for row in open.audio.list(user).map_err(e)?.iter() {
+            titles.insert(-row.id, (row.title.clone(), row.authors.clone()));
         }
     }
     let months = (0..12)
@@ -446,11 +463,12 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
         .map(|back| {
             let index = year * 12 + month - 1 - back;
             let (y, m) = (index.div_euclid(12), index.rem_euclid(12) + 1);
-            let [seconds, pages, days] = months.get(&(y, m)).copied().unwrap_or_default();
+            let [seconds, pages, listened, days] = months.get(&(y, m)).copied().unwrap_or_default();
             MonthStats {
                 month: format!("{y:04}-{m:02}"),
                 seconds,
                 pages,
+                listened,
                 days,
             }
         })
@@ -459,6 +477,7 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
     Ok(ReadingStats {
         seconds: days.iter().map(|d| d.seconds).sum(),
         pages: days.iter().map(|d| d.pages).sum(),
+        listened: days.iter().map(|d| d.listened).sum(),
         streak,
         longest_streak: longest,
         goal_streak,
@@ -491,13 +510,16 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
         years: years
             .into_iter()
             .rev()
-            .map(|(year, [seconds, pages, days, books])| YearStats {
-                year,
-                seconds,
-                pages,
-                days,
-                books,
-            })
+            .map(
+                |(year, [seconds, pages, listened, days, books])| YearStats {
+                    year,
+                    seconds,
+                    pages,
+                    listened,
+                    days,
+                    books,
+                },
+            )
             .collect(),
         finished: finished
             .into_iter()
@@ -521,6 +543,16 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
                     title: titles.get(&book_id)?.0.clone(),
                     seconds,
                     pages,
+                })
+            })
+            .collect(),
+        audiobooks: heard
+            .into_iter()
+            .filter_map(|(audiobook_id, listened)| {
+                Some(AudiobookStats {
+                    audiobook_id,
+                    title: titles.get(&-audiobook_id)?.0.clone(),
+                    listened,
                 })
             })
             .collect(),

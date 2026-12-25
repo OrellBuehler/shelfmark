@@ -1,6 +1,7 @@
 {
   "seconds": 660,
   "pages": 11,
+  "listened": 102,
   "streak": 1,
   "longestStreak": 1,
   "goalStreak": 0,
@@ -11,6 +12,7 @@
       "date": "2026-12-24",
       "seconds": 660,
       "pages": 11,
+      "listened": 102,
       "met": false
     }
   ],
@@ -23,18 +25,18 @@
   },
   "progress": {
     "today": {
-      "seconds": 660,
+      "seconds": 762,
       "pages": 11
     },
     "week": {
-      "seconds": 660,
+      "seconds": 762,
       "days": 1
     },
     "month": {
-      "seconds": 660
+      "seconds": 762
     },
     "year": {
-      "seconds": 660,
+      "seconds": 762,
       "books": 1
     }
   },
@@ -43,72 +45,84 @@
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 0,
       "pages": 0,
+      "listened": 0,
       "days": 0
     },
     {
       "month": "2026-12",
       "seconds": 660,
       "pages": 11,
+      "listened": 102,
       "days": 1
     }
   ],
@@ -133,6 +147,7 @@
       "year": 2026,
       "seconds": 660,
       "pages": 11,
+      "listened": 102,
       "days": 1,
       "books": 1
     }
@@ -159,6 +174,18 @@
       "title": "The Quiet Orchard",
       "seconds": 60,
       "pages": 1
+    }
+  ],
+  "audiobooks": [
+    {
+      "audiobookId": 1,
+      "title": "The Quiet Orchard",
+      "listened": 60
+    },
+    {
+      "audiobookId": 2,
+      "title": "Songs of the Estuary",
+      "listened": 42
     }
   ]
 }

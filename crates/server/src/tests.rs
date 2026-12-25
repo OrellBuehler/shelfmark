@@ -4584,6 +4584,131 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
 }
 
 #[tokio::test]
+async fn listening_counts_in_the_statistics_and_bookmarks_reach_every_player() {
+    use audio_gen::M4b;
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let dune = M4b::new(60_000)
+        .text(b"\xa9nam", "Dune")
+        .text(b"\xa9ART", "Frank Herbert")
+        .build();
+    shelve(&f, &ann, &[("Frank Herbert/Dune.m4b", dune)]).await;
+    let query = json!({"query": {"scope": "all"}});
+    let id = rpc(&f.app, &ann, "list_books", query).await.json()[0]["audiobookId"]
+        .as_i64()
+        .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let sync = async |device: &str, more: Value| {
+        let mut body =
+            json!({"device": {"id": device, "name": device}, "sentAt": now, "audio": true});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let reply = rpc(&f.app, &ann, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let stats = async || {
+        let noon = 720 - now / 60_000 % 1440;
+        rpc(&f.app, &ann, "reading_stats", json!({"offset": noon}))
+            .await
+            .json()
+    };
+
+    let goals = json!({"goals": {"secondsDay": 1200, "daysWeek": 1}});
+    rpc(&f.app, &ann, "set_reading_goals", goals).await;
+    let day = 86_400_000;
+    let heard = |session: &str, at: i64, seconds: i64| json!({"id": session, "audiobook": id, "start": at, "at": at, "seconds": seconds, "position": 1, "fraction": 0.1});
+    let sessions = json!([
+        heard("a", now - day, 1000),
+        heard("b", now, 900),
+        heard("c", now, 400),
+        heard("d", now - 3 * day, 0)
+    ]);
+    let first = sync("phone", json!({"listened": sessions})).await;
+    assert_eq!(first["refused"], json!([]));
+    let mine = stats().await;
+    assert_eq!(
+        (&mine["seconds"], &mine["listened"], &mine["streak"]),
+        (&json!(0), &json!(2300), &json!(2))
+    );
+    let days = mine["days"].as_array().unwrap();
+    let days: Vec<_> = days.iter().map(|d| (&d["listened"], &d["met"])).collect();
+    assert_eq!(
+        days,
+        [(&json!(1000), &json!(false)), (&json!(1300), &json!(true))]
+    );
+    assert_eq!(mine["progress"]["today"]["seconds"], 1300);
+    assert_eq!(mine["progress"]["today"]["pages"], 0);
+    assert_eq!(
+        mine["audiobooks"],
+        json!([{"audiobookId": id, "title": "Dune", "listened": 2300}])
+    );
+
+    let mark = |key: &str, more: Value| {
+        let mut mark = json!({"id": key, "book": -id, "kind": "bookmark", "updated": now});
+        mark.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        mark
+    };
+    let marks = json!([
+        mark("m1", json!({"position": 12_500, "chapter": "Arrakis"})),
+        mark("m2", json!({"position": 30_001, "text": "Spice"})),
+        mark("m3", json!({"position": -1})),
+        mark("m4", json!({})),
+    ]);
+    let sent = sync("phone", json!({"annotations": marks})).await;
+    let refused: Vec<_> = sent["refused"].as_array().unwrap().iter().collect();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    let token = player(&f, ADMIN).await["user"]["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let call = async |method: &str, uri: &str, body: Value| {
+        send(&f.app, plain(method, uri, &token, body)).await
+    };
+    let shown = call("GET", "/api/me/bookmarks", json!(null)).await.json();
+    let shown: Vec<_> = shown["bookmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["time"].as_f64().unwrap(), b["title"].as_str().unwrap()))
+        .collect();
+    assert_eq!(shown, [(12.5, "Arrakis"), (30.001, "Spice")]);
+    let item =
+        call("GET", "/api/me/bookmarks", json!(null)).await.json()["bookmarks"][0]["libraryItemId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    let item = format!("/api/me/item/{item}/bookmark");
+    call("PATCH", &item, json!({"time": 12.5, "title": "Sand"})).await;
+    call("POST", &item, json!({"time": 40.25, "title": "Worms"})).await;
+    let gone = call("DELETE", &format!("{item}/30.001"), json!(null)).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    let tablet = sync("tablet", json!({})).await;
+    let mut there: Vec<_> = tablet["annotations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["deleted"] == false)
+        .map(|a| (a["position"].as_i64().unwrap(), a["text"].as_str().unwrap()))
+        .collect();
+    there.sort();
+    assert_eq!(there, [(12_500, "Sand"), (40_250, "Worms")]);
+    assert!(
+        tablet["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "m2" && a["deleted"] == true)
+    );
+}
+
+#[tokio::test]
 async fn an_audiobook_goes_on_where_another_device_stopped() {
     use audio_gen::M4b;
     let f = fixture(password, 1 << 20);

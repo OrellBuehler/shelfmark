@@ -127,6 +127,8 @@ struct SentAnnotation {
     #[serde(default)]
     locator: Option<Locator>,
     #[serde(default)]
+    position: Option<i64>,
+    #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     note: Option<String>,
@@ -242,6 +244,7 @@ struct AnnotationNow {
     kind: AnnotationKind,
     cfi: Option<String>,
     locator: Option<TextLocator>,
+    position: Option<i64>,
     text: Option<String>,
     note: Option<String>,
     color: Option<String>,
@@ -562,6 +565,11 @@ pub fn reading_position(state: &AppState, user: i64, id: BookId) -> R<Vec<Positi
         .collect()
 }
 
+pub(crate) fn heard_at(mark: &Annotation) -> Option<i64> {
+    let seconds: f64 = mark.position.parse().ok()?;
+    (mark.book_id < 0).then(|| (seconds * 1000.0).round() as i64)
+}
+
 pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
     let open = state.current()?;
     let reading = &open.reading;
@@ -662,6 +670,14 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
             Some("the cfi is not valid")
         } else if long {
             Some("the text is too long")
+        } else if a.book < 0 {
+            if !open.audio.visible(user, -a.book).map_err(e)? {
+                Some("no such audiobook")
+            } else {
+                a.position
+                    .is_none_or(|at| at < 0)
+                    .then_some("the position is not valid")
+            }
         } else if !books.known(a.book)? {
             Some("no such book")
         } else {
@@ -684,7 +700,12 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
             id: a.id,
             book_id: a.book,
             kind: a.kind,
-            position: a.cfi.unwrap_or_default(),
+            position: a
+                .position
+                .filter(|_| a.book < 0)
+                .map(|at| format!("{}", at as f64 / 1000.0))
+                .or(a.cfi)
+                .unwrap_or_default(),
             text: a.text,
             note: a.note,
             color: a.color,
@@ -826,6 +847,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
     {
         let deleted = change.note.is_none();
         let now = change.note.map(|a| {
+            let position = heard_at(&a);
             let cfi = Some(a.position).filter(|p| is_cfi(p));
             let spot = cfi.as_ref().and_then(|cfi| {
                 let places = books.places(a.book_id)?;
@@ -836,6 +858,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
                 kind: a.kind,
                 cfi,
                 locator: spot.map(|(at, spot)| locator(spot, at, a.text.as_deref())),
+                position,
                 text: a.text,
                 note: a.note,
                 color: a.color,

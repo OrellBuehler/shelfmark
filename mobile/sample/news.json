@@ -56,6 +56,7 @@
           "highlight": "the poor little thing"
         }
       },
+      "position": null,
       "text": "the poor little thing",
       "note": "Mind the baby.",
       "color": "green",
@@ -81,6 +82,7 @@
           "highlight": "ck against the roof of the hall: in fact she was no"
         }
       },
+      "position": null,
       "text": null,
       "note": null,
       "color": null,
@@ -95,6 +97,7 @@
       "kind": "bookmark",
       "cfi": "epubcfi(/6/12)",
       "locator": null,
+      "position": null,
       "text": null,
       "note": null,
       "color": null,

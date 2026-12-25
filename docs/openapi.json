@@ -8683,6 +8683,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "listened": {
+            "type": "integer",
+            "format": "int64"
+          },
           "streak": {
             "type": "integer",
             "format": "int64"
@@ -8744,11 +8748,18 @@
             "items": {
               "$ref": "#/components/schemas/BookStats"
             }
+          },
+          "audiobooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudiobookStats"
+            }
           }
         },
         "required": [
           "seconds",
           "pages",
+          "listened",
           "streak",
           "longestStreak",
           "goalStreak",
@@ -8760,7 +8771,8 @@
           "devices",
           "years",
           "finished",
-          "books"
+          "books",
+          "audiobooks"
         ]
       },
       "DayStats": {
@@ -8781,6 +8793,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "listened": {
+            "type": "integer",
+            "format": "int64"
+          },
           "met": {
             "type": [
               "boolean",
@@ -8793,6 +8809,7 @@
           "date",
           "seconds",
           "pages",
+          "listened",
           "met"
         ]
       },
@@ -8866,6 +8883,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "listened": {
+            "type": "integer",
+            "format": "int64"
+          },
           "days": {
             "type": "integer",
             "format": "int64"
@@ -8875,6 +8896,7 @@
           "month",
           "seconds",
           "pages",
+          "listened",
           "days"
         ]
       },
@@ -8929,6 +8951,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "listened": {
+            "type": "integer",
+            "format": "int64"
+          },
           "days": {
             "type": "integer",
             "format": "int64"
@@ -8942,6 +8968,7 @@
           "year",
           "seconds",
           "pages",
+          "listened",
           "days",
           "books"
         ]
@@ -9003,6 +9030,27 @@
           "title",
           "seconds",
           "pages"
+        ]
+      },
+      "AudiobookStats": {
+        "type": "object",
+        "properties": {
+          "audiobookId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "listened": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "audiobookId",
+          "title",
+          "listened"
         ]
       },
       "Review": {
@@ -9470,6 +9518,13 @@
                 "type": "null"
               }
             ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           },
           "text": {
             "type": [
@@ -10536,6 +10591,14 @@
                 "type": "null"
               }
             ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
           },
           "text": {
             "type": [
