@@ -130,9 +130,9 @@ final class TextSelector {
         pushes += 1
         guard way != 0 else { return }
         let current = pushes
-        DispatchQueue.main.asyncAfter(deadline: .now() + (view.scrolls ? pushStrip : pushPage)) {
-            guard current == self.pushes, let range = self.found?.range else { return }
-            if self.view.push(forward: self.way > 0, in: range.section) { self.refresh() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (view.scrolls ? pushStrip : pushPage)) { [weak view] in
+            guard let view, current == self.pushes, let range = self.found?.range else { return }
+            if view.push(forward: self.way > 0, in: range.section) { self.refresh() }
             self.pushSoon()
         }
     }

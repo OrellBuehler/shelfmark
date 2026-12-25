@@ -576,3 +576,13 @@ fn large_text_stays_in_one_column() {
     let first = reader.first_page().unwrap();
     assert_eq!(reader.spread(first).unwrap(), [first]);
 }
+
+#[test]
+fn reads_a_sentence_with_ruby_as_one() {
+    let reader = single("<p lang=\"ja\"><ruby>灯台<rt>とうだい</rt></ruby>の明かりが、海を照らしていた。</p>");
+    let parts: Vec<String> = reader.speech(0).unwrap().iter().map(|part| part.text.clone()).collect();
+    assert_eq!(parts, ["灯台の明かりが、海を照らしていた。"]);
+    let blocks = reader.page_blocks(reader.first_page().unwrap()).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].1, parts[0]);
+}

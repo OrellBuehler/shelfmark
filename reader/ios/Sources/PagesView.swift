@@ -793,7 +793,7 @@ public final class PagesView: UIView {
         guard let reader else { return }
         worker.async {
             let found = try? question(reader)
-            DispatchQueue.main.async { answer(found) }
+            DispatchQueue.main.async { withExtendedLifetime(self) { answer(found) } }
         }
     }
 

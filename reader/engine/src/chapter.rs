@@ -788,10 +788,19 @@ impl Chapter {
             .filter(|_| range.end > slice.start && range.end <= slice.end)
             .find_map(|found| edge(letter(found), true));
         let turned = |area: Option<Area>| self.turned(page, area.into_iter().collect()).pop();
+        let sharp = |area: Area| {
+            let (x, y) = (area.x.round(), area.y.round());
+            Area {
+                x,
+                y,
+                width: (area.x + area.width).round() - x,
+                height: (area.y + area.height).round() - y,
+            }
+        };
         Shade {
-            areas: self.areas(page, range),
-            start: turned(start),
-            end: turned(end),
+            areas: self.areas(page, range).into_iter().map(sharp).collect(),
+            start: turned(start).map(sharp),
+            end: turned(end).map(sharp),
         }
     }
 
@@ -1026,9 +1035,17 @@ impl Chapter {
         let range = slice.start..slice.end;
         let mut blocks: Vec<(NodeId, Range<usize>)> = Vec::new();
         for segment in self.text.segments_in(&range) {
+            if self.text.reading_at(segment.start).is_some() {
+                continue;
+            }
             let root = match segment.drawn {
                 true => self.doc.get_node(segment.node).and_then(|node| node.parent),
-                false => InlineBox::around(&self.doc, segment.node).map(|line_box| line_box.node),
+                false => {
+                    let mut above = std::iter::successors(self.doc.get_node(segment.node), |node| node.parent_node());
+                    let ruby = above.find(|node| fixes::tag(node) == "ruby");
+                    InlineBox::around(&self.doc, ruby.map_or(segment.node, |ruby| ruby.id))
+                        .map(|line_box| line_box.node)
+                }
             };
             let Some(root) = root else {
                 continue;
