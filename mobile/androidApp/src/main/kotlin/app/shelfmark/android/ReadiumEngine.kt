@@ -54,6 +54,7 @@ import kotlin.math.sign
 
 private const val EDGE = 0.3f
 private const val TURN = 10_000L
+private const val JUMP = 1_000L
 const val MARK = 0x80F5B83D
 
 @OptIn(ExperimentalReadiumApi::class)
@@ -92,16 +93,16 @@ class ReadiumEngine(
     }
 
     override fun goTo(place: Place) {
-        publication.locator(place)?.let { jump { navigator.go(it) } }
+        publication.locator(place)?.let(::jump)
     }
 
     override fun goTo(chapter: Chapter) {
-        links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> jump { navigator.go(link) } }
+        links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> publication.locatorFromLink(link) }?.let(::jump)
     }
 
     override fun goTo(progress: Double) {
         navigator.lifecycleScope.launch {
-            publication.locateProgression(progress)?.let { jump { navigator.go(it) } }
+            publication.locateProgression(progress)?.let(::jump)
         }
     }
 
@@ -121,7 +122,7 @@ class ReadiumEngine(
     override fun show(found: Found) {
         val locator = found.spot as Locator
         mark(listOf(Decoration("found", locator, Decoration.Style.Highlight(MARK.toInt()))))
-        jump { navigator.go(locator) }
+        jump(locator)
     }
 
     override fun clearFound() = mark(emptyList())
@@ -130,17 +131,20 @@ class ReadiumEngine(
         navigator.lifecycleScope.launch { navigator.applyDecorations(decorations, "found") }
     }
 
-    private fun jump(go: () -> Unit) {
+    private fun jump(to: Locator) {
         moving?.cancel()
         turns = 0
         heading = 0
-        move(go)
+        move(to)
     }
 
-    private fun move(jump: (() -> Unit)? = null) {
+    private fun move(to: Locator? = null) {
         moving =
             navigator.lifecycleScope.launch {
-                jump?.let { arrives(it) }
+                to?.let {
+                    val near = it.href.removeFragment().isEquivalent(navigator.currentLocator.value.href)
+                    arrives(if (near) JUMP else TURN) { navigator.go(it) }
+                }
                 while (turns != 0) {
                     heading = turns.sign
                     val animated = slide && abs(turns) == 1
@@ -151,10 +155,13 @@ class ReadiumEngine(
             }
     }
 
-    private suspend fun arrives(go: () -> Unit): Boolean {
+    private suspend fun arrives(
+        within: Long = TURN,
+        go: () -> Unit,
+    ): Boolean {
         val before = navigator.currentLocator.value
         go()
-        return withTimeoutOrNull(TURN) { navigator.currentLocator.first { it != before } } != null
+        return withTimeoutOrNull(within) { navigator.currentLocator.first { it != before } } != null
     }
 
     override fun apply(look: Look) {
