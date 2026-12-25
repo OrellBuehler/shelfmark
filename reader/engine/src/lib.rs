@@ -18,6 +18,7 @@ mod pictures;
 mod reader;
 mod settings;
 mod shapes;
+mod sound;
 mod speech;
 mod spreads;
 mod text;

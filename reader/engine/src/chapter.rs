@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, NormalizedCoord, PaintScene};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::node::TextLayout;
-use blitz_dom::{BaseDocument, CopyStyleGetters, DocumentConfig, FontContext, Node, NodeId, UserAgentStylesheet};
+use blitz_dom::{
+    BaseDocument, CopyStyleGetters, DocumentConfig, FontContext, LocalName, Node, NodeId, UserAgentStylesheet,
+};
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -95,6 +97,7 @@ pub struct Mark {
 pub enum Hit {
     Link { href: String, note: bool, offset: usize },
     Image { path: String, alt: String },
+    Sound { path: String, range: Range<usize> },
     Text { offset: usize },
 }
 
@@ -665,6 +668,15 @@ impl Chapter {
                 }
             }
         }
+        for (_, node) in self.text.objects.iter().filter(|(start, _)| range.contains(start)) {
+            let node = self.doc.get_node(*node);
+            if let Some(control) = node.filter(|node| node.attr(LocalName::from(embeds::MEDIA)).is_some()) {
+                let (position, size) = (control.absolute_position(0.0, 0.0), control.final_layout().size);
+                let corner = Point::new(position.x as f64, position.y as f64);
+                let place = Rect::from_origin_size(corner, (size.width as f64, size.height as f64));
+                areas.extend(self.drawn_areas(page, std::iter::once(place)));
+            }
+        }
         areas.retain(|area| area.width > 0.5);
         areas
     }
@@ -690,6 +702,12 @@ impl Chapter {
                         href: href.to_string(),
                         note,
                         offset: self.text.element(current.id).map_or(0, |range| range.start),
+                    });
+                }
+                if let Some(path) = element.attr(LocalName::from(embeds::MEDIA)) {
+                    return Some(Hit::Sound {
+                        path: path.to_string(),
+                        range: self.text.element(current.id).unwrap_or_default(),
                     });
                 }
                 if element.name.local == blitz_dom::local_name!("img") {

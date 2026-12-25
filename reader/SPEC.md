@@ -8,7 +8,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 
 | Part | Requirements | ✅ done | 🟡 partly | ❌ missing | 🚫 left out on purpose | 📱 job of the app | ➖ nothing to test |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Files of a book](#files-of-a-book) | 14 | 12 |  | 1 | 1 |  |  |
+| [Files of a book](#files-of-a-book) | 14 | 13 |  |  | 1 |  |  |
 | [XML and languages](#xml-and-languages) | 8 | 6 |  |  | 2 |  |  |
 | [Web](#web) | 5 | 2 |  |  | 1 | 2 |  |
 | [EPUB file (container)](#epub-file-container) | 20 | 15 |  |  | 3 |  | 2 |
@@ -24,7 +24,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 10 |  |  |  |  |  |
-| [Reading aloud](#reading-aloud) | 22 | 20 |  | 1 |  |  | 1 |
+| [Reading aloud](#reading-aloud) | 23 | 21 |  |  |  | 1 | 1 |
 | [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 5 |  |  |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
@@ -33,15 +33,14 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [CSS in detail](#css-in-detail) | 46 | 44 |  | 2 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 328 | 275 | 2 | 14 | 20 | 5 | 12 |
-| **Only MUST and MUST NOT** | 111 | 96 |  | 3 | 12 |  |  |
+| **All** | 329 | 277 | 2 | 12 | 20 | 6 | 12 |
+| **Only MUST and MUST NOT** | 111 | 97 |  | 2 | 12 |  |  |
 
 ## What is missing or left out
 
 ❌ missing:
 
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`, `layout/scroll-direction`
-- Playing sound: `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/speed`
 - Single features: `lay-reflow-align-x-center`
 
 🚫 left out on purpose:
@@ -54,6 +53,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 📱 job of the app:
 
 - The app asks before it opens a link: `pub-external-links`, `pub-external-links_consent`
+- The players for Android and iPhone do this, their tests check it: `speech/speed`
 - The app and the server store the data of the user: `app/data-collection`, `app/data-storage`
 
 ➖ not about apps that show books:
@@ -66,22 +66,22 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 115 | 17 |
-| Apple Books, iOS | 161 | 110 | 132 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 119 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 117 | 17 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 118 | 17 |
+| Apple Books, iOS | 161 | 110 | 135 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 122 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 120 | 17 |
 | Google Play Books, Android | 62 | 40 | 59 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 144 | 17 |
-| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 122 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 143 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 143 | 18 |
-| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 109 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 100 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 88 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 88 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 92 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 83 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 89 | 13 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 147 | 17 |
+| Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 125 | 15 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 146 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 146 | 18 |
+| Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 112 | 16 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 103 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 91 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 91 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 95 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 86 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 92 | 13 |
 | VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 81 | 3 |
 
 ## Files of a book
@@ -91,7 +91,7 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Show the files of a book ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub-pub-res), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub-pub-res)) | `cnt-xhtml-support` |
 | ✅ | MUST | Show GIF, JPEG, PNG, SVG and WebP pictures ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-images), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-images)) | `pub-cmt-gif`, `pub-cmt-jpeg`, `pub-cmt-png`, `pub-cmt-svg`, `pub-cmt-webp` |
 | ✅ | MUST | Show AVIF and JPEG XL pictures ([3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-images)) | `pub-cmt-avif`, `pub-cmt-jxl`, `html/new-picture-formats` |
-| ❌ | MUST | Play MP3, AAC and Opus, if the reader can play sound at all ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-mp3-aac), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-mp3-aac)) | `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus` |
+| ✅ | MUST | Play MP3, AAC and Opus, if the reader can play sound at all ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-mp3-aac), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-mp3-aac)) | `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus` |
 | ✅ | MAY | Support other file types ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-foreign), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-foreign)) | `pub-foreign_image`, `pub-foreign_json-spine`, `pub-foreign_xml-spine`, `pub-foreign_xml-suffix-spine` |
 | ✅ | MUST | Use the replacement that the book names for an unknown file type ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-manifest-fallback), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rendition-rs-spine-fallback)) | `pub-foreign_json-spine`, `pub-foreign_xml-spine`, `pub-foreign_xml-suffix-spine`, `html/picture-fallback`, `lay-pp-images-in-spine`, `lay-pp-images-mixed` |
 | ✅ | SHOULD | Take the first replacement that works ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-pkg-manifest-fallback), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-pkg-manifest-fallback-order)) | `package/fallback-first-supported` |
@@ -370,7 +370,8 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 | ✅ | MUST | Start at zero when no start is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipbegin), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipbegin)) | `mol-audio-no-clipbegin` |
 | ✅ | MUST | Play to the end when no end is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipend)) | `mol-audio-no-clipend` |
 | ✅ | MUST | Stop at the end of the recording ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-exceeding-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-exceeding-clipend)) | `mol-audio-exceeding-clipend` |
-| ❌ | SHOULD | Change the speed without changing the pitch ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-audio), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-audio)) | `speech/speed` |
+| 📱 | SHOULD | Change the speed without changing the pitch ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-audio), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-audio)) | `speech/speed` |
+| ✅ | MAY | Play sounds in the text that the recorded speech points to ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-embedded-media), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-embedded-media)) | `speech/embedded-sound` |
 | ✅ | SHOULD | Read parts without a recording with a computer voice ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-tts), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-tts)) | `mol-tts_single`, `mol-tts_multi` |
 | ✅ | SHOULD | Use the pronunciation hints of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-text-to-speech), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-mo-tts)) | `speech/pronunciation` |
 | ✅ | SHOULD | Keep the spoken text on the screen ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-text), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-text)) | `mol-support_xhtml` |

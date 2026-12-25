@@ -6,6 +6,13 @@ use crate::fixes::{all, name, rename, tag};
 use crate::package::{self, SectionKind};
 
 pub const DENSITY: &str = "data-density";
+pub const MEDIA: &str = "data-media";
+const PLAY: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E\
+%3Ccircle cx='12' cy='12' r='12' fill='%23000' fill-opacity='.6'/%3E\
+%3Cpath d='M9.5 7v10l8-5z' fill='%23fff'/%3E%3C/svg%3E";
+pub const CONTROLS: &str = "\
+img[data-media]{box-sizing:border-box;width:18em;max-width:100%!important;height:3em;padding:.5em;border-radius:1.5em;\
+object-fit:contain;object-position:left;vertical-align:middle;background:rgba(128,128,128,.25)}";
 
 struct Choice {
     href: String,
@@ -161,9 +168,71 @@ fn objects(doc: &mut BaseDocument, book: &Book) {
     }
 }
 
-fn media(doc: &mut BaseDocument) {
-    for node in all(doc, "canvas, video, audio") {
+fn is_sound(path: &str, media_type: Option<&str>) -> bool {
+    let extension = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    match media_type {
+        Some(media_type) => matches!(
+            media_type
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "audio/mpeg"
+                | "audio/mp3"
+                | "audio/mp4"
+                | "audio/x-m4a"
+                | "audio/aac"
+                | "audio/ogg"
+                | "audio/opus"
+                | "audio/wav"
+                | "audio/x-wav"
+                | "application/ogg"
+        ),
+        None => matches!(
+            extension.as_str(),
+            "mp3" | "m4a" | "m4b" | "mp4" | "aac" | "opus" | "ogg" | "oga" | "wav"
+        ),
+    }
+}
+
+fn sound(doc: &BaseDocument, book: &Book, node: NodeId) -> Option<String> {
+    let children = doc.get_node(node)?.children.iter().copied();
+    let sources = children.filter(|child| doc.get_node(*child).is_some_and(|node| tag(node) == "source"));
+    let base = container::path(doc.base_url())?;
+    std::iter::once(node).chain(sources).find_map(|source| {
+        let url = container::resolve(&base, &attribute(doc, source, "src")?)?;
+        let path = book.container.find(&container::path(&url)?)?.to_string();
+        let named = attribute(doc, source, "type");
+        let media_type = book.package.types.get(&path).or(named.as_ref());
+        is_sound(&path, media_type.map(String::as_str)).then_some(path)
+    })
+}
+
+fn media(doc: &mut BaseDocument, book: &Book) {
+    for node in all(doc, "canvas, video") {
         rename(doc, node, "media-fallback");
+    }
+    for node in all(doc, "audio") {
+        let Some(path) = sound(doc, book, node) else {
+            rename(doc, node, "media-fallback");
+            continue;
+        };
+        let element = doc.get_node(node).and_then(|node| node.element_data());
+        let is_shown = element.is_some_and(|element| {
+            let mut attributes = element.attrs().iter();
+            attributes.any(|attribute| matches!(&*attribute.name.local, "controls" | "autoplay"))
+        });
+        let title = attribute(doc, node, "aria-label").or_else(|| attribute(doc, node, "title"));
+        rename(doc, node, "img");
+        let mut mutator = doc.mutate();
+        mutator.set_attribute(node, name(MEDIA), &path);
+        mutator.set_attribute(node, name("src"), PLAY);
+        mutator.set_attribute(node, name("alt"), title.as_deref().unwrap_or_default());
+        if !is_shown {
+            mutator.set_attribute(node, name("style"), "display:none");
+        }
     }
 }
 
@@ -171,7 +240,7 @@ pub fn apply(doc: &mut BaseDocument, book: &Book) {
     let scale = doc.viewport().scale();
     sources(doc, book, scale);
     objects(doc, book);
-    media(doc);
+    media(doc, book);
 }
 
 #[cfg(test)]

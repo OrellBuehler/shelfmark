@@ -9,6 +9,7 @@ use roxmltree::Node;
 use crate::book::Book;
 use crate::chapter;
 use crate::container;
+use crate::embeds::MEDIA;
 use crate::fixes::{all, custom, tag};
 use crate::text::{ChapterText, OBJECT, Segment};
 use crate::xml;
@@ -653,14 +654,21 @@ impl Speaker<'_> {
         let mut last = 0;
         let mut parts = Vec::new();
         for recording in recordings {
+            let node = recording.target.as_ref().and_then(|id| chapter::target(self.doc, id));
             let range = match &recording.target {
-                Some(id) => chapter::target(self.doc, id).and_then(|node| self.text.element(node)),
+                Some(_) => node.and_then(|node| self.text.element(node)),
                 None => Some(0..self.text.len()),
             };
+            let own = node.and_then(|node| attributes(self.doc, node, &[MEDIA]).first().copied());
+            let clip = recording.clip.or(own.map(|path| Clip {
+                path: path.to_string(),
+                start: 0.0,
+                end: None,
+            }));
             let range = range.unwrap_or(last..last);
             last = range.end;
             let part = self.part(range, &mut known);
-            if recording.clip.is_none() && part.text.is_empty() {
+            if clip.is_none() && part.text.is_empty() {
                 continue;
             }
             let part = Part {
@@ -670,7 +678,7 @@ impl Speaker<'_> {
                     part.role
                 },
                 element: recording.target,
-                clip: recording.clip,
+                clip,
                 ..part
             };
             parts.push((part, recording.group));

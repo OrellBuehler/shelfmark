@@ -284,6 +284,7 @@ requirements = [
   { at = "mol-audio-no-clipend", level = "MUST", text = "Play to the end when no end is named", tests = ["mol-audio-no-clipend"] },
   { at = "mol-audio-exceeding-clipend", level = "MUST", text = "Stop at the end of the recording", tests = ["mol-audio-exceeding-clipend"] },
   { at = "sec-rsconf-rendering-audio", level = "SHOULD", text = "Change the speed without changing the pitch", tests = ["speech/speed"] },
+  { at = "sec-embedded-media", level = "MAY", text = "Play sounds in the text that the recorded speech points to", tests = ["speech/embedded-sound"] },
   { at = "mol-tts", level = "SHOULD", text = "Read parts without a recording with a computer voice", tests = ["mol-tts_single", "mol-tts_multi"] },
   { v33 = "sec-text-to-speech", v34 = "sec-mo-tts", level = "SHOULD", text = "Use the pronunciation hints of the book", tests = ["speech/pronunciation"] },
   { at = "sec-rsconf-rendering-text", level = "SHOULD", text = "Keep the spoken text on the screen", tests = ["mol-support_xhtml"] },

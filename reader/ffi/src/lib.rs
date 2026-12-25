@@ -199,7 +199,50 @@ pub enum Hit {
     Note { text: String, page: Option<Page> },
     Web { url: String },
     Picture { path: String, description: String },
+    Sound { part: Part },
     Text { section: u32, offset: u32 },
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Part {
+    pub index: u32,
+    pub range: TextRange,
+    pub element: Option<String>,
+    pub clip: Option<Clip>,
+    pub text: String,
+    pub language: Option<String>,
+    pub sounds: Vec<Sound>,
+    pub role: Role,
+    pub group_end: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Clip {
+    pub path: String,
+    pub start: f64,
+    pub end: Option<f64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Sound {
+    pub start: u32,
+    pub end: u32,
+    pub ipa: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum Role {
+    Text,
+    Note,
+    PageNumber,
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct Skip {
+    #[uniffi(default = true)]
+    pub notes: bool,
+    #[uniffi(default = true)]
+    pub page_numbers: bool,
 }
 
 #[derive(uniffi::Object)]
@@ -281,6 +324,55 @@ fn from_area(area: engine::Area) -> Area {
         y: area.y,
         width: area.width,
         height: area.height,
+    }
+}
+
+fn from_part(part: engine::Part) -> Part {
+    let units = |end: usize| part.text[..end].encode_utf16().count() as u32;
+    Part {
+        index: part.index as u32,
+        range: from_range(part.section, part.range),
+        clip: part.clip.map(|clip| Clip {
+            path: clip.path,
+            start: clip.start,
+            end: clip.end,
+        }),
+        sounds: part
+            .sounds
+            .into_iter()
+            .map(|sound| Sound {
+                start: units(sound.range.start),
+                end: units(sound.range.end),
+                ipa: sound.ipa,
+            })
+            .collect(),
+        role: match part.role {
+            engine::Role::Text => Role::Text,
+            engine::Role::Note => Role::Note,
+            engine::Role::PageNumber => Role::PageNumber,
+        },
+        group_end: part.group_end.map(|end| end as u32),
+        element: part.element,
+        text: part.text,
+        language: part.language,
+    }
+}
+
+fn to_part(part: Part) -> engine::Part {
+    engine::Part {
+        section: part.range.section as usize,
+        index: part.index as usize,
+        range: to_range(part.range),
+        element: part.element,
+        group_end: part.group_end.map(|end| end as usize),
+        ..Default::default()
+    }
+}
+
+fn to_skip(skip: Skip) -> engine::Skip {
+    engine::Skip {
+        notes: skip.notes,
+        page_numbers: skip.page_numbers,
     }
 }
 
@@ -411,6 +503,11 @@ impl EpubReader {
         Ok(self.reader.book().resource(&path)?)
     }
 
+    pub fn save_sound(&self, path: String, folder: String, caf: bool) -> Result<String> {
+        let saved = self.reader.book().save_sound(&path, folder.as_ref(), caf)?;
+        Ok(saved.to_string_lossy().into_owned())
+    }
+
     pub fn set_screen(&self, screen: Screen) {
         self.reader.set_screen(self::screen(screen));
     }
@@ -518,6 +615,18 @@ impl EpubReader {
                 offset: offset as u32,
             }),
             engine::Hit::Image { path, alt } => Some(Hit::Picture { path, description: alt }),
+            engine::Hit::Sound { path, range } => Some(Hit::Sound {
+                part: from_part(engine::Part {
+                    section,
+                    range,
+                    clip: Some(engine::Clip {
+                        path,
+                        start: 0.0,
+                        end: None,
+                    }),
+                    ..Default::default()
+                }),
+            }),
             engine::Hit::Link { href, note, .. } => {
                 let target = self.reader.follow(section, &href);
                 let text = if note { self.reader.note(section, &href) } else { None };
@@ -571,6 +680,35 @@ impl EpubReader {
             }));
         }
         Ok(blocks)
+    }
+
+    pub fn part_on(&self, page: Page, skip: Skip) -> Result<Option<Part>> {
+        Ok(self.reader.part_on(to_page(page), to_skip(skip))?.map(from_part))
+    }
+
+    pub fn part_at(&self, section: u32, offset: u32, skip: Skip) -> Result<Option<Part>> {
+        let place = engine::Place {
+            section: section as usize,
+            offset: offset as usize,
+        };
+        Ok(self.reader.part_at(place, to_skip(skip))?.map(from_part))
+    }
+
+    pub fn part_after(&self, part: Part, skip: Skip) -> Result<Option<Part>> {
+        Ok(self.reader.part_after(&to_part(part), to_skip(skip))?.map(from_part))
+    }
+
+    pub fn part_before(&self, part: Part, skip: Skip) -> Result<Option<Part>> {
+        Ok(self.reader.part_before(&to_part(part), to_skip(skip))?.map(from_part))
+    }
+
+    pub fn part_outside(&self, part: Part, skip: Skip) -> Result<Option<Part>> {
+        Ok(self.reader.part_outside(&to_part(part), to_skip(skip))?.map(from_part))
+    }
+
+    pub fn speak(&self, part: Option<Part>, color: u32) -> bool {
+        let part = part.map(to_part);
+        self.reader.speak(part.as_ref(), color & 0xff_ffff)
     }
 
     pub fn search(&self, section: u32, query: String) -> Result<Vec<Match>> {

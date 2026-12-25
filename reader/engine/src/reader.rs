@@ -728,6 +728,17 @@ impl Reader {
         self.part_from(start.section, skip)
     }
 
+    pub fn part_at(&self, place: Place, skip: Skip) -> Result<Option<Part>> {
+        let parts = self.speech(place.section)?;
+        let part = parts
+            .iter()
+            .find(|part| part.range.end > place.offset && !skip.covers(part));
+        match part {
+            Some(part) => Ok(Some(part.clone())),
+            None => self.part_from(place.section, skip),
+        }
+    }
+
     fn part_from(&self, section: usize, skip: Skip) -> Result<Option<Part>> {
         let sections = &self.book.package.sections;
         for next in (section + 1..sections.len()).filter(|index| sections[*index].linear) {

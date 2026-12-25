@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::css::{Align, PROPERTIES};
+use crate::embeds::CONTROLS;
 use crate::package::{Scrolling, Section};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -191,7 +192,7 @@ impl Settings {
     }
 
     pub(crate) fn stylesheet(&self) -> String {
-        let mut css = format!("{NAMESPACED}{PROPERTIES}{GENERATED}{BASE}{MATH}");
+        let mut css = format!("{NAMESPACED}{PROPERTIES}{GENERATED}{BASE}{MATH}{CONTROLS}");
         let Theme {
             background,
             text,
@@ -236,6 +237,6 @@ impl Settings {
     }
 
     pub(crate) fn fixed_stylesheet() -> String {
-        format!("{NAMESPACED}{PROPERTIES}{GENERATED}{MATH}html{{color:#000;--hyphens:none}}")
+        format!("{NAMESPACED}{PROPERTIES}{GENERATED}{MATH}{CONTROLS}html{{color:#000;--hyphens:none}}")
     }
 }

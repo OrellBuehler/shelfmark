@@ -1,12 +1,13 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::container::{Container, Source};
 use crate::error::Result;
 use crate::formats;
 use crate::package::{Link, Package, flatten};
+use crate::sound;
 
 pub struct Book {
     pub package: Package,
@@ -31,6 +32,10 @@ impl Book {
 
     pub fn resource(&self, path: &str) -> Result<Vec<u8>> {
         self.container.read(path)
+    }
+
+    pub fn save_sound(&self, path: &str, folder: &Path, caf: bool) -> Result<PathBuf> {
+        sound::save(&self.container, path, folder, caf)
     }
 
     pub fn contents(&self) -> Vec<(usize, &Link)> {

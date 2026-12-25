@@ -1,4 +1,4 @@
-use shelfmark_reader::{Area, Book, Page, Part, Role, Skip, Sound};
+use shelfmark_reader::{Area, Book, Hit, Page, Part, Role, Skip, Sound};
 
 use crate::Case;
 use crate::view::*;
@@ -150,7 +150,38 @@ fn typed_par(id: &str, start: u32, attributes: &str) -> String {
     )
 }
 
+fn embedded(name: &str, media: &str, extension: &str) {
+    let view = open(name);
+    let page = view.page(0);
+    let shot = view.shot(page);
+    let control = shot.bounds(|color| color[..3] != [255, 255, 255]).unwrap();
+    let (x, y) = control.middle();
+    let Some(Hit::Sound { path, range }) = view.reader.hit(page, x, y).unwrap() else {
+        panic!("no sound at {x} {y}");
+    };
+    assert_eq!(path, media);
+    let part = Part {
+        section: page.section,
+        range,
+        ..Default::default()
+    };
+    let gray = shot.at(x, y);
+    view.reader.speak(Some(&part), COLOR);
+    assert!(view.shot(page).at(x, y)[2] < gray[2] - 40);
+    view.reader.speak(None, COLOR);
+    let folder = std::env::temp_dir().join(format!("shelfmark-{name}-{}", std::process::id()));
+    let saved = view.book().save_sound(&path, &folder, false).unwrap();
+    let bytes = std::fs::read(&saved).unwrap();
+    assert_eq!(saved.extension().unwrap(), extension);
+    assert!(bytes == view.book().resource(media).unwrap());
+    assert_eq!(view.book().save_sound(&path, &folder, false).unwrap(), saved);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 pub const CASES: &[Case] = &[
+    ("pub-cmt-mp3", |name| embedded(name, "EPUB/aud/001.mp3", "mp3")),
+    ("pub-cmt-mp4", |name| embedded(name, "EPUB/aud/001.m4a", "m4a")),
+    ("pub-cmt-opus", |name| embedded(name, "EPUB/aud/001.opus", "ogg")),
     ("mol-audio", |name| {
         plays(name, &[("mobydick_1.mp3", 29.268, Some(44.783))])
     }),
@@ -284,6 +315,15 @@ pub const CASES: &[Case] = &[
             texts(&from(&Epub::single(inline).view(), 0, ALL)),
             ["He left the house."]
         );
+    }),
+    ("speech/embedded-sound", |_| {
+        let body = r#"<p id="a">One</p><audio id="b" src="s.mp3">not shown</audio><p>Two</p>"#;
+        let smil = format!(r##"{}<par><text src="a.xhtml#b"/></par>"##, par("a", 3));
+        let view = overlay(body, &smil).view();
+        view.hides("not shown");
+        assert!(view.area("Two").y - view.area("One").y < 60.0);
+        let parts = from(&view, 0, ALL);
+        assert_eq!(clips(&parts), [("s.mp3", 3.0, Some(4.0)), ("s.mp3", 0.0, None)]);
     }),
     ("speech/leaving", |_| {
         let body = r#"<p id="a">One</p><table><tr><td id="b">1</td><td id="c">2</td></tr></table><p id="d">Two</p><ul><li>x<ul><li>y</li></ul></li><li>z</li></ul><p>Three</p>"#;

@@ -14,10 +14,6 @@ tests = [
 ]
 
 [[missing]]
-why = "Playing sound"
-tests = ["pub-cmt-mp3", "pub-cmt-mp4", "pub-cmt-opus", "speech/speed"]
-
-[[missing]]
 why = "Single features"
 tests = ["lay-reflow-align-x-center"]
 
@@ -63,6 +59,10 @@ tests = ["package/legacy-ignored"]
 [[app]]
 why = "The app asks before it opens a link"
 tests = ["pub-external-links", "pub-external-links_consent"]
+
+[[app]]
+why = "The players for Android and iPhone do this, their tests check it"
+tests = ["speech/speed"]
 
 [[app]]
 why = "The app and the server store the data of the user"
