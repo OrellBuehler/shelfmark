@@ -30,6 +30,7 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -184,6 +185,39 @@ internal class Server(
 
     suspend fun add(book: Long): Long =
         call("discover_add", mapOf("gutenbergId" to JsonPrimitive(book)), patient = true) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun fleet(): String = call("kindle_status", emptyMap()) { it.bodyAsText() }
+
+    suspend fun send(parcel: Parcel) =
+        call("kindle_send", mapOf("target" to JsonPrimitive(parcel.target), "ids" to JsonArray(listOf(JsonPrimitive(parcel.bookId))))) {}
+
+    suspend fun unsend(parcel: Parcel) = call("kindle_remove", parcel.address()) {}
+
+    suspend fun takeOff(parcel: Parcel) = call("kindle_remove_from_device", parcel.address()) {}
+
+    private fun Parcel.address() = mapOf("target" to JsonPrimitive(target), "bookId" to JsonPrimitive(bookId))
+
+    suspend fun setAuto(
+        target: String,
+        on: Boolean,
+    ) = call("kindle_set_auto", mapOf("target" to JsonPrimitive(target), "auto" to JsonPrimitive(on))) {}
+
+    suspend fun setRemoveFinished(
+        target: String,
+        on: Boolean,
+    ) = call("kindle_set_remove_finished", mapOf("target" to JsonPrimitive(target), "on" to JsonPrimitive(on))) {}
+
+    suspend fun files(target: String): Listing =
+        call("kindle_device_files", mapOf("target" to JsonPrimitive(target))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun removeFiles(
+        target: String,
+        paths: List<String>,
+        remove: Boolean,
+    ) = call(
+        "kindle_remove_files",
+        mapOf("target" to JsonPrimitive(target), "paths" to JsonArray(paths.map(::JsonPrimitive)), "remove" to JsonPrimitive(remove)),
+    ) {}
 
     private fun ebooks(country: String) = mapOf("scope" to JsonPrimitive("ebooks"), "country" to JsonPrimitive(country))
 

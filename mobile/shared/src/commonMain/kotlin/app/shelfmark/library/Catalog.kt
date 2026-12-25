@@ -93,7 +93,8 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    val discover = Discover(::reach, { name, text -> table.setSetting(name, text) }, { refresh() })
+    val discover = Discover(::reach, ::keep) { refresh() }
+    val devices = Devices(::reach) { keep(DEVICES, it) }
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -109,6 +110,7 @@ class Catalog internal constructor(
                     table.setting(Discover.COUNTRY).executeAsOneOrNull() ?: country,
                     table.setting(Discover.WISHES).executeAsOneOrNull(),
                 )
+                devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
                 load()
             }
@@ -164,7 +166,10 @@ class Catalog internal constructor(
                     keep(next)
                 }
                 refresh(next)
-            }.also { sync() }
+            }.also {
+                sync()
+                devices.refresh()
+            }
         }
 
     suspend fun signOut() {
@@ -178,7 +183,11 @@ class Catalog internal constructor(
         }
     }
 
-    suspend fun refresh(): Problem? = attempt { refresh(signedIn()) }.also { sync() }
+    suspend fun refresh(): Problem? =
+        attempt { refresh(signedIn()) }.also {
+            sync()
+            devices.refresh()
+        }
 
     fun reading(id: Long) =
         Reading(
@@ -483,6 +492,13 @@ class Catalog internal constructor(
         current.value = account
     }
 
+    private fun keep(
+        name: String,
+        text: String,
+    ) {
+        if (current.value?.signedIn == true) table.setSetting(name, text)
+    }
+
     private fun known() = table.setting(TAG).executeAsOneOrNull()
 
     private fun load() {
@@ -511,6 +527,7 @@ class Catalog internal constructor(
         searches.value = emptyList()
         figures.value = null
         discover.clear()
+        devices.clear()
         filtering.value = Filter()
     }
 
@@ -530,6 +547,7 @@ class Catalog internal constructor(
         const val ORDER = "order"
         const val CURSOR = "cursor"
         const val DEVICE = "device"
+        const val DEVICES = "devices"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val STATS = "stats"

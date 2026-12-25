@@ -233,12 +233,12 @@ fun duration(seconds: Long): String {
     }
 }
 
-private fun count(
+internal fun count(
     number: Long,
     what: String,
 ) = "${grouped(number)} $what${if (number == 1L) "" else "s"}"
 
-private fun grouped(number: Long) =
+internal fun grouped(number: Long) =
     number
         .toString()
         .reversed()

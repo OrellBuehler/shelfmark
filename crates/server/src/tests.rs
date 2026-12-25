@@ -8332,7 +8332,8 @@ fn settle(value: &mut Value) {
                     "timestamp" | "lastModified" => *value = json!("2026-12-24T18:00:00+00:00"),
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
-                    "at" | "updated" => *value = json!(1_798_000_000_000i64),
+                    "queued" if value.is_string() => *value = json!("2026-12-24T18:00:00.000Z"),
+                    "at" | "updated" | "lastSeen" | "stateAt" | "filesAt" | "reported" => *value = json!(1_798_000_000_000i64),
                     "today" | "day" if value.is_i64() => *value = json!(20_811),
                     "year" if value.as_i64().is_some_and(|year| year > 2025) => *value = json!(2026),
                     "month" if value.is_string() => *value = json!("2026-12"),
@@ -8433,6 +8434,34 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         assert_eq!(wish.status, StatusCode::OK, "{}", wish.json());
     }
 
+    let (device_id, token) = link_device(&f, &cookie, "Paperwhite", "koreader").await;
+    let target = format!("device:{device_id}");
+    let state = json!({
+        "battery": 82, "charging": false, "model": "KindlePaperWhite5", "koreader": "2026.07.1", "plugin": 12,
+        "free": 20_186_146_406u64, "total": 23_729_694_310u64, "wifi": "Home", "books": 3,
+    });
+    let state = send(&f.app, device("POST", "/api/device/state", &token, state)).await;
+    assert_eq!(state.status, StatusCode::NO_CONTENT);
+    let files = json!([
+        {"path": "Ines Albrecht/The Quiet Orchard.epub", "size": 734_003, "modified": 1_798_000_000,
+         "title": "The Quiet Orchard", "authors": "Ines Albrecht"},
+        {"path": "manuals/washing-machine.pdf", "size": 5_242_880, "modified": 1_790_000_000},
+    ]);
+    report_files(&f, &token, &files, false).await;
+    for (op, args) in [
+        ("kindle_send", json!({"ids": [scan], "target": target})),
+        ("kindle_set_remove_finished", json!({"target": target, "on": true})),
+        ("kindle_set_rules", json!({"target": target, "rules": {
+            "keep": 5, "match": [{"field": "series", "value": "The Coast Road"}, {"field": "author", "value": "Marek Lund"}],
+        }})),
+        ("kindle_set_auto", json!({"target": target, "auto": true})),
+    ] {
+        assert_eq!(rpc(&f.app, &cookie, op, args).await.status, StatusCode::OK, "{op}");
+    }
+    let sync = json!({"syncs": [{"at": 1_700_000_000, "received": 2, "removed": 1, "failed": 0, "ok": true, "manual": false}]});
+    let sync = send(&f.app, device("POST", "/api/device/sync", &token, sync)).await;
+    assert!(sync.status.is_success(), "{:?}", sync.status);
+
     let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
     let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
     let stats = async {
@@ -8458,6 +8487,8 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         ("ideas", rpc(&f.app, &cookie, "discover_shelves", place).await),
         ("countries", rpc(&f.app, &cookie, "discover_countries", json!({})).await),
         ("wishes", rpc(&f.app, &cookie, "wishlist", json!({"country": "ch"})).await),
+        ("devices", rpc(&f.app, &cookie, "kindle_status", json!({})).await),
+        ("files", rpc(&f.app, &cookie, "kindle_device_files", json!({"target": target})).await),
         ("stats", stats.await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");

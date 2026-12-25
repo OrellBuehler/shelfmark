@@ -1,0 +1,30 @@
+{
+  "reported": 1798000000000,
+  "more": false,
+  "files": [
+    {
+      "path": "Ines Albrecht/The Quiet Orchard.epub",
+      "size": 734003,
+      "modified": 1798000000,
+      "title": "The Quiet Orchard",
+      "authors": "Ines Albrecht",
+      "bookId": 2,
+      "bookTitle": "The Quiet Orchard",
+      "source": "matched",
+      "unlinked": false,
+      "removing": false
+    },
+    {
+      "path": "manuals/washing-machine.pdf",
+      "size": 5242880,
+      "modified": 1790000000,
+      "title": null,
+      "authors": null,
+      "bookId": null,
+      "bookTitle": null,
+      "source": null,
+      "unlinked": false,
+      "removing": false
+    }
+  ]
+}

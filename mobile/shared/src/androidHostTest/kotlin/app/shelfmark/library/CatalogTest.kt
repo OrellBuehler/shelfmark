@@ -175,6 +175,26 @@ class CatalogTest {
                         respond("7")
                     }
 
+                    path == "/api/rpc/kindle_status" -> {
+                        respond(devices)
+                    }
+
+                    path == "/api/rpc/kindle_device_files" -> {
+                        respond(answer("files").replace("\"removing\": false", "\"removing\": $removing"))
+                    }
+
+                    path == "/api/rpc/kindle_remove_files" -> {
+                        val asked = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                        assertEquals("""["manuals/washing-machine.pdf"]""", asked["paths"].toString())
+                        removing = asked["remove"].toString()
+                        respond("1")
+                    }
+
+                    path.startsWith("/api/rpc/kindle_") -> {
+                        changes += path.substringAfterLast('/') + request.body.toByteArray().decodeToString()
+                        respond("null")
+                    }
+
                     path == "/api/books/1/EPUB" -> {
                         respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                     }
@@ -191,6 +211,9 @@ class CatalogTest {
         )
 
     private var catalog = open()
+    private var devices = answer("devices")
+    private var removing = "false"
+    private val changes = mutableListOf<String>()
 
     private fun answer(name: String) = File(sample, "$name.json").readText()
 
@@ -514,6 +537,65 @@ class CatalogTest {
             )
             catalog.signOut()
             assertEquals(emptyList(), catalog.discover.wishes.value)
+        }
+
+    @Test
+    fun booksGoToDevices() =
+        runBlocking<Unit> {
+            signIn()
+            val books = shown { it.size == 5 }
+            val kindle = catalog.devices
+            val reader = assertNotNull(kindle.readers.value).single()
+            assertEquals("Keeps 5 unread books on it, in The Coast Road or by Marek Lund", reader.sends)
+            assertEquals(
+                listOf("KindlePaperWhite5", "82%", "20.2 GB free of 23.7 GB", "2 new, 1 removed"),
+                reader.facts.map { it.value },
+            )
+
+            fun parcel(id: Long) = kindle.parcels(books.first { it.id == id }, listOf(reader), kindle.parcels.value).single()
+            assertEquals(Delivery.Absent, parcel(1).state)
+            assertEquals("Waiting for the next sync", parcel(5).text)
+            assertNull(kindle.move(parcel(1)))
+            assertNull(kindle.move(parcel(5)))
+            devices = devices.replace("\"onDevice\": false", "\"onDevice\": true")
+            kindle.refresh()
+            assertNull(kindle.move(parcel(5)))
+            assertNull(kindle.setAuto(reader, false))
+            assertEquals(
+                listOf(
+                    """kindle_send{"target":"device:1","ids":[1]}""",
+                    """kindle_remove{"target":"device:1","bookId":5}""",
+                    """kindle_remove_from_device{"target":"device:1","bookId":5}""",
+                    """kindle_set_auto{"target":"device:1","auto":false}""",
+                ),
+                changes,
+            )
+
+            assertNull(kindle.open(reader))
+            val folder = assertNotNull(kindle.folder.value)
+            assertEquals(listOf("The Quiet Orchard"), folder.find("quiet ines", false)?.map { it.name })
+            val manual = assertNotNull(folder.find("", true)).single()
+            assertEquals("washing-machine.pdf" to "5.2 MB · manuals/washing-machine.pdf", manual.name to manual.facts)
+            assertNull(kindle.setRemoving(reader.target, listOf(manual), true))
+            assertTrue(
+                kindle.folder.value
+                    ?.find("", true)
+                    ?.single()
+                    ?.removing == true,
+            )
+
+            online = false
+            assertEquals(Problem.Unreachable, kindle.setRemoveFinished(reader, false))
+            assertEquals(listOf(true), kindle.readers.value?.map { it.removeFinished })
+            catalog = open()
+            assertEquals(
+                "Paperwhite",
+                catalog.devices.readers
+                    .filterNotNull()
+                    .first()
+                    .single()
+                    .name,
+            )
         }
 
     @Test
