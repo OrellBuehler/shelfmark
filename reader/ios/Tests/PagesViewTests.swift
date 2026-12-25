@@ -196,6 +196,145 @@ final class PagesViewTests: XCTestCase {
         shot(view, "12-chapter")
     }
 
+    private func area(_ text: String, on page: Page, of reader: EpubReader) throws -> CGRect {
+        let range = try XCTUnwrap(reader.search(section: page.section, query: text).first).range
+        let area = try XCTUnwrap(reader.areas(page: page, range: range).first)
+        return CGRect(x: Double(area.x) / 3, y: Double(area.y) / 3, width: Double(area.width) / 3, height: Double(area.height) / 3)
+    }
+
+    private func pull(_ view: PagesView, from start: CGPoint, to end: CGPoint) {
+        XCTAssertTrue(view.selector.canGrab(at: start), "no handle at \(start)")
+        view.selector.grab(at: start)
+        view.selector.move(to: CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2))
+        view.selector.move(to: end)
+        view.selector.letGo()
+    }
+
+    func testSelectsText() throws {
+        let reader = try book(size)
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        var shown: Page?
+        var selection: Selection?
+        var taps = 0
+        view.onPage = { page, _ in shown = page }
+        view.onError = { XCTFail("\($0)") }
+        view.onSelect = { selection = $0 }
+        view.onTap = { taps += 1 }
+        view.open(reader, style: paper)
+        view.layoutIfNeeded()
+        wait("the first page") { shown != nil }
+        let first = try XCTUnwrap(shown)
+
+        let word = try area("bells", on: first, of: reader)
+        view.selector.press(at: CGPoint(x: word.midX, y: word.midY))
+        view.selector.letGo()
+        wait("the word") { selection != nil }
+        XCTAssertEqual(selection?.text, "bells")
+        XCTAssertEqual(try XCTUnwrap(selection?.areas.first).minX, word.minX, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(selection?.areas.first).maxX, word.maxX, accuracy: 1)
+
+        let end = try area("hour", on: first, of: reader)
+        pull(view, from: CGPoint(x: word.maxX, y: word.maxY + 6), to: CGPoint(x: end.maxX, y: end.maxY + 6))
+        wait("a later end") { selection?.text.hasSuffix(" hour") == true }
+        let start = try area("Some", on: first, of: reader)
+        pull(view, from: CGPoint(x: word.minX, y: word.minY - 6), to: CGPoint(x: start.minX, y: start.minY - 6))
+        wait("an earlier start") { selection?.text.hasPrefix("Some readers ") == true }
+        XCTAssertEqual(selection?.text.hasSuffix(" hour"), true)
+        shot(view, "13-selection")
+
+        view.tap(at: CGPoint(x: 390, y: 800))
+        XCTAssertNil(selection)
+        XCTAssertEqual(view.target, 0)
+        XCTAssertEqual(taps, 0)
+
+        view.selector.press(at: CGPoint(x: word.midX, y: word.midY))
+        view.selector.move(to: CGPoint(x: 200, y: 700))
+        view.selector.move(to: CGPoint(x: 390, y: 860))
+        wait("the next page") { shown != first }
+        view.selector.move(to: CGPoint(x: 200, y: 300))
+        view.selector.letGo()
+        wait("a selection over two pages") { selection != nil }
+        let range = try XCTUnwrap(selection?.range)
+        let page = try XCTUnwrap(shown)
+        XCTAssertEqual(selection?.text.hasPrefix("bells "), true)
+        XCTAssertTrue(range.end > page.start && range.end < page.end, "\(range) on \(page)")
+        shot(view, "14-over-two-pages")
+        view.turn(forward: false)
+        XCTAssertNil(selection)
+    }
+
+    func testTellsTapsOnMarks() throws {
+        let reader = try book(size)
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        var shown: Page?
+        var marked: (index: Int, areas: [CGRect])?
+        view.onPage = { page, _ in shown = page }
+        view.onError = { XCTFail("\($0)") }
+        view.onMark = { marked = ($0, $1) }
+        view.open(reader, style: paper)
+        view.layoutIfNeeded()
+        wait("the first page") { shown != nil }
+        let page = try XCTUnwrap(shown)
+
+        let ranges = try ["Marta", "bells", "hour"].map { try XCTUnwrap(reader.search(section: 0, query: $0).first).range }
+        let long = TextRange(section: 0, start: ranges[0].start, end: ranges[2].end)
+        shown = nil
+        view.marks = [Mark(range: long, color: 0xFFE066), Mark(range: ranges[1], color: 0x9AD0FF)]
+        wait("the marks") { shown != nil }
+        let inner = try area("bells", on: page, of: reader)
+        view.tap(at: CGPoint(x: inner.midX, y: inner.midY))
+        XCTAssertEqual(marked?.index, 1)
+        XCTAssertEqual(try XCTUnwrap(marked?.areas.first).midX, inner.midX, accuracy: 1)
+        let outer = try area("Marta", on: page, of: reader)
+        view.tap(at: CGPoint(x: outer.midX, y: outer.midY))
+        XCTAssertEqual(marked?.index, 0)
+        XCTAssertEqual(marked?.areas.count, try reader.areas(page: page, range: long).count)
+        XCTAssertEqual(view.target, 0)
+        shot(view, "15-marks")
+    }
+
+    func testSelectsWhileScrolling() throws {
+        let reader = try book(size)
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        view.slides = false
+        var shown: Page?
+        var start: UInt32 = 0
+        var selection: Selection?
+        view.onPage = { page, place in
+            shown = page
+            start = (try? reader.findLocator(locator: place))?.start ?? 0
+        }
+        view.onError = { XCTFail("\($0)") }
+        view.onSelect = { selection = $0 }
+        var style = paper
+        style.scroll = true
+        view.open(reader, style: style)
+        view.layoutIfNeeded()
+        wait("the first page") { shown != nil }
+
+        let word = try area("bells", on: XCTUnwrap(shown), of: reader)
+        view.selector.press(at: CGPoint(x: word.midX, y: word.midY))
+        view.selector.move(to: CGPoint(x: 200, y: 400))
+        view.selector.move(to: CGPoint(x: 200, y: 860))
+        wait("a place further down") { start > 1000 }
+        XCTAssertNil(selection)
+        view.selector.letGo()
+        wait("a long selection") { selection != nil }
+        let long = try XCTUnwrap(selection)
+        XCTAssertTrue(long.text.hasPrefix("bells "))
+        XCTAssertGreaterThan(long.range.end, start + 300)
+        shot(view, "16-selected-while-scrolling")
+
+        view.turn(forward: false)
+        wait("new areas") { selection.map { $0.areas != long.areas } == true }
+        XCTAssertEqual(selection?.range, long.range)
+        view.clearSelection()
+        XCTAssertNil(selection)
+    }
+
     func testDrawsAPageQuickly() throws {
         let reader = try book(size)
         let page = try reader.firstPage()

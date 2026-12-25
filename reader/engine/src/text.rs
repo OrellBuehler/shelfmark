@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use blitz_dom::{BaseDocument, ElementData, NodeId, QualName, ns};
+use icu_segmenter::WordSegmenter;
+use icu_segmenter::options::WordBreakInvariantOptions;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -91,6 +93,7 @@ pub struct ChapterText {
     elements: HashMap<NodeId, Range<usize>>,
     tree: HashMap<NodeId, TreeNode>,
     breaks: Vec<usize>,
+    readings: Vec<Range<usize>>,
     pub objects: Vec<(usize, NodeId)>,
 }
 
@@ -110,53 +113,58 @@ fn is_object(name: &str) -> bool {
     matches!(name, "img" | "iframe" | "embed")
 }
 
+fn is_reading(name: &str) -> bool {
+    matches!(name, "rt" | "rp" | "rtc")
+}
+
 fn is_inline(name: &str) -> bool {
-    matches!(
-        name,
-        "a" | "abbr"
-            | "b"
-            | "bdi"
-            | "bdo"
-            | "big"
-            | "cite"
-            | "code"
-            | "data"
-            | "del"
-            | "dfn"
-            | "em"
-            | "font"
-            | "i"
-            | "img"
-            | "ins"
-            | "kbd"
-            | "mark"
-            | "q"
-            | "ruby"
-            | "s"
-            | "samp"
-            | "small"
-            | "span"
-            | "strike"
-            | "strong"
-            | "sub"
-            | "sup"
-            | "time"
-            | "tt"
-            | "u"
-            | "var"
-            | "wbr"
-            | "svg"
-            | "rb"
-            | "math"
-            | "mi"
-            | "mn"
-            | "mo"
-            | "mrow"
-            | "msup"
-            | "msub"
-            | "tspan"
-            | "textPath"
-    )
+    is_reading(name)
+        || matches!(
+            name,
+            "a" | "abbr"
+                | "b"
+                | "bdi"
+                | "bdo"
+                | "big"
+                | "cite"
+                | "code"
+                | "data"
+                | "del"
+                | "dfn"
+                | "em"
+                | "font"
+                | "i"
+                | "img"
+                | "ins"
+                | "kbd"
+                | "mark"
+                | "q"
+                | "ruby"
+                | "s"
+                | "samp"
+                | "small"
+                | "span"
+                | "strike"
+                | "strong"
+                | "sub"
+                | "sup"
+                | "time"
+                | "tt"
+                | "u"
+                | "var"
+                | "wbr"
+                | "svg"
+                | "rb"
+                | "math"
+                | "mi"
+                | "mn"
+                | "mo"
+                | "mrow"
+                | "msup"
+                | "msub"
+                | "tspan"
+                | "textPath"
+        )
 }
 
 fn is_block(element: &ElementData) -> bool {
@@ -183,10 +191,14 @@ impl ChapterText {
                     if let Some(range) = text.elements.get_mut(&id) {
                         range.end = end;
                     }
-                    if let Some(element) = doc.get_node(id).and_then(|n| n.element_data())
-                        && is_block(element)
-                    {
+                    let Some(element) = doc.get_node(id).and_then(|n| n.element_data()) else {
+                        continue;
+                    };
+                    if is_block(element) {
                         text.breaks.push(end);
+                    }
+                    if is_reading(&element.name.local) {
+                        text.add_reading(id);
                     }
                     continue;
                 }
@@ -261,6 +273,19 @@ impl ChapterText {
         }
         text.breaks.dedup();
         text
+    }
+
+    fn add_reading(&mut self, node: NodeId) {
+        let mut range = self.elements[&node].clone();
+        while let Some(last) = self.readings.pop_if(|last| last.end >= range.start) {
+            range.start = range.start.min(last.start);
+        }
+        self.readings.push(range);
+    }
+
+    pub fn reading_at(&self, offset: usize) -> Option<&Range<usize>> {
+        let after = self.readings.partition_point(|range| range.end <= offset);
+        self.readings.get(after).filter(|range| range.contains(&offset))
     }
 
     pub fn blocks(&self) -> Vec<Range<usize>> {
@@ -454,6 +479,9 @@ impl ChapterText {
 
     pub fn plain(&self, range: Range<usize>) -> String {
         let range = self.clamp(range);
+        let whole = self
+            .reading_at(range.start)
+            .is_some_and(|reading| range.end <= reading.end);
         let mut out = String::new();
         let mut breaks = self.breaks[self.breaks.partition_point(|b| *b <= range.start)..]
             .iter()
@@ -463,6 +491,9 @@ impl ChapterText {
         for (at, c) in self.raw[range.clone()].char_indices() {
             while breaks.next_if(|b| **b <= range.start + at).is_some() {
                 paragraph = true;
+            }
+            if !whole && self.reading_at(range.start + at).is_some() {
+                continue;
             }
             match c {
                 ' ' | '\t' | '\n' | '\r' | '\u{c}' => space = true,
@@ -544,7 +575,7 @@ impl ChapterText {
 
     pub fn word(&self, offset: usize) -> Option<Range<usize>> {
         let offset = self.clamp(offset..offset).start;
-        let part = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | '\u{ad}');
+        let part = |c: char| c.is_alphanumeric() || is_combining_mark(c) || matches!(c, '\'' | '’' | '\u{ad}');
         let (_, limit) = self.source_at(offset)?;
         let start = self.raw[limit.start..offset]
             .char_indices()
@@ -561,7 +592,16 @@ impl ChapterText {
         let word = &self.raw[start..end];
         let start = start + word.len() - word.trim_start_matches(trimmed).len();
         let end = end - (word.len() - word.trim_end_matches(trimmed).len());
-        (start < end).then_some(start..end)
+        if start >= end {
+            return None;
+        }
+        let segmenter = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
+        let breaks: Vec<usize> = segmenter
+            .segment_str(&self.raw[start..end])
+            .map(|at| start + at)
+            .collect();
+        let after = breaks.partition_point(|at| *at <= offset).clamp(1, breaks.len() - 1);
+        Some(breaks[after - 1]..breaks[after])
     }
 
     pub fn find(&self, query: &str) -> Vec<Range<usize>> {
@@ -569,10 +609,18 @@ impl ChapterText {
         if needle.is_empty() {
             return Vec::new();
         }
-        let (haystack, offsets) = self.folded();
+        let found = self.find_folded(&needle, false);
+        match found.is_empty() && !self.readings.is_empty() {
+            true => self.find_folded(&needle, true),
+            false => found,
+        }
+    }
+
+    fn find_folded(&self, needle: &str, with_readings: bool) -> Vec<Range<usize>> {
+        let (haystack, offsets) = self.folded(with_readings);
         let mut found = Vec::new();
         let mut from = 0;
-        while let Some(at) = haystack[from..].find(&needle).map(|n| from + n) {
+        while let Some(at) = haystack[from..].find(needle).map(|n| from + n) {
             let end = at + needle.len();
             let last = offsets[end - 1];
             let last_len = self.raw[last..].chars().next().map_or(0, char::len_utf8);
@@ -582,7 +630,7 @@ impl ChapterText {
         found
     }
 
-    fn folded(&self) -> (String, Vec<usize>) {
+    fn folded(&self, with_readings: bool) -> (String, Vec<usize>) {
         let mut out = String::with_capacity(self.raw.len());
         let mut offsets = Vec::with_capacity(self.raw.len());
         let mut breaks = self.breaks.iter().peekable();
@@ -594,6 +642,9 @@ impl ChapterText {
                     offsets.push(at);
                     space = true;
                 }
+            }
+            if !with_readings && self.reading_at(at).is_some() {
+                continue;
             }
             if c.is_whitespace() {
                 if !space {
@@ -670,6 +721,18 @@ mod tests {
     }
 
     #[test]
+    fn leaves_out_readings_of_ruby() {
+        let text = chapter(
+            "<p>この<ruby>灯<rp>(</rp><rt>とう</rt><rp>)</rp>台<rtc><rt>だい</rt></rtc></ruby>の明かり</p><p>次</p>",
+        );
+        let hit = |query: &str| text.find(query).pop().map(|r| text.plain(r));
+        assert_eq!(text.plain(0..text.len()), "この灯台の明かり\n次");
+        assert_eq!(hit("灯台の").as_deref(), Some("灯台の"));
+        assert_eq!(hit("だい").as_deref(), Some("だい"));
+        assert_eq!(text.blocks().len(), chapter("<p>この</p><p>次</p>").blocks().len());
+    }
+
+    #[test]
     fn maps_offsets_around_inserted_hyphens() {
         let mut text = chapter("<p>one extraordinary hyphenation</p>");
         let with = text.hyphenate(0, hypher::Lang::English, false).unwrap();
@@ -717,5 +780,13 @@ mod tests {
         assert_eq!(word(", "), Some("stop".into()));
         let at = text.raw.find("stop").unwrap();
         assert_eq!(text.quote(at, 4, 7), ("on’t".into(), "stop, ‘".into()));
+        let text = chapter("<p>灯台の明かりが静かな海を照らしていた。ผู้หญิงกิน</p>");
+        let word = |needle: &str| {
+            let at = text.raw.find(needle).unwrap();
+            text.word(at).map(|r| text.raw[r].to_string())
+        };
+        assert_eq!(word("台").as_deref(), Some("灯台"));
+        assert_eq!(word("海").as_deref(), Some("海"));
+        assert_eq!(word("ญิง").as_deref(), Some("หญิง"));
     }
 }

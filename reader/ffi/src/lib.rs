@@ -188,6 +188,13 @@ pub struct Area {
     pub height: f32,
 }
 
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct Shade {
+    pub areas: Vec<Area>,
+    pub start: Option<Area>,
+    pub end: Option<Area>,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Block {
     pub area: Area,
@@ -694,6 +701,26 @@ impl EpubReader {
             }
         }
         Ok(areas)
+    }
+
+    pub fn extend(&self, page: Page, x: f32, y: f32, range: TextRange) -> Result<TextRange> {
+        let page = self.reader.page_under(to_page(page), x)?;
+        let section = range.section as usize;
+        let range = self.reader.extend(page, x, y, section, to_range(range))?;
+        Ok(from_range(section, range))
+    }
+
+    pub fn shade(&self, page: Page, range: TextRange) -> Result<Shade> {
+        let mut whole = Shade::default();
+        for page in self.spread_of(page)? {
+            if page.section == range.section as usize {
+                let shade = self.reader.shade(page, to_range(range))?;
+                whole.areas.extend(shade.areas.into_iter().map(from_area));
+                whole.start = whole.start.or(shade.start.map(from_area));
+                whole.end = shade.end.map(from_area).or(whole.end);
+            }
+        }
+        Ok(whole)
     }
 
     pub fn text(&self, range: TextRange) -> Result<String> {

@@ -66,6 +66,21 @@ pagesView.open(reader, style, savedPlace)
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
 - Vertical Chinese and Japanese text scrolls sideways. `scrollDirection()` tells `DOWN`, `LEFT` or `RIGHT`. Then the strips are `page.width` pixels wide and go beside each other, and `page.at` counts from the edge where the strip starts.
 
+## Select and mark text
+
+```kotlin
+pagesView.onSelect = { selection -> if (selection == null) hideMenu() else showMenu(selection.text, selection.areas) }
+pagesView.marks = listOf(Mark(selection.range, color))
+pagesView.onMark = { index, areas -> showNote(index, areas) }
+```
+
+- A long press selects a word. Two handles change the selection, also over several pages: hold a handle in the corner of the page, or at the edge when text scrolls. A selection ends with its chapter.
+- `onSelect` gets the selection when the finger is lifted, and again after scrolling. It gets `null` while the text moves or a handle is held, and when the selection is gone. `areas` are the visible lines, in the coordinates of the view.
+- A tap beside the selection, a turned page, new `marks`, a new style and `clearSelection()` end the selection.
+- `selectionColor` is the color of the selection and its handles, as `0xRRGGBB`.
+- To keep a mark, save `reader.locator(range)` and get the range back with `findLocator`.
+- `onMark` gets the index of the tapped mark in `marks`. If several marks cover the place, it is the last one. A link in a mark still works as a link.
+
 ## Read aloud
 
 ```kotlin
