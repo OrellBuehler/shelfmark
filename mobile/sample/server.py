@@ -178,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(206, sound[start : end + 1], "audio/mp4", **headers)
 
     def respond(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
         path = self.path.split("?")[0].replace("/api/v1/", "/api/", 1)
         if path in ("/offline", "/online"):
             Handler.online = path == "/online"
@@ -212,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/logout":
             return self.answer(204)
         if path.startswith(("/api/jobs/", "/api/account/", "/api/users")):
-            found = Handler.settings.rest(self.command, path, json.loads(body or b"null"))
+            found = Handler.settings.rest(self.command, path, json.loads(body))
             return self.answer(400 if found and "error" in found else 200, json.dumps(found).encode())
         if path.startswith(SETTINGS):
             return self.answer(200, json.dumps(Handler.settings.rpc(path.removeprefix("/api/rpc/"), json.loads(body))).encode())
