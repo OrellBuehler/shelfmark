@@ -721,7 +721,7 @@ class Catalog internal constructor(
             found
         }
 
-    private fun child() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private fun child() = CoroutineScope(SupervisorJob(scope.coroutineContext.job) + Dispatchers.Default)
 
     private fun signedIn() = current.value?.takeIf { it.signedIn } ?: throw Refused(Problem.SignedOut)
 
