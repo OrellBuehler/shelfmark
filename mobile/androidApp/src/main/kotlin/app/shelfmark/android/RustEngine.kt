@@ -148,7 +148,7 @@ class RustEngine(
 
     override fun clearSelection() = view.clearSelection()
 
-    override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).progress } } ?: 1.0
+    override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).toPlace() } }
 
     override fun isInLastSection() = page?.section?.toInt() == sections - 1
 

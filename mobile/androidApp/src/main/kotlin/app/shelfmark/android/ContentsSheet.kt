@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.shelfmark.library.Marking
 import app.shelfmark.library.Reading
 import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.Place
 import app.shelfmark.reader.ReaderEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -79,7 +80,7 @@ interface Pages : ReaderEngine {
 
     fun clearSelection()
 
-    suspend fun pageEnd(): Double
+    suspend fun pageEnd(): Place?
 
     fun isInLastSection(): Boolean
 

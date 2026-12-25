@@ -12,7 +12,7 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     var selected: Selected? { get }
     var onMark: (String) -> Void { get set }
     func clearSelection()
-    func pageEnd() async -> Double
+    func pageEnd() async -> Place?
     func isInLastSection() -> Bool
     func draw(_ marks: [Marking]) async
 }

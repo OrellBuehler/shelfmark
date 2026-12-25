@@ -76,6 +76,7 @@ class ReadiumEngine(
     override var chapters by mutableStateOf(links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) })
         private set
     override val place get() = navigator.currentLocator.value.toPlace()
+    private var starts = emptyList<Pair<Url, Double>>()
     private var turns = 0
     private var heading = 0
     private var moving: Job? = null
@@ -89,11 +90,12 @@ class ReadiumEngine(
         navigator.addInputListener(this)
         navigator.addDecorationListener("marks", this)
         navigator.lifecycleScope.launch {
-            val starts =
-                publication.positionsByReadingOrder().mapNotNull { it.firstOrNull() }.associate {
-                    it.href.removeFragment() to it.locations.totalProgression
+            starts =
+                publication.positionsByReadingOrder().mapNotNull { it.firstOrNull() }.map {
+                    it.href.removeFragment() to (it.locations.totalProgression ?: 0.0)
                 }
-            chapters = chapters.zip(links) { chapter, (link) -> chapter.copy(start = starts[link.url().removeFragment()]) }
+            val found = starts.toMap()
+            chapters = chapters.zip(links) { chapter, (link) -> chapter.copy(start = found[link.url().removeFragment()]) }
         }
     }
 
@@ -171,9 +173,14 @@ class ReadiumEngine(
         selection?.finish()
     }
 
-    override suspend fun pageEnd(): Double {
+    override suspend fun pageEnd(): Place {
         val share = navigator.evaluateJavascript("window.innerWidth / document.scrollingElement.scrollWidth")?.toDoubleOrNull()
-        return (place.progression + (share ?: 0.0)).coerceAtMost(1.0)
+        val here = place
+        val end = (here.progression + (share ?: 0.0)).coerceAtMost(1.0)
+        val index = starts.indexOfFirst { (href) -> href.toString() == here.href }
+        val start = starts.getOrNull(index)?.second ?: return here.copy(progression = end)
+        val next = starts.getOrNull(index + 1)?.second ?: 1.0
+        return here.copy(progression = end, totalProgression = start + end * (next - start))
     }
 
     override fun isInLastSection() =

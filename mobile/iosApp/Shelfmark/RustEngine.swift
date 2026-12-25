@@ -136,11 +136,11 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         }
     }
 
-    func pageEnd() async -> Double {
-        guard let page else { return 0 }
+    func pageEnd() async -> Place? {
+        guard let page else { return nil }
         let reader = reader
         let end = TextRange(section: page.section, start: page.end, end: page.end)
-        return await Task.detached { try? reader.locator(range: end).progress }.value ?? 0
+        return await Task.detached { try? reader.locator(range: end) }.value?.place
     }
 
     func isInLastSection() -> Bool { page.map { Int($0.section) == sections - 1 } ?? false }

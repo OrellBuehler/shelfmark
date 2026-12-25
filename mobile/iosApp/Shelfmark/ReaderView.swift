@@ -31,7 +31,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var report: PageTurnReport?
     @State private var entry: Entry?
     @State private var marks: [Marking] = []
-    @State private var end = 0.0
+    @State private var end: Place?
     @State private var finished = false
     @State private var paging: Int?
     @State private var editing: Editing?
@@ -67,8 +67,9 @@ struct ReaderView<Pages: ReaderPages>: View {
             .task(id: marks) { await engine.draw(marks) }
             .task(id: engine.place) {
                 end = await engine.pageEnd()
-                guard !testing else { return }
-                if end > 0.9999 && engine.isInLastSection() || reading.isOver(chapters: engine.chapters, end: end) { finish() }
+                guard !testing, let end else { return }
+                if end.progression > 0.9999 && engine.isInLastSection()
+                    || reading.isOver(chapters: engine.chapters, end: end.totalProgression) { finish() }
             }
             .task { for await found in model.catalog.entry(id: book.id) { entry = found } }
             .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
@@ -217,7 +218,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var bookmark: some View {
-        let found = engine.place.flatMap { MarkingKt.bookmark(marks, place: $0, end: end) }
+        let found = engine.place.flatMap { MarkingKt.bookmark(marks, place: $0, end: end?.progression ?? 0) }
         return Button(found == nil ? "Bookmark" : "Remove bookmark", systemImage: found == nil ? "bookmark" : "bookmark.fill") {
             if let found {
                 model.catalog.remove(mark: found)

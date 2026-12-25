@@ -54,7 +54,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -159,7 +158,7 @@ fun ReaderScreen(
     val entry by remember { catalog.entry(book.id) }.collectAsState(null)
     val all by catalog.marks.collectAsState()
     val marks = all[book.id].orEmpty()
-    var end by remember { mutableDoubleStateOf(0.0) }
+    var end by remember { mutableStateOf<Place?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
@@ -206,9 +205,10 @@ fun ReaderScreen(
     LaunchedEffect(look) { engine?.apply(look) }
     LaunchedEffect(engine, marks) { engine?.draw(marks) }
     LaunchedEffect(engine, place) {
-        end = engine?.pageEnd() ?: 0.0
+        end = engine?.pageEnd()
         val pages = engine?.takeIf { !testing } ?: return@LaunchedEffect
-        if (end > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, end)) finished = true
+        val last = end ?: return@LaunchedEffect
+        if (last.progression > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, last.totalProgression)) finished = true
     }
     val lifecycle = LocalLifecycleOwner.current
     val waits = controls || sheet != null || testing || editing != null || sharing != null || engine?.selected != null
@@ -281,7 +281,7 @@ fun ReaderScreen(
             is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
-            val bookmark = place?.let { marks.bookmark(it, end) }
+            val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
             TopControls(
                 title = book.title,
                 reminds = reminder != null || paging != null,

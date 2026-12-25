@@ -29,6 +29,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     var onMark: (String) -> Void = { _ in }
     private let publication: Publication
     private var links: [ReadiumShared.Link] = []
+    private var starts: [(href: String, at: Double)] = []
     private var slide: Bool
     private var turns = 0
     private var target: Locator?
@@ -58,12 +59,10 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
             let contents = await (try? publication.tableOfContents().get()) ?? []
             let entries = contents.flatMap { $0.flattened(level: 0) }
             let positions = await (try? publication.positionsByReadingOrder().get()) ?? []
-            let starts = positions.compactMap(\.first).reduce(into: [String: Double]()) { starts, position in
-                starts[position.href.string.withoutFragment] = position.locations.totalProgression
-            }
+            starts = positions.compactMap(\.first).map { ($0.href.string.withoutFragment, $0.locations.totalProgression ?? 0) }
             links = entries.map(\.link)
             chapters = entries.map { entry in
-                let start = starts[entry.link.href.withoutFragment].map { KotlinDouble(value: $0) }
+                let start = starts.first { $0.href == entry.link.href.withoutFragment }.map { KotlinDouble(value: $0.at) }
                 return Chapter(title: entry.link.title ?? "", href: entry.link.href, level: entry.level, start: start)
             }
         }
@@ -127,8 +126,14 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         navigator.apply(decorations: decorations, in: "marks")
     }
 
-    func pageEnd() -> Double {
-        navigator.viewport?.resources.first { $0.href.string == place?.href }?.progression.upperBound ?? 0
+    func pageEnd() -> Place? {
+        guard let place, let shown = navigator.viewport?.resources.first(where: { $0.href.string == place.href }) else { return nil }
+        let end = shown.progression.upperBound
+        guard let index = starts.firstIndex(where: { $0.href == place.href }) else {
+            return Place(href: place.href, progression: end, totalProgression: place.totalProgression)
+        }
+        let next = index + 1 < starts.count ? starts[index + 1].at : 1
+        return Place(href: place.href, progression: end, totalProgression: starts[index].at + end * (next - starts[index].at))
     }
 
     func isInLastSection() -> Bool { publication.readingOrder.last?.url().string == place?.href }
