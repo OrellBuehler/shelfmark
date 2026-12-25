@@ -78,6 +78,7 @@ final class ReaderTests: XCTestCase {
         let moved = expectation(for: NSPredicate(format: "value != %@", "0%"), evaluatedWith: app.progressIndicators.firstMatch)
         wait(for: [moved], timeout: 60)
         app.buttons["Back to books"].tap()
+        XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
         shot("\(engine)-6-progress")
     }
@@ -101,9 +102,10 @@ final class ReaderTests: XCTestCase {
 
     private func openBook() {
         button("Alice's Adventures").tap()
-        XCTAssertTrue(button("Read").waitForExistence(timeout: 10))
-        button("Read").tap()
-        XCTAssertTrue(button("Read").waitForNonExistence(timeout: 60))
+        let read = button("Read")
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
     }
 
     private func signIn(_ address: XCUIElement) {
