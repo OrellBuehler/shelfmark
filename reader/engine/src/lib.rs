@@ -29,7 +29,7 @@ mod upright;
 mod xml;
 
 pub use book::Book;
-pub use chapter::{Area, Hit, Mark};
+pub use chapter::{Area, Hit, Mark, Shade};
 pub use error::{Error, Result};
 pub use package::{
     Direction, Identifier, Link, List, Metadata, Orientation, Package, PageSpread, Scrolling, Section, SectionKind,

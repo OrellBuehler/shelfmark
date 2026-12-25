@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -28,12 +29,16 @@ private const val FLING = 0.8f
 private const val PULL = 0.25f
 private const val EDGE = 0.3f
 private const val LINK_SLOP = 8f
+private const val PUSH = 6f
+private const val CORNER = 0.15f
+private const val BORDER = 0.08f
 
 private class Sheet(
     val page: Page,
     val place: Locator,
     val bitmap: Bitmap,
     val links: List<Area>,
+    val marks: List<Pair<Mark, List<Area>>>,
     val text: String,
     val spread: List<Page>,
     val part: Part?,
@@ -47,6 +52,12 @@ private fun Page.touches(range: TextRange): Boolean {
     val (first, last) = start.toInt() to maxOf(start.toInt(), end.toInt() - 1)
     return section == range.section && range.start.toInt() <= last && maxOf(range.start.toInt(), range.end.toInt() - 1) >= first
 }
+
+private fun Area.contains(
+    x: Float,
+    y: Float,
+    slop: Float = 0f,
+) = x > this.x - slop && x < this.x + width + slop && y > this.y - slop && y < this.y + height + slop
 
 private fun Page.isSame(other: Page) = section == other.section && index == other.index
 
@@ -68,11 +79,15 @@ private class Line(
 class PagesView(
     context: Context,
 ) : View(context) {
+    private val selector = TextSelector(this)
+
     var slide = true
     var onPage: (Page, Locator) -> Unit = { _, _ -> }
     var onTap: () -> Unit = {}
     var onHit: (Hit) -> Unit = {}
-    var onWord: (TextRange) -> Unit = {}
+    var onMark: (Int, List<RectF>) -> Unit = { _, _ -> }
+    var onSelect: (Selection?) -> Unit by selector::onSelect
+    var selectionColor: UInt by selector::color
     var onError: (Exception) -> Unit = {}
     var marks: List<Mark> = emptyList()
         set(value) {
@@ -130,8 +145,8 @@ class PagesView(
     private var pressed = false
     private val hold = Runnable { longPress() }
 
-    private val scrolls get() = scrolling != Scrolling.NO
-    private val rests get() = strip.rests && dragFrom == null
+    internal val scrolls get() = scrolling != Scrolling.NO
+    internal val rests get() = strip.rests && dragFrom == null && (scrolls || position == target.toFloat())
     private val margin get() = marginOf(style, axis)
     private val length get() = if (axis == ScrollDirection.DOWN) height else width
     private val ahead
@@ -182,6 +197,7 @@ class PagesView(
     ) {
         val next = index.coerceIn(first, last)
         if (next == target) return
+        if (byHand) selector.clear()
         wandered = wandered || byHand
         target = next
         moved()
@@ -221,7 +237,7 @@ class PagesView(
         }) { (page, index) ->
             val top = index?.let(strip::top)
             when {
-                wandered || arrivals != before || dragFrom != null -> Unit
+                wandered || arrivals != before || dragFrom != null || selector.isActive -> Unit
 
                 index == target && !scrolls && !fresh -> Unit
 
@@ -278,7 +294,10 @@ class PagesView(
         reader = null
     }
 
+    fun clearSelection() = selector.clear()
+
     private fun startOver(moveTo: ((EpubReader) -> Page?)?) {
+        selector.clear()
         if (moveTo != null) {
             anchor = moveTo
             shift = null
@@ -341,6 +360,7 @@ class PagesView(
             findPlace()
         }
         load()
+        selector.settle()
         invalidate()
     }
 
@@ -552,6 +572,7 @@ class PagesView(
             place = book.locator(TextRange(page.section, page.start, page.start)),
             bitmap = bitmap,
             links = book.links(page),
+            marks = marks.filter { mark -> spread.any { it.touches(mark.range) } }.map { it to book.areas(page, it.range) },
             text = if (speaks) spread.joinToString("\n") { book.text(TextRange(it.section, it.start, it.end)) } else "",
             spread = spread,
             part = part,
@@ -590,6 +611,7 @@ class PagesView(
             pages.entries.find { it.value.index == 0u }?.let { first = it.key }
             pages.entries.find { it.value.index + 1u == it.value.count }?.let { last = it.key }
         }
+        selector.refresh()
         if (scrolls) return finishStrip(loaded.top.takeIf { restarted })
         if (target !in first..last) {
             target = target.coerceIn(first, last)
@@ -627,6 +649,7 @@ class PagesView(
     private fun jumpToTarget() {
         position = target.toFloat()
         velocity = 0f
+        selector.settle()
         invalidate()
     }
 
@@ -671,13 +694,14 @@ class PagesView(
                 val (left, top) = if (axis == ScrollDirection.DOWN) 0 to edge else edge to 0
                 canvas.drawBitmap(sheet.bitmap, left.toFloat(), top.toFloat(), null)
             }
-            return
+        } else {
+            val left = floor(position).toInt()
+            for (index in left..left + 1) {
+                val sheet = sheets[index] ?: continue
+                canvas.drawBitmap(sheet.bitmap, ((index - position) * width * direction).roundToInt().toFloat(), 0f, null)
+            }
         }
-        val left = floor(position).toInt()
-        for (index in left..left + 1) {
-            val sheet = sheets[index] ?: continue
-            canvas.drawBitmap(sheet.bitmap, ((index - position) * width * direction).roundToInt().toFloat(), 0f, null)
-        }
+        selector.draw(canvas)
     }
 
     override fun onSizeChanged(
@@ -698,16 +722,21 @@ class PagesView(
                 pressed = !strip.flings
                 crosses = false
                 if (!pressed) strip.stop()
+                if (rests && selector.grab(event.x, event.y)) {
+                    pressed = false
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
                 if (pressed) main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
 
-            MotionEvent.ACTION_MOVE -> drag(event)
+            MotionEvent.ACTION_MOVE -> if (selector.isHeld) selector.move(event.x, event.y) else drag(event)
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val tapped = pressed && event.actionMasked == MotionEvent.ACTION_UP
                 pressed = false
                 main.removeCallbacks(hold)
                 when {
+                    selector.isHeld -> selector.letGo()
                     dragFrom != null && scrolls -> releaseStrip(tracker)
                     crosses -> cross(event.x - downX, event.y - downY)
                     dragFrom != null -> release(tracker)
@@ -726,6 +755,7 @@ class PagesView(
         if (dragFrom == null && pressed && (abs(x) > touchSlop || abs(y) > touchSlop)) {
             pressed = false
             if (abs(x) > abs(y)) {
+                selector.clear()
                 dragFrom = position
                 dragX = event.x
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -806,13 +836,11 @@ class PagesView(
         x: Float,
         y: Float,
     ) {
-        val slop = LINK_SLOP * density
+        if (selector.tap(x, y)) return
         val spot = spot(x, y) ?: return
         val sheet = sheets[spot.index]
-        val linked =
-            sheet?.links.orEmpty().any {
-                spot.x > it.x - slop && spot.x < it.x + it.width + slop && spot.y > it.y - slop && spot.y < it.y + it.height + slop
-            }
+        val linked = sheet?.links.orEmpty().any { it.contains(spot.x, spot.y, LINK_SLOP * density) }
+        val marked = sheet?.marks.orEmpty().findLast { (_, areas) -> areas.any { it.contains(spot.x, spot.y) } }
         when {
             sheet != null && linked -> {
                 ask({ it.hit(sheet.page, spot.x, spot.y) }) { hit ->
@@ -823,6 +851,10 @@ class PagesView(
                         else -> onHit(hit)
                     }
                 }
+            }
+
+            marked != null && marked.first in marks -> {
+                onMark(marks.lastIndexOf(marked.first), marked.second.mapNotNull { onScreen(spot.index, it) })
             }
 
             x < width * EDGE -> turn(forward = ahead < 0)
@@ -836,9 +868,69 @@ class PagesView(
     private fun longPress() {
         if (!pressed || dragFrom != null) return
         pressed = false
-        val spot = spot(downX, downY) ?: return
-        val page = sheets[spot.index]?.page ?: return
-        ask({ it.word(page, spot.x, spot.y) }, onWord)
+        parent?.requestDisallowInterceptTouchEvent(true)
+        selector.press(downX, downY)
+    }
+
+    internal fun touched(
+        x: Float,
+        y: Float,
+    ): Pair<Page, Spot>? {
+        val spot = spot(x, y) ?: return null
+        return sheets[spot.index]?.page?.to(spot)
+    }
+
+    internal fun shownPages() = sheets.mapValues { it.value.page }
+
+    internal fun onScreen(
+        index: Int,
+        area: Area,
+    ): RectF? {
+        val (left, top) =
+            when {
+                !scrolls -> (index - position) * width * direction to 0f
+                axis == ScrollDirection.DOWN -> 0f to (strip.edge(index) ?: return null).toFloat()
+                else -> (strip.edge(index) ?: return null).toFloat() to 0f
+            }
+        return RectF(left + area.x, top + area.y, left + area.x + area.width, top + area.y + area.height)
+    }
+
+    internal fun wayAt(
+        x: Float,
+        y: Float,
+    ): Int {
+        val share = if (scrolls) BORDER else CORNER
+        val across = if (ahead > 0) x / width else 1 - x / width
+        val (least, most) =
+            when {
+                !scrolls -> minOf(across, y / height) to maxOf(across, y / height)
+                axis == ScrollDirection.DOWN -> (y / height).let { it to it }
+                else -> across to across
+            }
+        return if (least > 1 - share) {
+            1
+        } else if (most < share) {
+            -1
+        } else {
+            0
+        }
+    }
+
+    internal fun push(
+        forward: Boolean,
+        section: UInt,
+    ): Boolean {
+        val next = target + if (forward) 1 else -1
+        when {
+            scrolls && !strip.canMove(forward) -> return false
+            !scrolls && pages[next]?.section != section -> return false
+            !scrolls -> turnTo(next)
+            else -> {
+                strip.drag((if (forward) PUSH else -PUSH) * density.toDouble())
+                scrolled()
+            }
+        }
+        return true
     }
 
     private fun spot(
