@@ -3,11 +3,13 @@ package app.shelfmark.epub
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -81,6 +83,11 @@ class PagesViewTest {
 
     @Volatile
     private var hit: Hit? = null
+
+    @Volatile
+    private var selection: Selection? = null
+
+    private val words = "<p>${(0..999).joinToString(" ") { "tide$it" }}</p>"
 
     @Test
     fun turnsPagesWithoutLosingTaps() {
@@ -346,6 +353,141 @@ class PagesViewTest {
             note("the voice read $texts in ${heardAt.zipWithNext { a, b -> b - a }} ms, failed with $failed")
             if (failed == null) assertEquals(listOf("One short sentence.", "Now a tomato follows.", "The end."), texts.takeLast(3))
         }
+    }
+
+    @Test
+    fun selectsText() {
+        val reader = EpubReader.open(book("select", flow = "paginated", words).path, Screen(1080u, 2400u, 2.6f), paper)
+        show(reader, paper) { view ->
+            val page = shown!!
+            var taps = 0
+            tools.runOnMainSync {
+                view.onSelect = { selection = it }
+                view.onTap = { taps++ }
+            }
+            val word = reader.area(page, "tide31")
+            view.press(word.centerX(), word.centerY())
+            view.send(MotionEvent.ACTION_UP, word.centerX(), word.centerY())
+            wait("the word") { selection != null }
+            assertEquals("tide31", selection!!.text)
+            assertEquals(word.left, selection!!.areas.single().left, 1f)
+            assertEquals(word.right, selection!!.areas.single().right, 1f)
+
+            val radius = 10 * view.resources.displayMetrics.density
+            val below = word.height() / 2 + radius
+            val end = reader.area(page, "tide52")
+            view.pull(word.right + radius to word.centerY() + below, end.right + radius to end.centerY() + below)
+            wait("a later end") { selection?.text?.endsWith("tide52") == true }
+            val start = reader.area(page, "tide12")
+            view.pull(word.left - radius to word.centerY() + below, start.left - radius to start.centerY() + below)
+            wait("an earlier start") { selection?.text?.startsWith("tide12 ") == true }
+            assertTrue(selection!!.text.endsWith(" tide52"))
+            shot("13-selection")
+
+            view.tap(view.width * 0.95f, view.height * 0.9f)
+            wait("no selection") { selection == null }
+            SystemClock.sleep(500)
+            assertEquals(page, shown)
+            assertEquals(0, taps)
+
+            view.press(word.centerX(), word.centerY())
+            view.send(MotionEvent.ACTION_MOVE, view.width * 0.5f, view.height * 0.9f)
+            view.send(MotionEvent.ACTION_MOVE, view.width * 0.95f, view.height * 0.95f)
+            wait("the next page") { shown?.index == 1u }
+            view.send(MotionEvent.ACTION_MOVE, view.width * 0.5f, view.height * 0.3f)
+            view.send(MotionEvent.ACTION_UP, view.width * 0.5f, view.height * 0.3f)
+            wait("a selection over two pages") { selection != null }
+            assertTrue(selection!!.text.startsWith("tide31 "))
+            assertTrue("${selection!!.range}", selection!!.range.end > shown!!.start && selection!!.range.end < shown!!.end)
+            shot("14-over-two-pages")
+            view.tap(view.width * 0.95f, view.height * 0.9f)
+            wait("no selection") { selection == null }
+            view.tap(view.width * 0.05f, view.height * 0.9f)
+            wait("the first page again") { shown?.index == 0u }
+        }
+    }
+
+    @Test
+    fun tellsTapsOnMarks() {
+        val reader = EpubReader.open(book("marks", flow = "paginated", words).path, Screen(1080u, 2400u, 2.6f), paper)
+        show(reader, paper) { view ->
+            val page = shown!!
+            var marked: Pair<Int, Int>? = null
+            val (one, other) =
+                listOf("tide12", "tide31", "tide52").map { reader.search(0u, it).first().range }.let { (a, b, c) ->
+                    TextRange(0u, a.start, c.end) to b
+                }
+            shown = null
+            tools.runOnMainSync {
+                view.onMark = { index, areas -> marked = index to areas.size }
+                view.marks = listOf(Mark(one, 0xFFE066u), Mark(other, 0x9AD0FFu))
+            }
+            wait("the marks") { shown != null }
+            val inner = reader.area(page, "tide31")
+            view.tap(inner.centerX(), inner.centerY())
+            wait("a tap on the inner mark") { marked == 1 to 1 }
+            val outer = reader.area(page, "tide40")
+            view.tap(outer.centerX(), outer.centerY())
+            wait("a tap on the outer mark") { marked == 0 to reader.areas(page, one).size }
+            assertEquals(page, shown)
+            shot("15-marks")
+        }
+    }
+
+    @Test
+    fun selectsWhileScrolling() {
+        val style = paper.copy(scroll = true)
+        val reader = EpubReader.open(book("scroll", flow = "auto", words).path, Screen(1080u, 2400u, 2.6f), style)
+        show(reader, style) { view ->
+            tools.runOnMainSync { view.onSelect = { selection = it } }
+            val word = reader.area(shown!!, "tide31")
+            view.press(word.centerX(), word.centerY())
+            view.send(MotionEvent.ACTION_MOVE, view.width * 0.5f, view.height * 0.5f)
+            view.send(MotionEvent.ACTION_MOVE, view.width * 0.5f, view.height * 0.97f)
+            wait("a place further down") { start(reader) > 1200 }
+            assertNull(selection)
+            view.send(MotionEvent.ACTION_UP, view.width * 0.5f, view.height * 0.97f)
+            wait("a long selection") { selection != null }
+            assertTrue(selection!!.text.startsWith("tide31 "))
+            assertTrue("${selection!!.range}", selection!!.range.end > start(reader).toUInt() + 500u)
+            shot("16-selected-while-scrolling")
+
+            val range = selection!!.range
+            view.touch((0..10).map { view.width / 2f to view.height * (0.4f + 0.02f * it) })
+            wait("no selection while scrolling") { selection == null }
+            wait("the same selection again") { selection?.range == range }
+            tools.runOnMainSync { view.clearSelection() }
+            assertNull(selection)
+        }
+    }
+
+    private fun EpubReader.area(
+        page: Page,
+        text: String,
+    ) = areas(page, search(0u, text).first().range).single().run { RectF(x, y, x + width, y + height) }
+
+    private fun PagesView.press(
+        x: Float,
+        y: Float,
+    ) {
+        send(MotionEvent.ACTION_DOWN, x, y)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 200L)
+    }
+
+    private fun PagesView.pull(
+        from: Pair<Float, Float>,
+        to: Pair<Float, Float>,
+    ) = touch(listOf(from, (from.first + to.first) / 2 to (from.second + to.second) / 2, to, to))
+
+    private fun PagesView.send(
+        action: Int,
+        x: Float,
+        y: Float,
+    ) = tools.runOnMainSync {
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(now, now, action, x, y, 0)
+        dispatchTouchEvent(event)
+        event.recycle()
     }
 
     private val heard = CopyOnWriteArrayList<Part>()
