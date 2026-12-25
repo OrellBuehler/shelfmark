@@ -202,7 +202,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 }
 
 private final class PagesController: UIViewController {
-    let pages = PagesView(frame: .zero)
+    let pages = ShelfmarkReader.PagesView(frame: .zero)
     var onLayout: (UIEdgeInsets) -> Void = { _ in }
 
     override func loadView() {
@@ -232,7 +232,7 @@ private extension ContentsEntry {
 }
 
 private extension EpubReader {
-    func found(_ match: Match) -> Found? {
+    func found(_ match: ShelfmarkReader.Match) -> Found? {
         guard let place = try? locator(range: match.range) else { return nil }
         let snippet = Snippet(before: match.before, after: match.after)
         return Found(
