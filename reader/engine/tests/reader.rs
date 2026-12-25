@@ -321,6 +321,27 @@ fn selects_from_a_word_to_the_finger() {
 }
 
 #[test]
+fn lines_of_a_selection_have_no_gaps() {
+    let text = "The harbour lay quiet that morning. ".repeat(8);
+    let reader = single(&format!(
+        "<style>p{{margin:0;text-indent:0}}</style>{}",
+        format!("<p>{text}</p>").repeat(3)
+    ));
+    for size in 14..30 {
+        reader.set_settings(Settings {
+            font_size: size as f32,
+            ..Default::default()
+        });
+        let page = reader.first_page().unwrap();
+        let areas = reader.shade(page, page.start..page.end).unwrap().areas;
+        assert!(areas.len() > 2);
+        for lines in areas.windows(2) {
+            assert_eq!(lines[1].y, lines[0].y + lines[0].height, "{size}: {lines:?}");
+        }
+    }
+}
+
+#[test]
 fn edges_of_a_selection_follow_the_direction_of_the_text() {
     let edges = |body: &str, word: &str| {
         let reader = single(body);

@@ -46,6 +46,7 @@ use crate::xml;
 const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
 const MAX_HIDDEN: usize = 8;
+const ROUNDED: f32 = 1.5;
 const LONGEST_LINE: f32 = 45.0;
 const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
 
@@ -818,6 +819,7 @@ impl Chapter {
             }
         }
         areas.retain(|area| area.width > 0.5);
+        close_gaps(&mut areas);
         areas
     }
 
@@ -1515,6 +1517,16 @@ fn join(areas: &mut Vec<Area>, area: Area) {
             last.width = area.x + area.width - last.x;
         }
         _ => areas.push(area),
+    }
+}
+
+fn close_gaps(areas: &mut [Area]) {
+    for index in 0..areas.len() {
+        let Area { y, height, .. } = areas[index];
+        let mut below = areas[index + 1..].iter().map(|area| area.y);
+        if let Some(top) = below.find(|top| (top - y - height).abs() < ROUNDED) {
+            areas[index].height = top - y;
+        }
     }
 }
 
