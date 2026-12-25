@@ -117,7 +117,7 @@ class Settings:
         if name == "audio_status":
             return self.audio
         if name == "browse_dirs":
-            if not asked["path"]:
+            if not asked.get("path"):
                 return {"path": "", "parent": None, "dirs": [{"name": "/srv/media", "path": "/srv/media"}]}
             if asked["path"] == "/srv/media":
                 return answer("directory")
@@ -137,7 +137,7 @@ class Settings:
     def folders(self, name, asked):
         roots = self.audio["roots"]
         if name == "audio_add_root":
-            path = asked["path"] or "/srv/library/Audiobooks"
+            path = asked.get("path") or "/srv/library/Audiobooks"
             new = {"id": len(roots) + 1, "path": path, "inLibrary": asked["inLibrary"], "managed": asked["inLibrary"]}
             roots.append({**roots[0], **new, "audiobooks": 0, "lastScan": None})
             return roots[-1]

@@ -213,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
                 Handler.read = False
                 at = time.time_ns() // 1_000_000
                 news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
-            elif json.loads(body)["cursor"]:
+            elif json.loads(body).get("cursor"):
                 news = {**news, "positions": [], "annotations": [], "statuses": [], "words": [], "listened": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/set_reading_goals":
@@ -231,7 +231,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, json.dumps(found).encode(), ETag=tag)
         if path == "/api/rpc/get_book":
             found = Handler.books.find(json.loads(body)["id"])
-            return self.answer(200, json.dumps({**(ANSWERS["book"] if found["id"] == 1 else {}), **found}).encode())
+            comments = ANSWERS["book"]["comments"] if found["id"] == 1 else None
+            return self.answer(200, json.dumps({**ANSWERS["book"], "comments": comments, **found}).encode())
         if path == "/api/rpc/identify":
             found = json.dumps(ANSWERS["matches"]).replace("https://example.com/cover.jpg", f"http://{self.headers['Host']}/cover.jpg")
             return self.answer(200, found.encode())
@@ -259,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_tips(lambda tip: tip["mark"])
         if path == "/api/rpc/wishlist_set":
             asked = json.loads(body)
-            Handler.tips[asked["item"]["key"]]["mark"] = asked["mark"]
+            Handler.tips[asked["item"]["key"]]["mark"] = asked.get("mark")
             return self.answer(200, b"null")
         if path == "/api/rpc/discover_description":
             return self.answer(200, b'"A lighthouse keeper finds letters that were never sent."')
