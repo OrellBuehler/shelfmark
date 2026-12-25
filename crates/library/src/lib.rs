@@ -371,7 +371,11 @@ impl Library {
         Ok(sorted.into_iter().map(Record::summary).collect())
     }
 
-    fn built(&self, recs: &Arc<Vec<Record>>, audio: &dyn AudioIndex) -> Result<Arc<catalog::Built>> {
+    fn built(
+        &self,
+        recs: &Arc<Vec<Record>>,
+        audio: &dyn AudioIndex,
+    ) -> Result<Arc<catalog::Built>> {
         let key = Arc::as_ptr(recs) as usize;
         let generation = audio.generation();
         let owner = audio.owner();
@@ -473,7 +477,10 @@ impl Library {
         Ok(out)
     }
 
-    pub fn audio_pairs(&self, audio: &dyn AudioIndex) -> Result<HashMap<AudiobookId, (BookId, bool)>> {
+    pub fn audio_pairs(
+        &self,
+        audio: &dyn AudioIndex,
+    ) -> Result<HashMap<AudiobookId, (BookId, bool)>> {
         let conn = self.conn();
         let (recs, _) = self.snapshot(&conn, false)?;
         Ok(self.built(&recs, audio)?.pairs.clone())

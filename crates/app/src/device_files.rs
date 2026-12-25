@@ -2,6 +2,7 @@ use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_model::*;
@@ -47,7 +48,7 @@ struct ReportedFile {
     matched: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
     reported: Option<i64>,
@@ -55,7 +56,7 @@ pub struct Listing {
     files: Vec<ListedFile>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct ListedFile {
     path: String,

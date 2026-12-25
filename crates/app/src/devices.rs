@@ -1,5 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_formats as formats;
 use shelfmark_model::*;
@@ -8,7 +9,7 @@ use crate::library::{AddOutcome, import_file};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SendOutcome {
     book_id: BookId,

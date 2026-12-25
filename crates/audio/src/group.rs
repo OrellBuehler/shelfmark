@@ -92,7 +92,9 @@ fn drop_duplicates(audio: &mut Vec<Entry>, picks: &HashSet<String>) -> Vec<(Stri
     let asins: Vec<Option<String>> = audio.iter().map(whole_book_asin).collect();
     let mut best: BTreeMap<&str, usize> = BTreeMap::new();
     for (i, asin) in asins.iter().enumerate() {
-        let Some(asin) = asin.as_deref() else { continue };
+        let Some(asin) = asin.as_deref() else {
+            continue;
+        };
         let rank = |i: usize| (picks.contains(&audio[i].rel), audio[i].mtime, audio[i].size);
         match best.get(asin) {
             Some(&b) if rank(b) >= rank(i) => {}
@@ -224,11 +226,7 @@ pub fn group_with(entries: &[Entry], picks: &HashSet<String>) -> Vec<Group> {
             out.push(Group {
                 key: rel_stem(&a),
                 multi: false,
-                asin: asin_in(&stem).or_else(|| {
-                    alone
-                        .then(|| asin_in(file_name(dir)))
-                        .flatten()
-                }),
+                asin: asin_in(&stem).or_else(|| alone.then(|| asin_in(file_name(dir))).flatten()),
                 duplicates: dups_for(std::slice::from_ref(&a)),
                 audio: vec![a],
                 sidecars: own,

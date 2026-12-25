@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use ring::rand::{SecureRandom, SystemRandom};
+use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_audible::{
     Account, MAX_ACCOUNTS_FILE, Pending, default_libation_path, fetch_cover, fetch_email,
@@ -17,7 +18,7 @@ use shelfmark_model::AudiobookId;
 
 use crate::audible_download::{self as download, Busy, Live, NO_FOLDER, block_on};
 use crate::audio::{available, usable};
-use crate::jobs::{Job, JobEvent};
+use crate::jobs::{End, Job};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e, lock};
 
@@ -43,14 +44,14 @@ impl PendingLogin {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LoginStart {
     id: String,
     url: String,
     landing: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AudibleAccount {
     key: String,
@@ -61,7 +62,7 @@ pub struct AudibleAccount {
     problem: Option<String>,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AudibleStatus {
     source: Option<String>,
@@ -74,7 +75,7 @@ pub struct AudibleStatus {
     imported: bool,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct SyncSummary {
     accounts: u32,
@@ -84,7 +85,7 @@ struct SyncSummary {
     failed: Vec<SyncFailure>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct SyncFailure {
     name: String,
@@ -529,11 +530,9 @@ pub fn audible_sync(state: &Arc<AppState>, user: i64) -> R<Job> {
                 .set_setting(&setting(LAST_SYNC, user), Some(&now));
         }
         if cancelled {
-            JobEvent::Cancelled
+            End::Cancelled
         } else {
-            JobEvent::Done {
-                result: serde_json::to_value(&summary).unwrap_or_default(),
-            }
+            End::Done(summary)
         }
     }))
 }
@@ -546,7 +545,11 @@ pub fn audible_download_target(state: &AppState) -> R<download::DownloadTarget> 
 pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download::DownloadTarget> {
     let open = state.current()?;
     usable(state, &open.audio, &open.audio.root(root_id).map_err(e)?)?;
-    checked(state, &open.audio, download::set_target(&open.audio, root_id)?)
+    checked(
+        state,
+        &open.audio,
+        download::set_target(&open.audio, root_id)?,
+    )
 }
 
 fn checked(

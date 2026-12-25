@@ -5,8 +5,7 @@ use crate::identity::Account;
 use crate::sign::{Signer, signature_headers};
 use crate::{Error, Result};
 
-const RESPONSE_GROUPS: &str =
-    "category_ladders,contributors,media,product_attrs,product_desc,product_extended_attrs,rating,series";
+const RESPONSE_GROUPS: &str = "category_ladders,contributors,media,product_attrs,product_desc,product_extended_attrs,rating,series";
 const IMAGE_SIZES: &str = "500,1215";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,7 +53,9 @@ pub fn parse_product(body: &Value) -> Option<Product> {
 
 async fn request_at(base: &str, signer: &Signer, asin: &str) -> Result<Product> {
     if asin.is_empty() || !asin.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(Error::Unavailable(format!("{asin:?} is not an Audible title id")));
+        return Err(Error::Unavailable(format!(
+            "{asin:?} is not an Audible title id"
+        )));
     }
     let path = format!(
         "/1.0/catalog/products/{asin}?response_groups={RESPONSE_GROUPS}&image_sizes={IMAGE_SIZES}"
@@ -125,7 +126,10 @@ mod tests {
             parsed.cover_url.as_deref(),
             Some("https://m.media-amazon.com/images/I/x._SL1215_.jpg")
         );
-        assert_eq!(parsed.genres, ["Self Development", "Success", "Motivational"]);
+        assert_eq!(
+            parsed.genres,
+            ["Self Development", "Success", "Motivational"]
+        );
         assert_eq!(parsed.json["title"], "Ego Is the Enemy");
         assert!(parse_product(&json!({"item": product()})).is_some());
         assert!(parse_product(&json!({"products": [product()]})).is_some());
@@ -142,13 +146,18 @@ mod tests {
 
     #[tokio::test]
     async fn requests_a_signed_catalog_product() {
-        let server = serve(|_, _, stream| reply_json(stream, "200 OK", &json!({"product": product()})));
+        let server =
+            serve(|_, _, stream| reply_json(stream, "200 OK", &json!({"product": product()})));
         let found = request_at(&server.base, &signer(), ASIN).await.unwrap();
         assert!(found.cover_url.unwrap().contains("1215"));
         let requests = server.requests();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].method, "GET");
-        assert!(requests[0].target.starts_with("/1.0/catalog/products/B01GSIZ5AC?"));
+        assert!(
+            requests[0]
+                .target
+                .starts_with("/1.0/catalog/products/B01GSIZ5AC?")
+        );
         assert!(requests[0].target.contains("image_sizes=500,1215"));
         assert!(requests[0].header("x-adp-signature").is_some());
         assert_eq!(requests[0].header("x-adp-token"), Some("{enc:token}"));
@@ -156,10 +165,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_redirect_from_the_api_is_an_error_and_is_not_followed() {
-        let elsewhere = serve(|_, _, stream| reply_json(stream, "200 OK", &json!({"product": product()})));
+        let elsewhere =
+            serve(|_, _, stream| reply_json(stream, "200 OK", &json!({"product": product()})));
         let target = format!("{}/steal", elsewhere.base);
         let server = serve(move |_, _, stream| {
-            reply(stream, "302 Found", &[("Location", target.clone())], b"moved")
+            reply(
+                stream,
+                "302 Found",
+                &[("Location", target.clone())],
+                b"moved",
+            )
         });
         let error = request_at(&server.base, &signer(), ASIN).await.unwrap_err();
         assert!(matches!(error, Error::Api { status: 302, .. }), "{error:?}");
@@ -169,29 +184,48 @@ mod tests {
     #[tokio::test]
     async fn echoed_error_text_hides_customer_ids() {
         let server = serve(|_, _, stream| {
-            reply(stream, "500 Internal Server Error", &[], b"failed for [A2ABCDEFGHIJKL]")
+            reply(
+                stream,
+                "500 Internal Server Error",
+                &[],
+                b"failed for [A2ABCDEFGHIJKL]",
+            )
         });
-        let Err(Error::Api { message, .. }) = request_at(&server.base, &signer(), ASIN).await else {
+        let Err(Error::Api { message, .. }) = request_at(&server.base, &signer(), ASIN).await
+        else {
             panic!("expected an api error")
         };
-        assert!(message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"), "{message}");
+        assert!(
+            message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"),
+            "{message}"
+        );
     }
 
     #[tokio::test]
     async fn reports_refusals_and_odd_answers() {
         let server = serve(|n, _, stream| match n {
-            0 => reply(stream, "404 Not Found", &[], b"{\"message\":\"nothing here\"}"),
+            0 => reply(
+                stream,
+                "404 Not Found",
+                &[],
+                b"{\"message\":\"nothing here\"}",
+            ),
             _ => reply_json(stream, "200 OK", &json!({"unexpected": true})),
         });
         let first = request_at(&server.base, &signer(), ASIN).await.unwrap_err();
         assert!(matches!(first, Error::Api { status: 404, .. }), "{first}");
         let second = request_at(&server.base, &signer(), ASIN).await.unwrap_err();
         assert!(matches!(second, Error::BadResponse(_)), "{second}");
-        let third = request_at(&server.base, &signer(), "../x").await.unwrap_err();
+        let third = request_at(&server.base, &signer(), "../x")
+            .await
+            .unwrap_err();
         assert!(matches!(third, Error::Unavailable(_)), "{third}");
         let account = parse_libation(r#"{"Accounts":[{"AccountId":"a","AccountName":"A","IdentityTokens":{"LocaleName":"mars","AdpToken":{"Value":"t"},"PrivateKey":{"Value":"k"}}}]}"#)
             .unwrap()
             .remove(0);
-        assert!(matches!(fetch_product(&account, ASIN).await, Err(Error::Account(_))));
+        assert!(matches!(
+            fetch_product(&account, ASIN).await,
+            Err(Error::Account(_))
+        ));
     }
 }

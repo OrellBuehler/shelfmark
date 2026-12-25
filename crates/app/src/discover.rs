@@ -388,9 +388,12 @@ pub async fn discover_search(
         if scope == Scope::Audiobooks {
             return Ok(Vec::new());
         }
-        cached(state, &format!("gutenberg-find-{lower}"), CHART_TTL, async |c| {
-            gutenberg::search(c, gutenberg::BASE, &text).await
-        })
+        cached(
+            state,
+            &format!("gutenberg-find-{lower}"),
+            CHART_TTL,
+            async |c| gutenberg::search(c, gutenberg::BASE, &text).await,
+        )
         .await
     };
     let mut found = personal::Gathered::default();

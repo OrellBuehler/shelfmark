@@ -3541,28 +3541,48 @@ async fn pictures_of_pages_are_cut_only_for_devices() {
     let got = file(id, &token).await;
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(got.header(header::CONTENT_TYPE), "application/epub+zip");
-    assert!(got.header(header::CONTENT_DISPOSITION).contains(&format!("({id}).epub")));
+    assert!(
+        got.header(header::CONTENT_DISPOSITION)
+            .contains(&format!("({id}).epub"))
+    );
     assert!(is_cut(&got.body));
     assert_eq!(&file(id, &kindle).await.body[60..68], b"BOOKMOBI");
     assert_eq!(file(id, &token).await.body, got.body);
     assert_eq!(library(id).await, picture_epub());
     assert_eq!(file(plain, &token).await.body, library(plain).await);
 
-    rpc(&f.app, &cookie, "kindle_set_email", address(Some("ann@kindle.com"), false)).await;
-    rpc(&f.app, &cookie, "kindle_send", json!({"ids": [id], "target": "email"})).await;
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_set_email",
+        address(Some("ann@kindle.com"), false),
+    )
+    .await;
+    rpc(
+        &f.app,
+        &cookie,
+        "kindle_send",
+        json!({"ids": [id], "target": "email"}),
+    )
+    .await;
     sweep(&f).await.unwrap();
     let mail = mails.lock().unwrap()[0].replace("\r\n", "");
     assert!(mail.contains(&BASE64.encode(&got.body)));
 
     let uri = format!("/api/device/books/{id}/progress");
     for (position, kept) in [
-        ("/body/DocFragment[1]/body/main/div[3]/div[2]/img.0", "KOREADER"),
+        (
+            "/body/DocFragment[1]/body/main/div[3]/div[2]/img.0",
+            "KOREADER",
+        ),
         ("/body/DocFragment[1]/body/p[3]/img.0", "EPUB"),
     ] {
         let sent = json!({"fraction": 0.5, "position": position, "cfi": "epubcfi(/6/2!/4/6)"});
         let put = send(&f.app, device("PUT", &uri, &token, sent)).await;
         assert_eq!(put.status, StatusCode::OK, "{:?}", put.json());
-        let state = rpc(&f.app, &cookie, "reading_state", json!({"id": id})).await.json();
+        let state = rpc(&f.app, &cookie, "reading_state", json!({"id": id}))
+            .await
+            .json();
         assert_eq!(state["format"], kept, "{position}");
         assert_eq!(state["progress"], 0.5);
     }
@@ -4220,18 +4240,29 @@ async fn what_was_read_last_wins_over_what_was_sent_last() {
         put.json()["updated"].as_str().unwrap().to_string()
     };
     let current = async || {
-        let web = rpc(&f.app, &ann, "reading_state", json!({"id": book})).await.json();
-        let all = rpc(&f.app, &ann, "reading_progress", json!({})).await.json();
+        let web = rpc(&f.app, &ann, "reading_state", json!({"id": book}))
+            .await
+            .json();
+        let all = rpc(&f.app, &ann, "reading_progress", json!({}))
+            .await
+            .json();
         let there = send(&f.app, bearer("GET", &uri, &kindle)).await.json();
         assert_eq!(all[book.to_string()], web["progress"]);
         let recent = rpc(&f.app, &ann, "reading_recent", json!({})).await.json();
-        assert_eq!(recent, json!([{"id": book, "progress": web["progress"], "updated": web["updated"]}]));
+        assert_eq!(
+            recent,
+            json!([{"id": book, "progress": web["progress"], "updated": web["updated"]}])
+        );
         assert_eq!(there["fraction"], web["progress"]);
         assert_eq!(there["updated"], web["updated"]);
         (web["position"].clone(), there["position"].clone())
     };
 
-    put(&kindle, json!({"fraction": 0.2, "position": "/a", "at": 1_000, "now": 9_000})).await;
+    put(
+        &kindle,
+        json!({"fraction": 0.2, "position": "/a", "at": 1_000, "now": 9_000}),
+    )
+    .await;
     assert_eq!(current().await, (json!("/a"), json!("/a")));
     let set = rpc(
         &f.app,
@@ -4245,10 +4276,18 @@ async fn what_was_read_last_wins_over_what_was_sent_last() {
     put(&kindle, late).await;
     assert_eq!(current().await, (json!("epubcfi(/6/8!/4)"), Value::Null));
 
-    let read = put(&kobo, json!({"fraction": 0.7, "position": "/c", "at": 100, "now": 101})).await;
+    let read = put(
+        &kobo,
+        json!({"fraction": 0.7, "position": "/c", "at": 100, "now": 101}),
+    )
+    .await;
     assert_eq!(current().await, (json!("epubcfi(/6/8!/4)"), Value::Null));
     tokio::time::sleep(Duration::from_millis(5)).await;
-    let again = put(&kobo, json!({"fraction": 0.7, "position": "/c", "at": 101, "now": 101})).await;
+    let again = put(
+        &kobo,
+        json!({"fraction": 0.7, "position": "/c", "at": 101, "now": 101}),
+    )
+    .await;
     assert!(again > read);
     assert_eq!(current().await, (json!("/c"), json!("/c")));
 
@@ -4320,7 +4359,8 @@ async fn readers_sync_what_they_did_while_offline() {
         .unwrap()
         .as_millis() as i64;
     let sync = async |device: &str, more: Value| {
-        let mut body = json!({"device": {"id": device, "name": format!("Ann's {device}")}, "sentAt": now});
+        let mut body =
+            json!({"device": {"id": device, "name": format!("Ann's {device}")}, "sentAt": now});
         body.as_object_mut()
             .unwrap()
             .extend(more.as_object().unwrap().clone());
@@ -4353,7 +4393,10 @@ async fn readers_sync_what_they_did_while_offline() {
         assert_eq!(phone[kind], json!([]), "{kind}");
     }
     let refused = phone["refused"].as_array().unwrap();
-    let kinds: Vec<_> = refused.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    let kinds: Vec<_> = refused
+        .iter()
+        .map(|r| r["kind"].as_str().unwrap())
+        .collect();
     assert_eq!(kinds, ["position", "position", "span", "annotation"]);
     sync("phone", sent).await;
     let stats = rpc(&f.app, &ann, "reading_stats", json!({"offset": 0})).await;
@@ -4362,7 +4405,10 @@ async fn readers_sync_what_they_did_while_offline() {
     let on = &stats["devices"];
     assert_eq!(on.as_array().unwrap().len(), 1);
     assert_eq!(on[0]["device"], "Ann's phone");
-    assert_eq!((&on[0]["seconds"], &on[0]["recent"]), (&json!(60), &json!(60)));
+    assert_eq!(
+        (&on[0]["seconds"], &on[0]["recent"]),
+        (&json!(60), &json!(60))
+    );
 
     let tablet = sync("tablet", json!({})).await;
     let there = &tablet["positions"][0];
@@ -4371,16 +4417,25 @@ async fn readers_sync_what_they_did_while_offline() {
     assert_eq!(there["fraction"], 0.4);
     assert_eq!(there["cfi"], "epubcfi(/6/2!/4/4/1:2)");
     assert_eq!(there["locator"]["href"], "c1.xhtml");
-    assert_eq!(there["locator"]["text"], json!({"before": "One Ar", "highlight": "rakis."}));
+    assert_eq!(
+        there["locator"]["text"],
+        json!({"before": "One Ar", "highlight": "rakis."})
+    );
     assert!((now - 60_000 - there["at"].as_i64().unwrap()).abs() < 30_000);
     let note = &tablet["annotations"][0];
     assert_eq!(note["cfi"], "epubcfi(/6/2!,/4/4/1:2,/4/4/1:8)");
     assert_eq!(note["locator"]["text"]["highlight"], "rakis.");
     assert_eq!(tablet["statuses"][0]["status"], "reading");
-    assert_eq!((&tablet["more"], &tablet["refused"]), (&json!(false), &json!([])));
+    assert_eq!(
+        (&tablet["more"], &tablet["refused"]),
+        (&json!(false), &json!([]))
+    );
     let read = json!([{"book": book, "pages": 1, "seconds": 60, "fraction": 1.0}]);
     assert_eq!(tablet["books"], read);
-    assert_eq!(sync("phone", json!({"books": [book, 999]})).await["books"], read);
+    assert_eq!(
+        sync("phone", json!({"books": [book, 999]})).await["books"],
+        read
+    );
 
     let cursor = tablet["cursor"].clone();
     let later = sync("tablet", json!({"cursor": cursor})).await;
@@ -4393,7 +4448,8 @@ async fn readers_sync_what_they_did_while_offline() {
     });
     let put = send(&f.app, device("PUT", &uri, &kindle, place)).await;
     assert_eq!(put.status, StatusCode::OK);
-    let gone = json!({"annotations": [{"id": "a1", "book": book, "updated": now, "deleted": true}]});
+    let gone =
+        json!({"annotations": [{"id": "a1", "book": book, "updated": now, "deleted": true}]});
     sync("phone", gone).await;
     let news = sync("tablet", json!({"cursor": cursor})).await;
     assert_eq!(news["positions"][0]["device"], "Kindle");
@@ -4401,8 +4457,15 @@ async fn readers_sync_what_they_did_while_offline() {
     assert_eq!(news["annotations"][0]["id"], "a1");
     assert_eq!(news["annotations"][0]["deleted"], true);
 
-    let all = rpc(&f.app, &ann, "reading_position", json!({"id": book})).await.json();
-    let devices: Vec<_> = all.as_array().unwrap().iter().map(|p| p["device"].as_str().unwrap()).collect();
+    let all = rpc(&f.app, &ann, "reading_position", json!({"id": book}))
+        .await
+        .json();
+    let devices: Vec<_> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["device"].as_str().unwrap())
+        .collect();
     assert_eq!(devices, ["Kindle", "Ann's phone"]);
 
     for wrong in [
@@ -4416,7 +4479,10 @@ async fn readers_sync_what_they_did_while_offline() {
     let mia = member(&f, "mia").await;
     let hers = json!({"device": {"id": "phone", "name": "Mia's"}, "sentAt": now});
     let hers = rpc(&f.app, &mia, "sync", hers).await.json();
-    assert_eq!((&hers["positions"], &hers["annotations"]), (&json!([]), &json!([])));
+    assert_eq!(
+        (&hers["positions"], &hers["annotations"]),
+        (&json!([]), &json!([]))
+    );
 }
 
 #[tokio::test]
@@ -4442,13 +4508,28 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
         {"book": book, "word": "  ", "at": now / 1000},
         {"book": book, "word": "x".repeat(101), "at": now / 1000},
     ]);
-    let answer = send(&f.app, device("POST", "/api/device/reading", &kindle, json!({"words": looked}))).await;
+    let answer = send(
+        &f.app,
+        device(
+            "POST",
+            "/api/device/reading",
+            &kindle,
+            json!({"words": looked}),
+        ),
+    )
+    .await;
     assert_eq!(answer.json()["words"], 1);
 
     let phone = sync("phone", &Value::Null, json!([])).await;
     let word = &phone["words"][0];
-    assert_eq!((&word["word"], &word["book"], &word["streak"]), (&json!("melange"), &json!(book), &json!(0)));
-    assert_eq!((&word["before"], &word["after"]), (&json!("The spice "), &json!(" extends life")));
+    assert_eq!(
+        (&word["word"], &word["book"], &word["streak"]),
+        (&json!("melange"), &json!(book), &json!(0))
+    );
+    assert_eq!(
+        (&word["before"], &word["after"]),
+        (&json!("The spice "), &json!(" extends life"))
+    );
     assert_eq!(word["due"], word["looked"]);
 
     let known = json!([
@@ -4460,11 +4541,19 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
     assert_eq!(answer["refused"][0]["kind"], "word");
     let tablet = sync("tablet", &Value::Null, json!([])).await;
     let word = &tablet["words"][0];
-    assert_eq!((&word["word"], &word["book"], &word["streak"]), (&json!("Melange"), &Value::Null, &json!(1)));
+    assert_eq!(
+        (&word["word"], &word["book"], &word["streak"]),
+        (&json!("Melange"), &Value::Null, &json!(1))
+    );
     let wait = word["due"].as_i64().unwrap() - word["updated"].as_i64().unwrap();
     assert_eq!(wait, day);
 
-    sync("tablet", &tablet["cursor"], json!([{"word": "melange", "updated": now + 1000, "deleted": true}])).await;
+    sync(
+        "tablet",
+        &tablet["cursor"],
+        json!([{"word": "melange", "updated": now + 1000, "deleted": true}]),
+    )
+    .await;
     let phone = sync("phone", &answer["cursor"], json!([])).await;
     assert_eq!(phone["words"][0]["deleted"], true);
 }
@@ -4474,9 +4563,19 @@ async fn an_audiobook_goes_on_where_another_device_stopped() {
     use audio_gen::M4b;
     let f = fixture(password, 1 << 20);
     let ann = sign_in(&f.app).await;
-    let dune = M4b::new(60_000).text(b"\xa9nam", "Dune").text(b"\xa9ART", "Frank Herbert").build();
+    let dune = M4b::new(60_000)
+        .text(b"\xa9nam", "Dune")
+        .text(b"\xa9ART", "Frank Herbert")
+        .build();
     shelve(&f, &ann, &[("Frank Herbert/Dune.m4b", dune)]).await;
-    let all = rpc(&f.app, &ann, "list_books", json!({"query": {"scope": "all"}})).await.json();
+    let all = rpc(
+        &f.app,
+        &ann,
+        "list_books",
+        json!({"query": {"scope": "all"}}),
+    )
+    .await
+    .json();
     let id = all[0]["audiobookId"].as_i64().unwrap();
     assert_eq!(all[0]["id"], -id);
     let now = std::time::SystemTime::now()
@@ -4484,8 +4583,11 @@ async fn an_audiobook_goes_on_where_another_device_stopped() {
         .unwrap()
         .as_millis() as i64;
     let sync = async |device: &str, more: Value| {
-        let mut body = json!({"device": {"id": device, "name": device}, "sentAt": now, "audio": true});
-        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let mut body =
+            json!({"device": {"id": device, "name": device}, "sentAt": now, "audio": true});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         let reply = rpc(&f.app, &ann, "sync", body).await;
         assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
         reply.json()
@@ -4498,36 +4600,80 @@ async fn an_audiobook_goes_on_where_another_device_stopped() {
     };
 
     let reading = json!([{"book": -id, "status": "reading", "at": now - 50_000}]);
-    let first = sync("phone", json!({"listened": [heard("l1", now - 60_000, 10, 10_000)], "statuses": reading})).await;
-    assert_eq!((&first["listened"], &first["refused"]), (&json!([]), &json!([])));
-    sync("phone", json!({"listened": [heard("l1", now - 40_000, 25, 25_000)]})).await;
-    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id})).await.json();
-    assert_eq!((&web["position"], &web["format"]), (&json!("25000"), &json!("AUDIO")));
+    let first = sync(
+        "phone",
+        json!({"listened": [heard("l1", now - 60_000, 10, 10_000)], "statuses": reading}),
+    )
+    .await;
+    assert_eq!(
+        (&first["listened"], &first["refused"]),
+        (&json!([]), &json!([]))
+    );
+    sync(
+        "phone",
+        json!({"listened": [heard("l1", now - 40_000, 25, 25_000)]}),
+    )
+    .await;
+    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id}))
+        .await
+        .json();
+    assert_eq!(
+        (&web["position"], &web["format"]),
+        (&json!("25000"), &json!("AUDIO"))
+    );
 
     let tablet = sync("tablet", json!({})).await;
     let there = &tablet["listened"][0];
-    assert_eq!((&there["audiobook"], &there["position"]), (&json!(id), &json!(25_000)));
+    assert_eq!(
+        (&there["audiobook"], &there["position"]),
+        (&json!(id), &json!(25_000))
+    );
     assert_eq!(tablet["statuses"][0]["book"], -id);
     assert_eq!(tablet["positions"], json!([]));
-    let old = sync("tablet", json!({"cursor": tablet["cursor"], "listened": [heard("l2", now - 80_000, 5, 5_000)]})).await;
+    let old = sync(
+        "tablet",
+        json!({"cursor": tablet["cursor"], "listened": [heard("l2", now - 80_000, 5, 5_000)]}),
+    )
+    .await;
     assert_eq!(old["listened"], json!([]));
-    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id})).await.json();
+    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id}))
+        .await
+        .json();
     assert_eq!(web["position"], "25000");
 
     let quiet = sync("reader", json!({"audio": false})).await;
-    assert_eq!((&quiet["listened"], &quiet["statuses"]), (&json!([]), &json!([])));
+    assert_eq!(
+        (&quiet["listened"], &quiet["statuses"]),
+        (&json!([]), &json!([]))
+    );
 
     let mut wrong = heard("l3", now, 5, 5_000);
     wrong["audiobook"] = json!(id + 1);
     let mut late = heard("l4", now, 5, 5_000);
     late["fraction"] = json!(1.5);
-    let refused = sync("phone", json!({"listened": [wrong, late, heard("no spaces", now, 5, 5_000)]})).await;
+    let refused = sync(
+        "phone",
+        json!({"listened": [wrong, late, heard("no spaces", now, 5, 5_000)]}),
+    )
+    .await;
     assert_eq!(refused["refused"].as_array().unwrap().len(), 3);
 
-    let token = player(&f, ADMIN).await["user"]["token"].as_str().unwrap().to_string();
-    let sessions = send(&f.app, plain("GET", "/api/me/listening-sessions", &token, json!(null))).await.json();
-    let mut times: Vec<_> =
-        sessions["sessions"].as_array().unwrap().iter().map(|s| s["timeListening"].as_f64().unwrap()).collect();
+    let token = player(&f, ADMIN).await["user"]["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sessions = send(
+        &f.app,
+        plain("GET", "/api/me/listening-sessions", &token, json!(null)),
+    )
+    .await
+    .json();
+    let mut times: Vec<_> = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["timeListening"].as_f64().unwrap())
+        .collect();
     times.sort_by(f64::total_cmp);
     assert_eq!(times, [5.0, 25.0]);
 }
@@ -4559,10 +4705,16 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
         let notes = reply["notes"].take().as_array().unwrap().clone();
         (reply["cursor"].as_i64().unwrap(), notes)
     };
-    let list = async || rpc(&f.app, &ann, "annotations", json!({"id": book})).await.json();
+    let list = async || {
+        rpc(&f.app, &ann, "annotations", json!({"id": book}))
+            .await
+            .json()
+    };
     let web = async |more: Value| {
         let mut note = json!({"book": book, "updated": now * 1000});
-        note.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        note.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         let body = json!({
             "device": {"id": "web", "name": "Browser"}, "sentAt": now * 1000, "annotations": [note],
         });
@@ -4590,9 +4742,18 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     assert_eq!(notes[0]["id"], own);
     assert_eq!(notes[0]["text"], "rakis.");
     assert_eq!(notes[0]["color"], "yellow");
-    assert_eq!(notes[0]["pos0"], "/body/DocFragment[1]/body/p[1]/text()[1].2");
-    assert_eq!(notes[0]["pos1"], "/body/DocFragment[1]/body/p[1]/text()[1].8");
-    assert_eq!((&notes[0]["created"], &notes[0]["updated"]), (&json!(now - 900), &json!(now - 900)));
+    assert_eq!(
+        notes[0]["pos0"],
+        "/body/DocFragment[1]/body/p[1]/text()[1].2"
+    );
+    assert_eq!(
+        notes[0]["pos1"],
+        "/body/DocFragment[1]/body/p[1]/text()[1].8"
+    );
+    assert_eq!(
+        (&notes[0]["created"], &notes[0]["updated"]),
+        (&json!(now - 900), &json!(now - 900))
+    );
     assert!(notes[0].get("note").is_none());
     assert!(ask(&other, cursor, now).await.1.is_empty());
     let (_, slow) = ask(&other, 0, now - 7200).await;
@@ -4604,7 +4765,10 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     web(edited).await;
     let (cursor, notes) = ask(&kindle, cursor, now).await;
     assert_eq!(notes[0]["note"], "a planet");
-    assert_eq!((&notes[0]["color"], &notes[0]["updated"]), (&json!("pink"), &json!(now - 600)));
+    assert_eq!(
+        (&notes[0]["color"], &notes[0]["updated"]),
+        (&json!("pink"), &json!(now - 600))
+    );
     let mut stale = highlight("rakis.", now - 700);
     assert_eq!(tell(&kindle, stale.clone()).await, 0);
     stale["annotations"][0]["id"] = json!(own);
@@ -4612,7 +4776,10 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     assert_eq!(tell(&other, stale).await, 1);
     let all = list().await;
     assert_eq!(all.as_array().unwrap().len(), 1);
-    assert_eq!((&all[0]["note"], &all[0]["color"]), (&Value::Null, &json!("yellow")));
+    assert_eq!(
+        (&all[0]["note"], &all[0]["color"]),
+        (&Value::Null, &json!("yellow"))
+    );
 
     let gone = |key: &str, at: i64| json!({"now": now, "annotations": [], "deleted": [{"id": key, "at": at}]});
     let key = format!("ko-{key}");
@@ -5009,7 +5176,11 @@ async fn reading_goals_and_finished_books_sync_per_user() {
     )
     .await;
     assert_eq!(done["finished"], 1);
-    let again = reading(&anns, json!({"finished": [{"book": book, "date": "2021-01-01"}]})).await;
+    let again = reading(
+        &anns,
+        json!({"finished": [{"book": book, "date": "2021-01-01"}]}),
+    )
+    .await;
     assert_eq!(again["finished"], 0);
     let status = rpc(&f.app, &ann, "book_status", json!({"id": book})).await;
     assert_eq!(status.json()["status"], "read", "{:?}", status.json());
@@ -5062,7 +5233,9 @@ async fn ratings_given_on_a_device_reach_its_owner() {
         reply.json()["rated"].clone()
     };
     let status = async |cookie: &String| {
-        rpc(&f.app, cookie, "book_status", json!({"id": book})).await.json()
+        rpc(&f.app, cookie, "book_status", json!({"id": book}))
+            .await
+            .json()
     };
 
     let first = json!([
@@ -5075,8 +5248,14 @@ async fn ratings_given_on_a_device_reach_its_owner() {
     assert_eq!(status(&mia).await, json!({"status": null, "rating": null}));
 
     let set = json!({"id": book, "status": "read", "rating": 9});
-    assert_eq!(rpc(&f.app, &ann, "set_book_status", set).await.status, StatusCode::OK);
-    assert_eq!(rate(json!([{"book": book, "rating": 4, "initial": true}])).await, 0);
+    assert_eq!(
+        rpc(&f.app, &ann, "set_book_status", set).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        rate(json!([{"book": book, "rating": 4, "initial": true}])).await,
+        0
+    );
     for wrong in [0.0, -2.0, 11.0, 400.0] {
         assert_eq!(rate(json!([{"book": book, "rating": wrong}])).await, 0);
     }
@@ -5373,7 +5552,9 @@ async fn a_kindle_device_becomes_koreader_once_the_plugin_reports() {
     ] {
         let reply = send(&f.app, device("POST", "/api/device/state", &token, state)).await;
         assert_eq!(reply.status, StatusCode::NO_CONTENT);
-        let status = rpc(&f.app, &cookie, "kindle_status", json!({})).await.json();
+        let status = rpc(&f.app, &cookie, "kindle_status", json!({}))
+            .await
+            .json();
         assert_eq!(status["devices"][0]["kind"], kind);
         let reply = send(&f.app, bearer("GET", "/api/device/plugin", &token)).await;
         assert_eq!(reply.status, plugin);
@@ -5428,10 +5609,17 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
             .collect();
         assert_eq!(file["sha256"], hash);
     }
-    let meta = send(&f.app, bearer("GET", "/api/device/plugin/_meta.lua", &reader)).await;
+    let meta = send(
+        &f.app,
+        bearer("GET", "/api/device/plugin/_meta.lua", &reader),
+    )
+    .await;
     assert!(String::from_utf8_lossy(&meta.body).contains("version = "));
 
-    for uri in ["/api/device/plugin/config.lua", "/api/device/plugin/..%2Fmain.lua"] {
+    for uri in [
+        "/api/device/plugin/config.lua",
+        "/api/device/plugin/..%2Fmain.lua",
+    ] {
         let missing = send(&f.app, bearer("GET", uri, &reader)).await;
         assert_eq!(missing.status, StatusCode::NOT_FOUND);
     }
@@ -5442,7 +5630,9 @@ async fn a_koreader_device_can_fetch_the_current_plugin() {
         );
     }
     assert_eq!(
-        send(&f.app, get("/api/device/plugin", Some(&cookie))).await.status,
+        send(&f.app, get("/api/device/plugin", Some(&cookie)))
+            .await
+            .status,
         StatusCode::UNAUTHORIZED
     );
 }
@@ -5487,7 +5677,11 @@ async fn reader_settings_reach_only_the_device_they_are_assigned_to() {
     let picture = uploaded.json()["id"].as_i64().unwrap();
     let text = send(
         &f.app,
-        post("/api/account/wallpapers?name=Notes", Some(&ann), "just text"),
+        post(
+            "/api/account/wallpapers?name=Notes",
+            Some(&ann),
+            "just text",
+        ),
     )
     .await;
     assert_eq!(text.status, StatusCode::BAD_REQUEST);
@@ -5850,7 +6044,11 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": {"name": "test", "version": "1"}}});
-    for wrong in ["", "smk_0000000000000000000000000000000000000000", &mias_device] {
+    for wrong in [
+        "",
+        "smk_0000000000000000000000000000000000000000",
+        &mias_device,
+    ] {
         let reply = send(&f.app, mcp(wrong, hello.clone())).await;
         assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{wrong}");
         assert_eq!(reply.header(header::WWW_AUTHENTICATE), "Bearer");
@@ -5859,7 +6057,10 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     by_cookie
         .headers_mut()
         .insert(header::COOKIE, mia.parse().unwrap());
-    assert_eq!(send(&f.app, by_cookie).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&f.app, by_cookie).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     for uri in ["/api/account/tokens", "/api/device/pending", "/api/session"] {
         let reply = send(&f.app, bearer("GET", uri, &token)).await;
         assert!(
@@ -5894,7 +6095,12 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
         .headers_mut()
         .insert("mcp-method", "server/discover".parse().unwrap());
     let reply = send(&f.app, modern).await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
     assert!(
         reply.json()["result"]["supportedVersions"]
             .as_array()
@@ -5927,7 +6133,13 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     assert_eq!(found["total"], 1);
     assert_eq!(found["books"][0]["id"], book);
 
-    let (failed, why) = tool(&f, &token, "send_to_device", json!({"ids": [book], "target": "device:1"})).await;
+    let (failed, why) = tool(
+        &f,
+        &token,
+        "send_to_device",
+        json!({"ids": [book], "target": "device:1"}),
+    )
+    .await;
     assert!(failed);
     assert!(why.contains("send"), "{why}");
     let (failed, why) = tool(&f, &token, "delete_books", json!({"ids": [book]})).await;
@@ -5941,27 +6153,52 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
 
     let (failed, devices) = tool(&f, &token, "list_devices", json!({})).await;
     assert!(!failed);
-    assert!(devices.contains("Mia's") && !devices.contains("Ann's"), "{devices}");
-    let (failed, _) = tool(&f, &token, "set_book_status", json!({"id": book, "status": "read"})).await;
+    assert!(
+        devices.contains("Mia's") && !devices.contains("Ann's"),
+        "{devices}"
+    );
+    let (failed, _) = tool(
+        &f,
+        &token,
+        "set_book_status",
+        json!({"id": book, "status": "read"}),
+    )
+    .await;
     assert!(!failed);
-    let status = rpc(&f.app, &mia, "book_status", json!({"id": book})).await.json();
+    let status = rpc(&f.app, &mia, "book_status", json!({"id": book}))
+        .await
+        .json();
     assert_eq!(status["status"], "read");
-    let other = rpc(&f.app, &ann, "book_status", json!({"id": book})).await.json();
+    let other = rpc(&f.app, &ann, "book_status", json!({"id": book}))
+        .await
+        .json();
     assert!(other["status"].is_null());
 
-    let listed = send(&f.app, get("/api/account/tokens", Some(&mia))).await.json();
+    let listed = send(&f.app, get("/api/account/tokens", Some(&mia)))
+        .await
+        .json();
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert!(listed[0]["lastUsed"].is_i64());
     assert!(listed[0].get("token").is_none());
     let foreign = send(
         &f.app,
-        api("DELETE", &format!("/api/account/tokens/{id}"), &ann, json!({})),
+        api(
+            "DELETE",
+            &format!("/api/account/tokens/{id}"),
+            &ann,
+            json!({}),
+        ),
     )
     .await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND);
     let revoked = send(
         &f.app,
-        api("DELETE", &format!("/api/account/tokens/{id}"), &mia, json!({})),
+        api(
+            "DELETE",
+            &format!("/api/account/tokens/{id}"),
+            &mia,
+            json!({}),
+        ),
     )
     .await;
     assert_eq!(revoked.status, StatusCode::NO_CONTENT);
@@ -5985,7 +6222,13 @@ async fn shelve(f: &Fixture, admin: &str, books: &[(&str, Vec<u8>)]) {
             .set_modified(hour_ago)
             .unwrap();
     }
-    let root = rpc(&f.app, admin, "audio_add_root", json!({"path": folder, "inLibrary": false})).await;
+    let root = rpc(
+        &f.app,
+        admin,
+        "audio_add_root",
+        json!({"path": folder, "inLibrary": false}),
+    )
+    .await;
     assert_eq!(root.status, StatusCode::OK, "{:?}", root.json());
     let started = send(&f.app, post("/api/jobs/audio_scan", Some(admin), "")).await;
     assert_eq!(started.status, StatusCode::OK, "{:?}", started.json());
@@ -5997,7 +6240,9 @@ async fn player(f: &Fixture, name: &str) -> Value {
         .header("x-return-tokens", "true")
         .header(header::USER_AGENT, "Prologue/4.2 iOS")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({"username": name, "password": PASSWORD}).to_string()))
+        .body(Body::from(
+            json!({"username": name, "password": PASSWORD}).to_string(),
+        ))
         .unwrap();
     let reply = send(&f.app, request).await;
     assert_eq!(reply.status, StatusCode::OK);
@@ -6027,21 +6272,42 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
         .cover(jpeg(300, 300))
         .build();
     let cue = "FILE \"Dune.m4b\" MP4\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE \"Two\"\n    INDEX 01 00:20:00\n  TRACK 03 AUDIO\n    TITLE \"Three\"\n    INDEX 01 00:40:00\n";
-    let emma = M4b::new(40_000).text(b"\xa9nam", "Emma").text(b"\xa9ART", "Jane Austen").build();
-    shelve(&f, &admin, &[("Frank Herbert/Dune.m4b", dune), ("Frank Herbert/Dune.cue", cue.into()), ("Jane Austen/Emma.m4b", emma)]).await;
+    let emma = M4b::new(40_000)
+        .text(b"\xa9nam", "Emma")
+        .text(b"\xa9ART", "Jane Austen")
+        .build();
+    shelve(
+        &f,
+        &admin,
+        &[
+            ("Frank Herbert/Dune.m4b", dune),
+            ("Frank Herbert/Dune.cue", cue.into()),
+            ("Jane Austen/Emma.m4b", emma),
+        ],
+    )
+    .await;
 
     let status = send(&f.app, get("/status", None)).await.json();
     assert_eq!(status["app"], "audiobookshelf");
     assert_eq!(status["isInit"], true);
-    assert_eq!(send(&f.app, get("/ping", None)).await.json()["success"], true);
+    assert_eq!(
+        send(&f.app, get("/ping", None)).await.json()["success"],
+        true
+    );
 
     let with_cookie = Request::post("/login")
-        .body(Body::from(json!({"username": ADMIN, "password": PASSWORD}).to_string()))
+        .body(Body::from(
+            json!({"username": ADMIN, "password": PASSWORD}).to_string(),
+        ))
         .unwrap();
     let with_cookie = send(&f.app, with_cookie).await;
     assert_eq!(with_cookie.status, StatusCode::OK);
     assert_eq!(with_cookie.json()["user"]["refreshToken"], Value::Null);
-    assert!(with_cookie.header(header::SET_COOKIE).starts_with("refresh_token="));
+    assert!(
+        with_cookie
+            .header(header::SET_COOKIE)
+            .starts_with("refresh_token=")
+    );
 
     let signed = player(&f, ADMIN).await;
     let token = signed["user"]["token"].as_str().unwrap().to_string();
@@ -6052,10 +6318,15 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     assert_eq!(signed["user"]["bookmarks"], json!([]));
     assert_eq!(signed["user"]["permissions"]["download"], true);
     let library = signed["userDefaultLibraryId"].as_str().unwrap().to_string();
-    let call = async |method: &str, uri: &str, body: Value| send(&f.app, plain(method, uri, &token, body)).await;
+    let call = async |method: &str, uri: &str, body: Value| {
+        send(&f.app, plain(method, uri, &token, body)).await
+    };
 
     let refreshed = Request::post("/auth/refresh")
-        .header("x-refresh-token", signed["user"]["refreshToken"].as_str().unwrap())
+        .header(
+            "x-refresh-token",
+            signed["user"]["refreshToken"].as_str().unwrap(),
+        )
         .body(Body::empty())
         .unwrap();
     let refreshed = send(&f.app, refreshed).await;
@@ -6067,44 +6338,116 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     assert!(again.json()["user"].get("accessToken").is_none());
     assert!(again.json()["serverSettings"]["version"].is_string());
 
-    assert_eq!(send(&f.app, get("/api/libraries", None)).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(send(&f.app, get("/api/libraries", Some(&admin))).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&f.app, get("/api/libraries", None)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, get("/api/libraries", Some(&admin)))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
     let (_, mcp_token) = access_token(&f, &admin, &["read", "audio"]).await;
-    assert_eq!(send(&f.app, bearer("GET", "/api/libraries", &mcp_token)).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(send(&f.app, bearer("GET", "/api/rpc/list_books", &token)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&f.app, bearer("GET", "/api/libraries", &mcp_token))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, bearer("GET", "/api/rpc/list_books", &token))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
 
     let libraries = call("GET", "/api/libraries", json!(null)).await.json();
     assert_eq!(libraries["libraries"].as_array().unwrap().len(), 1);
     assert_eq!(libraries["libraries"][0]["id"], library);
     assert_eq!(libraries["libraries"][0]["mediaType"], "book");
-    let items = call("GET", &format!("/api/libraries/{library}/items?limit=10&page=0&sort=media.metadata.title"), json!(null)).await.json();
+    let items = call(
+        "GET",
+        &format!("/api/libraries/{library}/items?limit=10&page=0&sort=media.metadata.title"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(items["total"], 2);
     assert_eq!(items["results"][0]["media"]["metadata"]["title"], "Dune");
-    assert_eq!(items["results"][0]["media"]["metadata"]["authorName"], "Frank Herbert");
+    assert_eq!(
+        items["results"][0]["media"]["metadata"]["authorName"],
+        "Frank Herbert"
+    );
     assert!(items["results"][0]["ino"].is_string());
     let id = items["results"][0]["id"].as_str().unwrap().to_string();
-    let shelfmark_id: i64 = items["results"][0]["ino"].as_str().unwrap().parse().unwrap();
+    let shelfmark_id: i64 = items["results"][0]["ino"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let author = items["results"][1]["media"]["metadata"]["authorName"].clone();
     assert_eq!(author, "Jane Austen");
-    let authors = call("GET", &format!("/api/libraries/{library}/authors?limit=5&page=0"), json!(null)).await.json();
+    let authors = call(
+        "GET",
+        &format!("/api/libraries/{library}/authors?limit=5&page=0"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(authors["total"], 2);
     let by = authors["results"][0]["id"].as_str().unwrap();
     let filter = BASE64.encode(by);
-    let hers = call("GET", &format!("/api/libraries/{library}/items?filter=authors.{filter}"), json!(null)).await.json();
+    let hers = call(
+        "GET",
+        &format!("/api/libraries/{library}/items?filter=authors.{filter}"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(hers["total"], 1);
-    let one = call("GET", &format!("/api/authors/{by}?include=items"), json!(null)).await.json();
+    let one = call(
+        "GET",
+        &format!("/api/authors/{by}?include=items"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(one["libraryItems"].as_array().unwrap().len(), 1);
-    let found = call("GET", &format!("/api/libraries/{library}/search?q=dun"), json!(null)).await.json();
-    assert_eq!(found["book"][0]["libraryItem"]["media"]["metadata"]["title"], "Dune");
-    let other = call("GET", "/api/libraries/00000000-0000-4000-8000-000000000000/items", json!(null)).await;
+    let found = call(
+        "GET",
+        &format!("/api/libraries/{library}/search?q=dun"),
+        json!(null),
+    )
+    .await
+    .json();
+    assert_eq!(
+        found["book"][0]["libraryItem"]["media"]["metadata"]["title"],
+        "Dune"
+    );
+    let other = call(
+        "GET",
+        "/api/libraries/00000000-0000-4000-8000-000000000000/items",
+        json!(null),
+    )
+    .await;
     assert_eq!(other.status, StatusCode::NOT_FOUND);
 
-    let item = call("GET", &format!("/api/items/{id}?expanded=1&include=progress"), json!(null)).await.json();
+    let item = call(
+        "GET",
+        &format!("/api/items/{id}?expanded=1&include=progress"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(item["media"]["chapters"].as_array().unwrap().len(), 3);
     assert_eq!(item["media"]["chapters"][0]["id"], 0);
     assert_eq!(item["media"]["chapters"][1]["start"], 20.0);
     assert_eq!(item["media"]["chapters"][2]["end"], 60.0);
-    assert_eq!(item["media"]["metadata"]["authors"][0]["name"], "Frank Herbert");
+    assert_eq!(
+        item["media"]["metadata"]["authors"][0]["name"],
+        "Frank Herbert"
+    );
     assert_eq!(item["media"]["metadata"]["narrators"][0], "Scott Brick");
     assert_eq!(item["userMediaProgress"], Value::Null);
     let track = &item["media"]["tracks"][0];
@@ -6116,10 +6459,20 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     let cover = send(&f.app, get(&format!("/api/items/{id}/cover"), None)).await;
     assert_eq!(cover.status, StatusCode::OK);
     assert_eq!(cover.header(header::CONTENT_TYPE), "image/jpeg");
-    let guessed = send(&f.app, get(&format!("/api/items/01000000-0000-4000-8000-{shelfmark_id:012x}/cover"), None)).await;
+    let guessed = send(
+        &f.app,
+        get(
+            &format!("/api/items/01000000-0000-4000-8000-{shelfmark_id:012x}/cover"),
+            None,
+        ),
+    )
+    .await;
     assert_eq!(guessed.status, StatusCode::NOT_FOUND);
 
-    assert_eq!(send(&f.app, get(&url, None)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&f.app, get(&url, None)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     let ranged = Request::get(&url)
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::RANGE, "bytes=0-99")
@@ -6132,7 +6485,13 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     let by_query = send(&f.app, get(&format!("{url}/download?token={token}"), None)).await;
     assert_eq!(by_query.status, StatusCode::OK);
 
-    let playing = call("POST", &format!("/api/items/{id}/play"), json!({"deviceInfo": {"clientName": "Prologue"}, "supportedMimeTypes": ["audio/mp4"]})).await.json();
+    let playing = call(
+        "POST",
+        &format!("/api/items/{id}/play"),
+        json!({"deviceInfo": {"clientName": "Prologue"}, "supportedMimeTypes": ["audio/mp4"]}),
+    )
+    .await
+    .json();
     let session = playing["id"].as_str().unwrap().to_string();
     assert_eq!(playing["audioTracks"][0]["contentUrl"], url);
     assert_eq!(playing["chapters"].as_array().unwrap().len(), 3);
@@ -6144,7 +6503,10 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
         .body(Body::empty())
         .unwrap();
     let direct = send(&f.app, direct).await;
-    assert_eq!((direct.status, direct.body.len()), (StatusCode::PARTIAL_CONTENT, 100));
+    assert_eq!(
+        (direct.status, direct.body.len()),
+        (StatusCode::PARTIAL_CONTENT, 100)
+    );
     assert_eq!(direct.header(header::CONTENT_TYPE), "audio/mp4");
     for wrong in [
         format!("/public/session/{session}/track/0"),
@@ -6152,10 +6514,22 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
         "/public/session/00000000-0000-4000-8000-000000000000/track/1".into(),
         "/public/other".into(),
     ] {
-        assert_eq!(send(&f.app, get(&wrong, None)).await.status, StatusCode::NOT_FOUND, "{wrong}");
+        assert_eq!(
+            send(&f.app, get(&wrong, None)).await.status,
+            StatusCode::NOT_FOUND,
+            "{wrong}"
+        );
     }
-    let synced = call("POST", &format!("/api/session/{session}/sync"), json!({"currentTime": 30.5, "timeListened": 12, "duration": 60})).await;
-    assert_eq!((synced.status, synced.body.as_slice()), (StatusCode::OK, &b"OK"[..]));
+    let synced = call(
+        "POST",
+        &format!("/api/session/{session}/sync"),
+        json!({"currentTime": 30.5, "timeListened": 12, "duration": 60}),
+    )
+    .await;
+    assert_eq!(
+        (synced.status, synced.body.as_slice()),
+        (StatusCode::OK, &b"OK"[..])
+    );
 
     let me = call("GET", "/api/me", json!(null)).await.json();
     let heard = &me["mediaProgress"][0];
@@ -6164,95 +6538,254 @@ async fn an_audiobook_app_signs_in_browses_plays_and_keeps_its_place() {
     assert_eq!(heard["isFinished"], false);
     assert!(heard["lastUpdate"].is_i64() && heard["startedAt"].is_i64());
     assert!((heard["progress"].as_f64().unwrap() - 30.5 / 60.0).abs() < 1e-9);
-    let web = rpc(&f.app, &admin, "reading_state", json!({"id": -shelfmark_id})).await.json();
+    let web = rpc(
+        &f.app,
+        &admin,
+        "reading_state",
+        json!({"id": -shelfmark_id}),
+    )
+    .await
+    .json();
     assert_eq!(web["position"], "30500");
-    let shelves = call("GET", &format!("/api/libraries/{library}/personalized"), json!(null)).await.json();
+    let shelves = call(
+        "GET",
+        &format!("/api/libraries/{library}/personalized"),
+        json!(null),
+    )
+    .await
+    .json();
     assert_eq!(shelves[0]["id"], "continue-listening");
     assert_eq!(shelves[0]["entities"][0]["id"], id);
-    let going = call("GET", "/api/me/items-in-progress", json!(null)).await.json();
+    let going = call("GET", "/api/me/items-in-progress", json!(null))
+        .await
+        .json();
     assert_eq!(going["libraryItems"].as_array().unwrap().len(), 1);
-    let resumed = call("POST", &format!("/api/items/{id}/play"), json!({})).await.json();
+    let resumed = call("POST", &format!("/api/items/{id}/play"), json!({}))
+        .await
+        .json();
     assert_eq!(resumed["startTime"], 30.5);
 
     let saved = rpc(&f.app, &admin, "set_reading_state", json!({"state": {"bookId": -shelfmark_id, "format": "AUDIO", "position": "42000", "progress": 0.7, "updated": ""}})).await;
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json());
-    let one = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    let one = call("GET", &format!("/api/me/progress/{id}"), json!(null))
+        .await
+        .json();
     assert_eq!(one["currentTime"], 42.0);
 
     let stale = json!([{"libraryItemId": id, "currentTime": 10, "duration": 60, "progress": 0.1, "lastUpdate": 1000}]);
-    assert_eq!(call("PATCH", "/api/me/progress/batch/update", stale).await.status, StatusCode::OK);
-    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json()["currentTime"], 42.0);
+    assert_eq!(
+        call("PATCH", "/api/me/progress/batch/update", stale)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call("GET", &format!("/api/me/progress/{id}"), json!(null))
+            .await
+            .json()["currentTime"],
+        42.0
+    );
     let fresh = json!([{"libraryItemId": id, "currentTime": 45, "duration": 60, "progress": 0.75}]);
-    assert_eq!(call("PATCH", "/api/me/progress/batch/update", fresh).await.status, StatusCode::OK);
-    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json()["currentTime"], 45.0);
+    assert_eq!(
+        call("PATCH", "/api/me/progress/batch/update", fresh)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call("GET", &format!("/api/me/progress/{id}"), json!(null))
+            .await
+            .json()["currentTime"],
+        45.0
+    );
 
-    let mark = call("POST", &format!("/api/me/item/{id}/bookmark"), json!({"time": 12.5, "title": "Spice"})).await;
+    let mark = call(
+        "POST",
+        &format!("/api/me/item/{id}/bookmark"),
+        json!({"time": 12.5, "title": "Spice"}),
+    )
+    .await;
     assert_eq!(mark.json()["title"], "Spice");
     let marks = call("GET", "/api/me", json!(null)).await.json();
     assert_eq!(marks["bookmarks"][0]["time"], 12.5);
     assert_eq!(marks["bookmarks"][0]["libraryItemId"], id);
-    assert_eq!(call("DELETE", &format!("/api/me/item/{id}/bookmark/12.5"), json!(null)).await.status, StatusCode::OK);
-    assert_eq!(call("GET", "/api/me/bookmarks", json!(null)).await.json()["bookmarks"], json!([]));
+    assert_eq!(
+        call(
+            "DELETE",
+            &format!("/api/me/item/{id}/bookmark/12.5"),
+            json!(null)
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call("GET", "/api/me/bookmarks", json!(null)).await.json()["bookmarks"],
+        json!([])
+    );
 
     let hers = player(&f, "mia").await;
     let her_token = hers["user"]["token"].as_str().unwrap().to_string();
     assert_eq!(hers["user"]["mediaProgress"], json!([]));
-    let foreign = send(&f.app, plain("POST", &format!("/api/session/{session}/sync"), &her_token, json!({"currentTime": 1}))).await;
+    let foreign = send(
+        &f.app,
+        plain(
+            "POST",
+            &format!("/api/session/{session}/sync"),
+            &her_token,
+            json!({"currentTime": 1}),
+        ),
+    )
+    .await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND);
     let own = send(&f.app, plain("POST", "/api/session/local", &her_token, json!({"id": "11111111-1111-4111-8111-111111111111", "libraryItemId": id, "currentTime": 5, "timeListening": 5, "updatedAt": 1_700_000_000_000i64, "startedAt": 1_700_000_000_000i64}))).await;
     assert_eq!(own.status, StatusCode::OK);
-    let her_state = rpc(&f.app, &mia, "reading_state", json!({"id": -shelfmark_id})).await.json();
+    let her_state = rpc(&f.app, &mia, "reading_state", json!({"id": -shelfmark_id}))
+        .await
+        .json();
     assert_eq!(her_state["position"], "5000");
 
-    let closed = call("POST", &format!("/api/session/{session}/close"), json!({"currentTime": 58, "timeListened": 3, "duration": 60})).await;
+    let closed = call(
+        "POST",
+        &format!("/api/session/{session}/close"),
+        json!({"currentTime": 58, "timeListened": 3, "duration": 60}),
+    )
+    .await;
     assert_eq!(closed.status, StatusCode::OK);
-    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null))
+        .await
+        .json();
     assert_eq!(done["isFinished"], true);
     assert_eq!(done["progress"], 1.0);
     assert!(done["finishedAt"].is_i64());
-    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id})).await.json();
+    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id}))
+        .await
+        .json();
     assert_eq!(status["status"], "read");
-    let sessions = call("GET", "/api/me/listening-sessions", json!(null)).await.json();
+    let sessions = call("GET", "/api/me/listening-sessions", json!(null))
+        .await
+        .json();
     assert_eq!(sessions["total"], 1);
     assert_eq!(sessions["sessions"][0]["timeListening"], 15.0);
-    let stats = call("GET", "/api/me/listening-stats", json!(null)).await.json();
+    let stats = call("GET", "/api/me/listening-stats", json!(null))
+        .await
+        .json();
     assert_eq!(stats["totalTime"], 15.0);
-    let again = call("GET", &format!("/api/libraries/{library}/personalized"), json!(null)).await.json();
-    assert!(again.as_array().unwrap().iter().any(|s| s["id"] == "listen-again"));
+    let again = call(
+        "GET",
+        &format!("/api/libraries/{library}/personalized"),
+        json!(null),
+    )
+    .await
+    .json();
+    assert!(
+        again
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "listen-again")
+    );
 
-    let unmarked = call("PATCH", &format!("/api/me/progress/{id}"), json!({"isFinished": false})).await;
+    let unmarked = call(
+        "PATCH",
+        &format!("/api/me/progress/{id}"),
+        json!({"isFinished": false}),
+    )
+    .await;
     assert_eq!(unmarked.status, StatusCode::OK);
     let long_ago = json!({"isFinished": true, "finishedAt": 1_700_000_000_000i64});
-    assert_eq!(call("PATCH", &format!("/api/me/progress/{id}"), long_ago).await.status, StatusCode::OK);
-    let restarted = call("POST", &format!("/api/items/{id}/play"), json!({})).await.json();
+    assert_eq!(
+        call("PATCH", &format!("/api/me/progress/{id}"), long_ago)
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let restarted = call("POST", &format!("/api/items/{id}/play"), json!({}))
+        .await
+        .json();
     assert_eq!(restarted["startTime"], 0.0);
     let restarted = restarted["id"].as_str().unwrap();
-    call("POST", &format!("/api/session/{restarted}/sync"), json!({"currentTime": 20, "timeListened": 0, "duration": 60})).await;
-    let relisten = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
-    assert_eq!((&relisten["isFinished"], &relisten["currentTime"]), (&json!(false), &json!(20.0)));
-    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id})).await.json();
+    call(
+        "POST",
+        &format!("/api/session/{restarted}/sync"),
+        json!({"currentTime": 20, "timeListened": 0, "duration": 60}),
+    )
+    .await;
+    let relisten = call("GET", &format!("/api/me/progress/{id}"), json!(null))
+        .await
+        .json();
+    assert_eq!(
+        (&relisten["isFinished"], &relisten["currentTime"]),
+        (&json!(false), &json!(20.0))
+    );
+    let status = rpc(&f.app, &admin, "book_status", json!({"id": -shelfmark_id}))
+        .await
+        .json();
     assert_eq!(status["status"], "read");
-    call("POST", &format!("/api/session/{restarted}/close"), json!({"currentTime": 58, "duration": 60})).await;
-    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.json();
+    call(
+        "POST",
+        &format!("/api/session/{restarted}/close"),
+        json!({"currentTime": 58, "duration": 60}),
+    )
+    .await;
+    let done = call("GET", &format!("/api/me/progress/{id}"), json!(null))
+        .await
+        .json();
     assert_eq!(done["isFinished"], true);
 
     let pid = done["id"].as_str().unwrap();
-    assert_eq!(call("DELETE", &format!("/api/me/progress/{pid}"), json!(null)).await.status, StatusCode::OK);
-    assert_eq!(call("GET", &format!("/api/me/progress/{id}"), json!(null)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call("DELETE", &format!("/api/me/progress/{pid}"), json!(null))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call("GET", &format!("/api/me/progress/{id}"), json!(null))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 
-    let listed = send(&f.app, get("/api/account/tokens", Some(&admin))).await.json();
-    let mine: Vec<&Value> = listed.as_array().unwrap().iter().filter(|t| t["scopes"] == json!(["player"])).collect();
+    let listed = send(&f.app, get("/api/account/tokens", Some(&admin)))
+        .await
+        .json();
+    let mine: Vec<&Value> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["scopes"] == json!(["player"]))
+        .collect();
     assert_eq!(mine.len(), 2);
     assert_eq!(mine[0]["name"], "Audiobook app");
     assert_eq!(mine[1]["name"], "Audiobook app (Prologue)");
     for t in mine {
-        let gone = send(&f.app, api("DELETE", &format!("/api/account/tokens/{}", t["id"]), &admin, json!({}))).await;
+        let gone = send(
+            &f.app,
+            api(
+                "DELETE",
+                &format!("/api/account/tokens/{}", t["id"]),
+                &admin,
+                json!({}),
+            ),
+        )
+        .await;
         assert_eq!(gone.status, StatusCode::NO_CONTENT, "{:?}", gone.body);
     }
-    assert_eq!(call("GET", "/api/me", json!(null)).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(send(&f.app, plain("GET", "/api/me", &her_token, json!(null))).await.status, StatusCode::OK);
+    assert_eq!(
+        call("GET", "/api/me", json!(null)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(&f.app, plain("GET", "/api/me", &her_token, json!(null)))
+            .await
+            .status,
+        StatusCode::OK
+    );
     let wrong = Request::post("/login")
-        .body(Body::from(json!({"username": ADMIN, "password": "nope"}).to_string()))
+        .body(Body::from(
+            json!({"username": ADMIN, "password": "nope"}).to_string(),
+        ))
         .unwrap();
     assert_eq!(send(&f.app, wrong).await.status, StatusCode::UNAUTHORIZED);
 }
@@ -6277,7 +6810,13 @@ async fn report_files(f: &Fixture, token: &str, files: &Value, more: bool) -> Va
 }
 
 async fn device_files(f: &Fixture, cookie: &str, target: &str) -> Value {
-    let reply = rpc(&f.app, cookie, "kindle_device_files", json!({"target": target})).await;
+    let reply = rpc(
+        &f.app,
+        cookie,
+        "kindle_device_files",
+        json!({"target": target}),
+    )
+    .await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
     reply.json()
 }
@@ -6343,7 +6882,10 @@ async fn a_device_lists_its_files_and_is_told_what_to_link_unlink_and_remove() {
         .iter()
         .map(|file| file["path"].as_str().unwrap())
         .collect();
-    assert_eq!(order, ["a.cbz", "Jane Austen - Emma.epub", "Sub/b.epub", "Zed.mobi"]);
+    assert_eq!(
+        order,
+        ["a.cbz", "Jane Austen - Emma.epub", "Sub/b.epub", "Zed.mobi"]
+    );
     assert_eq!(
         *row(&listing, "Sub/b.epub"),
         json!({"path": "Sub/b.epub", "size": 10, "modified": 1_700_000_000, "title": "Dune: Messiah",
@@ -6408,7 +6950,10 @@ async fn a_device_lists_its_files_and_is_told_what_to_link_unlink_and_remove() {
     files[1]["book"] = json!(emma);
     files[1]["matched"] = json!(true);
     report_files(&f, &token, &files, false).await;
-    assert_eq!(row(&device_files(&f, &ann, &target).await, "Sub/b.epub")["source"], "sent");
+    assert_eq!(
+        row(&device_files(&f, &ann, &target).await, "Sub/b.epub")["source"],
+        "sent"
+    );
     assert_eq!(link("Sub/b.epub", false).await, StatusCode::BAD_REQUEST);
 
     let remove = async |paths: Value, remove: bool| {
@@ -6422,7 +6967,10 @@ async fn a_device_lists_its_files_and_is_told_what_to_link_unlink_and_remove() {
     };
     let unknown = remove(json!(["Zed.mobi", "../out.epub"]), true).await;
     assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
-    assert_eq!(row(&device_files(&f, &ann, &target).await, "Zed.mobi")["removing"], false);
+    assert_eq!(
+        row(&device_files(&f, &ann, &target).await, "Zed.mobi")["removing"],
+        false
+    );
     let asked = remove(json!(["Zed.mobi", "Sub/b.epub", "a.cbz"]), true).await;
     assert_eq!(asked.json(), 3);
     assert_eq!(remove(json!(["a.cbz"]), false).await.json(), 1);
@@ -6434,7 +6982,10 @@ async fn a_device_lists_its_files_and_is_told_what_to_link_unlink_and_remove() {
     files[0]["modified"] = json!(1_700_000_009);
     let answer = report_files(&f, &token, &files, false).await;
     assert_eq!(answer["remove"], json!([]));
-    assert_eq!(row(&device_files(&f, &ann, &target).await, "Sub/b.epub")["removing"], false);
+    assert_eq!(
+        row(&device_files(&f, &ann, &target).await, "Sub/b.epub")["removing"],
+        false
+    );
 
     let gone = rpc(&f.app, &ann, "delete_books", json!({"ids": [emma]})).await;
     assert_eq!(gone.status, StatusCode::OK);
@@ -6472,7 +7023,10 @@ async fn a_file_report_is_limited_in_count_and_size() {
         post(many(5000, &"t".repeat(900))).await,
         StatusCode::PAYLOAD_TOO_LARGE
     );
-    assert_eq!(post(json!({"files": "none"})).await, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        post(json!({"files": "none"})).await,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]
@@ -6493,17 +7047,32 @@ async fn device_files_syncs_and_names_belong_to_one_user() {
 
     for (op, args) in [
         ("kindle_device_files", json!({"target": anns_target})),
-        ("kindle_remove_files", json!({"target": anns_target, "paths": ["Dune.epub"], "remove": true})),
-        ("kindle_link_file", json!({"target": anns_target, "path": "Dune.epub", "link": false})),
+        (
+            "kindle_remove_files",
+            json!({"target": anns_target, "paths": ["Dune.epub"], "remove": true}),
+        ),
+        (
+            "kindle_link_file",
+            json!({"target": anns_target, "path": "Dune.epub", "link": false}),
+        ),
         ("kindle_device_files", json!({"target": "email"})),
         ("kindle_device_files", json!({"target": "device:999"})),
-        ("kindle_remove_files", json!({"target": mias_target, "paths": ["Dune.epub"], "remove": true})),
-        ("kindle_link_file", json!({"target": mias_target, "path": "Dune.epub", "link": false})),
+        (
+            "kindle_remove_files",
+            json!({"target": mias_target, "paths": ["Dune.epub"], "remove": true}),
+        ),
+        (
+            "kindle_link_file",
+            json!({"target": mias_target, "path": "Dune.epub", "link": false}),
+        ),
     ] {
         let reply = rpc(&f.app, &mia, op, args.clone()).await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{op} {args}");
     }
-    assert_eq!(device_files(&f, &mia, &mias_target).await["files"], json!([]));
+    assert_eq!(
+        device_files(&f, &mia, &mias_target).await["files"],
+        json!([])
+    );
     report_files(&f, &mias, &json!([]), false).await;
     let mine = device_files(&f, &ann, &anns_target).await;
     assert_eq!(mine["files"].as_array().unwrap().len(), 1);
@@ -6548,25 +7117,49 @@ async fn a_device_is_renamed_and_gets_a_new_token_without_losing_anything() {
     let ann = sign_in(&f.app).await;
     let (id, old) = link_device(&f, &ann, "Ann's", "koreader").await;
     let target = format!("device:{id}");
-    rpc(&f.app, &ann, "kindle_send", json!({"ids": [book], "target": target})).await;
-    rpc(&f.app, &ann, "kindle_set_auto", json!({"target": target, "auto": true})).await;
+    rpc(
+        &f.app,
+        &ann,
+        "kindle_send",
+        json!({"ids": [book], "target": target}),
+    )
+    .await;
+    rpc(
+        &f.app,
+        &ann,
+        "kindle_set_auto",
+        json!({"target": target, "auto": true}),
+    )
+    .await;
     let files = json!([{"path": "a.epub", "size": 1, "modified": 1}]);
     report_files(&f, &old, &files, false).await;
     let state = json!({"battery": 40, "plugin": 5});
     send(&f.app, device("POST", "/api/device/state", &old, state)).await;
 
     let one = format!("/api/account/devices/{id}");
-    let renamed = send(&f.app, api("PATCH", &one, &ann, json!({"name": " Bedside "}))).await;
+    let renamed = send(
+        &f.app,
+        api("PATCH", &one, &ann, json!({"name": " Bedside "})),
+    )
+    .await;
     assert_eq!(renamed.status, StatusCode::NO_CONTENT);
     assert_eq!(renamed.header(header::CACHE_CONTROL), "no-store");
-    for bad in [json!({"name": " "}), json!({"name": "x".repeat(65)}), json!({})] {
+    for bad in [
+        json!({"name": " "}),
+        json!({"name": "x".repeat(65)}),
+        json!({}),
+    ] {
         let reply = send(&f.app, api("PATCH", &one, &ann, bad.clone())).await;
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{bad}");
     }
     let before = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
     assert_eq!(before["devices"][0]["name"], "Bedside");
 
-    let renewed = send(&f.app, api("POST", &format!("{one}/token"), &ann, json!({}))).await;
+    let renewed = send(
+        &f.app,
+        api("POST", &format!("{one}/token"), &ann, json!({})),
+    )
+    .await;
     assert_eq!(renewed.status, StatusCode::OK);
     assert_eq!(renewed.header(header::CACHE_CONTROL), "no-store");
     let made = renewed.json();
@@ -6584,7 +7177,10 @@ async fn a_device_is_renamed_and_gets_a_new_token_without_losing_anything() {
         assert_eq!(after["devices"][0][key], before["devices"][0][key], "{key}");
     }
     assert_eq!(after["queue"], before["queue"]);
-    assert_eq!(device_files(&f, &ann, &target).await["files"][0]["path"], "a.epub");
+    assert_eq!(
+        device_files(&f, &ann, &target).await["files"][0]["path"],
+        "a.epub"
+    );
 
     let missing = format!("/api/account/devices/{}", id + 100);
     let reply = send(&f.app, api("PATCH", &missing, &ann, json!({"name": "x"}))).await;
@@ -6633,11 +7229,15 @@ async fn sync_reports_show_in_the_status_and_in_the_list() {
     let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
     assert_eq!(status["devices"][0]["lastSync"], kept[0]);
 
-    let many: Vec<Value> = (0..30).map(|n| json!({"at": 1_700_001_000 + n, "ok": true})).collect();
+    let many: Vec<Value> = (0..30)
+        .map(|n| json!({"at": 1_700_001_000 + n, "ok": true}))
+        .collect();
     assert_eq!(report(json!(many)).await, StatusCode::NO_CONTENT);
     assert_eq!(list().await.len(), 30);
     assert_eq!(list().await[29]["at"], 1_700_001_000_000i64);
-    let too_many: Vec<Value> = (0..31).map(|n| json!({"at": 1_700_002_000 + n, "ok": true})).collect();
+    let too_many: Vec<Value> = (0..31)
+        .map(|n| json!({"at": 1_700_002_000 + n, "ok": true}))
+        .collect();
     assert_eq!(report(json!(too_many)).await, StatusCode::BAD_REQUEST);
     assert_eq!(list().await[0]["at"], 1_700_001_029_000i64);
 
@@ -6693,8 +7293,14 @@ async fn an_access_token_lists_and_removes_device_files_within_its_permissions()
     )
     .await;
     assert!(failed, "{why}");
-    assert_eq!(device_files(&f, &mia, &mine).await["files"][0]["removing"], true);
-    assert_eq!(device_files(&f, &ann, &theirs).await["files"][0]["removing"], false);
+    assert_eq!(
+        device_files(&f, &mia, &mine).await["files"][0]["removing"],
+        true
+    );
+    assert_eq!(
+        device_files(&f, &ann, &theirs).await["files"][0]["removing"],
+        false
+    );
     let back = json!({"target": mine, "paths": ["Old.mobi"], "remove": false});
     let (failed, count) = tool(&f, &keeper, "remove_device_files", back).await;
     assert!(!failed && count == "1", "{count}");
@@ -6702,12 +7308,23 @@ async fn an_access_token_lists_and_removes_device_files_within_its_permissions()
 
 async fn asked(f: &Fixture, cookie: &str, op: &str, args: Value) -> Value {
     let reply = rpc(&f.app, cookie, op, args).await;
-    assert_eq!(reply.status, StatusCode::OK, "{op}: {}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{op}: {}",
+        String::from_utf8_lossy(&reply.body)
+    );
     reply.json()
 }
 
 async fn patched(f: &Fixture, cookie: &str, book: i64, patch: Value) {
-    asked(f, cookie, "update_book", json!({"id": book, "patch": patch})).await;
+    asked(
+        f,
+        cookie,
+        "update_book",
+        json!({"id": book, "patch": patch}),
+    )
+    .await;
 }
 
 async fn listed_book(
@@ -6729,11 +7346,23 @@ async fn listed_book(
 }
 
 async fn ruled(f: &Fixture, cookie: &str, target: &str, rules: Value) {
-    asked(f, cookie, "kindle_set_rules", json!({"target": target, "rules": rules})).await;
+    asked(
+        f,
+        cookie,
+        "kindle_set_rules",
+        json!({"target": target, "rules": rules}),
+    )
+    .await;
 }
 
 async fn automatic(f: &Fixture, cookie: &str, target: &str, on: bool) {
-    asked(f, cookie, "kindle_set_auto", json!({"target": target, "auto": on})).await;
+    asked(
+        f,
+        cookie,
+        "kindle_set_auto",
+        json!({"target": target, "auto": on}),
+    )
+    .await;
 }
 
 async fn finish(f: &Fixture, cookie: &str, book: i64) {
@@ -6827,7 +7456,10 @@ async fn sending_rules_are_checked_tidied_and_shown() {
         status["devices"][0]["rules"],
         json!({"match": [tag("Fantasy"), {"field": "series", "value": "Fantasy"}], "keep": 2})
     );
-    assert_eq!(status["email"]["rules"], json!({"match": [tag("News")], "keep": null}));
+    assert_eq!(
+        status["email"]["rules"],
+        json!({"match": [tag("News")], "keep": null})
+    );
     assert_eq!(status["devices"][0]["auto"], false);
 
     automatic(&f, &ann, &target, true).await;
@@ -6909,7 +7541,13 @@ async fn progress_to_the_end_counts_as_finished_and_a_kept_number_is_topped_up()
     listed_book(&f, &ann, "No", "B", None, &[]).await;
     let two = listed_book(&f, &ann, "Two", "C", None, &["keep"]).await;
     let three = listed_book(&f, &ann, "Three", "D", None, &["keep"]).await;
-    asked(&f, &ann, "kindle_send", json!({"ids": [one], "target": target})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_send",
+        json!({"ids": [one], "target": target}),
+    )
+    .await;
     let rules = json!({"match": [{"field": "tag", "value": "keep"}], "keep": 2});
     ruled(&f, &ann, &target, rules).await;
     automatic(&f, &ann, &target, true).await;
@@ -6920,7 +7558,11 @@ async fn progress_to_the_end_counts_as_finished_and_a_kept_number_is_topped_up()
     holds(&f, &token, &[one, two]).await;
     assert!(waiting(&f, &token).await.is_empty());
     let uri = format!("/api/device/books/{one}/progress");
-    let put = send(&f.app, device("PUT", &uri, &token, json!({"fraction": 1.0}))).await;
+    let put = send(
+        &f.app,
+        device("PUT", &uri, &token, json!({"fraction": 1.0})),
+    )
+    .await;
     assert!(put.status.is_success(), "{}", put.status);
     assert_eq!(waiting(&f, &token).await, [three]);
 }
@@ -6941,7 +7583,13 @@ async fn a_rule_never_sends_the_same_book_again() {
     automatic(&f, &ann, &target, true).await;
     assert_eq!(waiting(&f, &token).await, [one, two]);
 
-    asked(&f, &ann, "kindle_remove", json!({"target": target, "bookId": one})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_remove",
+        json!({"target": target, "bookId": one}),
+    )
+    .await;
     assert_eq!(waiting(&f, &token).await, [two, three]);
 
     fetched(&f, &token, two).await;
@@ -6960,7 +7608,13 @@ async fn a_rule_never_sends_the_same_book_again() {
     assert_eq!(waiting(&f, &token).await, [five]);
     assert_eq!(waiting(&f, &token).await, [five]);
 
-    asked(&f, &ann, "kindle_send", json!({"ids": [one], "target": target})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_send",
+        json!({"ids": [one], "target": target}),
+    )
+    .await;
     assert_eq!(waiting(&f, &token).await, [one, five]);
 }
 
@@ -6983,7 +7637,13 @@ async fn changing_rules_while_sending_is_on_neither_bursts_nor_skips() {
     assert_eq!(waiting(&f, &token).await, [first, second]);
 
     let third = listed_book(&f, &ann, "Third", "B", None, &["y"]).await;
-    ruled(&f, &ann, &target, json!({"match": [{"field": "tag", "value": "none"}], "keep": 4})).await;
+    ruled(
+        &f,
+        &ann,
+        &target,
+        json!({"match": [{"field": "tag", "value": "none"}], "keep": 4}),
+    )
+    .await;
     assert_eq!(waiting(&f, &token).await, [first, second, third]);
 
     ruled(&f, &ann, &target, json!({"match": [], "keep": 4})).await;
@@ -6991,7 +7651,10 @@ async fn changing_rules_while_sending_is_on_neither_bursts_nor_skips() {
     ruled(&f, &ann, &target, Value::Null).await;
     assert_eq!(waiting(&f, &token).await, [old, first, second, third]);
     let fourth = listed_book(&f, &ann, "Fourth", "B", None, &[]).await;
-    assert_eq!(waiting(&f, &token).await, [old, first, second, third, fourth]);
+    assert_eq!(
+        waiting(&f, &token).await,
+        [old, first, second, third, fourth]
+    );
     assert!(!waiting(&f, &token).await.contains(&older));
 }
 
@@ -7001,7 +7664,13 @@ async fn a_kindle_sync_client_counts_delivered_books_and_skips_what_it_cannot_us
     let ann = sign_in(&f.app).await;
     let (target, token) = reader(&f, &ann, "Scribe", "kindle").await;
     let staged = upload(&f.app, &ann, "Inline.fb2", fb2()).await;
-    let added = asked(&f, &ann, "add_books", json!({"paths": [staged.json()["token"]]})).await;
+    let added = asked(
+        &f,
+        &ann,
+        "add_books",
+        json!({"paths": [staged.json()["token"]]}),
+    )
+    .await;
     let odd = added[0]["bookId"].as_i64().unwrap();
     let one = listed_book(&f, &ann, "One", "A", None, &[]).await;
     let two = listed_book(&f, &ann, "Two", "A", None, &[]).await;
@@ -7044,7 +7713,13 @@ async fn a_failed_book_does_not_hold_a_place_and_is_not_sent_again() {
     assert!(queue[0]["error"].is_string(), "{queue}");
 
     assert_eq!(waiting(&f, &token).await, [two]);
-    asked(&f, &ann, "kindle_remove", json!({"target": target, "bookId": one})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_remove",
+        json!({"target": target, "bookId": one}),
+    )
+    .await;
     fetched(&f, &token, two).await;
     holds(&f, &token, &[two]).await;
     finish(&f, &ann, two).await;
@@ -7101,7 +7776,10 @@ async fn the_rules_of_two_users_never_touch_each_other() {
     assert_eq!(waiting(&f, &anns).await, [first, second]);
     assert_eq!(waiting(&f, &mias).await, [second]);
     assert!(status_of(&f, &mia).await["devices"][0]["rules"]["match"][0].is_object());
-    assert_eq!(status_of(&f, &ann).await["devices"][0]["rules"]["match"], json!([]));
+    assert_eq!(
+        status_of(&f, &ann).await["devices"][0]["rules"]["match"],
+        json!([])
+    );
 }
 
 #[tokio::test]
@@ -7122,8 +7800,15 @@ async fn a_removed_sent_file_leaves_the_list_and_can_be_kept_again() {
     report_files(&f, &token, &files, false).await;
     holds(&f, &token, &[dune, other]).await;
 
-    let ask = |paths: Value, remove: bool| json!({"target": target, "paths": paths, "remove": remove});
-    asked(&f, &ann, "kindle_remove_files", ask(json!(["Dune.epub"]), true)).await;
+    let ask =
+        |paths: Value, remove: bool| json!({"target": target, "paths": paths, "remove": remove});
+    asked(
+        &f,
+        &ann,
+        "kindle_remove_files",
+        ask(json!(["Dune.epub"]), true),
+    )
+    .await;
     let args = json!({"target": target, "bookId": other});
     asked(&f, &ann, "kindle_remove_from_device", args).await;
     let listed = device_files(&f, &ann, &target).await;
@@ -7142,7 +7827,13 @@ async fn a_removed_sent_file_leaves_the_list_and_can_be_kept_again() {
     assert_eq!(row(&listed, "Other.epub")["removing"], false);
     assert_eq!(holds(&f, &token, &[dune, other]).await, json!([]));
 
-    asked(&f, &ann, "kindle_remove_files", ask(json!(["Dune.epub"]), true)).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_remove_files",
+        ask(json!(["Dune.epub"]), true),
+    )
+    .await;
     assert_eq!(holds(&f, &token, &[dune, other]).await, json!([dune]));
     let gone = json!([{"path": "Other.epub", "size": 2, "modified": 2, "book": other}]);
     report_files(&f, &token, &gone, false).await;
@@ -7164,10 +7855,19 @@ async fn a_pending_removal_never_reaches_the_readers_own_copy() {
     let both = json!([sent, own]);
     let left = json!([own]);
     let send_and_fetch = async || {
-        asked(&f, &ann, "kindle_send", json!({"ids": [dune], "target": target})).await;
+        asked(
+            &f,
+            &ann,
+            "kindle_send",
+            json!({"ids": [dune], "target": target}),
+        )
+        .await;
         assert_eq!(waiting(&f, &token).await, [dune]);
         fetched(&f, &token, dune).await;
-        assert_eq!(report_files(&f, &token, &both, false).await["links"], json!([]));
+        assert_eq!(
+            report_files(&f, &token, &both, false).await["links"],
+            json!([])
+        );
         assert_eq!(holds(&f, &token, &[dune]).await, json!([]));
     };
     for by_file in [false, true] {
@@ -7188,7 +7888,10 @@ async fn a_pending_removal_never_reaches_the_readers_own_copy() {
         let status = status_of(&f, &ann).await;
         assert_eq!(status["queue"], json!([]));
         let answer = report_files(&f, &token, &left, false).await;
-        assert_eq!(answer["links"], json!([{"path": "Own/Dune.epub", "book": dune}]));
+        assert_eq!(
+            answer["links"],
+            json!([{"path": "Own/Dune.epub", "book": dune}])
+        );
         assert_eq!(answer["remove"], json!([]), "{answer}");
         assert_eq!(holds(&f, &token, &[dune]).await, json!([]));
         holds(&f, &token, &[]).await;
@@ -7266,7 +7969,11 @@ async fn a_device_browses_searches_and_picks_from_the_library() {
     fetched(&f, &token, dune).await;
     holds(&f, &token, &[dune]).await;
     let uri = format!("/api/device/books/{dune}/progress");
-    let put = send(&f.app, device("PUT", &uri, &token, json!({"fraction": 0.5}))).await;
+    let put = send(
+        &f.app,
+        device("PUT", &uri, &token, json!({"fraction": 0.5})),
+    )
+    .await;
     assert!(put.status.is_success(), "{}", put.status);
     finish(&f, &ann, emma).await;
     let mine = get_from(&token, "").await;
@@ -7309,13 +8016,21 @@ async fn a_device_browses_searches_and_picks_from_the_library() {
     let tags: Vec<String> = (0..100).map(|n| format!("t{n:03}")).collect();
     patched(&f, &ann, messiah, json!({"tags": tags})).await;
     let many = get_from(&token, "/groups?by=tag&page=2").await;
-    assert_eq!((&many["page"], &many["pages"], &many["total"]), (&json!(2), &json!(2), &json!(102)));
+    assert_eq!(
+        (&many["page"], &many["pages"], &many["total"]),
+        (&json!(2), &json!(2), &json!(102))
+    );
     assert_eq!(many["groups"].as_array().unwrap().len(), 2);
 
     for _ in 0..49 {
         add_book(&f, "book.epub").await;
     }
-    for (query, page, shown) in [("", 1, 50), ("?page=2", 2, 2), ("?page=99", 2, 2), ("?page=0", 1, 50)] {
+    for (query, page, shown) in [
+        ("", 1, 50),
+        ("?page=2", 2, 2),
+        ("?page=99", 2, 2),
+        ("?page=0", 1, 50),
+    ] {
         let found = get_from(&token, query).await;
         assert_eq!(found["page"], page, "{query}");
         assert_eq!(found["pages"], 2, "{query}");
@@ -7334,7 +8049,11 @@ async fn a_device_asks_for_the_details_of_the_books_it_holds() {
     let emma = listed_book(&f, &ann, "Emma", "Jane Austen", None, &[]).await;
     let ask = async |books: Value| {
         let body = json!({"books": books});
-        send(&f.app, device("POST", "/api/device/books/meta", &token, body)).await
+        send(
+            &f.app,
+            device("POST", "/api/device/books/meta", &token, body),
+        )
+        .await
     };
     let reply = ask(json!([dune as f64, emma, 999])).await;
     assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
@@ -7419,7 +8138,10 @@ async fn a_device_can_forget_its_file_list_and_only_its_own() {
         .unwrap();
     assert_eq!(send(&f.app, unmarked).await.status, StatusCode::FORBIDDEN);
     let stranger = bearer("DELETE", "/api/device/files", "AAAA-AAAA-AAAA-AAAA");
-    assert_eq!(send(&f.app, stranger).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&f.app, stranger).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     for _ in 0..2 {
         let reply = send(&f.app, bearer("DELETE", "/api/device/files", &anns)).await;
         assert_eq!(reply.status, StatusCode::NO_CONTENT);
@@ -7434,12 +8156,21 @@ async fn a_device_can_forget_its_file_list_and_only_its_own() {
     let of = |target: &str| devices.iter().find(|d| d["target"] == target).unwrap();
     assert!(of(&first)["files"].is_null() && of(&first)["filesAt"].is_null());
     assert_eq!(of(&second)["files"], 1);
-    assert_eq!(device_files(&f, &ann, &second).await["files"][0]["path"], "Old.mobi");
-    assert_eq!(device_files(&f, &mia, &hers).await["files"][0]["path"], "Old.mobi");
+    assert_eq!(
+        device_files(&f, &ann, &second).await["files"][0]["path"],
+        "Old.mobi"
+    );
+    assert_eq!(
+        device_files(&f, &mia, &hers).await["files"][0]["path"],
+        "Old.mobi"
+    );
 
     let again = report_files(&f, &anns, &files, false).await;
     assert_eq!(again["remove"], json!([]));
-    assert_eq!(row(&device_files(&f, &ann, &first).await, "Old.mobi")["removing"], false);
+    assert_eq!(
+        row(&device_files(&f, &ann, &first).await, "Old.mobi")["removing"],
+        false
+    );
 }
 
 #[tokio::test]
@@ -7460,18 +8191,27 @@ async fn an_access_token_sets_sending_rules_and_the_switch() {
     assert!(!failed, "{state}");
     let state: Value = serde_json::from_str(&state).unwrap();
     let rules = json!({"match": [], "keep": 2});
-    assert_eq!(state, json!({"target": target, "auto": false, "rules": rules}));
+    assert_eq!(
+        state,
+        json!({"target": target, "auto": false, "rules": rules})
+    );
 
     let on = json!({"target": target, "rules": {"keep": 3}, "auto": true});
     let (failed, state) = set(&sender, on).await;
     assert!(!failed, "{state}");
     let state: Value = serde_json::from_str(&state).unwrap();
-    assert_eq!((&state["auto"], &state["rules"]["keep"]), (&json!(true), &json!(3)));
+    assert_eq!(
+        (&state["auto"], &state["rules"]["keep"]),
+        (&json!(true), &json!(3))
+    );
     let cleared = json!({"target": target, "rules": null});
     let (failed, state) = set(&sender, cleared).await;
     assert!(!failed, "{state}");
     let state: Value = serde_json::from_str(&state).unwrap();
-    assert_eq!(state, json!({"target": target, "auto": true, "rules": null}));
+    assert_eq!(
+        state,
+        json!({"target": target, "auto": true, "rules": null})
+    );
 
     let odd = json!({"target": target, "rules": {"keep": 1}, "auto": "yes"});
     let (failed, why) = set(&sender, odd).await;
@@ -7489,14 +8229,20 @@ async fn an_access_token_sets_sending_rules_and_the_switch() {
     let (failed, state) = set(&sender, off).await;
     assert!(!failed, "{state}");
     let state: Value = serde_json::from_str(&state).unwrap();
-    assert_eq!(state, json!({"target": target, "auto": false, "rules": rules}));
+    assert_eq!(
+        state,
+        json!({"target": target, "auto": false, "rules": rules})
+    );
     assert_eq!(status_of(&f, &mia).await["queue"], json!([]));
     for auto in [true, false] {
         let switch = json!({"target": target, "auto": auto});
         let (failed, state) = set(&sender, switch).await;
         assert!(!failed, "{state}");
         let state: Value = serde_json::from_str(&state).unwrap();
-        assert_eq!(state, json!({"target": target, "auto": auto, "rules": rules}));
+        assert_eq!(
+            state,
+            json!({"target": target, "auto": auto, "rules": rules})
+        );
     }
     let (failed, why) = set(&sender, json!({"target": target})).await;
     assert!(failed && why.contains("rules, auto or both"), "{why}");
@@ -7518,7 +8264,10 @@ async fn a_book_just_matched_on_the_device_is_not_sent_to_it_again() {
     automatic(&f, &ann, &target, true).await;
     let files = json!([own_copy("Own/Dune.epub", "Dune: Messiah", "Frank Herbert")]);
     let answer = report_files(&f, &token, &files, false).await;
-    assert_eq!(answer["links"], json!([{"path": "Own/Dune.epub", "book": dune}]));
+    assert_eq!(
+        answer["links"],
+        json!([{"path": "Own/Dune.epub", "book": dune}])
+    );
     holds(&f, &token, &[]).await;
     assert_eq!(waiting(&f, &token).await, [emma]);
 
@@ -7528,7 +8277,10 @@ async fn a_book_just_matched_on_the_device_is_not_sent_to_it_again() {
     let iliad = listed_book(&f, &ann, "Iliad", "Homer", None, &[]).await;
     let files = json!([own_copy("Walden.epub", "Walden", "Henry Thoreau")]);
     let answer = report_files(&f, &other, &files, false).await;
-    assert_eq!(answer["links"], json!([{"path": "Walden.epub", "book": walden}]));
+    assert_eq!(
+        answer["links"],
+        json!([{"path": "Walden.epub", "book": walden}])
+    );
     holds(&f, &other, &[]).await;
     assert_eq!(waiting(&f, &other).await, [iliad]);
     assert_eq!(waiting(&f, &other).await, [iliad]);
@@ -7559,7 +8311,13 @@ async fn not_this_book_lets_a_rule_send_the_real_one() {
     assert_eq!(waiting(&f, &token).await, [dune]);
 
     let (second, other) = reader(&f, &ann, "Second", "koreader").await;
-    asked(&f, &ann, "kindle_send", json!({"ids": [dune], "target": second})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_send",
+        json!({"ids": [dune], "target": second}),
+    )
+    .await;
     fetched(&f, &other, dune).await;
     holds(&f, &other, &[dune]).await;
     let args = json!({"target": second, "bookId": dune});
@@ -7593,7 +8351,13 @@ async fn a_book_the_device_holds_elsewhere_does_not_match_another_file() {
     }
 
     let (second, other) = reader(&f, &ann, "Second", "koreader").await;
-    asked(&f, &ann, "kindle_send", json!({"ids": [dune], "target": second})).await;
+    asked(
+        &f,
+        &ann,
+        "kindle_send",
+        json!({"ids": [dune], "target": second}),
+    )
+    .await;
     fetched(&f, &other, dune).await;
     holds(&f, &other, &[dune]).await;
     let answer = report_files(&f, &other, &files, false).await;
@@ -8394,8 +9158,15 @@ async fn device_logs_are_shown_to_their_owner_until_the_device_takes_them_back()
         "crashes": [{"at": 1_700_000_000, "started": 1_699_999_000, "step": "Sync:\n files", "log": "bad\n"}],
     });
     assert_eq!(report(first).await, StatusCode::NO_CONTENT);
-    let long = format!("{}é{}", "a".repeat(100), "x".repeat(shelfmark_accounts::MAX_LOG - 1));
-    assert_eq!(report(json!({"plugin": long})).await, StatusCode::NO_CONTENT);
+    let long = format!(
+        "{}é{}",
+        "a".repeat(100),
+        "x".repeat(shelfmark_accounts::MAX_LOG - 1)
+    );
+    assert_eq!(
+        report(json!({"plugin": long})).await,
+        StatusCode::NO_CONTENT
+    );
     let kept = shown().await;
     assert_eq!(kept["koreader"], "one\ntwo[0m");
     assert_eq!(
@@ -8410,7 +9181,10 @@ async fn device_logs_are_shown_to_their_owner_until_the_device_takes_them_back()
     );
     let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
     assert_eq!(status["devices"][0]["lastCrash"], 1_700_000_000_000i64);
-    assert_eq!(report(json!({"koreader": 5})).await, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        report(json!({"koreader": 5})).await,
+        StatusCode::BAD_REQUEST
+    );
 
     assert_eq!(
         send(&f.app, get(&uri, Some(&mia))).await.status,
@@ -8449,13 +9223,14 @@ fn settle(value: &mut Value) {
                     "version" => *value = json!("1.0.0"),
                     "queued" if value.is_string() => *value = json!("2026-12-24T18:00:00.000Z"),
                     "updated" if *value == 0 => {}
-                    "at" | "updated" | "looked" | "due" | "lastSeen" | "stateAt" | "filesAt" | "reported" => {
-                        *value = json!(1_798_000_000_000i64)
-                    }
+                    "at" | "updated" | "looked" | "due" | "lastSeen" | "stateAt" | "filesAt"
+                    | "reported" => *value = json!(1_798_000_000_000i64),
                     "created" if value.is_i64() => *value = json!(1_798_000_000_000i64),
                     "lastScan" if value.is_string() => *value = json!("2026-12-24T18:00:00+00:00"),
                     "today" | "day" if value.is_i64() => *value = json!(20_811),
-                    "year" if value.as_i64().is_some_and(|year| year > 2025) => *value = json!(2026),
+                    "year" if value.as_i64().is_some_and(|year| year > 2025) => {
+                        *value = json!(2026)
+                    }
                     "month" if value.is_string() => *value = json!("2026-12"),
                     "date" | "last" if value.is_string() => *value = json!("2026-12-24"),
                     _ => settle(value),
@@ -8475,7 +9250,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let id = add_file(&f, "Alice.epub", alice).await;
     let edit = async |id: i64, patch: Value| {
         let args = json!({"id": id, "patch": patch});
-        assert_eq!(rpc(&f.app, &cookie, "update_book", args).await.status, StatusCode::OK);
+        assert_eq!(
+            rpc(&f.app, &cookie, "update_book", args).await.status,
+            StatusCode::OK
+        );
     };
     edit(id, json!({
         "series": "Alice", "seriesIndex": 1, "tags": ["Fantasy", "Classics"], "rating": 8,
@@ -8483,8 +9261,20 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         "comments": "<p>Alice follows a <b>white rabbit</b> down a hole.</p><p>Nothing is the same &amp; nobody minds.</p>",
     })).await;
     for (title, author, series, index, tags) in [
-        ("The Quiet Orchard", "Ines Albrecht", "The Coast Road", 1.0, vec!["Fiction"]),
-        ("The Salt Road", "Ines Albrecht", "The Coast Road", 2.0, vec!["Fiction"]),
+        (
+            "The Quiet Orchard",
+            "Ines Albrecht",
+            "The Coast Road",
+            1.0,
+            vec!["Fiction"],
+        ),
+        (
+            "The Salt Road",
+            "Ines Albrecht",
+            "The Coast Road",
+            2.0,
+            vec!["Fiction"],
+        ),
         ("Émile und die Brücke", "Jürg Zünd", "", 1.0, vec![]),
     ] {
         let id = add_file(&f, &format!("{title}.epub"), epub()).await;
@@ -8493,24 +9283,44 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         })).await;
     }
     let scan = add_file(&f, "Scan.fb2", fb2()).await;
-    edit(scan, json!({"title": "A Distant Almanac", "authors": ["Marek Lund", "Ada Birk"]})).await;
+    edit(
+        scan,
+        json!({"title": "A Distant Almanac", "authors": ["Marek Lund", "Ada Birk"]}),
+    )
+    .await;
     let walks = std::fs::read(sample("Harbour Walks.pdf")).unwrap();
     let walks = add_file(&f, "Harbour Walks.pdf", walks).await;
-    edit(walks, json!({"title": "Harbour Walks", "authors": ["Nora Feld"]})).await;
+    edit(
+        walks,
+        json!({"title": "Harbour Walks", "authors": ["Nora Feld"]}),
+    )
+    .await;
     let cat = std::fs::read(sample("The Lighthouse Cat.cbz")).unwrap();
     let cat = add_file(&f, "The Lighthouse Cat.cbz", cat).await;
-    edit(cat, json!({"title": "The Lighthouse Cat", "authors": ["Nora Feld"]})).await;
+    edit(
+        cat,
+        json!({"title": "The Lighthouse Cat", "authors": ["Nora Feld"]}),
+    )
+    .await;
     let status = json!({"id": id, "status": "reading", "rating": 5});
-    assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
+    assert_eq!(
+        rpc(&f.app, &cookie, "set_book_status", status).await.status,
+        StatusCode::OK
+    );
 
     add_audiobooks(&f, &cookie).await;
     let query = json!({"query": {"scope": "all", "sortBy": "title"}});
-    let books = rpc(&f.app, &cookie, "list_books", query.clone()).await.json();
+    let books = rpc(&f.app, &cookie, "list_books", query.clone())
+        .await
+        .json();
     let audiobook = |title: &str| {
         let books = books.as_array().unwrap();
         books.iter().find(|book| book["title"] == title).unwrap()["audiobookId"].clone()
     };
-    let (songs, orchard) = (audiobook("Songs of the Estuary"), audiobook("The Quiet Orchard"));
+    let (songs, orchard) = (
+        audiobook("Songs of the Estuary"),
+        audiobook("The Quiet Orchard"),
+    );
 
     let firefox = json!({
         "device": {"id": "firefox", "name": "Firefox on Linux"}, "sentAt": 1_000, "positions": [{
@@ -8549,7 +9359,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
             "looked": 1_000, "due": 1_000, "updated": 1_000,
         }],
     });
-    assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
+    assert_eq!(
+        rpc(&f.app, &cookie, "sync", firefox).await.status,
+        StatusCode::OK
+    );
     let sent = std::fs::read(sample("sent.json")).unwrap();
     let sent = serde_json::from_slice(&sent).unwrap();
 
@@ -8595,13 +9408,23 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     report_files(&f, &token, &files, false).await;
     for (op, args) in [
         ("kindle_send", json!({"ids": [scan], "target": target})),
-        ("kindle_set_remove_finished", json!({"target": target, "on": true})),
-        ("kindle_set_rules", json!({"target": target, "rules": {
-            "keep": 5, "match": [{"field": "series", "value": "The Coast Road"}, {"field": "author", "value": "Marek Lund"}],
-        }})),
+        (
+            "kindle_set_remove_finished",
+            json!({"target": target, "on": true}),
+        ),
+        (
+            "kindle_set_rules",
+            json!({"target": target, "rules": {
+                "keep": 5, "match": [{"field": "series", "value": "The Coast Road"}, {"field": "author", "value": "Marek Lund"}],
+            }}),
+        ),
         ("kindle_set_auto", json!({"target": target, "auto": true})),
     ] {
-        assert_eq!(rpc(&f.app, &cookie, op, args).await.status, StatusCode::OK, "{op}");
+        assert_eq!(
+            rpc(&f.app, &cookie, op, args).await.status,
+            StatusCode::OK,
+            "{op}"
+        );
     }
     let sync = json!({"syncs": [{"at": 1_700_000_000, "received": 2, "removed": 1, "failed": 0, "ok": true, "manual": false}]});
     let sync = send(&f.app, device("POST", "/api/device/sync", &token, sync)).await;
@@ -8610,10 +9433,20 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
     let stats = async {
         for (op, args) in [
-            ("set_book_status", json!({"id": id, "status": "read", "rating": 5})),
-            ("set_reading_goals", json!({"goals": {"secondsDay": 1800, "daysWeek": 5, "booksYear": 12}})),
+            (
+                "set_book_status",
+                json!({"id": id, "status": "read", "rating": 5}),
+            ),
+            (
+                "set_reading_goals",
+                json!({"goals": {"secondsDay": 1800, "daysWeek": 5, "booksYear": 12}}),
+            ),
         ] {
-            assert_eq!(rpc(&f.app, &cookie, op, args).await.status, StatusCode::OK, "{op}");
+            assert_eq!(
+                rpc(&f.app, &cookie, op, args).await.status,
+                StatusCode::OK,
+                "{op}"
+            );
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::SystemTime::UNIX_EPOCH)
@@ -8622,32 +9455,67 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         rpc(&f.app, &cookie, "reading_stats", json!({"offset": noon})).await
     };
     for (name, reply) in [
-        ("session", send(&f.app, get("/api/session", Some(&cookie))).await),
+        (
+            "session",
+            send(&f.app, get("/api/session", Some(&cookie))).await,
+        ),
         ("books", rpc(&f.app, &cookie, "list_books", query).await),
-        ("searches", rpc(&f.app, &cookie, "saved_searches", json!({})).await),
+        (
+            "searches",
+            rpc(&f.app, &cookie, "saved_searches", json!({})).await,
+        ),
         ("found", rpc(&f.app, &cookie, "list_books", search).await),
         ("news", rpc(&f.app, &cookie, "sync", sent).await),
-        ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
-        ("ideas", rpc(&f.app, &cookie, "discover_shelves", place).await),
-        ("countries", rpc(&f.app, &cookie, "discover_countries", json!({})).await),
-        ("wishes", rpc(&f.app, &cookie, "wishlist", json!({"country": "ch"})).await),
-        ("devices", rpc(&f.app, &cookie, "kindle_status", json!({})).await),
-        ("files", rpc(&f.app, &cookie, "kindle_device_files", json!({"target": target})).await),
+        (
+            "book",
+            rpc(&f.app, &cookie, "get_book", json!({"id": id})).await,
+        ),
+        (
+            "ideas",
+            rpc(&f.app, &cookie, "discover_shelves", place).await,
+        ),
+        (
+            "countries",
+            rpc(&f.app, &cookie, "discover_countries", json!({})).await,
+        ),
+        (
+            "wishes",
+            rpc(&f.app, &cookie, "wishlist", json!({"country": "ch"})).await,
+        ),
+        (
+            "devices",
+            rpc(&f.app, &cookie, "kindle_status", json!({})).await,
+        ),
+        (
+            "files",
+            rpc(
+                &f.app,
+                &cookie,
+                "kindle_device_files",
+                json!({"target": target}),
+            )
+            .await,
+        ),
         ("stats", stats.await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");
         check_sample(name, reply.json());
     }
-    let patch: Value = serde_json::from_slice(&std::fs::read(sample("patch.json")).unwrap()).unwrap();
+    let patch: Value =
+        serde_json::from_slice(&std::fs::read(sample("patch.json")).unwrap()).unwrap();
     edit(id, patch.clone()).await;
-    let mut edited = rpc(&f.app, &cookie, "get_book", json!({"id": id})).await.json();
+    let mut edited = rpc(&f.app, &cookie, "get_book", json!({"id": id}))
+        .await
+        .json();
     edited["pubdate"] = json!(edited["pubdate"].as_str().unwrap().replace(".000000", ""));
     for (name, value) in patch.as_object().unwrap() {
         assert_eq!(&edited[name], value, "{name}");
     }
     let mut audiobooks = serde_json::Map::new();
     for id in [songs, orchard] {
-        let mut book = rpc(&f.app, &cookie, "audiobook", json!({"id": id})).await.json();
+        let mut book = rpc(&f.app, &cookie, "audiobook", json!({"id": id}))
+            .await
+            .json();
         for name in ["added", "modified"] {
             book[name] = json!("2026-12-24T18:00:00Z");
         }
@@ -8672,7 +9540,9 @@ fn check_sample(name: &str, mut answer: Value) {
 }
 
 fn sample(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/sample").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../mobile/sample")
+        .join(name)
 }
 
 async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
@@ -8689,35 +9559,49 @@ async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
     let mut last = Value::Null;
     let [one, two] = [1, 2].map(|n| format!("Songs of the Estuary {n}.m4a"));
     for (folder, files, about) in [
-        ("The Quiet Orchard", vec![(&one, &"The Quiet Orchard.m4a".to_string())], json!({
-            "title": "The Quiet Orchard", "authors": [{"name": "Ines Albrecht"}], "narrators": [{"name": "Ida Holm"}],
-            "ChapterInfo": {"runtime_length_ms": 60_000, "chapters": [
-                {"title": "The Gate", "start_offset_ms": 0},
-                {"title": "Windfall", "start_offset_ms": 20_000},
-                {"title": "The Last Row", "start_offset_ms": 40_000},
-            ]},
-        })),
-        ("Songs of the Estuary", vec![(&one, &one), (&two, &two)], json!({
-            "title": "Songs of the Estuary", "authors": [{"name": "Nora Lindqvist"}], "narrators": [{"name": "Tom Reyes"}],
-            "publisher_name": "Tideline Audio", "release_date": "2025-05-01", "language": "english",
-            "publisher_summary": "<p>Two walks along the water, told in sound.</p>",
-        })),
+        (
+            "The Quiet Orchard",
+            vec![(&one, &"The Quiet Orchard.m4a".to_string())],
+            json!({
+                "title": "The Quiet Orchard", "authors": [{"name": "Ines Albrecht"}], "narrators": [{"name": "Ida Holm"}],
+                "ChapterInfo": {"runtime_length_ms": 60_000, "chapters": [
+                    {"title": "The Gate", "start_offset_ms": 0},
+                    {"title": "Windfall", "start_offset_ms": 20_000},
+                    {"title": "The Last Row", "start_offset_ms": 40_000},
+                ]},
+            }),
+        ),
+        (
+            "Songs of the Estuary",
+            vec![(&one, &one), (&two, &two)],
+            json!({
+                "title": "Songs of the Estuary", "authors": [{"name": "Nora Lindqvist"}], "narrators": [{"name": "Tom Reyes"}],
+                "publisher_name": "Tideline Audio", "release_date": "2025-05-01", "language": "english",
+                "publisher_summary": "<p>Two walks along the water, told in sound.</p>",
+            }),
+        ),
     ] {
         let folder = audiobooks.join(folder);
         std::fs::create_dir_all(&folder).unwrap();
         for (from, to) in files {
             let sound = std::fs::File::create(folder.join(to)).unwrap();
-            (&sound).write_all(&std::fs::read(sample(from)).unwrap()).unwrap();
+            (&sound)
+                .write_all(&std::fs::read(sample(from)).unwrap())
+                .unwrap();
             let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
             sound.set_modified(earlier).unwrap();
         }
         std::fs::write(folder.join("book.metadata.json"), about.to_string()).unwrap();
         let scan = json!({"rootIds": [root]}).to_string();
-        let scan = send(&f.app, post("/api/jobs/audio_scan", Some(cookie), scan)).await.json()["id"]
+        let scan = send(&f.app, post("/api/jobs/audio_scan", Some(cookie), scan))
+            .await
+            .json()["id"]
             .as_u64()
             .unwrap();
         finished(f, cookie, scan).await;
-        last = send(&f.app, get(&format!("/api/jobs/{scan}"), Some(cookie))).await.json();
+        last = send(&f.app, get(&format!("/api/jobs/{scan}"), Some(cookie)))
+            .await
+            .json();
     }
     (root, last)
 }
@@ -8727,7 +9611,9 @@ async fn the_answers_the_settings_of_the_mobile_app_are_tested_with_are_up_to_da
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;
     let mia = json!({"name": "mia", "password": PASSWORD, "role": "member"});
-    let mia = send(&f.app, api("POST", "/api/users", &cookie, mia)).await.json();
+    let mia = send(&f.app, api("POST", "/api/users", &cookie, mia))
+        .await
+        .json();
     let patch = json!({"disabled": true});
     let mia = format!("/api/users/{}", mia["id"]);
     let changed = send(&f.app, api("PATCH", &mia, &cookie, patch)).await;
@@ -8735,18 +9621,29 @@ async fn the_answers_the_settings_of_the_mobile_app_are_tested_with_are_up_to_da
     let users = send(&f.app, get("/api/users", Some(&cookie))).await;
 
     let (root, scan) = add_audiobooks(&f, &cookie).await;
-    let top = rpc(&f.app, &cookie, "browse_dirs", json!({"path": null})).await.json();
+    let top = rpc(&f.app, &cookie, "browse_dirs", json!({"path": null}))
+        .await
+        .json();
     let browse = json!({"path": top["dirs"][0]["path"]});
     let directory = rpc(&f.app, &cookie, "browse_dirs", browse).await;
     connect_audible(&f, &cookie, "ann@example.com").await;
     let target = json!({"rootId": root});
     let target = rpc(&f.app, &cookie, "audible_set_download_target", target).await;
     let start = json!({"locale": "germany"});
-    let start = rpc(&f.app, &cookie, "audible_login_start", start).await.json();
-    assert!(start["url"].as_str().unwrap().starts_with("https://www.amazon.de/"));
+    let start = rpc(&f.app, &cookie, "audible_login_start", start)
+        .await
+        .json();
+    assert!(
+        start["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://www.amazon.de/")
+    );
     assert_eq!(start["landing"], "https://www.audible.de/ap/maplanding");
 
-    let mut logins = send(&f.app, get("/api/account/sessions", Some(&cookie))).await.json();
+    let mut logins = send(&f.app, get("/api/account/sessions", Some(&cookie)))
+        .await
+        .json();
     logins[0]["id"] = json!("0123456789abcdef");
     let audio = rpc(&f.app, &cookie, "audio_status", json!({})).await;
     let audible = rpc(&f.app, &cookie, "audible_status", json!({})).await;

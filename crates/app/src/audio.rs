@@ -1,19 +1,20 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::duplicates;
 use shelfmark_audio::transfer::{self, Dest, Mode, TransferPlan, Verify};
 use shelfmark_audio::{AudioStore, Issue, LoftyReader, NewRoot, RootPatch, ScanSummary, scan};
 use shelfmark_model::*;
 
-use crate::jobs::{Job, JobEvent};
+use crate::jobs::{End, Job};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
 const LIBRARY_ROOT: &str = "Audiobooks";
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioStatus {
     roots: Vec<RootInfo>,
@@ -21,7 +22,7 @@ pub struct AudioStatus {
     issues: Vec<IssueInfo>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RootInfo {
     #[serde(flatten)]
@@ -29,7 +30,7 @@ pub struct RootInfo {
     available: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueInfo {
     #[serde(flatten)]
@@ -37,7 +38,7 @@ pub struct IssueInfo {
     set: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RootUpdate {
     path: Option<String>,
@@ -47,21 +48,21 @@ pub struct RootUpdate {
     enabled: Option<bool>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkInfo {
     book: BookSummary,
     manual: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     book: BookSummary,
     score: f32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AudiobookInfo {
     #[serde(flatten)]
@@ -163,9 +164,12 @@ pub fn audio_add_root(state: &AppState, path: Option<String>, in_library: bool) 
         if !PathBuf::from(&path).is_dir() {
             return Err(format!("Not a folder: {path}"));
         }
-        let taken = open.audio.roots().map_err(e)?.iter().any(|root| {
-            open.audio.root_dir(root) == PathBuf::from(&path)
-        });
+        let taken = open
+            .audio
+            .roots()
+            .map_err(e)?
+            .iter()
+            .any(|root| open.audio.root_dir(root) == PathBuf::from(&path));
         if taken {
             return Err(format!("location already added: {path}"));
         }
@@ -282,7 +286,7 @@ pub fn audio_issue_file(state: &AppState, root_id: i64, path: &str) -> R<PathBuf
     Ok(full)
 }
 
-pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job> {
+pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job<ScanSummary>> {
     let open: Arc<OpenLibrary> = state.current()?;
     let roots: Vec<i64> = match root_ids {
         Some(ids) => ids,
@@ -317,17 +321,11 @@ pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job> {
                     total.issues += s.issues;
                     total.complete &= s.complete;
                 }
-                Err(shelfmark_audio::Error::Cancelled) => return JobEvent::Cancelled,
-                Err(err) => {
-                    return JobEvent::Failed {
-                        message: err.to_string(),
-                    };
-                }
+                Err(shelfmark_audio::Error::Cancelled) => return End::Cancelled,
+                Err(err) => return End::Failed(err.to_string()),
             }
         }
-        JobEvent::Done {
-            result: serde_json::to_value(&total).unwrap_or_default(),
-        }
+        End::Done(total)
     }))
 }
 
@@ -486,7 +484,7 @@ pub fn audio_transfer(
     dest_folder: Option<String>,
     mode: Mode,
     verify: Verify,
-) -> R<Job> {
+) -> R<Job<TransferSummary>> {
     let open: Arc<OpenLibrary> = state.current()?;
     let plan =
         transfer::plan(&open.audio, &ids, &destination(dest_root_id, dest_folder)?).map_err(e)?;
@@ -505,13 +503,9 @@ pub fn audio_transfer(
                         reporter.progress(p.phase, p.done as u64, p.total as u64, p.current);
                     });
                 }
-                JobEvent::Done {
-                    result: serde_json::to_value(&summary).unwrap_or_default(),
-                }
+                End::Done(summary)
             }
-            Err(err) => JobEvent::Failed {
-                message: err.to_string(),
-            },
+            Err(err) => End::Failed(err.to_string()),
         }
     }))
 }

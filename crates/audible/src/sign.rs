@@ -40,14 +40,25 @@ impl Signer {
         })
     }
 
-    pub fn sign(&self, method: &str, path_and_query: &str, body: &str, timestamp: &str) -> Result<String> {
+    pub fn sign(
+        &self,
+        method: &str,
+        path_and_query: &str,
+        body: &str,
+        timestamp: &str,
+    ) -> Result<String> {
         let message = format!(
             "{method}\n{path_and_query}\n{timestamp}\n{body}\n{}",
             self.adp_token
         );
         let mut sig = vec![0u8; self.key.public().modulus_len()];
         self.key
-            .sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), message.as_bytes(), &mut sig)
+            .sign(
+                &RSA_PKCS1_SHA256,
+                &SystemRandom::new(),
+                message.as_bytes(),
+                &mut sig,
+            )
             .map_err(|_| Error::Account("signing the request failed".into()))?;
         Ok(format!("{}:{timestamp}", STANDARD.encode(sig)))
     }
@@ -91,38 +102,73 @@ mod tests {
     #[test]
     fn loads_a_key_that_was_stored_with_escaped_line_breaks() {
         let plain = Signer::new(&key(), "{enc:token}").unwrap();
-        let wanted = plain.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap();
+        let wanted = plain
+            .sign("GET", "/x", "", "2026-01-01T00:00:00.000Z")
+            .unwrap();
         let escaped = key().trim_end().replace('\n', "\\n");
         let crlf = key().trim_end().replace('\n', "\\r\\n");
         let flat = key().trim_end().replace('\n', "");
-        for stored in [escaped, crlf, flat, format!("{}\\n", key().trim_end().replace('\n', "\\n"))] {
+        for stored in [
+            escaped,
+            crlf,
+            flat,
+            format!("{}\\n", key().trim_end().replace('\n', "\\n")),
+        ] {
             assert!(!stored.contains('\n'));
             let signer = Signer::new(&stored, "{enc:token}").expect("the key must load");
-            assert_eq!(signer.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap(), wanted);
+            assert_eq!(
+                signer
+                    .sign("GET", "/x", "", "2026-01-01T00:00:00.000Z")
+                    .unwrap(),
+                wanted
+            );
         }
-        assert!(Signer::new("-----BEGIN RSA PRIVATE KEY-----\\n-----END RSA PRIVATE KEY-----", "x").is_err());
+        assert!(
+            Signer::new(
+                "-----BEGIN RSA PRIVATE KEY-----\\n-----END RSA PRIVATE KEY-----",
+                "x"
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn loads_a_bare_pkcs8_key_as_amazon_hands_it_out() {
-        let wanted = Signer::new(&key(), "t").unwrap().sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap();
+        let wanted = Signer::new(&key(), "t")
+            .unwrap()
+            .sign("GET", "/x", "", "2026-01-01T00:00:00.000Z")
+            .unwrap();
         let bare = include_str!("../tests/test_key_pkcs8.txt").trim();
         let wrapped = format!("-----BEGIN PRIVATE KEY-----\n{bare}\n-----END PRIVATE KEY-----\n");
         for stored in [bare.to_string(), wrapped] {
             let signer = Signer::new(&stored, "t").expect("the key must load");
-            assert_eq!(signer.sign("GET", "/x", "", "2026-01-01T00:00:00.000Z").unwrap(), wanted);
+            assert_eq!(
+                signer
+                    .sign("GET", "/x", "", "2026-01-01T00:00:00.000Z")
+                    .unwrap(),
+                wanted
+            );
         }
     }
 
     #[test]
     fn signs_deterministically_and_rejects_bad_keys() {
         let signer = Signer::new(&key(), "{enc:token}").unwrap();
-        let a = signer.sign("GET", "/1.0/library?page=1", "", "2026-01-01T00:00:00.000Z").unwrap();
-        let b = signer.sign("GET", "/1.0/library?page=1", "", "2026-01-01T00:00:00.000Z").unwrap();
-        let c = signer.sign("GET", "/1.0/library?page=2", "", "2026-01-01T00:00:00.000Z").unwrap();
+        let a = signer
+            .sign("GET", "/1.0/library?page=1", "", "2026-01-01T00:00:00.000Z")
+            .unwrap();
+        let b = signer
+            .sign("GET", "/1.0/library?page=1", "", "2026-01-01T00:00:00.000Z")
+            .unwrap();
+        let c = signer
+            .sign("GET", "/1.0/library?page=2", "", "2026-01-01T00:00:00.000Z")
+            .unwrap();
         assert_eq!(a, b);
         assert_ne!(a, c);
-        let (sig, ts) = a.rsplit_once(':').map(|_| a.split_at(a.find(':').unwrap())).unwrap();
+        let (sig, ts) = a
+            .rsplit_once(':')
+            .map(|_| a.split_at(a.find(':').unwrap()))
+            .unwrap();
         assert_eq!(STANDARD.decode(sig).unwrap().len(), 256);
         assert_eq!(ts, ":2026-01-01T00:00:00.000Z");
         assert!(Signer::new("not a key", "x").is_err());

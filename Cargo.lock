@@ -5415,6 +5415,7 @@ dependencies = [
  "lofty",
  "reqwest",
  "ring",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "shelfmark-aax",
@@ -5462,6 +5463,7 @@ dependencies = [
  "lofty",
  "regex",
  "rusqlite",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "shelfmark-aax",
@@ -5555,6 +5557,7 @@ dependencies = [
 name = "shelfmark-model"
 version = "1.13.0"
 dependencies = [
+ "schemars 1.2.3",
  "serde",
  "serde_json",
 ]
@@ -5583,6 +5586,7 @@ dependencies = [
  "ort",
  "regex",
  "roxmltree",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha2",
@@ -5606,6 +5610,7 @@ dependencies = [
  "libc",
  "ring",
  "rmcp",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "shelfmark-accounts",

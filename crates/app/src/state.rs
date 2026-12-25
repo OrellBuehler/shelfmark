@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::SystemTime;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::AudioStore;
 use shelfmark_library::Library;
@@ -21,7 +22,7 @@ pub struct OpenLibrary {
     pub audio: AudioStore,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryInfo {
     pub path: String,
@@ -180,7 +181,13 @@ impl AppState {
         };
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
-        audio.set_folders(lock(&self.config).audio_folders.clone().into_iter().collect());
+        audio.set_folders(
+            lock(&self.config)
+                .audio_folders
+                .clone()
+                .into_iter()
+                .collect(),
+        );
         let info = info(&library);
         self.jobs.cancel_all();
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(OpenLibrary {
@@ -222,7 +229,13 @@ impl AppState {
         let open = self.current()?;
         let mut config = lock(&self.config);
         let changed = match here.filter(|here| *here != stored) {
-            Some(here) => config.audio_folders.insert(stored.into(), here.into()).as_deref() != Some(here),
+            Some(here) => {
+                config
+                    .audio_folders
+                    .insert(stored.into(), here.into())
+                    .as_deref()
+                    != Some(here)
+            }
             None => config.audio_folders.remove(stored).is_some(),
         };
         if changed {

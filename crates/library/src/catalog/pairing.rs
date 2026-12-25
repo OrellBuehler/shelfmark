@@ -158,7 +158,9 @@ fn ident_keys(r: &Record) -> impl Iterator<Item = String> + '_ {
             return None;
         }
         match k.as_str() {
-            "amazon" | "asin" | "mobi-asin" | "audible" => Some(format!("asin:{}", v.to_uppercase())),
+            "amazon" | "asin" | "mobi-asin" | "audible" => {
+                Some(format!("asin:{}", v.to_uppercase()))
+            }
             "isbn" => Some(format!("isbn:{}", v.replace('-', ""))),
             _ => None,
         }
@@ -226,7 +228,11 @@ impl<'a> Index<'a> {
             .asin
             .iter()
             .map(|v| format!("asin:{}", v.to_uppercase()))
-            .chain(a.isbn.iter().map(|v| format!("isbn:{}", v.replace('-', ""))));
+            .chain(
+                a.isbn
+                    .iter()
+                    .map(|v| format!("isbn:{}", v.replace('-', ""))),
+            );
         for k in idents {
             for &i in self.by_ident.get(&k).into_iter().flatten() {
                 bump(i, 1.0);
@@ -254,7 +260,10 @@ impl<'a> Index<'a> {
                     }
                     let numbers_clash = !keys.tail_numbers.is_empty()
                         && !e.keys.tail_numbers.is_empty()
-                        && !keys.tail_numbers.iter().any(|n| e.keys.tail_numbers.contains(n));
+                        && !keys
+                            .tail_numbers
+                            .iter()
+                            .any(|n| e.keys.tail_numbers.contains(n));
                     let series_clash = matches!(
                         (a.series_index, a.series.as_ref(), e.rec.series.as_ref()),
                         (Some(ai), Some(_), Some(_)) if (ai - e.rec.series_index).abs() > f64::EPSILON
@@ -328,7 +337,9 @@ impl<'a> Index<'a> {
         let mut rejected: HashSet<(AudiobookId, BookId)> = HashSet::new();
         let mut weak: Vec<(AudiobookId, BookId)> = Vec::new();
         for l in links {
-            let Some(book) = self.resolve(l) else { continue };
+            let Some(book) = self.resolve(l) else {
+                continue;
+            };
             match l.state {
                 LinkState::Manual => {
                     out.insert(l.audiobook_id, (book, true));
@@ -425,8 +436,14 @@ mod tests {
     fn author_forms_match() {
         let k = |s: &str| author_keys(&[s.to_string()]);
         assert!(authors_overlap(&k("J.K. Rowling"), &k("Rowling, J.K.")));
-        assert!(authors_overlap(&k("J. R. R. Tolkien"), &k("John Ronald Reuel Tolkien")));
-        assert!(authors_overlap(&k("Martin Luther King, Jr."), &k("Martin Luther King")));
+        assert!(authors_overlap(
+            &k("J. R. R. Tolkien"),
+            &k("John Ronald Reuel Tolkien")
+        ));
+        assert!(authors_overlap(
+            &k("Martin Luther King, Jr."),
+            &k("Martin Luther King")
+        ));
         assert!(!authors_overlap(&k("Frank Herbert"), &k("Brian Herbert")));
         assert!(k("Unknown").is_empty());
     }
@@ -436,19 +453,40 @@ mod tests {
         let recs = [
             rec(1, "Dune", &["Frank Herbert"]),
             rec(2, "Killing Floor", &["Lee Child"]),
-            rec(3, "Harry Potter und der Stein der Weisen", &["Rowling, J.K."]),
-            rec(4, "The Lady of Caladan", &["Brian Herbert", "Kevin J. Anderson"]),
+            rec(
+                3,
+                "Harry Potter und der Stein der Weisen",
+                &["Rowling, J.K."],
+            ),
+            rec(
+                4,
+                "The Lady of Caladan",
+                &["Brian Herbert", "Kevin J. Anderson"],
+            ),
         ];
         let a = [
             audio(10, "Dune (Unabridged)", &["Frank Herbert"]),
             audio(11, "Killing Floor: Jack Reacher, Book 1", &["Lee Child"]),
-            audio(12, "Harry Potter und der Stein der Weisen", &["J.K. Rowling"]),
-            audio(13, "Dune: The Lady of Caladan", &["Brian Herbert", "Kevin J. Anderson"]),
+            audio(
+                12,
+                "Harry Potter und der Stein der Weisen",
+                &["J.K. Rowling"],
+            ),
+            audio(
+                13,
+                "Dune: The Lady of Caladan",
+                &["Brian Herbert", "Kevin J. Anderson"],
+            ),
             audio(14, "Dune Messiah", &["Frank Herbert"]),
         ];
         assert_eq!(
             paired(&recs, &a, &[]),
-            [(10, 1, false), (11, 2, false), (12, 3, false), (13, 4, false)]
+            [
+                (10, 1, false),
+                (11, 2, false),
+                (12, 3, false),
+                (13, 4, false)
+            ]
         );
     }
 
@@ -456,13 +494,25 @@ mod tests {
     fn different_authors_or_editions_do_not_auto_pair() {
         let recs = [
             rec(1, "Dune", &["Frank Herbert"]),
-            rec(2, "Harry Potter and the Sorcerer's Stone", &["J.K. Rowling"]),
+            rec(
+                2,
+                "Harry Potter and the Sorcerer's Stone",
+                &["J.K. Rowling"],
+            ),
             rec(3, "Mistborn: The Final Empire", &["Brandon Sanderson"]),
         ];
         let a = [
             audio(10, "Dune", &["Someone Else"]),
-            audio(11, "Harry Potter and the Philosopher's Stone", &["J.K. Rowling"]),
-            audio(12, "Mistborn: The Well of Ascension", &["Brandon Sanderson"]),
+            audio(
+                11,
+                "Harry Potter and the Philosopher's Stone",
+                &["J.K. Rowling"],
+            ),
+            audio(
+                12,
+                "Mistborn: The Well of Ascension",
+                &["Brandon Sanderson"],
+            ),
             audio(13, "Dune", &[]),
         ];
         assert!(paired(&recs, &a, &[]).is_empty());
@@ -473,8 +523,16 @@ mod tests {
     #[test]
     fn shared_main_title_pairs_only_when_unambiguous() {
         let recs = [
-            rec(1, "Killing Floor: (Jack Reacher 1): Now a Hit Prime Video Series", &["Lee Child"]),
-            rec(2, "Bad Luck and Trouble: Coming Soon to Prime Video", &["Lee Child"]),
+            rec(
+                1,
+                "Killing Floor: (Jack Reacher 1): Now a Hit Prime Video Series",
+                &["Lee Child"],
+            ),
+            rec(
+                2,
+                "Bad Luck and Trouble: Coming Soon to Prime Video",
+                &["Lee Child"],
+            ),
             rec(3, "Mistborn: The Final Empire", &["Brandon Sanderson"]),
             rec(4, "Mistborn: The Hero of Ages", &["Brandon Sanderson"]),
             rec(5, "Jack Reacher: Book 3", &["Lee Child"]),
@@ -482,8 +540,16 @@ mod tests {
         ];
         let a = [
             audio(10, "Killing Floor: Jack Reacher, Book 1", &["Lee Child"]),
-            audio(11, "Bad Luck and Trouble: Jack Reacher, Book 11", &["Lee Child"]),
-            audio(12, "Mistborn: The Well of Ascension", &["Brandon Sanderson"]),
+            audio(
+                11,
+                "Bad Luck and Trouble: Jack Reacher, Book 11",
+                &["Lee Child"],
+            ),
+            audio(
+                12,
+                "Mistborn: The Well of Ascension",
+                &["Brandon Sanderson"],
+            ),
             audio(13, "Jack Reacher: Book 4", &["Lee Child"]),
             audio(14, "Foundation: Book One", &["Isaac Asimov"]),
         ];
@@ -496,7 +562,9 @@ mod tests {
     #[test]
     fn identifiers_win_and_ambiguity_blocks() {
         let mut with_asin = rec(1, "Completely Different", &["X Y"]);
-        with_asin.identifiers.push(("mobi-asin".into(), "b002v1a0we".into()));
+        with_asin
+            .identifiers
+            .push(("mobi-asin".into(), "b002v1a0we".into()));
         let recs = [
             with_asin,
             rec(2, "Twins", &["A Author"]),
@@ -519,7 +587,10 @@ mod tests {
 
     #[test]
     fn manual_and_rejected_links_are_honoured() {
-        let recs = [rec(1, "Dune", &["Frank Herbert"]), rec(2, "Other", &["X Y"])];
+        let recs = [
+            rec(1, "Dune", &["Frank Herbert"]),
+            rec(2, "Other", &["X Y"]),
+        ];
         let a = [audio(10, "Dune", &["Frank Herbert"]), audio(11, "Zzz", &[])];
         let link = |audiobook_id, book_id, uuid: Option<&str>, state| AudioLink {
             audiobook_id,
@@ -536,7 +607,11 @@ mod tests {
             [(10, 1, false), (11, 2, true)]
         );
         assert_eq!(
-            paired(&recs, &a, &[link(11, 99, Some("uuid-2"), LinkState::Manual)]),
+            paired(
+                &recs,
+                &a,
+                &[link(11, 99, Some("uuid-2"), LinkState::Manual)]
+            ),
             [(10, 1, false), (11, 2, true)]
         );
         assert_eq!(

@@ -198,11 +198,26 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("book.epub");
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let wait = Duration::from_secs(1);
-        let refused = rt.block_on(download_from("gutenberg.org", "https://example.org/a.epub", &file, 10, wait));
-        assert_eq!(refused, Err("https://example.org/a.epub is not on gutenberg.org".to_string()));
-        assert!(rt.block_on(download_from("gutenberg.org", "not a url", &file, 10, wait)).is_err());
+        let refused = rt.block_on(download_from(
+            "gutenberg.org",
+            "https://example.org/a.epub",
+            &file,
+            10,
+            wait,
+        ));
+        assert_eq!(
+            refused,
+            Err("https://example.org/a.epub is not on gutenberg.org".to_string())
+        );
+        assert!(
+            rt.block_on(download_from("gutenberg.org", "not a url", &file, 10, wait))
+                .is_err()
+        );
         assert!(!file.exists());
     }
 

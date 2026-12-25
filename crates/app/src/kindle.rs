@@ -9,6 +9,7 @@ use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, Message, SmtpTransport, Transport};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_convert::Places;
@@ -46,7 +47,7 @@ pub struct LinkedDevice {
     pub last_crash: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DeviceSync {
     pub at: i64,
     pub ok: bool,
@@ -88,7 +89,7 @@ pub struct Hub {
     pub(crate) wake: tokio::sync::Notify,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     smtp: bool,
@@ -98,7 +99,7 @@ pub struct Status {
     queue: Vec<QueueRow>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct EmailTarget {
     address: String,
@@ -106,7 +107,7 @@ struct EmailTarget {
     rules: Option<SendRules>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DeviceTarget {
     id: i64,
@@ -126,7 +127,7 @@ struct DeviceTarget {
     last_crash: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct QueueRow {
     target: String,

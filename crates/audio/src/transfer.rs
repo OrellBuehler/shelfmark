@@ -14,14 +14,18 @@ use crate::store::AudioStore;
 const CHUNK: usize = 4 * 1024 * 1024;
 const EDGE: u64 = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
     Copy,
     Move,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Verify {
     Quick,
@@ -34,7 +38,7 @@ pub enum Dest {
     Folder(PathBuf),
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanFile {
     pub src: String,
@@ -42,7 +46,7 @@ pub struct PlanFile {
     pub size: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanItem {
     pub audiobook_id: AudiobookId,
@@ -56,7 +60,7 @@ pub struct PlanItem {
     pub src_root: PathBuf,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferPlan {
     pub items: Vec<PlanItem>,
@@ -79,7 +83,7 @@ pub struct TransferProgress {
     pub current: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferSummary {
     pub done: u32,
@@ -89,7 +93,7 @@ pub struct TransferSummary {
     pub cancelled: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferNote {
     pub audiobook_id: AudiobookId,
@@ -241,8 +245,19 @@ fn edges(path: &Path) -> Result<(Vec<u8>, Vec<u8>)> {
     Ok((head, tail))
 }
 
-fn verify(src: &Path, dest: &Path, hash: blake3::Hash, mode: Verify, cancel: &AtomicBool) -> Result<()> {
-    let mismatch = || Error::Invalid(format!("copy does not match the original: {}", dest.display()));
+fn verify(
+    src: &Path,
+    dest: &Path,
+    hash: blake3::Hash,
+    mode: Verify,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let mismatch = || {
+        Error::Invalid(format!(
+            "copy does not match the original: {}",
+            dest.display()
+        ))
+    };
     if fs::metadata(src)?.len() != fs::metadata(dest)?.len() {
         return Err(mismatch());
     }
@@ -338,10 +353,14 @@ pub fn run(
     progress: &dyn Fn(TransferProgress),
 ) -> Result<TransferSummary> {
     if !plan.enough_space {
-        return Err(Error::Invalid("not enough free space at the destination".into()));
+        return Err(Error::Invalid(
+            "not enough free space at the destination".into(),
+        ));
     }
     if mode == Mode::Move && plan.dest_root_id.is_none() {
-        return Err(Error::Invalid("moving is only possible between audiobook locations".into()));
+        return Err(Error::Invalid(
+            "moving is only possible between audiobook locations".into(),
+        ));
     }
     let mut summary = TransferSummary::default();
     let items = plan.items.len();

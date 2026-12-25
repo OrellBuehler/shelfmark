@@ -16,7 +16,10 @@ pub fn asin_in(name: &str) -> Option<String> {
 pub fn split_ext(name: &str) -> (&str, String) {
     let lower = name.to_lowercase();
     if lower.ends_with(".metadata.json") {
-        return (&name[..name.len() - ".metadata.json".len()], "metadata.json".into());
+        return (
+            &name[..name.len() - ".metadata.json".len()],
+            "metadata.json".into(),
+        );
     }
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem, ext.to_lowercase()),
@@ -102,7 +105,10 @@ mod tests {
 
     #[test]
     fn extensions() {
-        assert_eq!(split_ext("A [X].metadata.json"), ("A [X]", "metadata.json".into()));
+        assert_eq!(
+            split_ext("A [X].metadata.json"),
+            ("A [X]", "metadata.json".into())
+        );
         assert_eq!(split_ext("A.b.M4B"), ("A.b", "m4b".into()));
         assert_eq!(split_ext("noext"), ("noext", String::new()));
     }

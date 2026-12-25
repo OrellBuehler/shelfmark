@@ -819,10 +819,12 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
         conn.execute_batch(BACK_TO_7).unwrap();
-        conn.execute_batch("DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
+        conn.execute_batch(
+            "DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
              DROP TABLE device_profile; DROP TABLE device_wallpaper; DROP TABLE access_token;
-             PRAGMA user_version = 1;")
-            .unwrap();
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
     }
     let accounts = Accounts::open(dir.path()).unwrap();
     assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
@@ -841,9 +843,11 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
         conn.execute_batch(BACK_TO_7).unwrap();
-        conn.execute_batch("DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
-             DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;")
-            .unwrap();
+        conn.execute_batch(
+            "DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
+             DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;",
+        )
+        .unwrap();
         ann
     };
     let accounts = Accounts::open(dir.path()).unwrap();
@@ -852,9 +856,13 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
     assert!(accounts.devices(ann.id).unwrap().is_empty());
     let backup = dir.path().join("accounts.db.backup-v2");
     let old = Connection::open(&backup).unwrap();
-    let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    let version: i64 = old
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(version, 2);
-    let users: i64 = old.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap();
+    let users: i64 = old
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(users, 1);
     #[cfg(unix)]
     {
@@ -865,7 +873,13 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
     Accounts::open(dir.path()).unwrap();
     let backups = std::fs::read_dir(dir.path())
         .unwrap()
-        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("backup"))
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("backup")
+        })
         .count();
     assert_eq!(backups, 1);
     accounts
@@ -1194,17 +1208,32 @@ fn deleting_a_user_takes_their_reader_settings_and_wallpapers_along() {
         .add_device(mia.id, "Paperwhite", DeviceKind::KoReader)
         .unwrap();
     let profile = accounts
-        .save_profile(mia.id, None, "Evening", &json!({"reading": {"night": true}}), T0)
+        .save_profile(
+            mia.id,
+            None,
+            "Evening",
+            &json!({"reading": {"night": true}}),
+            T0,
+        )
         .unwrap();
     accounts
         .add_wallpaper(mia.id, "Lake", "image/png", b"picture", T0)
         .unwrap();
-    assert!(accounts.assign_profile(mia.id, device.id, Some(profile.id)).unwrap());
+    assert!(
+        accounts
+            .assign_profile(mia.id, device.id, Some(profile.id))
+            .unwrap()
+    );
     let touched = accounts.device_profile(mia.id, device.id).unwrap().unwrap();
     assert!(touched.updated >= profile.updated);
 
     assert!(accounts.delete_profile(mia.id, profile.id).unwrap());
-    assert!(accounts.device_profile(mia.id, device.id).unwrap().is_none());
+    assert!(
+        accounts
+            .device_profile(mia.id, device.id)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(accounts.devices(mia.id).unwrap()[0].profile, None);
 
     accounts
@@ -1223,38 +1252,103 @@ fn access_tokens_open_only_their_own_account_until_they_expire_or_are_revoked() 
     let scopes = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
     let (made, token) = accounts
-        .add_access_token(mia.id, "Laptop", &scopes(&["read", "send", "read"]), None, T0)
+        .add_access_token(
+            mia.id,
+            "Laptop",
+            &scopes(&["read", "send", "read"]),
+            None,
+            T0,
+        )
         .unwrap();
     assert!(token.starts_with(ACCESS_PREFIX));
     assert_eq!(made.scopes, ["read", "send"]);
-    assert!(accounts.add_access_token(mia.id, "x", &scopes(&[]), None, T0).is_err());
-    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["root"]), None, T0).is_err());
-    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["admin"]), None, T0).is_err());
-    assert!(accounts.add_access_token(ann.id, "x", &scopes(&["admin"]), None, T0).is_ok());
-    assert!(accounts.add_access_token(mia.id, "x", &scopes(&["read"]), Some(T0), T0).is_err());
+    assert!(
+        accounts
+            .add_access_token(mia.id, "x", &scopes(&[]), None, T0)
+            .is_err()
+    );
+    assert!(
+        accounts
+            .add_access_token(mia.id, "x", &scopes(&["root"]), None, T0)
+            .is_err()
+    );
+    assert!(
+        accounts
+            .add_access_token(mia.id, "x", &scopes(&["admin"]), None, T0)
+            .is_err()
+    );
+    assert!(
+        accounts
+            .add_access_token(ann.id, "x", &scopes(&["admin"]), None, T0)
+            .is_ok()
+    );
+    assert!(
+        accounts
+            .add_access_token(mia.id, "x", &scopes(&["read"]), Some(T0), T0)
+            .is_err()
+    );
 
-    let (user, found) = accounts.resolve_access_token(&token, T0 + 5).unwrap().unwrap();
+    let (user, found) = accounts
+        .resolve_access_token(&token, T0 + 5)
+        .unwrap()
+        .unwrap();
     assert_eq!(user.id, mia.id);
     assert_eq!(found.id, made.id);
     assert_eq!(found.last_used, Some(T0 + 5));
-    assert!(accounts.resolve_access_token("smk_nothing", T0).unwrap().is_none());
-    assert!(accounts.resolve_access_token(&token[4..], T0).unwrap().is_none());
-    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM access_token WHERE token_hash = CAST('x' AS BLOB)"), 0);
+    assert!(
+        accounts
+            .resolve_access_token("smk_nothing", T0)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        accounts
+            .resolve_access_token(&token[4..], T0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        rows(
+            &accounts,
+            "SELECT COUNT(*) FROM access_token WHERE token_hash = CAST('x' AS BLOB)"
+        ),
+        0
+    );
 
     let (_, short) = accounts
         .add_access_token(mia.id, "Short", &scopes(&["read"]), Some(T0 + 1000), T0)
         .unwrap();
-    assert!(accounts.resolve_access_token(&short, T0 + 999).unwrap().is_some());
-    assert!(accounts.resolve_access_token(&short, T0 + 1000).unwrap().is_none());
+    assert!(
+        accounts
+            .resolve_access_token(&short, T0 + 999)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        accounts
+            .resolve_access_token(&short, T0 + 1000)
+            .unwrap()
+            .is_none()
+    );
 
     assert_eq!(accounts.access_tokens(mia.id).unwrap().len(), 2);
     assert_eq!(accounts.access_tokens(ann.id).unwrap().len(), 1);
     assert!(!accounts.delete_access_token(ann.id, made.id).unwrap());
     assert!(accounts.delete_access_token(mia.id, made.id).unwrap());
-    assert!(accounts.resolve_access_token(&token, T0 + 10).unwrap().is_none());
+    assert!(
+        accounts
+            .resolve_access_token(&token, T0 + 10)
+            .unwrap()
+            .is_none()
+    );
 
     accounts.delete(mia.id).unwrap();
-    assert!(accounts.resolve_access_token(&short, T0 + 10).unwrap().is_none());
+    assert!(
+        accounts
+            .resolve_access_token(&short, T0 + 10)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM access_token"), 1);
 }
 
@@ -1280,14 +1374,22 @@ fn a_device_is_renamed_by_its_owner_only_and_keeps_the_name_rules() {
         .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
         .unwrap();
     assert!(!accounts.rename_device(mia.id, device.id, "Mine").unwrap());
-    assert!(!accounts.rename_device(ann.id, device.id + 1, "Mine").unwrap());
+    assert!(
+        !accounts
+            .rename_device(ann.id, device.id + 1, "Mine")
+            .unwrap()
+    );
     for bad in ["", "  ", "a\u{202e}b"] {
         assert!(matches!(
             accounts.rename_device(ann.id, device.id, bad),
             Err(Error::Invalid(_))
         ));
     }
-    assert!(accounts.rename_device(ann.id, device.id, " Bedside ").unwrap());
+    assert!(
+        accounts
+            .rename_device(ann.id, device.id, " Bedside ")
+            .unwrap()
+    );
     assert_eq!(accounts.devices(ann.id).unwrap()[0].name, "Bedside");
 }
 
@@ -1302,21 +1404,42 @@ fn a_new_token_replaces_the_old_one_and_nothing_else() {
     let profile = accounts
         .save_profile(ann.id, None, "Evening", &json!({}), T0)
         .unwrap();
-    assert!(accounts.assign_profile(ann.id, device.id, Some(profile.id)).unwrap());
-    accounts.set_device_state(ann.id, device.id, &json!({"battery": 5}), T0).unwrap();
-    accounts.add_syncs(ann.id, device.id, &[synced(T0)], T0).unwrap();
+    assert!(
+        accounts
+            .assign_profile(ann.id, device.id, Some(profile.id))
+            .unwrap()
+    );
+    accounts
+        .set_device_state(ann.id, device.id, &json!({"battery": 5}), T0)
+        .unwrap();
+    accounts
+        .add_syncs(ann.id, device.id, &[synced(T0)], T0)
+        .unwrap();
     accounts.resolve_device(&old, T0).unwrap();
     let before = accounts.devices(ann.id).unwrap();
 
-    assert!(accounts.renew_device_token(mia.id, device.id).unwrap().is_none());
+    assert!(
+        accounts
+            .renew_device_token(mia.id, device.id)
+            .unwrap()
+            .is_none()
+    );
     assert!(accounts.resolve_device(&old, T0).unwrap().is_some());
-    let (renewed, token) = accounts.renew_device_token(ann.id, device.id).unwrap().unwrap();
+    let (renewed, token) = accounts
+        .renew_device_token(ann.id, device.id)
+        .unwrap()
+        .unwrap();
     assert_eq!(renewed, before[0]);
     assert_ne!(token, old);
     assert_eq!(token.len(), 29);
     assert!(accounts.resolve_device(&old, T0).unwrap().is_none());
     assert_eq!(
-        accounts.resolve_device(&token, T0).unwrap().unwrap().device.id,
+        accounts
+            .resolve_device(&token, T0)
+            .unwrap()
+            .unwrap()
+            .device
+            .id,
         device.id
     );
     assert_eq!(accounts.devices(ann.id).unwrap(), before);
@@ -1334,10 +1457,18 @@ fn sync_reports_are_cleaned_clamped_and_only_the_newest_thirty_are_kept() {
     let (other, _) = accounts
         .add_device(ann.id, "Two", DeviceKind::KoReader)
         .unwrap();
-    assert!(!accounts.add_syncs(mia.id, device.id, &[synced(T0)], T0).unwrap());
+    assert!(
+        !accounts
+            .add_syncs(mia.id, device.id, &[synced(T0)], T0)
+            .unwrap()
+    );
     assert!(accounts.syncs(mia.id, device.id).unwrap().is_none());
     assert_eq!(accounts.syncs(ann.id, device.id).unwrap(), Some(Vec::new()));
-    assert!(accounts.add_syncs(ann.id, device.id, &vec![synced(T0); 31], T0).is_err());
+    assert!(
+        accounts
+            .add_syncs(ann.id, device.id, &vec![synced(T0); 31], T0)
+            .is_err()
+    );
 
     let mut broken = synced(T0 - MINUTE);
     broken.ok = false;
@@ -1364,15 +1495,24 @@ fn sync_reports_are_cleaned_clamped_and_only_the_newest_thirty_are_kept() {
     assert!(!kept[3].ok && kept[3].manual);
     assert_eq!(kept[4].error, None);
     let resent = [synced(T0 - MINUTE), synced(T0 - 2 * MINUTE)];
-    assert!(accounts.add_syncs(ann.id, device.id, &resent, T0 + MINUTE).unwrap());
-    assert_eq!(accounts.syncs(ann.id, device.id).unwrap(), Some(kept.clone()));
+    assert!(
+        accounts
+            .add_syncs(ann.id, device.id, &resent, T0 + MINUTE)
+            .unwrap()
+    );
+    assert_eq!(
+        accounts.syncs(ann.id, device.id).unwrap(),
+        Some(kept.clone())
+    );
     let linked = DeviceStore::devices(&accounts, ann.id).unwrap();
     assert_eq!(linked[0].last_sync, Some(kept[0].clone()));
     assert_eq!(linked[1].last_sync, None);
 
     let many: Vec<DeviceSync> = (0..30).map(|n| synced(T0 - 60 * MINUTE + n)).collect();
     accounts.add_syncs(ann.id, other.id, &many, T0).unwrap();
-    accounts.add_syncs(ann.id, other.id, &[synced(T0)], T0).unwrap();
+    accounts
+        .add_syncs(ann.id, other.id, &[synced(T0)], T0)
+        .unwrap();
     let kept = accounts.syncs(ann.id, other.id).unwrap().unwrap();
     assert_eq!(kept.len(), 30);
     assert_eq!(kept[0].at, T0);
@@ -1421,10 +1561,7 @@ fn a_wrong_clock_keeps_every_report_in_its_order() {
     let set = device("Set since");
     let sent = [told(0, 1), told(T0 - MINUTE, 2), told(0, 3)];
     accounts.add_syncs(ann.id, set, &sent, T0).unwrap();
-    assert_eq!(
-        kept(set),
-        [(T0, 3), (T0 - MINUTE, 2), (T0 - MINUTE - 1, 1)]
-    );
+    assert_eq!(kept(set), [(T0, 3), (T0 - MINUTE, 2), (T0 - MINUTE - 1, 1)]);
 }
 
 #[test]
@@ -1447,10 +1584,16 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
     assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
     let device = accounts.resolve_device(&token, T0).unwrap().unwrap().device;
     assert_eq!(device.name, "Paperwhite");
-    assert!(accounts.add_syncs(ann.id, device.id, &[synced(T0)], T0).unwrap());
+    assert!(
+        accounts
+            .add_syncs(ann.id, device.id, &[synced(T0)], T0)
+            .unwrap()
+    );
     assert_eq!(accounts.syncs(ann.id, device.id).unwrap().unwrap().len(), 1);
     let old = Connection::open(dir.path().join("accounts.db.backup-v6")).unwrap();
-    let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    let version: i64 = old
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(version, 6);
 }
 
@@ -1787,8 +1930,7 @@ fn device_logs_keep_what_is_not_sent_again_and_the_newest_crashes() {
     let (device, _) = accounts
         .add_device(ann.id, "Reader", DeviceKind::KoReader)
         .unwrap();
-    let last_crash =
-        || DeviceStore::devices(&accounts, ann.id).unwrap()[0].last_crash;
+    let last_crash = || DeviceStore::devices(&accounts, ann.id).unwrap()[0].last_crash;
     let add = |user: &User, koreader, plugin, crashes: &[Crash], now| {
         accounts.add_device_log(user.id, device.id, koreader, plugin, crashes, now)
     };
@@ -1797,7 +1939,16 @@ fn device_logs_keep_what_is_not_sent_again_and_the_newest_crashes() {
     assert_eq!(shown(), DeviceLog::default());
     assert_eq!(last_crash(), None);
     assert!(add(&ann, Some("core"), Some("steps"), &[], T0).unwrap());
-    assert!(add(&ann, None, Some("more steps"), &[crash(T0), crash(T0)], T0 + 1).unwrap());
+    assert!(
+        add(
+            &ann,
+            None,
+            Some("more steps"),
+            &[crash(T0), crash(T0)],
+            T0 + 1
+        )
+        .unwrap()
+    );
     assert_eq!(
         shown(),
         DeviceLog {
@@ -1815,7 +1966,16 @@ fn device_logs_keep_what_is_not_sent_again_and_the_newest_crashes() {
     assert_eq!(kept.len(), MAX_CRASHES);
     assert_eq!(kept[0].at, T0 + 12 * MINUTE);
     assert_eq!(kept[9].at, T0 + 3 * MINUTE);
-    assert!(add(&ann, None, None, &[crash(T0 + 900 * MINUTE)], T0 + 90 * MINUTE).unwrap());
+    assert!(
+        add(
+            &ann,
+            None,
+            None,
+            &[crash(T0 + 900 * MINUTE)],
+            T0 + 90 * MINUTE
+        )
+        .unwrap()
+    );
     assert_eq!(last_crash(), Some(T0 + 90 * MINUTE));
 
     let long = "x".repeat(MAX_LOG + 1);

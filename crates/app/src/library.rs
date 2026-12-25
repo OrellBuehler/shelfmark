@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_formats as formats;
 use shelfmark_model::*;
@@ -11,7 +12,7 @@ use crate::{R, e};
 const MAX_DEPTH: usize = 64;
 const MAX_FORMAT: usize = 32;
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AddOutcome {
     pub path: String,

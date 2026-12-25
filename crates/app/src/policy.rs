@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ring::rand::{SecureRandom, SystemRandom};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -100,17 +101,25 @@ impl Drop for Staged {
     }
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, JsonSchema)]
 pub struct Listing {
     path: String,
     parent: Option<String>,
     dirs: Vec<Folder>,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, JsonSchema)]
 pub struct Folder {
     name: String,
     path: String,
+}
+
+pub(crate) fn refused(op: &str) -> bool {
+    REFUSED.contains(&op)
+}
+
+pub(crate) fn needs_admin(op: &str) -> bool {
+    !MEMBER_OPS.contains(&op)
 }
 
 fn text(path: &Path) -> R<String> {
@@ -179,12 +188,12 @@ impl Policy {
     }
 
     pub fn admit(&self, caller: &Caller, op: &str, args: &mut Map<String, Value>) -> R<Staged> {
-        if REFUSED.contains(&op) {
+        if refused(op) {
             return Err(format!(
                 "Command {op} is not available on a Shelfmark server"
             ));
         }
-        if caller.role != Role::Admin && !MEMBER_OPS.contains(&op) {
+        if caller.role != Role::Admin && needs_admin(op) {
             return Err(NEEDS_ADMIN.to_string());
         }
         let mut staged = Vec::new();

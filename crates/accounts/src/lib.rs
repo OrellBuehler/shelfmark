@@ -29,7 +29,9 @@ pub const MAX_ACCESS_TOKENS: i64 = 20;
 pub const PLAYER: &str = "player";
 pub const MAX_PLAYERS: i64 = 20;
 pub const ACCESS_PREFIX: &str = "smk_";
-pub const SCOPES: [&str; 7] = ["read", "edit", "send", "devices", "audio", "delete", "admin"];
+pub const SCOPES: [&str; 7] = [
+    "read", "edit", "send", "devices", "audio", "delete", "admin",
+];
 pub const MAX_WALLPAPER: usize = 5 * 1024 * 1024;
 pub const MAX_SCREEN: usize = 4 * 1024 * 1024;
 pub const SCREEN_KINDS: [&str; 5] = ["sleep", "browser", "page", "progress", "status"];
@@ -1130,9 +1132,9 @@ impl Accounts {
 
     pub fn devices(&self, user: i64) -> Result<Vec<Device>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            &format!("SELECT {DEVICE} FROM devices d WHERE d.user_id = ?1 ORDER BY d.id"),
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {DEVICE} FROM devices d WHERE d.user_id = ?1 ORDER BY d.id"
+        ))?;
         let rows = stmt.query_map([user], |r| device(r, 0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -1291,9 +1293,7 @@ impl Accounts {
         now: i64,
     ) -> Result<bool> {
         let long = |text: Option<&str>| text.is_some_and(|text| text.len() > MAX_LOG);
-        if long(koreader)
-            || long(plugin)
-            || crashes.iter().any(|crash| long(crash.log.as_deref()))
+        if long(koreader) || long(plugin) || crashes.iter().any(|crash| long(crash.log.as_deref()))
         {
             return Err(Error::Invalid("The log is too long".into()));
         }
@@ -1787,7 +1787,11 @@ impl Accounts {
         Ok(removed > 0)
     }
 
-    pub fn resolve_access_token(&self, token: &str, now: i64) -> Result<Option<(User, AccessToken)>> {
+    pub fn resolve_access_token(
+        &self,
+        token: &str,
+        now: i64,
+    ) -> Result<Option<(User, AccessToken)>> {
         if !token.starts_with(ACCESS_PREFIX) || token.len() > 128 {
             return Ok(None);
         }

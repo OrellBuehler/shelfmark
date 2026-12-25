@@ -104,7 +104,8 @@ fn parse_index(raw: &str) -> Option<f64> {
 pub fn valid_asin(raw: &str) -> Option<String> {
     let t = raw.trim().to_uppercase();
     (t.len() == 10
-        && t.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+        && t.bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
         && t.bytes().any(|b| b.is_ascii_digit()))
     .then_some(t)
 }
@@ -398,8 +399,7 @@ pub fn read(path: &Path, want_cover: bool) -> Result<FileTags> {
         "m4b" | "m4a" | "mp4" => read_mp4(path, want_cover, &mut out)?,
         "mp3" => {
             let mut reader = BufReader::new(File::open(path)?);
-            let file =
-                MpegFile::read_from(&mut reader, options).map_err(|e| parse_err(path, e))?;
+            let file = MpegFile::read_from(&mut reader, options).map_err(|e| parse_err(path, e))?;
             out.duration_ms = file.properties().duration().as_millis() as u64;
             if let Some(tag) = file.id3v2() {
                 from_id3(tag, want_cover, &mut out);

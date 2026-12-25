@@ -26,7 +26,8 @@ fn read_entry(zip: &mut Zip, name: &str, limit: u64) -> Option<Vec<u8>> {
         name.to_string()
     } else {
         let lower = name.to_lowercase();
-        zip.file_names().flatten()
+        zip.file_names()
+            .flatten()
             .find(|n| n.to_lowercase() == lower)?
             .to_string()
     };
@@ -104,10 +105,15 @@ fn load_opf(zip: &mut Zip) -> Result<Opf> {
             .and_then(|r| r.attr("full-path"))
             .map(|p| resolve("", p));
     }
-    let opf_path = match opf_path.filter(|p| zip.file_names().flatten().any(|n| n.eq_ignore_ascii_case(p))) {
+    let opf_path = match opf_path.filter(|p| {
+        zip.file_names()
+            .flatten()
+            .any(|n| n.eq_ignore_ascii_case(p))
+    }) {
         Some(p) => p,
         None => zip
-            .file_names().flatten()
+            .file_names()
+            .flatten()
             .filter(|n| n.to_lowercase().ends_with(".opf"))
             .min_by_key(|n| n.matches('/').count())
             .map(|n| n.to_string())
@@ -1144,7 +1150,8 @@ pub fn write_metadata(path: &Path, meta: &Metadata, cover: Option<&[u8]>) -> Res
             && let Some((name, bytes)) = edit.replace
         {
             let real = zip
-                .file_names().flatten()
+                .file_names()
+                .flatten()
                 .find(|n| n.eq_ignore_ascii_case(&name))
                 .map(|n| n.to_string())
                 .unwrap_or(name);
@@ -1152,7 +1159,8 @@ pub fn write_metadata(path: &Path, meta: &Metadata, cover: Option<&[u8]>) -> Res
         }
     }
     let opf_real = zip
-        .file_names().flatten()
+        .file_names()
+        .flatten()
         .find(|n| *n == opf.path)
         .map(|n| n.to_string())
         .unwrap_or(opf.path.clone());

@@ -120,8 +120,11 @@ fn rejects_newer_schema() {
     drop(AudioStore::open(dir.path()).unwrap());
     {
         let c = rusqlite::Connection::open(dir.path().join("shelfmark.db")).unwrap();
-        c.execute("UPDATE audio_meta SET value = '99' WHERE key = 'schema'", [])
-            .unwrap();
+        c.execute(
+            "UPDATE audio_meta SET value = '99' WHERE key = 'schema'",
+            [],
+        )
+        .unwrap();
     }
     assert!(matches!(
         AudioStore::open(dir.path()),
@@ -209,16 +212,20 @@ fn missing_rows_are_kept_and_revived() {
     let store = AudioStore::open(dir.path()).unwrap();
     let r = root(&store, "/books");
     let ids = store
-        .upsert_books(
-            r,
-            1,
-            &[book("a", "A", None), book("b", "B", None)],
-        )
+        .upsert_books(r, 1, &[book("a", "A", None), book("b", "B", None)])
         .unwrap();
-    store.set_link(ids[1], 9, Some("uuid"), LinkState::Manual).unwrap();
+    store
+        .set_link(ids[1], 9, Some("uuid"), LinkState::Manual)
+        .unwrap();
     store.touch_books(2, &ids[..1]).unwrap();
     assert_eq!(store.finish_scan(r, 2, false).unwrap(), 0);
-    assert!(store.list(0).unwrap().iter().all(|b| b.state == AudioState::Present));
+    assert!(
+        store
+            .list(0)
+            .unwrap()
+            .iter()
+            .all(|b| b.state == AudioState::Present)
+    );
     assert_eq!(store.root(r).unwrap().last_scan_ok, Some(false));
 
     assert_eq!(store.finish_scan(r, 2, true).unwrap(), 1);
@@ -228,7 +235,13 @@ fn missing_rows_are_kept_and_revived() {
 
     store.touch_books(3, &ids).unwrap();
     assert_eq!(store.finish_scan(r, 3, true).unwrap(), 0);
-    assert!(store.list(0).unwrap().iter().all(|b| b.state == AudioState::Present));
+    assert!(
+        store
+            .list(0)
+            .unwrap()
+            .iter()
+            .all(|b| b.state == AudioState::Present)
+    );
 }
 
 #[test]
@@ -240,7 +253,9 @@ fn links_and_cascades() {
         .upsert_books(r, 1, &[book("a", "A", None), book("b", "B", None)])
         .unwrap();
     store.set_link(ids[0], 1, None, LinkState::Manual).unwrap();
-    store.set_link(ids[0], 1, None, LinkState::Rejected).unwrap();
+    store
+        .set_link(ids[0], 1, None, LinkState::Rejected)
+        .unwrap();
     store.set_link(ids[1], 2, None, LinkState::Manual).unwrap();
     let links = store.all_links().unwrap();
     assert_eq!(links.len(), 2);
@@ -302,7 +317,11 @@ fn detail_lists_files_and_dir() {
     let store = AudioStore::open(dir.path()).unwrap();
     let r = root(&store, "/books");
     let ids = store
-        .upsert_books(r, 1, &[book("Title [B000000001]/Title [B000000001]", "T", None)])
+        .upsert_books(
+            r,
+            1,
+            &[book("Title [B000000001]/Title [B000000001]", "T", None)],
+        )
         .unwrap();
     let d = store.detail(ids[0]).unwrap();
     assert_eq!(d.dir.as_deref(), Some("Title [B000000001]"));
@@ -335,9 +354,16 @@ fn remote_titles_sync_and_hide_behind_downloaded_copies() {
         ..Default::default()
     };
     let s = store
-        .sync_remote(0, "acc", &[remote("B000000001", "Dune"), remote("B000000002", "Emma")])
+        .sync_remote(
+            0,
+            "acc",
+            &[remote("B000000001", "Dune"), remote("B000000002", "Emma")],
+        )
         .unwrap();
-    assert_eq!((s.total, s.added, s.removed, s.without_cover.len()), (2, 2, 0, 2));
+    assert_eq!(
+        (s.total, s.added, s.removed, s.without_cover.len()),
+        (2, 2, 0, 2)
+    );
     assert_eq!(store.remote_count(0).unwrap(), 2);
     let rows = store.list(0).unwrap();
     assert_eq!(rows.len(), 2);
@@ -348,21 +374,41 @@ fn remote_titles_sync_and_hide_behind_downloaded_copies() {
     store.set_cover(emma.id, b"jpg", "audible", 0).unwrap();
 
     let s = store
-        .sync_remote(0, "acc", &[remote("B000000002", "Emma (new title)"), remote("B000000003", "Zed")])
+        .sync_remote(
+            0,
+            "acc",
+            &[
+                remote("B000000002", "Emma (new title)"),
+                remote("B000000003", "Zed"),
+            ],
+        )
         .unwrap();
     assert_eq!((s.added, s.removed, s.without_cover.len()), (1, 1, 1));
     let rows = store.list(0).unwrap();
-    assert!(rows.iter().any(|b| b.title == "Emma (new title)" && b.id == emma.id && b.has_cover));
+    assert!(
+        rows.iter()
+            .any(|b| b.title == "Emma (new title)" && b.id == emma.id && b.has_cover)
+    );
     assert_eq!(store.all_links().unwrap().len(), 1);
 
-    store.sync_remote(0, "other", &[remote("B000000009", "Other")]).unwrap();
+    store
+        .sync_remote(0, "other", &[remote("B000000009", "Other")])
+        .unwrap();
     assert_eq!(store.remote_count(0).unwrap(), 3);
     store.sync_remote(0, "acc", &[]).unwrap();
     assert_eq!(store.remote_count(0).unwrap(), 1);
 
     store.finish_scan(r, 5, true).unwrap();
-    store.sync_remote(0, "acc", &[remote("B000000001", "Dune")]).unwrap();
-    assert!(store.list(0).unwrap().iter().any(|b| b.title == "Dune" && b.state == AudioState::Remote));
+    store
+        .sync_remote(0, "acc", &[remote("B000000001", "Dune")])
+        .unwrap();
+    assert!(
+        store
+            .list(0)
+            .unwrap()
+            .iter()
+            .any(|b| b.title == "Dune" && b.state == AudioState::Remote)
+    );
     assert_eq!(store.clear_remote(0).unwrap(), 2);
     assert_eq!(store.indexed_books(r).unwrap().len(), 1);
 }
@@ -381,12 +427,16 @@ fn remote_titles_belong_to_the_user_who_synced_them() {
         title: asin.into(),
         ..Default::default()
     };
-    store.sync_remote(1, "same", &[remote("B000000002")]).unwrap();
+    store
+        .sync_remote(1, "same", &[remote("B000000002")])
+        .unwrap();
     let second = store
         .sync_remote(2, "same", &[remote("B000000002"), remote("B000000003")])
         .unwrap();
     assert_eq!(second.added, 2, "the same account syncs a copy per user");
-    store.sync_remote(2, "other", &[remote("B000000004")]).unwrap();
+    store
+        .sync_remote(2, "other", &[remote("B000000004")])
+        .unwrap();
     assert_eq!(store.remote_count(1).unwrap(), 1);
     assert_eq!(store.remote_count(2).unwrap(), 3);
     assert_eq!(store.remote_count(0).unwrap(), 0);
@@ -401,7 +451,10 @@ fn remote_titles_belong_to_the_user_who_synced_them() {
             .collect()
     };
     assert_eq!(titles(1), ["Dune", "B000000002"]);
-    assert_eq!(titles(2), ["Dune", "B000000002", "B000000003", "B000000004"]);
+    assert_eq!(
+        titles(2),
+        ["Dune", "B000000002", "B000000003", "B000000004"]
+    );
     assert_eq!(titles(0), ["Dune"]);
     let view = |owner| store.view(owner).audiobooks().unwrap().len();
     assert_eq!((view(1), view(2), view(0)), (2, 4, 1));
@@ -423,7 +476,11 @@ fn remote_titles_belong_to_the_user_who_synced_them() {
 
     store.sync_remote(1, "same", &[]).unwrap();
     assert_eq!(store.remote_count(1).unwrap(), 0);
-    assert_eq!(store.remote_count(2).unwrap(), 3, "a sync never reaches another user");
+    assert_eq!(
+        store.remote_count(2).unwrap(),
+        3,
+        "a sync never reaches another user"
+    );
     assert_eq!(store.clear_remote(1).unwrap(), 0);
     assert_eq!(store.clear_remote(2).unwrap(), 3);
     assert_eq!(store.indexed_books(r).unwrap().len(), 1);
@@ -552,7 +609,9 @@ fn reassigning_remote_titles_moves_them_and_drops_the_copies_the_new_owner_has()
     store
         .sync_remote(0, "acc", &[remote("B000000001"), remote("B000000002")])
         .unwrap();
-    store.sync_remote(3, "acc", &[remote("B000000002")]).unwrap();
+    store
+        .sync_remote(3, "acc", &[remote("B000000002")])
+        .unwrap();
     store.reassign_remote(0, 3).unwrap();
     assert_eq!(store.remote_count(0).unwrap(), 0);
     assert_eq!(store.remote_count(3).unwrap(), 2);
@@ -604,11 +663,15 @@ fn migrating_keeps_existing_remote_titles_with_owner_zero_and_drops_duplicates()
     assert_eq!(titles, ["One", "Two"]);
     assert_eq!(store.remote_count(7).unwrap(), 0);
     store
-        .sync_remote(7, "a", &[shelfmark_audio::RemoteBook {
-            asin: "B1".into(),
-            title: "Mine".into(),
-            ..Default::default()
-        }])
+        .sync_remote(
+            7,
+            "a",
+            &[shelfmark_audio::RemoteBook {
+                asin: "B1".into(),
+                title: "Mine".into(),
+                ..Default::default()
+            }],
+        )
         .unwrap();
     assert_eq!(store.remote_count(7).unwrap(), 1);
     assert_eq!(store.remote_count(0).unwrap(), 2);
@@ -624,7 +687,9 @@ fn remote_rows_are_read_with_their_key_and_disk_rows_are_not() {
         .upsert_books(r, 1, &[book("a", "Dune", Some("B000000001"))])
         .unwrap()[0];
     store
-        .sync_remote(0, "acc",
+        .sync_remote(
+            0,
+            "acc",
             &[RemoteBook {
                 asin: "B000000002".into(),
                 title: "Emma".into(),
@@ -641,7 +706,10 @@ fn remote_rows_are_read_with_their_key_and_disk_rows_are_not() {
         .id;
     let (key, row) = store.remote_row(0, remote).unwrap().unwrap();
     assert_eq!(key, "audible:acc:B000000002");
-    assert_eq!((row.title.as_str(), row.asin.as_deref()), ("Emma", Some("B000000002")));
+    assert_eq!(
+        (row.title.as_str(), row.asin.as_deref()),
+        ("Emma", Some("B000000002"))
+    );
     assert!(store.remote_row(0, disk).unwrap().is_none());
     assert!(store.remote_row(0, 9999).unwrap().is_none());
 }

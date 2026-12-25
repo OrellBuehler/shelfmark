@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::look::{Word, distance};
@@ -13,7 +14,7 @@ const LIGHTEST: u32 = 150;
 const SAME_COLOR: i32 = 130;
 const COLOR_WORDS: usize = 5;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Script {
     #[default]
@@ -28,7 +29,7 @@ impl Script {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize, JsonSchema)]
 #[serde(default)]
 pub(crate) struct Style {
     #[serde(skip_serializing_if = "std::ops::Not::not")]

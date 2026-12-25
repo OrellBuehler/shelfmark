@@ -163,7 +163,10 @@ pub fn parse_libation(text: &str) -> Result<Vec<Account>> {
         .map(|a| {
             let tokens = &a["IdentityTokens"];
             let id = a["AccountId"].as_str().unwrap_or_default();
-            let locale = tokens["LocaleName"].as_str().unwrap_or_default().to_string();
+            let locale = tokens["LocaleName"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
             let domain = domain_for(&locale);
             let adp = secret(tokens, "AdpToken");
             let key = secret(tokens, "PrivateKey");
@@ -206,7 +209,9 @@ pub fn remove_account(existing: &str, key: &str) -> Result<Option<String>> {
         .ok_or_else(|| Error::Account("the file has no accounts".into()))?;
     let found = list.iter().position(|a| {
         let id = a["AccountId"].as_str().unwrap_or_default();
-        let locale = a["IdentityTokens"]["LocaleName"].as_str().unwrap_or_default();
+        let locale = a["IdentityTokens"]["LocaleName"]
+            .as_str()
+            .unwrap_or_default();
         stable_key(id, locale) == key
     });
     let Some(at) = found else {
@@ -221,7 +226,9 @@ pub fn set_email(existing: &str, key: &str, email: &str) -> Result<Option<String
     let found = root["Accounts"].as_array_mut().and_then(|list| {
         list.iter_mut().find(|a| {
             let id = a["AccountId"].as_str().unwrap_or_default();
-            let locale = a["IdentityTokens"]["LocaleName"].as_str().unwrap_or_default();
+            let locale = a["IdentityTokens"]["LocaleName"]
+                .as_str()
+                .unwrap_or_default();
             stable_key(id, locale) == key
         })
     });
@@ -268,10 +275,17 @@ mod tests {
         ]}"#;
         let a = parse_libation(json).unwrap();
         assert_eq!(a.len(), 4);
-        assert_eq!((a[0].name.as_str(), a[0].domain, a[0].problem.as_ref()), ("someone@example.com", Some("com"), None));
+        assert_eq!(
+            (a[0].name.as_str(), a[0].domain, a[0].problem.as_ref()),
+            ("someone@example.com", Some("com"), None)
+        );
         assert_eq!(
             a[0].device().unwrap(),
-            ["A10KISP2GWF0E4", "0123456789ABCDEF0123", "A1TESTCUSTOMER0001"]
+            [
+                "A10KISP2GWF0E4",
+                "0123456789ABCDEF0123",
+                "A1TESTCUSTOMER0001"
+            ]
         );
         assert!(a[1].device().is_err());
         assert_eq!(a[1].name, "Family");
@@ -296,11 +310,19 @@ mod tests {
         assert!(a.iter().all(|x| x.problem.is_none()));
         assert_eq!(
             a[0].device().unwrap(),
-            ["A10KISP2GWF0E4", "0123456789abcdef0123", "A1TESTCUSTOMER0001"]
+            [
+                "A10KISP2GWF0E4",
+                "0123456789abcdef0123",
+                "A1TESTCUSTOMER0001"
+            ]
         );
         assert!(!a[0].obsolete_registration());
         let message = a[1].device().unwrap_err().to_string();
-        assert!(message.contains("device type") && message.contains("serial number") && message.contains("account id"));
+        assert!(
+            message.contains("device type")
+                && message.contains("serial number")
+                && message.contains("account id")
+        );
         assert!(a[1].obsolete_registration());
         assert!(a[2].device().is_ok());
         assert!(a[2].obsolete_registration());
@@ -366,10 +388,23 @@ mod tests {
         assert!(load_libation(&file).unwrap().is_empty());
         assert!(read_libation(&file).is_ok());
         fill(MAX_ACCOUNTS_FILE + 1);
-        for result in [read_libation(&file).map(|_| ()), load_libation(&file).map(|_| ())] {
-            assert!(result.unwrap_err().to_string().contains("larger than 1 MiB"));
+        for result in [
+            read_libation(&file).map(|_| ()),
+            load_libation(&file).map(|_| ()),
+        ] {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("larger than 1 MiB")
+            );
         }
         std::fs::write(&file, [0xff, 0xfe]).unwrap();
-        assert!(load_libation(&file).unwrap_err().to_string().contains("not valid text"));
+        assert!(
+            load_libation(&file)
+                .unwrap_err()
+                .to_string()
+                .contains("not valid text")
+        );
     }
 }

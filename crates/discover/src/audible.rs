@@ -301,7 +301,10 @@ mod tests {
             target.starts_with("/1.0/catalog/products?num_results=50&"),
             "{target}"
         );
-        assert!(target.ends_with("&products_sort_by=BestSellers"), "{target}");
+        assert!(
+            target.ends_with("&products_sort_by=BestSellers"),
+            "{target}"
+        );
         assert_eq!(base("co.uk"), "https://api.audible.co.uk");
     }
 
@@ -313,7 +316,14 @@ mod tests {
         );
         let client = crate::client().unwrap();
         let base = &server.base;
-        let next = block(similar(&client, base, "B003ZWFO7E", Similar::NextInSeries, 3)).unwrap();
+        let next = block(similar(
+            &client,
+            base,
+            "B003ZWFO7E",
+            Similar::NextInSeries,
+            3,
+        ))
+        .unwrap();
         assert_eq!(next[0].title, "Next");
         block(similar(&client, base, "B003ZWFO7E", Similar::Alike, 30)).unwrap();
         block(search(&client, base, " Dune ", "Frank Herbert", 5)).unwrap();
@@ -322,13 +332,31 @@ mod tests {
         block(keywords(&client, base, " hail mary ", 20)).unwrap();
         assert!(block(keywords(&client, base, " ", 5)).unwrap().is_empty());
 
-        assert!(block(similar(&client, base, "../x", Similar::Alike, 3)).unwrap().is_empty());
-        assert!(block(similar(&client, base, "", Similar::Alike, 3)).unwrap().is_empty());
-        assert!(block(search(&client, base, " ", "Frank Herbert", 5)).unwrap().is_empty());
+        assert!(
+            block(similar(&client, base, "../x", Similar::Alike, 3))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            block(similar(&client, base, "", Similar::Alike, 3))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            block(search(&client, base, " ", "Frank Herbert", 5))
+                .unwrap()
+                .is_empty()
+        );
         assert!(block(releases(&client, base, "", 5)).unwrap().is_empty());
 
         let missing = serve(404, "{}");
-        let gone = block(similar(&client, &missing.base, "B003ZWFO7E", Similar::Alike, 3));
+        let gone = block(similar(
+            &client,
+            &missing.base,
+            "B003ZWFO7E",
+            Similar::Alike,
+            3,
+        ));
         assert!(gone.unwrap().is_empty());
         assert!(block(releases(&client, &missing.base, "Frank Herbert", 3)).is_err());
 
@@ -341,6 +369,9 @@ mod tests {
         assert_eq!(tail(1), "&similarity_type=RawSimilarities");
         assert_eq!(tail(2), "&title=Dune&author=Frank+Herbert");
         assert_eq!(tail(3), "&title=Dune");
-        assert_eq!(tail(4), "&author=Frank+Herbert&products_sort_by=-ReleaseDate");
+        assert_eq!(
+            tail(4),
+            "&author=Frank+Herbert&products_sort_by=-ReleaseDate"
+        );
     }
 }

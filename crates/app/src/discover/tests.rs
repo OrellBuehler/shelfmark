@@ -122,7 +122,12 @@ fn requests_are_spaced_out() {
 #[test]
 fn answers_nobody_asked_for_in_months_are_deleted() {
     let (_dir, state) = state();
-    seed(&state, "old", &[item("old")], KEPT + Duration::from_secs(60));
+    seed(
+        &state,
+        "old",
+        &[item("old")],
+        KEPT + Duration::from_secs(60),
+    );
     seed(&state, "stale", &[item("stale")], CHART_TTL * 3);
     discover_shelves(&state, 0, None, None);
     let kept = |key: &str| cache_file(&state.cache_dir.join("discover"), key).exists();
@@ -132,7 +137,13 @@ fn answers_nobody_asked_for_in_months_are_deleted() {
 
 #[test]
 fn every_source_is_paced_on_its_own() {
-    let keys = ["ol-trending", "audible-best-de", "apple-ebooks-ch", "gutenberg-popular-en", "wikidata-awards"];
+    let keys = [
+        "ol-trending",
+        "audible-best-de",
+        "apple-ebooks-ch",
+        "gutenberg-popular-en",
+        "wikidata-awards",
+    ];
     assert_eq!(lane("gutenberg-find-emma"), 2);
     assert_eq!(keys.map(lane), [4, 0, 1, 2, 3]);
     assert_eq!(lane("audible-sims-de-B1-next"), lane("audible-find-de-a-b"));

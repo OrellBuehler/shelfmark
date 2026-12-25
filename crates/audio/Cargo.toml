@@ -8,6 +8,7 @@ license.workspace = true
 shelfmark-model.workspace = true
 shelfmark-reading.workspace = true
 shelfmark-aax.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

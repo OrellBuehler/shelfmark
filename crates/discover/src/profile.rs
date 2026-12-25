@@ -327,9 +327,10 @@ mod tests {
         books[3].tags = vec!["general".into(), " Fiction".into()];
         books[1].tags = vec!["fantasy".into(), "Islands".into(), "Award".into()];
         books[2].tags = vec!["Classic".into()];
-        for (book, languages) in books
-            .iter_mut()
-            .zip([&["eng"][..], &["en"], &["deu", "ger"], &["tlh"], &[]])
+        for (book, languages) in
+            books
+                .iter_mut()
+                .zip([&["eng"][..], &["en"], &["deu", "ger"], &["tlh"], &[]])
         {
             book.languages = languages.iter().map(|l| l.to_string()).collect();
         }
@@ -339,7 +340,9 @@ mod tests {
         let codes: Vec<&str> = profile.languages.iter().map(|l| l.code).collect();
         assert_eq!(codes, ["eng", "deu"]);
 
-        let crowd: Vec<BookSummary> = (0..12).map(|n| book(n, "T", &format!("Author {n:02}"))).collect();
+        let crowd: Vec<BookSummary> = (0..12)
+            .map(|n| book(n, "T", &format!("Author {n:02}")))
+            .collect();
         let today = Profile::new(&crowd, 0).authors;
         let tomorrow = Profile::new(&crowd, 1).authors;
         assert_eq!(today.len(), MAX_AUTHORS);
@@ -353,7 +356,11 @@ mod tests {
     fn lists_are_dealt_in_turn_without_repeats() {
         let lists = vec![
             vec![item("a1", "One"), item("a2", "Two"), item("a3", "Three")],
-            vec![item("b1", "Uno"), item("a2", "Two"), item("b2", "One: A Novel")],
+            vec![
+                item("b1", "Uno"),
+                item("a2", "Two"),
+                item("b2", "One: A Novel"),
+            ],
             vec![],
             vec![item("c1", "The One"), item("c2", "Eins")],
         ];
@@ -370,7 +377,10 @@ mod tests {
 
     #[test]
     fn found_books_are_checked_against_the_book_author_and_language() {
-        let mut found = item("audible:B1", "The Way of Kings: The Stormlight Archive, Book 1");
+        let mut found = item(
+            "audible:B1",
+            "The Way of Kings: The Stormlight Archive, Book 1",
+        );
         found.authors = vec!["Brandon Sanderson".into(), "M. Translator".into()];
         found.language = Some("english".into());
         assert!(same_book(
@@ -385,7 +395,10 @@ mod tests {
         first.authors = vec!["Brandon Sanderson".into()];
         let ours = book(2, "Mistborn: The Final Empire", "Brandon Sanderson");
         assert!(same_book(&ours, &first));
-        assert!(!same_book(&book(2, "Mistborn: The Final Empire", "Someone Else"), &first));
+        assert!(!same_book(
+            &book(2, "Mistborn: The Final Empire", "Someone Else"),
+            &first
+        ));
         let mut sequel = item("audible:B3", "Dune Messiah");
         sequel.authors = vec!["Frank Herbert".into()];
         assert!(!same_book(&book(3, "Dune", "Frank Herbert"), &sequel));
@@ -397,7 +410,10 @@ mod tests {
         assert_eq!(short_title("Kafka - Der Prozess"), "Kafka");
         let mut boy = item("audible:B4", "The Lost Boy");
         boy.authors = vec!["Camilla Läckberg".into()];
-        assert!(same_book(&book(4, "PH07 - The Lost Boy", "Camilla Lackberg"), &boy));
+        assert!(same_book(
+            &book(4, "PH07 - The Lost Boy", "Camilla Lackberg"),
+            &boy
+        ));
         assert!(wrote(&found, "Sanderson, Brandon"));
         assert!(!wrote(&found, "Brandon Mull"));
         assert!(!wrote(&found, ""));

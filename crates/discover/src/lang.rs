@@ -63,7 +63,10 @@ mod tests {
     #[test]
     fn languages_are_found_by_any_of_their_codes() {
         let german = language("deu").unwrap();
-        assert_eq!((german.short, german.marc, german.name), ("de", "ger", "german"));
+        assert_eq!(
+            (german.short, german.marc, german.name),
+            ("de", "ger", "german")
+        );
         assert_eq!(language(" GER "), Some(german));
         assert_eq!(language("de-CH"), Some(german));
         assert_eq!(language("German"), Some(german));

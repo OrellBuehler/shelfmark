@@ -70,7 +70,9 @@ fn setup() -> (tempfile::TempDir, Library, Fake, [i64; 3]) {
             &[],
         )
         .unwrap();
-    let emma = lib.add_book(&meta("Emma", &["Jane Austen"]), None, &[]).unwrap();
+    let emma = lib
+        .add_book(&meta("Emma", &["Jane Austen"]), None, &[])
+        .unwrap();
     let hobbit = lib
         .add_book(&meta("The Hobbit", &["J. R. R. Tolkien"]), None, &[])
         .unwrap();
@@ -107,16 +109,25 @@ fn titles(v: &[BookSummary]) -> Vec<&str> {
 fn scopes_merge_paired_titles_once() {
     let (_t, lib, fake, [dune, emma, hobbit]) = setup();
     let all = list(&lib, &fake, Scope::All, "");
-    assert_eq!(titles(&all), ["Dune", "Emma", "The Hobbit", "Project Hail Mary"]);
+    assert_eq!(
+        titles(&all),
+        ["Dune", "Emma", "The Hobbit", "Project Hail Mary"]
+    );
     let by = |t: &str| all.iter().find(|b| b.title == t).unwrap();
     assert_eq!((by("Dune").id, by("Dune").kind), (dune, EntryKind::Both));
     assert_eq!(by("Dune").audiobook_id, Some(1));
-    assert_eq!(by("Dune").audio.as_ref().unwrap().narrators, ["Scott Brick"]);
+    assert_eq!(
+        by("Dune").audio.as_ref().unwrap().narrators,
+        ["Scott Brick"]
+    );
     assert_eq!((by("Emma").id, by("Emma").kind), (emma, EntryKind::Ebook));
     assert!(by("Emma").audio.is_none());
     assert_eq!(by("The Hobbit").id, hobbit);
     let phm = by("Project Hail Mary");
-    assert_eq!((phm.id, phm.kind, phm.audiobook_id), (-2, EntryKind::Audiobook, Some(2)));
+    assert_eq!(
+        (phm.id, phm.kind, phm.audiobook_id),
+        (-2, EntryKind::Audiobook, Some(2))
+    );
     assert!(phm.formats.is_empty());
     assert_eq!(phm.identifiers["audible"], "B000000002");
 
@@ -125,7 +136,10 @@ fn scopes_merge_paired_titles_once() {
     assert_eq!(ebooks[0].kind, EntryKind::Both);
 
     let audiobooks = list(&lib, &fake, Scope::Audiobooks, "");
-    assert_eq!(titles(&audiobooks), ["Dune (Unabridged)", "The Hobbit", "Project Hail Mary"]);
+    assert_eq!(
+        titles(&audiobooks),
+        ["Dune (Unabridged)", "The Hobbit", "Project Hail Mary"]
+    );
     assert_eq!(audiobooks[0].id, -1);
     assert_eq!(audiobooks[0].kind, EntryKind::Both);
     assert_eq!(audiobooks[0].paired_book_id, Some(dune));
@@ -143,19 +157,32 @@ fn search_uses_one_merged_record_per_entry() {
     assert_eq!(q("audio:false"), ["Emma"]);
     assert_eq!(q("ebook:false"), ["Project Hail Mary"]);
     assert_eq!(q("audio:true and ebook:true"), ["Dune", "The Hobbit"]);
-    assert_eq!(q("not tags:scifi"), ["Emma", "The Hobbit", "Project Hail Mary"]);
+    assert_eq!(
+        q("not tags:scifi"),
+        ["Emma", "The Hobbit", "Project Hail Mary"]
+    );
     assert_eq!(q("narrators:serkis"), ["The Hobbit"]);
     assert_eq!(q("porter"), ["Project Hail Mary"]);
     assert_eq!(q("duration:>15"), ["Dune", "Project Hail Mary"]);
     assert_eq!(q("duration:<12h"), ["The Hobbit"]);
-    assert_eq!(q("formats:m4b"), ["Dune", "The Hobbit", "Project Hail Mary"]);
+    assert_eq!(
+        q("formats:m4b"),
+        ["Dune", "The Hobbit", "Project Hail Mary"]
+    );
     assert_eq!(q("comments:spoken"), ["Project Hail Mary"]);
     assert_eq!(q("comments:desert"), ["Dune"]);
     assert_eq!(q("authors:weir"), ["Project Hail Mary"]);
-    assert!(lib.list_entries(
-        &ListQuery { search: Some("duration:abc".into()), scope: Scope::All, ..Default::default() },
-        &fake
-    ).is_err());
+    assert!(
+        lib.list_entries(
+            &ListQuery {
+                search: Some("duration:abc".into()),
+                scope: Scope::All,
+                ..Default::default()
+            },
+            &fake
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -164,7 +191,12 @@ fn sorting_mixes_both_kinds() {
     let sorted = |by, descending| {
         let v = lib
             .list_entries(
-                &ListQuery { search: None, sort_by: by, descending, scope: Scope::All },
+                &ListQuery {
+                    search: None,
+                    sort_by: by,
+                    descending,
+                    scope: Scope::All,
+                },
                 &fake,
             )
             .unwrap();
@@ -194,10 +226,16 @@ fn links_change_pairing_and_cache_follows_both_sides() {
     };
     fake.set(
         rows.clone(),
-        vec![link(1, dune, LinkState::Rejected), link(2, emma, LinkState::Manual)],
+        vec![
+            link(1, dune, LinkState::Rejected),
+            link(2, emma, LinkState::Manual),
+        ],
     );
     let all = list(&lib, &fake, Scope::All, "");
-    assert_eq!(titles(&all), ["Dune", "Dune (Unabridged)", "Emma", "The Hobbit"]);
+    assert_eq!(
+        titles(&all),
+        ["Dune", "Dune (Unabridged)", "Emma", "The Hobbit"]
+    );
     assert_eq!(all[0].kind, EntryKind::Ebook);
     assert_eq!(all[1].kind, EntryKind::Audiobook);
     assert_eq!(all[2].kind, EntryKind::Both);
@@ -206,9 +244,19 @@ fn links_change_pairing_and_cache_follows_both_sides() {
     fake.set(rows, vec![]);
     lib.delete_books(&[dune]).unwrap();
     let all = list(&lib, &fake, Scope::All, "");
-    assert_eq!(titles(&all), ["Dune (Unabridged)", "Emma", "The Hobbit", "Project Hail Mary"]);
+    assert_eq!(
+        titles(&all),
+        [
+            "Dune (Unabridged)",
+            "Emma",
+            "The Hobbit",
+            "Project Hail Mary"
+        ]
+    );
 
-    let again = lib.add_book(&meta("Project Hail Mary", &["Andy Weir"]), None, &[]).unwrap();
+    let again = lib
+        .add_book(&meta("Project Hail Mary", &["Andy Weir"]), None, &[])
+        .unwrap();
     let all = list(&lib, &fake, Scope::All, "");
     let phm = all.iter().find(|b| b.title == "Project Hail Mary").unwrap();
     assert_eq!((phm.id, phm.kind), (again, EntryKind::Both));
@@ -270,12 +318,20 @@ fn in_memory_categories_match_sql_for_ebooks_and_add_audio_groups() {
                 .map(|i| (i.name.clone(), i.count, i.search.clone()))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(strip(&cat.items), strip(&other.items), "category {}", cat.key);
+        assert_eq!(
+            strip(&cat.items),
+            strip(&other.items),
+            "category {}",
+            cat.key
+        );
     }
 
     let cats = lib.categories_entries(Scope::All, None, &fake).unwrap();
     let get = |key: &str| &cats.iter().find(|c| c.key == key).unwrap().items;
-    let audio: Vec<_> = get("audio").iter().map(|i| (i.name.as_str(), i.count)).collect();
+    let audio: Vec<_> = get("audio")
+        .iter()
+        .map(|i| (i.name.as_str(), i.count))
+        .collect();
     assert_eq!(
         audio,
         [
@@ -288,7 +344,11 @@ fn in_memory_categories_match_sql_for_ebooks_and_add_audio_groups() {
     );
     assert_eq!(get("narrators").len(), 3);
     assert_eq!(get("narrators")[0].search, "narrators:\"=Scott Brick\"");
-    assert!(get("formats").iter().any(|i| i.name == "M4B" && i.count == 3));
+    assert!(
+        get("formats")
+            .iter()
+            .any(|i| i.name == "M4B" && i.count == 3)
+    );
 
     let filtered = lib
         .categories_entries(Scope::All, Some("narrators:\"=Ray Porter\""), &fake)
@@ -309,15 +369,24 @@ fn remote_audiobooks_are_listed_and_filterable() {
         let v = list(&lib, &fake, Scope::All, s);
         v.iter().map(|b| b.title.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(q("downloaded:false and audio:true"), ["Dune", "Project Hail Mary"]);
+    assert_eq!(
+        q("downloaded:false and audio:true"),
+        ["Dune", "Project Hail Mary"]
+    );
     assert_eq!(q("downloaded:true"), ["The Hobbit"]);
     let all = list(&lib, &fake, Scope::All, "");
     let d = all.iter().find(|b| b.id == dune).unwrap();
-    assert_eq!(d.audio.as_ref().unwrap().state, shelfmark_model::AudioState::Remote);
+    assert_eq!(
+        d.audio.as_ref().unwrap().state,
+        shelfmark_model::AudioState::Remote
+    );
     let cats = lib.categories_entries(Scope::All, None, &fake).unwrap();
     let audio = &cats.iter().find(|c| c.key == "audio").unwrap().items;
     let item = audio.iter().find(|i| i.name == "Not downloaded").unwrap();
-    assert_eq!((item.count, item.search.as_str()), (2, "audio:true and downloaded:false"));
+    assert_eq!(
+        (item.count, item.search.as_str()),
+        (2, "audio:true and downloaded:false")
+    );
 }
 
 #[test]
@@ -334,7 +403,10 @@ fn accounts_are_a_category_and_a_filter_only_when_there_are_several() {
     let mut rows = fake.audiobooks().unwrap().as_ref().clone();
     rows[0].accounts = vec!["Ann · audible.de".into()];
     fake.set(rows.clone(), vec![]);
-    assert!(has(&fake, None).is_none(), "one account is not worth a category");
+    assert!(
+        has(&fake, None).is_none(),
+        "one account is not worth a category"
+    );
 
     rows[1].accounts = vec!["Ann · audible.de".into(), "Bob · audible.com".into()];
     fake.set(rows, vec![]);
@@ -347,5 +419,9 @@ fn accounts_are_a_category_and_a_filter_only_when_there_are_several() {
     assert_eq!(titles("accounts:\"=Bob · audible.com\""), 1);
     assert_eq!(titles("accounts:\"=Ann · audible.de\""), 2);
     let kept = has(&fake, Some("accounts:\"=Bob · audible.com\"")).unwrap();
-    assert_eq!(kept.items.len(), 2, "the category stays while a single account is picked");
+    assert_eq!(
+        kept.items.len(),
+        2,
+        "the category stays while a single account is picked"
+    );
 }

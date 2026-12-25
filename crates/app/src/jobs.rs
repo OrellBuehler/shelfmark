@@ -3,14 +3,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::{Caller, Role, lock};
 
 const MIN_INTERVAL: Duration = Duration::from_millis(100);
 const KEPT: usize = 50;
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, JsonSchema)]
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum JobEvent {
     #[serde(rename_all = "camelCase")]
@@ -25,7 +27,7 @@ pub enum JobEvent {
         items: Option<u32>,
     },
     Done {
-        result: serde_json::Value,
+        result: Value,
     },
     Failed {
         message: String,
@@ -33,7 +35,7 @@ pub enum JobEvent {
     Cancelled,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, JsonSchema)]
 pub struct JobSnapshot {
     pub id: u64,
     pub op: String,
@@ -48,7 +50,29 @@ impl JobSnapshot {
     }
 }
 
-pub(crate) type Job = Box<dyn FnOnce(&Reporter, &AtomicBool) -> JobEvent + Send>;
+#[derive(Serialize, JsonSchema)]
+pub struct Started {
+    pub id: u64,
+}
+
+pub(crate) type Job<T> = Box<dyn FnOnce(&Reporter, &AtomicBool) -> End<T> + Send>;
+
+#[derive(Debug)]
+pub enum End<T> {
+    Done(T),
+    Failed(String),
+    Cancelled,
+}
+
+impl From<End<Value>> for JobEvent {
+    fn from(end: End<Value>) -> Self {
+        match end {
+            End::Done(result) => JobEvent::Done { result },
+            End::Failed(message) => JobEvent::Failed { message },
+            End::Cancelled => JobEvent::Cancelled,
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Jobs {

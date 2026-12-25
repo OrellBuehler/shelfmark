@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::SystemTime;
 
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shelfmark_convert::{Places, Spot};
@@ -31,7 +32,7 @@ const MAX_STREAK: i64 = 1000;
 pub(crate) const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
 const MAX_PAGES: i64 = 100_000;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Sync {
     device: Reader,
@@ -58,13 +59,13 @@ pub struct Sync {
     listened: Vec<SentListening>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct Reader {
     id: String,
     name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentPosition {
     book: BookId,
     format: String,
@@ -78,7 +79,7 @@ struct SentPosition {
     page: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct Locator {
     href: String,
     #[serde(default)]
@@ -87,13 +88,13 @@ struct Locator {
     text: Around,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, JsonSchema)]
 struct Locations {
     #[serde(default)]
     progression: Option<f64>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, JsonSchema)]
 struct Around {
     #[serde(default)]
     highlight: Option<String>,
@@ -101,7 +102,7 @@ struct Around {
     after: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentSpan {
     id: String,
     book: BookId,
@@ -113,7 +114,7 @@ struct SentSpan {
     pages: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentAnnotation {
     id: String,
     book: BookId,
@@ -138,7 +139,7 @@ struct SentAnnotation {
     created: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentStatus {
     book: BookId,
     status: Option<ReadStatus>,
@@ -147,7 +148,7 @@ struct SentStatus {
     at: i64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentWord {
     word: String,
     #[serde(default)]
@@ -167,7 +168,7 @@ struct SentWord {
     deleted: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct SentListening {
     id: String,
     audiobook: AudiobookId,
@@ -568,13 +569,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
                 json!({ "kind": "status", "book": s.book, "reason": "the rating is not valid" }),
             );
         } else if reading
-            .sync_status(
-                user,
-                s.book,
-                s.status,
-                s.rating,
-                on_time(s.at),
-            )
+            .sync_status(user, s.book, s.status, s.rating, on_time(s.at))
             .map_err(e)?
         {
             set.insert(s.book);
@@ -620,7 +615,8 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     let mut kept = HashSet::new();
     for w in sent.words {
         if !is_word(&w.word) {
-            refused.push(json!({ "kind": "word", "word": w.word, "reason": "the word is not valid" }));
+            refused
+                .push(json!({ "kind": "word", "word": w.word, "reason": "the word is not valid" }));
             continue;
         }
         let updated = on_time(w.updated);
@@ -715,7 +711,11 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         })
         .collect();
     let mut listened = Vec::new();
-    for read in found.positions.iter().filter(|read| sent.audio && read.book < 0) {
+    for read in found
+        .positions
+        .iter()
+        .filter(|read| sent.audio && read.book < 0)
+    {
         let place = read.position.as_deref().and_then(|p| p.parse::<f64>().ok());
         if let Some(position) = place.filter(|_| read.format == AUDIO)
             && !heard.contains(&-read.book)

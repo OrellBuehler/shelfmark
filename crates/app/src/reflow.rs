@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use reqwest::header::RANGE;
 use reqwest::{Client, Response, StatusCode};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
 use shelfmark_audible::cancellable;
@@ -23,7 +24,7 @@ use shelfmark_reflow::{
 };
 
 use crate::audible_download::{Busy, block_on};
-use crate::jobs::{Job, JobEvent, Reporter};
+use crate::jobs::{End, Job, Reporter};
 use crate::library::get_book;
 use crate::net::describe;
 use crate::state::{AppState, OpenLibrary};
@@ -44,7 +45,7 @@ const BUSY: &str = "Another PDF is being converted";
 const TWICE: &str = "This book already has an EPUB";
 const NO_REVIEW: &str = "This EPUB was not made from the PDF, or it was edited in another program";
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConverterStatus {
     supported: bool,
@@ -283,7 +284,13 @@ fn run(
     added
 }
 
-pub fn pdf_to_epub(state: &Arc<AppState>, id: BookId, replace: bool) -> R<Job> {
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Converted {
+    book_id: BookId,
+}
+
+pub fn pdf_to_epub(state: &Arc<AppState>, id: BookId, replace: bool) -> R<Job<Converted>> {
     let open = state.current()?;
     let book = open.library.get_book(id).map_err(e)?;
     let has = |format: &str| {
@@ -301,11 +308,9 @@ pub fn pdf_to_epub(state: &Arc<AppState>, id: BookId, replace: bool) -> R<Job> {
     Ok(Box::new(move |reporter, cancel| {
         let _busy = busy;
         match run(&state, &open, id, replace, reporter, cancel) {
-            Ok(()) => JobEvent::Done {
-                result: json!({ "bookId": id }),
-            },
-            Err(Stop::Cancelled) => JobEvent::Cancelled,
-            Err(Stop::Failed(message)) => JobEvent::Failed { message },
+            Ok(()) => End::Done(Converted { book_id: id }),
+            Err(Stop::Cancelled) => End::Cancelled,
+            Err(Stop::Failed(message)) => End::Failed(message),
         }
     }))
 }
