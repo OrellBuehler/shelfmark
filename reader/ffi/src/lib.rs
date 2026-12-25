@@ -126,6 +126,7 @@ pub struct ContentsEntry {
     pub title: String,
     pub href: Option<String>,
     pub level: u32,
+    pub progress: Option<f64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -386,13 +387,14 @@ fn to_skip(skip: Skip) -> engine::Skip {
     }
 }
 
-fn entries(links: Vec<(usize, &engine::Link)>) -> Vec<ContentsEntry> {
+fn entries(book: &engine::Book, links: Vec<(usize, &engine::Link)>) -> Vec<ContentsEntry> {
     links
         .into_iter()
         .map(|(level, link)| ContentsEntry {
             title: link.title.clone(),
             href: link.href.clone(),
             level: level as u32,
+            progress: book.start_of(link),
         })
         .collect()
 }
@@ -489,17 +491,26 @@ impl EpubReader {
     }
 
     pub fn contents(&self) -> Vec<ContentsEntry> {
-        entries(self.reader.book().contents())
+        let book = self.reader.book();
+        entries(book, book.contents())
+    }
+
+    pub fn measure_contents(&self) -> Vec<ContentsEntry> {
+        let starts = self.reader.measure_contents();
+        let entries = self.contents().into_iter().zip(starts);
+        entries
+            .map(|(entry, progress)| ContentsEntry { progress, ..entry })
+            .collect()
     }
 
     pub fn lists(&self) -> Vec<ContentsList> {
-        let lists = &self.reader.book().package.lists;
+        let book = self.reader.book();
+        let lists = book.package.lists.iter();
         lists
-            .iter()
             .map(|list| ContentsList {
                 kind: list.kind.clone(),
                 title: list.title.clone(),
-                entries: entries(engine::flatten(&list.links)),
+                entries: entries(book, engine::flatten(&list.links)),
             })
             .collect()
     }

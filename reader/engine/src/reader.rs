@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -696,6 +696,30 @@ impl Reader {
                 text_after,
             }
         })
+    }
+
+    pub fn measure_contents(&self) -> Vec<Option<f64>> {
+        let links = self.book.contents();
+        let mut starts: Vec<Option<f64>> = links.iter().map(|(_, link)| self.book.start_of(link)).collect();
+        let mut ids: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
+        for (index, (_, link)) in links.iter().enumerate() {
+            let id = link.href.as_deref().and_then(|href| href.split_once('#'));
+            if let (Some(section), Some((_, id))) = (link.section, id) {
+                ids.entry(section).or_default().push((index, id.to_string()));
+            }
+        }
+        for (section, ids) in ids {
+            let found = self.with_text(section, move |doc, text| {
+                let progress = |id: &str| Some(chapter::fragment(doc, text, id)? as f64 / text.len().max(1) as f64);
+                ids.iter()
+                    .filter_map(|(index, id)| Some((*index, progress(id)?)))
+                    .collect::<Vec<_>>()
+            });
+            for (index, progress) in found.into_iter().flatten() {
+                starts[index] = Some(self.book.progress(section, progress));
+            }
+        }
+        starts
     }
 
     pub fn locate(&self, locator: &Locator) -> Option<Place> {

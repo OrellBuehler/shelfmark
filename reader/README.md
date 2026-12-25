@@ -60,6 +60,7 @@ pagesView.open(reader, style, savedPlace)
 - On a wide screen, one picture shows two pages: fixed pages that belong together, or text in two columns. `spread` lists them. All other functions take one of the two and use the whole picture.
 - `info()` also tells whether the title and each author read from right to left, and which screen orientation a chapter asks for. The app has to apply both.
 - A `Locator` holds the chapter file, the progress, a CFI and a short text quote, so a position survives other font sizes and changed files.
+- `progress` of a `ContentsEntry` is where it starts in the whole book, on the scale of `totalProgress` of a `Locator`. `contents()` is fast and uses the start of the chapter file. `measureContents()` finds the exact place of links like `one.xhtml#part-2`. It reads each such file once, which takes up to a second for a long book, so call it in the background.
 - `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * page.height * 4` bytes and stay valid until the call returns.
 - With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.

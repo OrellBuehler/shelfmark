@@ -116,6 +116,27 @@ fn reads_the_package() {
 }
 
 #[test]
+fn knows_where_the_contents_start() {
+    let reader = sample();
+    let links = reader.book().contents();
+    let starts: Vec<_> = links.iter().map(|(_, link)| reader.book().start_of(link)).collect();
+    assert_eq!(starts[..2], [Some(0.0); 2]);
+    assert!(starts[2] > Some(0.5) && starts[2] < Some(1.0));
+    let measured = reader.measure_contents();
+    assert_eq!([measured[0], measured[2]], [starts[0], starts[2]]);
+    let half = Locator {
+        href: links[1].1.href.clone(),
+        ..Default::default()
+    };
+    let (section, range) = reader.locate_range(&half).unwrap();
+    assert!(range.start > 0);
+    assert_eq!(
+        measured[1],
+        Some(reader.position(section, range).unwrap().total_progress)
+    );
+}
+
+#[test]
 fn turns_through_the_whole_book_and_back() {
     let reader = sample();
     let pages = all_pages(&reader);

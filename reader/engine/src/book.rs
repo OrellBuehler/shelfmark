@@ -42,6 +42,10 @@ impl Book {
         flatten(&self.package.contents)
     }
 
+    pub fn start_of(&self, link: &Link) -> Option<f64> {
+        link.section.map(|section| self.progress(section, 0.0))
+    }
+
     pub(crate) fn progress(&self, section: usize, progress: f64) -> f64 {
         let sections = &self.package.sections;
         let linear = |section: &&crate::package::Section| section.linear;
