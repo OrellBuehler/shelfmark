@@ -266,11 +266,12 @@ class ReaderTest {
         tap(By.textStartsWith("Practise "))
         find(By.text("Forgot"))
         shot("words-2-practice")
-        while (device.wait(Until.hasObject(By.text("Got it")), 3_000)) {
-            tap(By.text("Got it"))
-            Thread.sleep(1_000)
+        val done = By.textStartsWith("Nothing to practise now")
+        for (card in 1..10) {
+            runCatching { device.findObject(By.text("Got it"))?.click() }
+            if (device.wait(Until.hasObject(done), 3_000)) break
         }
-        find(By.textStartsWith("Nothing to practise now"))
+        find(done)
         tap(By.desc("Go back"))
         find(By.text("Discover"))
     }
@@ -470,7 +471,7 @@ class ReaderTest {
     private fun openLibrary() {
         server("online")
         start()
-        if (device.wait(Until.hasObject(By.desc("Clear search")), 3_000)) tap(By.desc("Clear search"))
+        runCatching { device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click() }
         if (device.wait(Until.findObject(title), 10_000) == null) {
             if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
         }
