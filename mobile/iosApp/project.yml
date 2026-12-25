@@ -37,7 +37,7 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.shelfmark.ios
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: 'NO'
         FRAMEWORK_SEARCH_PATHS:
@@ -72,7 +72,7 @@ targets:
       - target: Shelfmark
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.shelfmark.ios.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark.uitests
         GENERATE_INFOPLIST_FILE: 'YES'
 
 schemes:

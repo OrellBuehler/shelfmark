@@ -3,7 +3,7 @@ import fs from 'node:fs'
 
 const [certificateFile, profileFile] = process.argv.slice(2)
 const { KEY_FILE, KEY_ID, ISSUER_ID } = process.env
-const app = 'app.shelfmark.ios'
+const app = 'ch.orellbuehler.shelfmark'
 const name = 'Shelfmark App Store'
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')

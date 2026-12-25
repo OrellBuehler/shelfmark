@@ -10,7 +10,7 @@
 	<string>Apple Distribution</string>
 	<key>provisioningProfiles</key>
 	<dict>
-		<key>app.shelfmark.ios</key>
+		<key>ch.orellbuehler.shelfmark</key>
 		<string>Shelfmark App Store</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
