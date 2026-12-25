@@ -34,9 +34,12 @@ final class ReaderTests: XCTestCase {
         shot("library-4-search")
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         XCTAssertTrue(book.waitForExistence(timeout: 10))
+        server("read")
         book.tap()
         let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
         XCTAssertTrue(app.descendants(matching: .any).matching(about).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Read on, 40%").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Last read on Firefox on Linux"].waitForExistence(timeout: 10))
         shot("library-5-book")
         if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
@@ -48,6 +51,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(notice.waitForExistence(timeout: 60))
         shot("library-6-offline")
         openBook()
+        shot("library-7-continued")
         showControls()
         server("online")
     }

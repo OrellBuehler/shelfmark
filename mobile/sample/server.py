@@ -1,4 +1,5 @@
 import json
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ with zipfile.ZipFile(EPUB) as book:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     online = True
+    read = False
 
     def answer(self, status, body=b"", kind="application/json", **headers):
         self.send_response(status)
@@ -30,6 +32,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/offline", "/online"):
             Handler.online = path == "/online"
+            return self.answer(204)
+        if path == "/read":
+            Handler.read = True
             return self.answer(204)
         if not Handler.online:
             self.close_connection = True
@@ -52,7 +57,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, json.dumps(ANSWERS["searches"]).encode())
         if path == "/api/rpc/sync":
             news = ANSWERS["news"]
-            if json.loads(body)["cursor"]:
+            if Handler.read:
+                Handler.read = False
+                at = time.time_ns() // 1_000_000
+                news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
+            elif json.loads(body)["cursor"]:
                 news = {**news, "positions": [], "statuses": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
