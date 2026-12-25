@@ -291,6 +291,9 @@ final class PagesViewTests: XCTestCase {
         view.tap(at: CGPoint(x: outer.midX, y: outer.midY))
         XCTAssertEqual(marked?.index, 0)
         XCTAssertEqual(marked?.areas.count, try reader.areas(page: page, range: long).count)
+        marked = nil
+        view.tap(at: CGPoint(x: outer.minX - 5, y: outer.midY))
+        XCTAssertEqual(marked?.index, 0)
         XCTAssertEqual(view.target, 0)
         shot(view, "15-marks")
     }

@@ -1,0 +1,12 @@
+{
+  "rootId": 1,
+  "path": "/srv/media/Audiobooks",
+  "choices": [
+    {
+      "rootId": 1,
+      "label": "Audiobooks",
+      "path": "/srv/media/Audiobooks",
+      "available": true
+    }
+  ]
+}

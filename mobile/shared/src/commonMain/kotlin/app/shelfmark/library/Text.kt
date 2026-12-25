@@ -1,6 +1,7 @@
 package app.shelfmark.library
 
-private val breaks = Regex("""<br\s*/?>|</(p|div|li|h\d|blockquote)>""", RegexOption.IGNORE_CASE)
+private const val LEAD = 60
+private val breaks = Regex("""<br\s*/?>|</(p|div|li|h\d|blockquote)>|\n\s*\n""", RegexOption.IGNORE_CASE)
 private val tags = Regex("<[^>]*>")
 private val entities = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
 private val spaces = Regex("""[ \t\r\n\u00A0]+""")
@@ -27,6 +28,25 @@ internal fun String.withoutTags(): String =
                 .trim()
         }.filter { it.isNotEmpty() }
         .joinToString("\n\n")
+
+class Snippet(
+    before: String,
+    text: String,
+    after: String,
+) {
+    val before =
+        before.replace(spaces, " ").trimStart().let {
+            if (it.length > LEAD) "…" + it.takeLast(LEAD).substringAfter(' ') else it
+        }
+    val text = text.replace(spaces, " ")
+    val after = after.replace(spaces, " ")
+}
+
+class Note(
+    html: String,
+) {
+    val text = html.withoutTags()
+}
 
 private fun String.character(): String? {
     if (!startsWith('#')) return names[this]

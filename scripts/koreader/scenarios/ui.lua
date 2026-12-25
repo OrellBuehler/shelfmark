@@ -8,6 +8,7 @@ local ENTRIES = {
     "Go to where you read last on another device",
     "List all books on the device",
     "Ask for a rating at the end of a book",
+    "Collect the words you look up",
     "Show a highlight on the sleep screen",
     "Show this device's screen in Shelfmark",
     "Send logs to Shelfmark",
@@ -78,7 +79,8 @@ local function tour(where)
     menu_of(where)
 
     for _, toggle in ipairs({ "Sync when Wi-Fi connects", "Go to where you read last on another device",
-            "List all books on the device", "Ask for a rating at the end of a book", "Show a highlight on the sleep screen",
+            "List all books on the device", "Ask for a rating at the end of a book", "Collect the words you look up",
+            "Show a highlight on the sleep screen",
             "Show this device's screen in Shelfmark", "Send logs to Shelfmark", "Update the plugin automatically" }) do
         local _, item = entry(toggle)
         local before = item.checked_func()

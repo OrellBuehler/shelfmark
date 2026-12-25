@@ -1,0 +1,56 @@
+[
+  {
+    "source": "Open Library",
+    "metadata": {
+      "title": "A Distant Almanac",
+      "titleSort": null,
+      "authors": [
+        "Marek Lund",
+        "Ada Birk"
+      ],
+      "authorSort": null,
+      "series": null,
+      "seriesIndex": null,
+      "tags": [
+        "Fiction",
+        "Sea stories"
+      ],
+      "publisher": "Kittiwake Press",
+      "pubdate": "2004-05-01T00:00:00+00:00",
+      "languages": [
+        "eng"
+      ],
+      "identifiers": {
+        "isbn": "9780000000019"
+      },
+      "rating": null,
+      "comments": "<p>Every page of the almanac tells of a tide that never came.</p>",
+      "uuid": null
+    },
+    "coverUrl": "https://example.com/cover.jpg",
+    "url": "https://example.com/almanac"
+  },
+  {
+    "source": "Google Books",
+    "metadata": {
+      "title": "The Almanac of Distant Places",
+      "titleSort": null,
+      "authors": [
+        "Ada Birk"
+      ],
+      "authorSort": null,
+      "series": null,
+      "seriesIndex": null,
+      "tags": [],
+      "publisher": null,
+      "pubdate": null,
+      "languages": [],
+      "identifiers": {},
+      "rating": null,
+      "comments": null,
+      "uuid": null
+    },
+    "coverUrl": null,
+    "url": null
+  }
+]

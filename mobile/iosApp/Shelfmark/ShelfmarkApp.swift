@@ -7,7 +7,7 @@ struct ShelfmarkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(model)
+            RootView().environmentObject(model).environmentObject(model.speaker)
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Task { await model.refresh() } }
@@ -24,7 +24,7 @@ private struct RootView: View {
             if model.account == nil {
                 SignInView()
             } else {
-                LibraryView()
+                PagesView()
             }
         }
         .tint(Color(argb: scheme.palette.accent))

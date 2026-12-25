@@ -429,6 +429,10 @@ class PagesViewTest {
             val outer = reader.area(page, "tide40")
             view.tap(outer.centerX(), outer.centerY())
             wait("a tap on the outer mark") { marked == 0 to reader.areas(page, one).size }
+            marked = null
+            val start = reader.area(page, "tide12")
+            view.tap(start.left - 10, start.centerY())
+            wait("a tap just beside the outer mark") { marked?.first == 0 }
             assertEquals(page, shown)
             shot("15-marks")
         }

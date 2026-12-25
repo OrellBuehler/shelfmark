@@ -11,49 +11,31 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 data class Book(
+    val id: Long,
     val title: String,
     val path: String,
 )
 
 class Shelf(
-    private val folder: String,
+    folder: String,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val file = Path(folder, "look.json")
 
     init {
         SystemFileSystem.createDirectories(Path(folder))
     }
 
-    fun place(book: Book): Place? = read(book.path + PLACE)
-
-    fun savePlace(
-        book: Book,
-        place: Place,
-    ) = write(book.path + PLACE, json.encodeToString(place))
-
-    fun look(): Look = read(Path(folder, LOOK).toString()) ?: Look()
-
-    fun saveLook(look: Look) = write(Path(folder, LOOK).toString(), json.encodeToString(look))
-
-    private inline fun <reified T> read(path: String): T? {
-        val file = Path(path)
-        if (!SystemFileSystem.exists(file)) return null
+    fun look(): Look {
+        if (!SystemFileSystem.exists(file)) return Look()
         val text = SystemFileSystem.source(file).buffered().use { it.readString() }
-        return runCatching { json.decodeFromString<T>(text) }.getOrNull()
+        return runCatching { json.decodeFromString<Look>(text) }.getOrNull() ?: Look()
     }
 
     @OptIn(ExperimentalUuidApi::class)
-    private fun write(
-        path: String,
-        text: String,
-    ) {
-        val next = Path("$path.${Uuid.random()}.new")
-        SystemFileSystem.sink(next).buffered().use { it.writeString(text) }
-        SystemFileSystem.atomicMove(next, Path(path))
-    }
-
-    private companion object {
-        const val PLACE = ".place.json"
-        const val LOOK = "look.json"
+    fun saveLook(look: Look) {
+        val next = Path("$file.${Uuid.random()}.new")
+        SystemFileSystem.sink(next).buffered().use { it.writeString(json.encodeToString(look)) }
+        SystemFileSystem.atomicMove(next, file)
     }
 }

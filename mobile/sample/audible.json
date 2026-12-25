@@ -1,0 +1,19 @@
+{
+  "source": "/srv/data/config/users/1/audible-accounts.json",
+  "detected": "/srv/data/config/users/1/audible-accounts.json",
+  "accounts": [
+    {
+      "key": "57fa73b9bb684f79",
+      "name": "ann@example.com",
+      "email": "ann@example.com",
+      "label": "ann@example.com · audible.com",
+      "locale": "us",
+      "problem": null
+    }
+  ],
+  "error": null,
+  "lastSync": null,
+  "titles": 0,
+  "notDownloaded": 0,
+  "imported": true
+}

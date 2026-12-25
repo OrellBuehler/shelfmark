@@ -36,11 +36,25 @@ pub struct StatusChange {
     pub at: i64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub word: String,
+    pub book: Option<BookId>,
+    pub before: String,
+    pub after: String,
+    pub looked: i64,
+    pub streak: i64,
+    pub due: i64,
+    pub updated: i64,
+    pub gone: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changes {
     pub positions: Vec<ReadAt>,
     pub notes: Vec<NoteChange>,
     pub statuses: Vec<StatusChange>,
+    pub words: Vec<Word>,
     pub cursor: i64,
     pub more: bool,
 }
@@ -82,6 +96,21 @@ fn note_change(r: &Row) -> rusqlite::Result<(i64, NoteChange)> {
         note: kept.then(|| annotation_from_row(r)).transpose()?,
     };
     Ok((r.get(11)?, note))
+}
+
+fn word(r: &Row) -> rusqlite::Result<(i64, Word)> {
+    let word = Word {
+        word: r.get(0)?,
+        book: r.get(1)?,
+        before: r.get(2)?,
+        after: r.get(3)?,
+        looked: r.get(4)?,
+        streak: r.get(5)?,
+        due: r.get(6)?,
+        updated: r.get(7)?,
+        gone: r.get(8)?,
+    };
+    Ok((r.get(9)?, word))
 }
 
 fn cut<T>(rows: &mut Vec<(i64, T)>, limit: usize) -> Option<i64> {
@@ -252,18 +281,49 @@ impl ReadingStore {
         let changed = self.conn()?.execute(
             &format!(
                 "INSERT INTO book_status (user_id, book_id, status, rating, updated, finished)
-                 VALUES (?1, ?2, ?3, ?5, {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
+                 VALUES (?1, ?2, ?3, NULLIF(?5, 0), {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
                  ON CONFLICT (user_id, book_id) DO UPDATE SET
                    finished = CASE WHEN excluded.status = 'read' THEN COALESCE(
                      CASE WHEN book_status.status = 'read' THEN book_status.finished END,
                      excluded.finished) END,
                    status = excluded.status,
-                   rating = COALESCE(excluded.rating, book_status.rating),
+                   rating = CASE WHEN ?5 = 0 THEN NULL ELSE COALESCE(excluded.rating, book_status.rating) END,
                    updated = excluded.updated
                  WHERE excluded.updated > book_status.updated",
                 stamp = iso(4)
             ),
             params![user, book, status.map(ReadStatus::as_str), at, rating],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn sync_word(&self, user: i64, word: &Word) -> Result<bool> {
+        let changed = self.conn()?.execute(
+            "INSERT INTO word (user_id, word, book_id, before, after, looked, streak, due, updated, gone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (user_id, word) DO UPDATE SET
+               word = excluded.word,
+               book_id = excluded.book_id,
+               before = excluded.before,
+               after = excluded.after,
+               looked = excluded.looked,
+               streak = excluded.streak,
+               due = excluded.due,
+               updated = excluded.updated,
+               gone = excluded.gone
+             WHERE excluded.updated > word.updated",
+            params![
+                user,
+                word.word,
+                word.book,
+                word.before,
+                word.after,
+                word.looked,
+                word.streak,
+                word.due,
+                word.updated,
+                word.gone
+            ],
         )?;
         Ok(changed > 0)
     }
@@ -305,10 +365,19 @@ impl ReadingStore {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        let mut words = tx
+            .prepare(
+                "SELECT word, book_id, before, after, looked, streak, due, updated, gone, rev FROM word
+                 WHERE user_id = ?1 AND rev > ?2 ORDER BY rev LIMIT ?3",
+            )?
+            .query_map(params![user, since, CHANGES as i64 + 1], word)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
         let ends = [
             cut(&mut positions, POSITIONS),
             cut(&mut notes, CHANGES),
             cut(&mut statuses, CHANGES),
+            cut(&mut words, CHANGES),
         ];
         let end = ends.into_iter().flatten().min();
         let cursor = end.unwrap_or(now);
@@ -316,6 +385,7 @@ impl ReadingStore {
             positions: upto(positions, cursor),
             notes: upto(notes, cursor),
             statuses: upto(statuses, cursor),
+            words: upto(words, cursor),
             cursor,
             more: end.is_some(),
         })

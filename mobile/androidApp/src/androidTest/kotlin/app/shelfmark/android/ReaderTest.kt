@@ -1,8 +1,12 @@
 package app.shelfmark.android
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -10,16 +14,24 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.regex.Pattern
 
 class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val title = By.text("Alice's Adventures in Wonderland")
+
+    @get:Rule
+    val test = TestName()
 
     @Test
     fun readiumTurnsPages() = readWith("Readium")
@@ -31,24 +43,283 @@ class ReaderTest {
     fun aBookIsFoundAndOpensWithoutAConnection() {
         openLibrary()
         shot("library-1")
+        tap(By.text("Browse"))
+        find(By.text("Ines Albrecht"))
+        shot("library-2-browse")
+        tap(By.text("Saved"))
+        tap(By.text("By the coast"))
+        find(By.text("The Salt Road"))
+        assertTrue(device.wait(Until.gone(title), 10_000))
+        shot("library-3-saved")
+        tap(By.desc("Show all books"))
+        find(title)
         find(By.clazz("android.widget.EditText")).text = "zund"
         find(By.text("Émile und die Brücke"))
         assertTrue(device.wait(Until.gone(title), 10_000))
-        shot("library-2-search")
-        find(By.desc("Clear search")).click()
-        find(title).click()
-        find(By.textStartsWith("Alice follows"))
-        shot("library-3-book")
-        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
+        shot("library-4-search")
+        tap(By.desc("Clear search"))
+        tap(By.text("Statistics"))
+        find(By.text("Time read"))
+        shot("library-5-stats")
+        tap(By.text("Edit goals"))
+        tap(By.desc("More: Pages a day"))
+        shot("library-5-goals")
+        tap(By.text("Save"))
+        find(By.text("of 20 pages"))
+        words()
+        discover()
+        devices()
+        tap(By.text("Library"))
+        server("read")
+        tap(title)
+        find(By.text("Read on, 40%"))
+        find(By.text("Last read on Firefox on Linux"))
+        shot("library-5-book")
+        tap(By.text("Want to read"))
+        tap(By.desc("4 stars"))
+        find(By.checked(true).hasDescendant(By.text("Want to read")))
+        shot("library-5-rated")
+        tap(By.text("Reading"))
+        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) tap(By.text("Download"))
         find(By.text("Remove download"))
+        reach(By.text("Send"))
+        tap(By.text("Send"))
+        find(By.text("Waiting for the next sync"))
+        shot("library-5-send")
+        reach(By.textStartsWith("Alice follows"))
 
         server("offline")
         start()
         find(By.textStartsWith("No connection"))
-        shot("library-4-offline")
+        shot("library-6-offline")
         openBook()
+        find(By.text("Continued from Firefox on Linux"))
+        shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    @Test
+    fun pdfsAndComicsAreRead() {
+        openLibrary()
+        openBook("Harbour Walks", "harbour", "Read on, 25%")
+        find(By.desc("Page 3"))
+        find(By.text("Continued from Firefox on Linux"))
+        shot("pdf-1")
+        device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+        find(By.desc("Page 4"))
+        showControls()
+        find(By.text("Page 4 of 12 · 33%"))
+        tap(By.desc("Bookmark"))
+        find(By.desc("Remove bookmark"))
+        skim("pdf-2-skim")
+        tap(By.desc("Look"))
+        tap(By.text("Dark"))
+        assertFalse(device.hasObject(By.text("Text size")))
+        shot("pdf-3-look")
+        device.pressBack()
+        tap(By.desc("Contents"))
+        find(By.text("Along the Breakwater"))
+        shot("pdf-4-contents")
+        tap(By.text("Highlights"))
+        shot("pdf-5-bookmarks")
+        find(By.clazz("android.widget.EditText")).text = "both lights"
+        find(By.textContains("both lights"))
+        shot("pdf-6-found")
+        tap(By.textContains("bench stands"))
+        Thread.sleep(3_000)
+        shot("pdf-7-match")
+        showControls()
+        tap(By.desc("Contents"))
+        tap(By.desc("Clear search"))
+        tap(By.text("Contents"))
+        tap(By.text("Along the Breakwater"))
+        find(By.desc("Page 5"))
+        repeat(2) {
+            device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+            Thread.sleep(1_000)
+        }
+        find(By.desc("Page 7"))
+        shot("pdf-8-turned")
+        find(By.desc("Page 7")).pinchOpen(0.5f)
+        Thread.sleep(2_000)
+        shot("pdf-9-zoom")
+        device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+        find(By.desc("Page 8"))
+        showControls()
+        tap(By.desc("Back to books"))
+        find(By.text("Read on, 67%"))
+        device.pressBack()
+
+        openBook("The Lighthouse Cat", "lighthouse", "Read")
+        find(By.desc("Page 1"))
+        repeat(4) {
+            device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+            Thread.sleep(1_000)
+        }
+        find(By.desc("Page 5"))
+        shot("comic-1")
+        device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+        find(By.desc("Page 6"))
+        showControls()
+        find(By.text("Page 6 of 8 · 75%"))
+        shot("comic-2-controls")
+        tap(By.desc("Look"))
+        tap(By.text("Auto"))
+        device.pressBack()
+        tap(By.desc("Back to books"))
+        find(By.text("Read on, 75%"))
+    }
+
+    @Test
+    fun anAudiobookPlaysOnTheLockScreen() {
+        openLibrary()
+        tap(By.text("Audiobooks"))
+        tap(By.text("Songs of the Estuary"))
+        tap(By.text("Listen on, 1 min left"))
+        find(By.desc("Pause"))
+        shot("audio-1-book")
+        tap(By.text("Songs of the Estuary 1"))
+        tap(By.desc("Speed 1×"))
+        tap(By.text("3×"))
+        find(By.text("Songs of the Estuary 2"))
+        shot("audio-2-player")
+        tap(By.desc("Contents"))
+        tap(By.text("Songs of the Estuary 1"))
+        tap(By.desc("Speed 3×"))
+        tap(By.text("1×"))
+        device.sleep()
+        device.wakeUp()
+        shot("audio-3-locked")
+        device.executeShellCommand("wm dismiss-keyguard")
+        device.openNotification()
+        val pause = find(By.pkg("com.android.systemui").desc("Pause"))
+        shot("audio-4-notification")
+        pause.click()
+        find(By.pkg("com.android.systemui").desc("Play"))
+        device.pressBack()
+        find(By.pkg("app.shelfmark.android").desc("Play"))
+        tap(By.desc("Close"))
+        tap(By.textStartsWith("Download audiobook"))
+        find(By.text("Remove download"))
+        tap(By.desc("Stop listening"))
+
+        server("offline")
+        tap(By.textStartsWith("Listen"))
+        tap(By.desc("Pause"))
+        find(By.desc("Play"))
+        shot("audio-5-offline")
+        server("online")
+    }
+
+    @Test
+    fun aBookIsEditedAddedAndDeleted() {
+        openLibrary()
+        find(By.clazz("android.widget.EditText")).text = "almanac"
+        tap(By.text("A Distant Almanac"))
+        tap(By.desc("Edit"))
+        tap(By.text("Find details online"))
+        find(By.text("The Almanac of Distant Places"))
+        shot("edit-1-matches")
+        tap(By.text("Marek Lund & Ada Birk"))
+        find(By.text("Kittiwake Press"))
+        shot("edit-2-offers")
+        tap(By.text("Use 7 details"))
+        find(By.text("Edit book"))
+        shot("edit-3-form")
+        tap(By.text("Save"))
+        find(By.textStartsWith("2004 · Kittiwake Press"))
+        shot("edit-4-saved")
+
+        share("Tom & Huck.epub")
+        find(By.text("1 book added"))
+        shot("edit-5-added")
+        tap(By.text("Tom & Huck.epub"))
+        find(By.text("Tom & Huck"))
+        tap(By.desc("Edit"))
+        find(By.text("Find details online"))
+        reach(By.text("Delete book"))
+        shot("edit-6-delete")
+        tap(By.text("Delete book"))
+        tap(By.text("Delete"))
+        tap(By.desc("Clear search"))
+        find(title)
+        assertFalse(device.hasObject(By.text("Tom & Huck")))
+    }
+
+    private fun share(name: String) {
+        val app = instrumentation.targetContext
+        val file = app.cacheDir.resolve("shared/$name")
+        file.parentFile?.mkdirs()
+        file.writeText("words")
+        val address = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND, null, app, MainActivity::class.java).setType("application/epub+zip")
+        send.putExtra(Intent.EXTRA_STREAM, address)
+        app.startActivity(send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun words() {
+        tap(By.text("Words"))
+        tap(By.text("hookah"))
+        find(By.text("Open book"))
+        shot("words-1")
+        tap(By.textStartsWith("Practise "))
+        find(By.text("Forgot"))
+        shot("words-2-practice")
+        val done = By.textStartsWith("Nothing to practise now")
+        for (card in 1..10) {
+            runCatching { device.findObject(By.text("Got it"))?.click() }
+            if (device.wait(Until.hasObject(done), 3_000)) break
+        }
+        find(done)
+        tap(By.desc("Go back"))
+        find(By.text("Discover"))
+    }
+
+    private fun discover() {
+        tap(By.text("Discover"))
+        find(By.text("Next in your series"))
+        find(By.text("Through the Looking-Glass"))
+        shot("discover-1")
+        tap(By.text("Wishlist"))
+        tap(By.text("Glass Harbour"))
+        find(By.textContains("lighthouse"))
+        shot("discover-2-tip")
+        tap(By.text("Not interested"))
+        find(By.text("Suggest again"))
+        device.pressBack()
+        find(By.textStartsWith("These are left out"))
+        shot("discover-3-wishlist")
+        val search = find(By.clazz("android.widget.EditText"))
+        search.click()
+        search.text = "carroll"
+        device.pressEnter()
+        assertTrue(device.wait(Until.gone(By.text("Wishlist")), 10_000))
+        shot("discover-4-search")
+        tap(By.text("Through the Looking-Glass"))
+        tap(By.text("Add to library"))
+        tap(By.text("Show in your library"))
+        find(title)
+        device.pressBack()
+        find(By.text("Through the Looking-Glass"))
+    }
+
+    private fun devices() {
+        tap(By.text("Devices"))
+        find(By.text("Paperwhite"))
+        shot("devices-1")
+        tap(By.text("Don't send"))
+        assertTrue(device.wait(Until.gone(By.text("Don't send")), 10_000))
+        tap(By.text("2 files on the device"))
+        tap(By.text("washing-machine.pdf"))
+        tap(By.text("Remove (1)"))
+        find(By.text("Remove washing-machine.pdf?"))
+        shot("devices-2-remove")
+        tap(By.text("Remove"))
+        find(By.text("Will be removed at the next sync"))
+        shot("devices-3-files")
+        tap(By.desc("Go back"))
+        find(By.text("Paperwhite"))
     }
 
     private fun readWith(engine: String) {
@@ -58,38 +329,170 @@ class ReaderTest {
         if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
         shot("$engine-2-controls")
-        find(By.desc("Look")).click()
-        find(By.text("Sepia")).click()
+        tap(By.desc("Look"))
+        tap(By.text("Sepia"))
+        tap(By.text("1.5"))
         shot("$engine-3-look")
-        device.pressBack()
-        find(By.desc("Test page turns")).click()
+        tap(By.text("Test page turns"))
         Thread.sleep(40_000)
         find(By.text("Pages turned"), 120_000)
         shot("$engine-4-report")
         val report = device.findObjects(By.textContains("")).map { it.text }
         Log.i("ReaderTest", "$engine $report")
         assertTrue("$report", "20" in report)
-        find(By.text("Close")).click()
-        find(By.desc("Contents")).click()
-        find(By.textStartsWith("CHAPTER II.")).click()
-        device.wait(Until.gone(By.textStartsWith("CHAPTER III.")), 10_000)
+        tap(By.text("Close"))
+        tap(By.desc("Contents"))
+        tap(By.textStartsWith("CHAPTER IX."))
+        device.wait(Until.gone(By.textStartsWith("CHAPTER X.")), 10_000)
         shot("$engine-5-chapter")
         showControls()
-        find(By.desc("Back to books")).click()
+        if (!device.wait(Until.hasObject(By.textContains(" of 200")), 5_000)) count(true, "$engine-5-sections")
+        find(By.textContains(" of 200"))
+        tap(By.desc("Reading timer"))
+        tap(By.text("End of chapter"))
+        find(By.textStartsWith("Back to page"))
+        shot("$engine-6-controls")
+        skim("$engine-7-skim")
+        tap(By.desc("Contents"))
+        find(By.clazz("android.widget.EditText")).text = "gryphon"
+        find(By.textContains("upon a Gryphon"))
+        shot("$engine-8-found")
+        tap(By.textContains("upon a Gryphon"))
+        Thread.sleep(3_000)
+        shot("$engine-9-match")
+        highlight(engine)
+        showControls()
+        count(false, "$engine-96-sections")
+        find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
+        turnByItself(engine)
+        tap(By.desc("Back to books"))
         find(By.textStartsWith("Read on"))
-        shot("$engine-6-progress")
+        shot("$engine-98-progress")
+        device.pressBack()
+        tap(By.text("Statistics"))
+        tap(By.textContains(" words looked up"))
+        find(By.text("hookah"))
+        shot("$engine-99-words")
+    }
+
+    private fun highlight(engine: String) {
+        val x = device.displayWidth / 2
+        val y = listOf(0.35, 0.3, 0.4, 0.25).map { (device.displayHeight * it).toInt() }.first { holds(x, it) }
+        shot("$engine-92-selected")
+        tap(By.text("Look up"))
+        device.wait(Until.gone(By.desc("Green")), 10_000)
+        shot("$engine-92-look-up")
+        device.pressBack()
+        tap(By.desc("Green"))
+        assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
+        Thread.sleep(2_000)
+        shot("$engine-93-highlight")
+        device.click(x, y)
+        find(By.text("Remove"))
+        tap(By.text("Share"))
+        find(By.text("Picture"))
+        shot("$engine-93-share")
+        device.pressBack()
+        device.wait(Until.gone(By.text("Picture")), 10_000)
+        find(By.clazz("android.widget.EditText")).text = "Ask the Gryphon"
+        shot("$engine-94-note")
+        tap(By.text("Done"))
+        device.wait(Until.gone(By.text("Remove")), 10_000)
+        showControls()
+        if (!device.hasObject(By.desc("Remove bookmark"))) tap(By.desc("Bookmark"))
+        find(By.desc("Remove bookmark"))
+        tap(By.desc("Contents"))
+        tap(By.desc("Clear search"))
+        tap(By.text("Highlights"))
+        find(By.text("Ask the Gryphon"))
+        find(By.text("Mind the baby."))
+        shot("$engine-95-highlights")
+        tap(By.text("Ask the Gryphon"))
+        device.wait(Until.gone(By.text("Highlights")), 10_000)
+    }
+
+    private fun count(
+        all: Boolean,
+        name: String,
+    ) {
+        tap(By.desc("Contents"))
+        tap(By.text("Leave sections out"))
+        listOf("CHAPTER XII.", "THE FULL PROJECT GUTENBERG").forEach { section ->
+            reach(By.textStartsWith(section))
+            val other = By.checked(!all).hasDescendant(By.textStartsWith(section))
+            if (device.wait(Until.hasObject(other), 3_000)) tap(other)
+        }
+        shot(name)
+        tap(By.text("Done"))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.textStartsWith("CHAPTER XII.")), 10_000))
+    }
+
+    private fun turnByItself(engine: String) {
+        val before = find(By.textStartsWith("Page ")).text
+        tap(By.desc("Reading timer"))
+        find(By.text("15 s"))
+        shot("$engine-97-timer")
+        tap(By.text("15 s"))
+        Thread.sleep(50_000)
+        showControls()
+        shot("$engine-97-turned")
+        assertNotEquals(before, find(By.textStartsWith("Page ")).text)
+    }
+
+    private fun holds(
+        x: Int,
+        y: Int,
+    ): Boolean {
+        device.swipe(x, y, x, y, 200)
+        return device.wait(Until.hasObject(By.desc("Green")), 5_000)
+    }
+
+    private fun skim(name: String) {
+        val slider = find(By.desc("Place in the book")).visibleBounds
+        val start = SystemClock.uptimeMillis()
+
+        fun touch(
+            action: Int,
+            part: Double,
+        ) {
+            val x = slider.left + slider.width() * part
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x.toFloat(), slider.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+        }
+        touch(MotionEvent.ACTION_DOWN, 0.2)
+        for (step in 3..15) touch(MotionEvent.ACTION_MOVE, step / 20.0)
+        Thread.sleep(5_000)
+        shot(name)
+        touch(MotionEvent.ACTION_UP, 0.75)
     }
 
     private fun openLibrary() {
         server("online")
         start()
-        if (device.wait(Until.findObject(title), 10_000) == null) signIn()
+        runCatching { device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click() }
+        if (device.wait(Until.findObject(title), 10_000) == null) {
+            if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
+        }
         find(title)
     }
 
+    private fun openBook(
+        title: String,
+        search: String,
+        read: String,
+    ) {
+        find(By.clazz("android.widget.EditText")).text = search
+        device.wait(Until.gone(this.title), 10_000)
+        tap(By.text(title))
+        tap(By.text(read))
+        assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
+    }
+
     private fun openBook() {
-        find(title).click()
-        find(By.textStartsWith("Read")).click()
+        tap(title)
+        tap(By.textStartsWith("Read"))
         assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
     }
 
@@ -105,7 +508,7 @@ class ReaderTest {
             field.text = text
         }
         shot("0-sign-in")
-        find(By.text("Sign in").enabled(true)).click()
+        tap(By.text("Sign in").enabled(true))
     }
 
     private fun server(state: String) {
@@ -120,8 +523,8 @@ class ReaderTest {
 
     private fun choose(engine: String) {
         showControls()
-        find(By.desc("Look")).click()
-        find(By.text(engine)).click()
+        tap(By.desc("Look"))
+        tap(By.text(engine))
         if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
         device.wait(Until.gone(By.desc("Contents")), 5_000)
     }
@@ -145,8 +548,29 @@ class ReaderTest {
             device.wait(Until.findObject(what), 1_000)?.let { return it }
             device.findObject(By.res("android:id/aerr_wait"))?.click()
         }
-        shot("missing")
+        shot("missing-${test.methodName}")
         error("$what did not appear")
+    }
+
+    private fun tap(what: BySelector) {
+        var before: Rect? = null
+        repeat(20) {
+            val found = find(what)
+            val bounds = runCatching { found.visibleBounds }.getOrNull()
+            if (bounds != null && bounds == before && runCatching { found.click() }.isSuccess) return
+            before = bounds
+            Thread.sleep(200)
+        }
+        find(what).click()
+    }
+
+    private fun reach(what: BySelector) {
+        val x = device.displayWidth / 2
+        repeat(8) {
+            if (device.wait(Until.hasObject(what), 2_000)) return
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 20)
+        }
+        find(what)
     }
 
     private fun shot(name: String) {

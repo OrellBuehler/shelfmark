@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1,
+    "name": "admin",
+    "role": "admin",
+    "disabled": false,
+    "created": 1798000000000,
+    "hasPassword": true
+  },
+  {
+    "id": 2,
+    "name": "mia",
+    "role": "member",
+    "disabled": true,
+    "created": 1798000000000,
+    "hasPassword": true
+  }
+]

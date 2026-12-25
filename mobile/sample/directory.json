@@ -1,0 +1,10 @@
+{
+  "path": "/srv/media",
+  "parent": "",
+  "dirs": [
+    {
+      "name": "Audiobooks",
+      "path": "/srv/media/Audiobooks"
+    }
+  ]
+}

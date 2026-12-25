@@ -1,0 +1,27 @@
+CREATE TABLE place (
+  entry INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  device TEXT NOT NULL,
+  href TEXT NOT NULL,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL,
+  PRIMARY KEY (entry, source)
+);
+
+CREATE TABLE span (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  seconds INTEGER NOT NULL,
+  first REAL NOT NULL,
+  last REAL NOT NULL
+);
+
+CREATE TABLE pace (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  seconds REAL NOT NULL,
+  fraction REAL NOT NULL,
+  pages INTEGER
+);

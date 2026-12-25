@@ -14,7 +14,7 @@ class ShelfmarkApp :
     Application(),
     SingletonImageLoader.Factory {
     val catalog by lazy { openCatalog(this, PhoneVault(this)) }
-    val library by lazy { Library(this) }
+    val library by lazy { Library(this, catalog) }
 
     override fun newImageLoader(context: PlatformContext) =
         ImageLoader

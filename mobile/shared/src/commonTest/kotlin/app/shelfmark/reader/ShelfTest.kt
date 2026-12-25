@@ -1,37 +1,30 @@
 package app.shelfmark.reader
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class ShelfTest {
-    private val folder = Path(SystemTemporaryDirectory, "shelf-${Random.nextLong()}").toString()
-    private val shelf = Shelf(folder)
-    private val book = Book("B", Path(folder, "b.epub").toString())
-
     @Test
-    fun aPlaceAndTheLookAreKept() {
-        assertNull(shelf.place(book))
-        val place = Place("one.xhtml", 0.25, 0.1)
-        shelf.savePlace(book, place)
-        shelf.saveLook(Look().larger().copy(paper = Paper.Dark))
-        assertEquals(place, Shelf(folder).place(book))
+    fun theLookIsKept() {
+        val folder = Path(SystemTemporaryDirectory, "shelf-${Random.nextLong()}").toString()
+        assertEquals(Look(), Shelf(folder).look())
+        Shelf(folder).saveLook(Look().larger().copy(paper = Paper.Dark))
         assertEquals(Look(1.1, Paper.Dark), Shelf(folder).look())
     }
 
     @Test
-    fun placesCanBeSavedAtTheSameTime() =
-        runTest {
-            withContext(Dispatchers.Default) {
-                repeat(200) { launch { shelf.savePlace(book, Place("one.xhtml", it / 200.0, 0.0)) } }
-            }
-            assertEquals("one.xhtml", shelf.place(book)?.href)
-        }
+    fun pagesGetDarkWithThePhoneOrAtSetTimes() {
+        fun paper(
+            night: Night?,
+            dark: Boolean,
+            hour: Int,
+        ) = Look(night = night).shown(dark, hour * 60).paper
+        assertEquals(listOf(Paper.Dark, Paper.Light), listOf(true, false).map { paper(null, it, 12) })
+        assertEquals(listOf(Paper.Dark, Paper.Dark, Paper.Light, Paper.Light), listOf(22, 3, 7, 21).map { paper(Night(), true, it) })
+        assertEquals(listOf(Paper.Light, Paper.Dark, Paper.Light), listOf(0, 1, 6).map { paper(Night(60, 360), true, it) })
+        assertEquals(Paper.Sepia, Look(paper = Paper.Sepia).shown(true, 0).paper)
+    }
 }

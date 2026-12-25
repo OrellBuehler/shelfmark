@@ -1,0 +1,164 @@
+{
+  "seconds": 660,
+  "pages": 11,
+  "streak": 1,
+  "longestStreak": 1,
+  "goalStreak": 0,
+  "today": 20811,
+  "days": [
+    {
+      "day": 20811,
+      "date": "2026-12-24",
+      "seconds": 660,
+      "pages": 11,
+      "met": false
+    }
+  ],
+  "goals": {
+    "booksYear": 12,
+    "secondsMonth": 0,
+    "secondsDay": 1800,
+    "pagesDay": 0,
+    "daysWeek": 5
+  },
+  "progress": {
+    "today": {
+      "seconds": 660,
+      "pages": 11
+    },
+    "week": {
+      "days": 1,
+      "seconds": 660
+    },
+    "month": {
+      "seconds": 660
+    },
+    "year": {
+      "seconds": 660,
+      "books": 1
+    }
+  },
+  "months": [
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 0,
+      "pages": 0,
+      "days": 0
+    },
+    {
+      "month": "2026-12",
+      "seconds": 660,
+      "pages": 11,
+      "days": 1
+    }
+  ],
+  "devices": [
+    {
+      "device": "Firefox on Linux",
+      "seconds": 600,
+      "pages": 10,
+      "recent": 600,
+      "last": "2026-12-24"
+    },
+    {
+      "device": "App on Phone",
+      "seconds": 60,
+      "pages": 1,
+      "recent": 60,
+      "last": "2026-12-24"
+    }
+  ],
+  "years": [
+    {
+      "year": 2026,
+      "seconds": 660,
+      "pages": 11,
+      "days": 1,
+      "books": 1
+    }
+  ],
+  "finished": [
+    {
+      "bookId": 1,
+      "title": "Alice's Adventures in Wonderland",
+      "authors": [
+        "Lewis Carroll"
+      ],
+      "date": "2026-12-24"
+    }
+  ],
+  "books": [
+    {
+      "bookId": 1,
+      "title": "Alice's Adventures in Wonderland",
+      "seconds": 600,
+      "pages": 10
+    },
+    {
+      "bookId": 2,
+      "title": "The Quiet Orchard",
+      "seconds": 60,
+      "pages": 1
+    }
+  ]
+}

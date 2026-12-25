@@ -2,22 +2,23 @@ import Shared
 import SwiftUI
 
 struct OpenBookView: View {
-    let library: Library
+    let model: Model
     @State var open: OpenBook
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        open.engine.view(shelf: library.shelf, book: open.book, onReopen: reopen).id(ObjectIdentifier(open.engine))
+        open.engine.view(model: model, book: open.book, onReopen: reopen).id(ObjectIdentifier(open.engine))
     }
 
     private func reopen() {
         Task {
-            if let next = await library.open(open.book) { open = next }
+            if let next = await model.open(open.book, dark: scheme == .dark) { open = next }
         }
     }
 }
 
 private extension ReaderPages {
-    func view(shelf: Shelf, book: Book, onReopen: @escaping () -> Void) -> AnyView {
-        AnyView(ReaderView(shelf: shelf, book: book, engine: self, onReopen: onReopen))
+    func view(model: Model, book: Book, onReopen: @escaping () -> Void) -> AnyView {
+        AnyView(ReaderView(model: model, book: book, engine: self, onReopen: onReopen))
     }
 }

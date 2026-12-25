@@ -17,12 +17,14 @@ data class Chapter(
     val title: String,
     val href: String,
     val level: Int,
+    val start: Double? = null,
 )
 
 enum class Paper(
     val background: Long,
     val ink: Long,
 ) {
+    Phone(0xFFFCFEFD, 0xFF111E18),
     Light(0xFFFCFEFD, 0xFF111E18),
     Sepia(0xFFF6ECD9, 0xFF3B2F20),
     Dark(0xFF111916, 0xFFEBF2EF),
@@ -30,17 +32,58 @@ enum class Paper(
 
 enum class Engine { Readium, Rust }
 
+enum class Typeface { Book, Serif, Sans }
+
+enum class Lines(
+    val height: Double?,
+) {
+    Book(null),
+    Close(1.3),
+    Medium(1.5),
+    Wide(1.8),
+}
+
+enum class Margins(
+    val points: Int,
+) {
+    Narrow(12),
+    Medium(24),
+    Wide(40),
+}
+
+enum class Align { Book, Left, Justify }
+
+@Serializable
+data class Night(
+    val from: Int = 22 * 60,
+    val to: Int = 7 * 60,
+) {
+    fun covers(minute: Int) = if (from <= to) minute in from until to else minute >= from || minute < to
+}
+
 @Serializable
 data class Look(
     val size: Double = 1.0,
-    val paper: Paper = Paper.Light,
-    val serif: Boolean = true,
+    val paper: Paper = Paper.Phone,
+    val night: Night? = null,
+    val font: Typeface = Typeface.Serif,
+    val lines: Lines = Lines.Book,
+    val margins: Margins = Margins.Medium,
+    val align: Align = Align.Book,
     val slide: Boolean = true,
     val engine: Engine = Engine.Readium,
 ) {
     fun larger() = copy(size = (size + STEP).coerceAtMost(MAX))
 
     fun smaller() = copy(size = (size - STEP).coerceAtLeast(MIN))
+
+    fun shown(
+        dark: Boolean,
+        minute: Int,
+    ): Look {
+        if (paper != Paper.Phone) return this
+        return copy(paper = if (night?.covers(minute) ?: dark) Paper.Dark else Paper.Light)
+    }
 }
 
 interface ReaderEngine {
@@ -52,6 +95,8 @@ interface ReaderEngine {
     fun goTo(place: Place)
 
     fun goTo(chapter: Chapter)
+
+    fun goTo(progress: Double)
 
     fun apply(look: Look)
 }

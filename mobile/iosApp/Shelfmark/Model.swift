@@ -7,11 +7,30 @@ import UIKit
 final class Model: ObservableObject {
     @Published private(set) var account: Account?
     @Published private(set) var books: [Entry]?
+    @Published private(set) var choices: [Choice] = []
     @Published private(set) var filter: Filter
     @Published private(set) var problem: Problem?
+    @Published private(set) var spots: [KotlinLong: Spot] = [:]
+    @Published private(set) var marks: [KotlinLong: [Marking]] = [:]
+    @Published private(set) var words: [Vocable] = []
+    @Published private(set) var stats: Stats?
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
+    @Published private(set) var ideas: [Idea]?
+    @Published private(set) var wishes: [Tip] = []
+    @Published private(set) var hits: Hits?
+    @Published private(set) var countries: [Country] = []
+    @Published private(set) var country = ""
+    @Published private(set) var readers: [EReader]?
+    @Published private(set) var parcels: [Parcel] = []
+    @Published private(set) var folder: Folder?
+    @Published private(set) var heard: [KotlinLong: Heard] = [:]
+    @Published private(set) var hasAudio = false
+    @Published private(set) var imports: [Import] = []
+    @Published var refusesFiles = false
+    @Published var search = ""
     let catalog: Catalog
     let library: Library
+    let speaker: PhoneSpeaker
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -27,48 +46,99 @@ final class Model: ObservableObject {
         )
         self.catalog = catalog
         library = Library(folder: folder)
+        speaker = PhoneSpeaker(player: catalog.player)
         filter = catalog.filter.value
         account = catalog.account.value
         covers.countLimit = 200
         Task { for await account in catalog.account { self.account = account } }
         Task { for await books in catalog.shown { self.books = books } }
+        Task { for await choices in catalog.choices { self.choices = choices } }
         Task { for await filter in catalog.filter { self.filter = filter } }
         Task { for await problem in catalog.problem { self.problem = problem } }
+        Task { for await spots in catalog.spots { self.spots = spots } }
+        Task { for await marks in catalog.marks { self.marks = marks } }
+        Task { for await words in catalog.words { self.words = words } }
+        Task { for await stats in catalog.stats { self.stats = stats } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
+        Task { for await ideas in catalog.discover.ideas { self.ideas = ideas } }
+        Task { for await wishes in catalog.discover.wishes { self.wishes = wishes } }
+        Task { for await hits in catalog.discover.found { self.hits = hits } }
+        Task { for await countries in catalog.discover.countries { self.countries = countries } }
+        Task { for await country in catalog.discover.country { self.country = country } }
+        Task { for await readers in catalog.devices.readers { self.readers = readers } }
+        Task { for await parcels in catalog.devices.parcels { self.parcels = parcels } }
+        Task { for await folder in catalog.devices.folder { self.folder = folder } }
+        Task { for await heard in catalog.heard { self.heard = heard } }
+        Task { for await imports in catalog.imports.all { self.imports = imports } }
+        Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
     }
 
-    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil) {
+    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil, audio: Bool? = nil) {
+        let filter = catalog.filter.value
         catalog.show(filter: Filter(
             search: search ?? filter.search,
             order: order ?? filter.order,
-            downloaded: downloaded ?? filter.downloaded
+            downloaded: downloaded ?? filter.downloaded,
+            pick: filter.pick,
+            audio: audio ?? filter.audio
         ))
+    }
+
+    func browse(_ pick: Pick?) {
+        search = ""
+        catalog.browse(pick: pick)
     }
 
     func refresh() async {
         if account?.signedIn == true { _ = try? await catalog.refresh() }
     }
 
+    func add(_ files: [URL]) {
+        guard account?.isAdmin == true else {
+            refusesFiles = true
+            return
+        }
+        Task {
+            var uploads: [Upload] = []
+            for file in files { uploads.append(await upload(file)) }
+            catalog.imports.add(files: uploads)
+        }
+    }
+
     func progress(of id: Int64) -> Double? {
         downloads[KotlinLong(value: id)]?.doubleValue
     }
 
-    func readyCover(_ entry: Entry, width: Int32) -> UIImage? {
-        covers.object(forKey: key(entry, width))
+    func open(_ book: Book, dark: Bool) async -> OpenBook? {
+        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, dark: dark)
+    }
+
+    func ready(_ key: String) -> UIImage? {
+        covers.object(forKey: key as NSString)
     }
 
     func cover(_ entry: Entry, width: Int32) async -> UIImage? {
-        if let ready = readyCover(entry, width: width) { return ready }
-        guard
-            let path = try? await catalog.cover(entry: entry, width: width),
-            let image = await UIImage(contentsOfFile: path)?.byPreparingForDisplay()
-        else { return nil }
-        covers.setObject(image, forKey: key(entry, width))
-        return image
+        let name = key(entry, width)
+        if let found = ready(name) { return found }
+        guard let path = try? await catalog.cover(entry: entry, width: width) else { return nil }
+        return await keep(UIImage(contentsOfFile: path), name)
     }
 
-    private func key(_ entry: Entry, _ width: Int32) -> NSString {
-        "\(entry.id) \(entry.lastModified) \(width)" as NSString
+    func picture(_ address: String?) async -> UIImage? {
+        guard let address, let url = URL(string: address) else { return nil }
+        if let found = ready(address) { return found }
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        return await keep(UIImage(data: data), address)
+    }
+
+    func key(_ entry: Entry, _ width: Int32) -> String {
+        "\(entry.id) \(entry.lastModified) \(width)"
+    }
+
+    private func keep(_ image: UIImage?, _ key: String) async -> UIImage? {
+        guard let image, image.size.width > 1, let ready = await image.byPreparingForDisplay() else { return nil }
+        covers.setObject(ready, forKey: key as NSString)
+        return ready
     }
 }
 

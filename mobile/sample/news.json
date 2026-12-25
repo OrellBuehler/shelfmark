@@ -1,0 +1,155 @@
+{
+  "cursor": "13",
+  "more": false,
+  "positions": [
+    {
+      "book": 1,
+      "source": "reader:firefox",
+      "device": "Firefox on Linux",
+      "format": "EPUB",
+      "at": 1798000000000,
+      "fraction": 0.4,
+      "cfi": "epubcfi(/6/16!/4/2[pgepubid00008]/80/1:107)",
+      "locator": {
+        "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.4999549995499955,
+          "totalProgression": 0.4
+        },
+        "text": {
+          "before": "kept tossing the baby violently up and down, and",
+          "highlight": "the poor little thing howled so, that Alice coul"
+        }
+      },
+      "page": null
+    },
+    {
+      "book": 6,
+      "source": "reader:firefox",
+      "device": "Firefox on Linux",
+      "format": "PDF",
+      "at": 1798000000000,
+      "fraction": 0.25,
+      "cfi": "epubcfi(/6/6)",
+      "locator": null,
+      "page": 3
+    }
+  ],
+  "annotations": [
+    {
+      "id": "a1",
+      "book": 1,
+      "updated": 1798000000000,
+      "deleted": false,
+      "kind": "highlight",
+      "cfi": "epubcfi(/6/16!,/4/2[pgepubid00008]/80/1:107,/4/2[pgepubid00008]/80/1:128)",
+      "locator": {
+        "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.4999549995499955,
+          "totalProgression": 0.4022152745647985
+        },
+        "text": {
+          "before": "kept tossing the baby violently up and down, and",
+          "highlight": "the poor little thing"
+        }
+      },
+      "text": "the poor little thing",
+      "note": "Mind the baby.",
+      "color": "green",
+      "chapter": "CHAPTER VI. Pig and Pepper",
+      "created": "2026-12-20T08:00:00.000Z"
+    },
+    {
+      "id": "b1",
+      "book": 1,
+      "updated": 1798000000000,
+      "deleted": false,
+      "kind": "bookmark",
+      "cfi": "epubcfi(/6/8!/4/2[pgepubid00004]/12/1:24)",
+      "locator": {
+        "href": "OEBPS/8620333367427747180_11-h-2.htm.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.09989736572015052,
+          "totalProgression": 0.08506311272726853
+        },
+        "text": {
+          "before": "t nonsense I’m talking!” Just then her head stru",
+          "highlight": "ck against the roof of the hall: in fact she was no"
+        }
+      },
+      "text": null,
+      "note": null,
+      "color": null,
+      "chapter": "CHAPTER II. The Pool of Tears",
+      "created": "2026-12-21T08:00:00.000Z"
+    },
+    {
+      "id": "b2",
+      "book": 6,
+      "updated": 1798000000000,
+      "deleted": false,
+      "kind": "bookmark",
+      "cfi": "epubcfi(/6/12)",
+      "locator": null,
+      "text": null,
+      "note": null,
+      "color": null,
+      "chapter": "Along the Breakwater",
+      "created": "2026-12-22T08:00:00.000Z"
+    }
+  ],
+  "statuses": [
+    {
+      "book": 1,
+      "status": "reading",
+      "rating": 5,
+      "at": 1798000000000
+    }
+  ],
+  "words": [
+    {
+      "word": "hookah",
+      "book": 1,
+      "before": "quietly smoking a long",
+      "after": ", and taking not the smallest notice of her",
+      "looked": 1798000000000,
+      "streak": 0,
+      "due": 1798000000000,
+      "updated": 1798000000000,
+      "deleted": false
+    }
+  ],
+  "listened": [
+    {
+      "audiobook": 2,
+      "at": 1798000000000,
+      "position": 42000,
+      "fraction": 0.35
+    }
+  ],
+  "books": [
+    {
+      "book": 1,
+      "pages": 200,
+      "seconds": 600,
+      "fraction": 0.05
+    },
+    {
+      "book": 2,
+      "pages": 1,
+      "seconds": 60,
+      "fraction": 1.0
+    },
+    {
+      "book": 6,
+      "pages": 1,
+      "seconds": 0,
+      "fraction": 0.0
+    }
+  ],
+  "refused": []
+}

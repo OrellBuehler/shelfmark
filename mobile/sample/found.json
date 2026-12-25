@@ -1,0 +1,79 @@
+[
+  {
+    "id": 2,
+    "title": "The Quiet Orchard",
+    "sort": "Quiet Orchard, The",
+    "authors": [
+      "Ines Albrecht"
+    ],
+    "authorSort": "Albrecht, Ines",
+    "series": "The Coast Road",
+    "seriesIndex": 1.0,
+    "tags": [
+      "Fiction"
+    ],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 1217,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "both",
+    "audiobookId": 1,
+    "audio": {
+      "narrators": [
+        "Ida Holm"
+      ],
+      "durationMs": 60046,
+      "format": "M4A",
+      "fileCount": 1,
+      "size": 127182,
+      "asin": null,
+      "state": "present",
+      "count": 1,
+      "hasCover": false,
+      "accounts": []
+    },
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": 3,
+    "title": "The Salt Road",
+    "sort": "Salt Road, The",
+    "authors": [
+      "Ines Albrecht"
+    ],
+    "authorSort": "Albrecht, Ines",
+    "series": "The Coast Road",
+    "seriesIndex": 2.0,
+    "tags": [
+      "Fiction"
+    ],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 1217,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  }
+]

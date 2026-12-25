@@ -1,13 +1,17 @@
 # Shelfmark for iPhone and Android
 
-Sign in to your Shelfmark server, search your library, download books and read them offline. Reading positions stay on the phone for now.
+Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
-There are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default.
+It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
-- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database and downloads books. `ReaderEngine` is all the apps know about the reader.
+Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward and a sleep timer. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place is shared like the place in a book.
+
+Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
+
+- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
 - `iosApp`: SwiftUI
-- `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), for the tests
+- `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), with a made-up PDF, comic and audiobook, for the tests
 
 The app needs a server that signs people in itself. A server that leaves this to a proxy is not supported yet.
 
@@ -35,7 +39,7 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 
 ## Page turn test
 
-Open a book, tap the middle of the page, then tap the gauge. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
+Open a book, tap the middle of the page, then choose *Look* and *Test page turns*. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
 
 - *Lost taps*: quick taps that turned no page
 - *Tap to new page*: time until the reader reports the new page. On Android, Readium waits a fixed 100 ms before it does that. The Rust reader reports a page as soon as it can slide in.

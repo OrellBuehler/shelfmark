@@ -53,11 +53,34 @@ targets:
       properties:
         CFBundleDisplayName: Shelfmark
         CFBundleShortVersionString: 0.1.0
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.idpf.epub-container
+              - com.adobe.pdf
+              - app.shelfmark.cbz
+              - app.shelfmark.kindle
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: true
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Shelfmark connects to your own server.
+        UIBackgroundModes:
+          - audio
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: app.shelfmark.cbz
+            UTTypeDescription: Comic
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [cbz]
+          - UTTypeIdentifier: app.shelfmark.kindle
+            UTTypeDescription: Kindle book
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [azw3, azw, mobi]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

@@ -18,6 +18,98 @@ CREATE TABLE setting (
   value TEXT NOT NULL
 );
 
+CREATE TABLE place (
+  entry INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  device TEXT NOT NULL,
+  href TEXT NOT NULL,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL,
+  PRIMARY KEY (entry, source)
+);
+
+CREATE TABLE span (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  seconds INTEGER NOT NULL,
+  first REAL NOT NULL,
+  last REAL NOT NULL
+);
+
+CREATE TABLE pace (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  seconds REAL NOT NULL,
+  fraction REAL NOT NULL,
+  pages INTEGER
+);
+
+CREATE TABLE mark (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  href TEXT,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  before TEXT NOT NULL,
+  text TEXT NOT NULL,
+  after TEXT NOT NULL,
+  color TEXT,
+  note TEXT,
+  chapter TEXT,
+  created TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  own INTEGER NOT NULL,
+  gone INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
+CREATE TABLE status (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  status TEXT,
+  rating INTEGER,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
+CREATE TABLE word (
+  word TEXT NOT NULL PRIMARY KEY COLLATE NOCASE,
+  entry INTEGER,
+  before TEXT NOT NULL,
+  after TEXT NOT NULL,
+  looked INTEGER NOT NULL,
+  streak INTEGER NOT NULL,
+  due INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  gone INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
+CREATE TABLE audiobook (
+  id INTEGER NOT NULL PRIMARY KEY,
+  answer TEXT NOT NULL,
+  wanted INTEGER NOT NULL,
+  saved INTEGER NOT NULL
+);
+
+CREATE TABLE heard (
+  audiobook INTEGER NOT NULL PRIMARY KEY,
+  position INTEGER NOT NULL,
+  fraction REAL NOT NULL,
+  at INTEGER NOT NULL
+);
+
+CREATE TABLE listening (
+  id TEXT NOT NULL PRIMARY KEY,
+  audiobook INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  seconds INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  fraction REAL NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -27,7 +119,9 @@ addEntry:
 INSERT OR REPLACE INTO entry (id, answer) VALUES (?, ?);
 
 forgetEntries:
-DELETE FROM entry WHERE id NOT IN (SELECT entry FROM download);
+DELETE FROM entry
+WHERE id NOT IN (SELECT entry FROM download)
+  AND -id NOT IN (SELECT id FROM audiobook WHERE saved = 1);
 
 removeEntries:
 DELETE FROM entry;
@@ -58,3 +152,147 @@ INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?);
 
 removeSettings:
 DELETE FROM setting;
+
+places:
+SELECT * FROM place;
+
+waitingPlaces:
+SELECT * FROM place WHERE waiting = 1 LIMIT 100;
+
+setPlace:
+INSERT OR REPLACE INTO place (entry, source, device, href, progression, total, at, waiting) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+placeSent:
+UPDATE place SET waiting = 0 WHERE entry = ? AND source = ? AND at = ?;
+
+removePlaces:
+DELETE FROM place;
+
+spans:
+SELECT * FROM span ORDER BY start LIMIT 500;
+
+addSpan:
+INSERT INTO span (id, entry, start, seconds, first, last) VALUES (?, ?, ?, ?, ?, ?);
+
+removeSpan:
+DELETE FROM span WHERE id = ?;
+
+removeSpans:
+DELETE FROM span;
+
+paces:
+SELECT * FROM pace;
+
+setPace:
+INSERT OR REPLACE INTO pace (entry, seconds, fraction, pages) VALUES (?, ?, ?, ?);
+
+removePaces:
+DELETE FROM pace;
+
+marks:
+SELECT * FROM mark WHERE gone = 0;
+
+mark:
+SELECT * FROM mark WHERE id = ?;
+
+waitingMarks:
+SELECT * FROM mark WHERE waiting = 1 LIMIT 200;
+
+setMark:
+INSERT OR REPLACE INTO mark VALUES ?;
+
+markSent:
+UPDATE mark SET waiting = 0 WHERE id = ? AND updated = ?;
+
+removeMark:
+DELETE FROM mark WHERE id = ?;
+
+removeGoneMarks:
+DELETE FROM mark WHERE gone = 1 AND waiting = 0;
+
+removeMarks:
+DELETE FROM mark;
+
+statuses:
+SELECT * FROM status;
+
+status:
+SELECT * FROM status WHERE entry = ?;
+
+setStatus:
+INSERT OR REPLACE INTO status VALUES ?;
+
+statusSent:
+UPDATE status SET waiting = 0 WHERE entry = ? AND at = ?;
+
+removeSentStatuses:
+DELETE FROM status WHERE waiting = 0;
+
+removeStatuses:
+DELETE FROM status;
+
+words:
+SELECT * FROM word WHERE gone = 0 ORDER BY looked DESC;
+
+word:
+SELECT * FROM word WHERE word = ?;
+
+waitingWords:
+SELECT * FROM word WHERE waiting = 1 LIMIT 200;
+
+setWord:
+INSERT OR REPLACE INTO word VALUES ?;
+
+wordSent:
+UPDATE word SET waiting = 0 WHERE word = ? AND updated = ?;
+
+removeWord:
+DELETE FROM word WHERE word = ?;
+
+removeGoneWords:
+DELETE FROM word WHERE gone = 1 AND waiting = 0;
+
+removeWords:
+DELETE FROM word;
+
+audiobooks:
+SELECT id, saved FROM audiobook;
+
+audiobook:
+SELECT * FROM audiobook WHERE id = ?;
+
+setAudiobook:
+INSERT OR REPLACE INTO audiobook VALUES ?;
+
+wantedAudiobooks:
+SELECT id FROM audiobook WHERE wanted = 1 AND saved = 0;
+
+removeAudiobook:
+DELETE FROM audiobook WHERE id = ?;
+
+removeAudiobooks:
+DELETE FROM audiobook;
+
+heard:
+SELECT * FROM heard;
+
+setHeard:
+INSERT OR REPLACE INTO heard VALUES ?;
+
+removeHeard:
+DELETE FROM heard;
+
+listenings:
+SELECT * FROM listening ORDER BY start LIMIT 200;
+
+listeningTo:
+SELECT COUNT(*) FROM listening WHERE audiobook = ?;
+
+setListening:
+INSERT OR REPLACE INTO listening VALUES ?;
+
+listeningSent:
+DELETE FROM listening WHERE id = ? AND at = ?;
+
+removeListenings:
+DELETE FROM listening;

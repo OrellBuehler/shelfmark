@@ -13,7 +13,7 @@ use shelfmark_model::{
 };
 
 pub use error::{Error, Result};
-pub use sync::{Changes, NoteChange, ReadAt, StatusChange};
+pub use sync::{Changes, NoteChange, ReadAt, StatusChange, Word};
 
 const SCHEMA_VERSION: i64 = 6;
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
@@ -629,6 +629,7 @@ impl ReadingStore {
         tx.execute("DELETE FROM send_seen WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM reading_session WHERE book_id = ?1", [book])?;
         tx.execute("DELETE FROM reading_span WHERE book_id = ?1", [book])?;
+        tx.execute("UPDATE word SET book_id = NULL WHERE book_id = ?1", [book])?;
         tx.execute(
             "UPDATE device_file SET book_id = NULL, matched = 0 WHERE book_id = ?1",
             [book],
@@ -656,6 +657,7 @@ impl ReadingStore {
                 "annotation_gone",
                 "reader",
                 "reading_span",
+                "word",
             ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
@@ -941,6 +943,17 @@ impl ReadingStore {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn book_read(&self, user: i64, book: BookId) -> Result<(i64, f64)> {
+        Ok(self.conn()?.query_row(
+            "SELECT COALESCE(SUM(seconds), 0), COALESCE(SUM(1.0 / total_pages), 0.0)
+             FROM (SELECT SUM(duration) AS seconds, total_pages
+                   FROM reading_session WHERE user_id = ?1 AND book_id = ?2 AND total_pages > 0
+                   GROUP BY total_pages, page)",
+            params![user, book],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
     }
 
     pub fn reading_targets(&self, user: i64) -> Result<Vec<String>> {
@@ -1522,6 +1535,7 @@ impl ReadingStore {
             "annotation_gone",
             "reader",
             "reading_span",
+            "word",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -1890,7 +1904,30 @@ fn migrate(conn: &Connection) -> Result<()> {
            PRIMARY KEY (user_id, target, book_id, page, start)
          );
          CREATE INDEX IF NOT EXISTS reading_session_start ON reading_session (user_id, start);
-         CREATE INDEX IF NOT EXISTS reading_session_book ON reading_session (book_id);",
+         CREATE INDEX IF NOT EXISTS reading_session_book ON reading_session (book_id);
+         CREATE TABLE IF NOT EXISTS word (
+           user_id INTEGER NOT NULL,
+           word    TEXT    NOT NULL COLLATE NOCASE,
+           book_id INTEGER,
+           before  TEXT    NOT NULL,
+           after   TEXT    NOT NULL,
+           looked  INTEGER NOT NULL,
+           streak  INTEGER NOT NULL,
+           due     INTEGER NOT NULL,
+           updated INTEGER NOT NULL,
+           gone    INTEGER NOT NULL,
+           rev     INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (user_id, word)
+         );
+         CREATE INDEX IF NOT EXISTS word_book ON word (book_id);
+         CREATE TRIGGER IF NOT EXISTS word_added AFTER INSERT ON word BEGIN
+           UPDATE revision SET n = n + 1;
+           UPDATE word SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+         END;
+         CREATE TRIGGER IF NOT EXISTS word_changed AFTER UPDATE OF user_id, book_id, updated ON word BEGIN
+           UPDATE revision SET n = n + 1;
+           UPDATE word SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
+         END;",
     )?;
     for (name, kind) in [
         ("remove_finished", "INTEGER NOT NULL DEFAULT 0"),
@@ -2019,7 +2056,8 @@ mod tests {
             .conn()
             .unwrap()
             .execute_batch(
-                "DROP TRIGGER reading_state_added;
+                "DROP TABLE word;
+                 DROP TRIGGER reading_state_added;
                  DROP TRIGGER reading_state_changed;
                  DROP TRIGGER annotation_added;
                  DROP TRIGGER annotation_changed;
@@ -2184,6 +2222,41 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_change_to_a_word_wins() {
+        let (_dir, s) = store();
+        let word = |text: &str, at: i64| Word {
+            word: text.into(),
+            book: Some(7),
+            before: "you".into(),
+            after: "beast".into(),
+            looked: at,
+            streak: 0,
+            due: at,
+            updated: at,
+            gone: false,
+        };
+        let learned = Word { streak: 1, due: DAY + 90, updated: DAY + 9, ..word("chimerical", DAY) };
+        assert!(s.sync_word(1, &word("Chimerical", DAY)).unwrap());
+        assert!(s.sync_word(1, &learned).unwrap());
+        assert!(!s.sync_word(1, &word("chimerical", DAY + 5)).unwrap());
+        assert!(s.sync_word(2, &word("tiffin", DAY)).unwrap());
+        let first = s.changes(1, 0).unwrap();
+        assert_eq!(first.words, [learned.clone()]);
+        assert!(s.changes(1, first.cursor).unwrap().words.is_empty());
+
+        s.delete_book(7).unwrap();
+        let next = s.changes(1, first.cursor).unwrap();
+        assert_eq!(next.words, [Word { book: None, ..learned }]);
+        let gone = Word { gone: true, ..word("chimerical", DAY + 10) };
+        assert!(s.sync_word(1, &gone).unwrap());
+        assert!(s.changes(1, next.cursor).unwrap().words[0].gone);
+        s.reassign(2, 3).unwrap();
+        assert_eq!(s.changes(3, 0).unwrap().words[0].word, "tiffin");
+        s.forget_user(3).unwrap();
+        assert!(s.changes(3, 0).unwrap().words.is_empty());
+    }
+
+    #[test]
     fn many_changes_arrive_in_parts() {
         let (_dir, s) = store();
         for n in 0..501 {
@@ -2267,6 +2340,11 @@ mod tests {
         let later = s.changes(1, 0).unwrap().statuses[0].at + 1;
         assert!(s.sync_status(1, 7, None, None, later).unwrap());
         assert_eq!(s.book_status(1, 7).unwrap(), BookStatus { status: None, rating: Some(8) });
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Want), Some(0), later + 1).unwrap());
+        assert!(s.sync_status(1, 8, Some(ReadStatus::Want), Some(0), later).unwrap());
+        for book in [7, 8] {
+            assert_eq!(s.book_status(1, book).unwrap(), BookStatus { status: Some(ReadStatus::Want), rating: None });
+        }
     }
 
     #[test]
@@ -2279,6 +2357,8 @@ mod tests {
         assert!(!s.add_span(1, "reader:x", "none", &[]).unwrap());
         assert_eq!(s.books_read(1, 5).unwrap(), [(7, 120, 2)]);
         assert_eq!(s.total_pages(1, 7).unwrap(), Some(40));
+        assert_eq!(s.book_read(1, 7).unwrap(), (120, 0.05));
+        assert_eq!(s.book_read(2, 7).unwrap(), (0, 0.0));
         s.add_sessions(1, "device:1", &[page(-900, 300)]).unwrap();
         assert_eq!(s.total_pages(1, 7).unwrap(), Some(300));
         s.name_reader(1, "x", "Phone").unwrap();

@@ -1,0 +1,75 @@
+{
+  "smtp": false,
+  "sender": null,
+  "email": null,
+  "devices": [
+    {
+      "id": 1,
+      "target": "device:1",
+      "name": "Paperwhite",
+      "kind": "koreader",
+      "lastSeen": 1798000000000,
+      "state": {
+        "battery": 82,
+        "charging": false,
+        "model": "KindlePaperWhite5",
+        "koreader": "2026.07.1",
+        "plugin": 12,
+        "free": 20186146406,
+        "total": 23729694310,
+        "wifi": "Home",
+        "books": 3,
+        "firmware": null,
+        "memory": null,
+        "available": null,
+        "used": null,
+        "started": null
+      },
+      "stateAt": 1798000000000,
+      "auto": true,
+      "rules": {
+        "match": [
+          {
+            "field": "series",
+            "value": "The Coast Road"
+          },
+          {
+            "field": "author",
+            "value": "Marek Lund"
+          }
+        ],
+        "keep": 5
+      },
+      "removeFinished": true,
+      "books": 0,
+      "files": 2,
+      "filesAt": 1798000000000,
+      "lastSync": {
+        "at": 1798000000000,
+        "ok": true,
+        "manual": false,
+        "received": 2,
+        "removed": 1,
+        "failed": 0,
+        "error": null
+      },
+      "lastCrash": null
+    }
+  ],
+  "queue": [
+    {
+      "target": "device:1",
+      "bookId": 5,
+      "title": "A Distant Almanac",
+      "authors": [
+        "Marek Lund",
+        "Ada Birk"
+      ],
+      "queued": "2026-12-24T18:00:00.000Z",
+      "delivered": null,
+      "error": null,
+      "onDevice": false,
+      "removing": false
+    }
+  ]
+}

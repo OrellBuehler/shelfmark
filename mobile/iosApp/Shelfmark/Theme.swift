@@ -11,6 +11,10 @@ extension Color {
     }
 }
 
+extension UIColor {
+    convenience init(argb: Int64) { self.init(Color(argb: argb)) }
+}
+
 extension ColorScheme {
     var palette: Palette { self == .dark ? .dark : .light }
 }

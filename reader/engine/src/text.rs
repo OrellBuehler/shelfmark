@@ -527,6 +527,30 @@ impl ChapterText {
         start..boundary(range.end).max(start)
     }
 
+    pub fn around(&self, range: &Range<usize>, before: usize, after: usize) -> (String, String) {
+        let seam = |at: usize| {
+            let at = self.clamp(at..at).start;
+            let (head, tail) = self.raw.split_at(at);
+            let space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}');
+            if self.breaks.binary_search(&at).is_ok() {
+                "\n"
+            } else if head.ends_with(space) || tail.starts_with(space) {
+                " "
+            } else {
+                ""
+            }
+        };
+        let mut head = self.quote(range.start, before, 0).0;
+        if !head.is_empty() {
+            head.push_str(seam(range.start));
+        }
+        let mut tail = self.quote(range.end, 0, after).1;
+        if !tail.is_empty() {
+            tail.insert_str(0, seam(range.end));
+        }
+        (head, tail)
+    }
+
     pub fn quote(&self, offset: usize, before: usize, after: usize) -> (String, String) {
         let raw = &self.raw;
         let offset = self.clamp(offset..offset).start;
@@ -723,6 +747,25 @@ mod tests {
                 assert!(text.raw[raw..].starts_with(c), "{at} {c} {raw}");
             }
         }
+    }
+
+    #[test]
+    fn keeps_the_space_around_a_match() {
+        let text = chapter(
+            "<p>Off they went.</p><p>They came upon a <i>Gryphon</i>, or\n<b>gryphon</b></p>\n<p>(“gryphon”) again</p>",
+        );
+        let around: Vec<_> = text.find("gryphon").iter().map(|r| text.around(r, 20, 6)).collect();
+        let around: Vec<_> = around.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let expected = [
+            ("\nThey came upon a ", ", or g"),
+            ("upon a Gryphon, or ", "\n(“gryp"),
+            ("n, or gryphon\n(“", "”) aga"),
+        ];
+        for ((before, after), (head, tail)) in around.iter().zip(expected) {
+            assert!(before.ends_with(head), "{before:?} {head:?}");
+            assert_eq!(*after, tail);
+        }
+        assert_eq!(text.around(&(0..3), 20, 5), (String::new(), " they ".into()));
     }
 
     #[test]
