@@ -33,6 +33,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var marks: [Marking] = []
     @State private var end = 0.0
     @State private var finished = false
+    @State private var paging: Int?
     @State private var editing: Editing?
     @State private var sharing: Sharing?
     @State private var word: Word?
@@ -61,12 +62,13 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     var body: some View {
-        screen
+        turning
             .onReceive(model.$marks) { marks = $0[KotlinLong(value: book.id)] ?? [] }
             .task(id: marks) { await engine.draw(marks) }
             .task(id: engine.place) {
                 end = await engine.pageEnd()
-                if end > 0.9999, !testing, engine.isInLastSection() { finish() }
+                guard !testing else { return }
+                if end > 0.9999 && engine.isInLastSection() || reading.isOver(chapters: engine.chapters, end: end) { finish() }
             }
             .task { for await found in model.catalog.entry(id: book.id) { entry = found } }
             .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
@@ -83,6 +85,29 @@ struct ReaderView<Pages: ReaderPages>: View {
                 isPresented: Binding { translation != nil } set: { if !$0 { translation = nil } },
                 text: translation ?? ""
             )
+    }
+
+    private var turning: some View {
+        screen
+            .task(id: Turning(pause: waits ? nil : paging, place: engine.place)) {
+                guard let paging, !waits else { return }
+                while true {
+                    try? await Task.sleep(for: .seconds(paging))
+                    if Task.isCancelled { return }
+                    engine.turn(forward: true)
+                }
+            }
+            .task(id: engine.place) {
+                UIApplication.shared.isIdleTimerDisabled = true
+                try? await Task.sleep(for: .seconds(300))
+                if !Task.isCancelled { UIApplication.shared.isIdleTimerDisabled = false }
+            }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private var waits: Bool {
+        controls || showsContents || showsLook || testing || phase != .active || engine.selected != nil
+            || editing != nil || sharing != nil || word != nil || translation != nil
     }
 
     private var screen: some View {
@@ -216,11 +241,26 @@ struct ReaderView<Pages: ReaderPages>: View {
                 if reminder != nil {
                     timerButton("Turn off", chosen: false) { reading.forgetReminder() }
                 }
+                Divider()
+                Picker("Turn pages automatically", selection: pause) {
+                    Text("Off").tag(Int?.none)
+                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { seconds in
+                        Text(seconds < 60 ? "After \(seconds) s" : "After \((Double(seconds) / 60).formatted()) min").tag(Int?.some(seconds))
+                    }
+                }
+                .pickerStyle(.menu)
             }
             .labelStyle(.titleAndIcon)
         } label: {
-            Label("Reading timer", systemImage: reminder == nil ? "timer" : "timer.circle.fill")
+            Label("Reading timer", systemImage: reminder == nil && paging == nil ? "timer" : "timer.circle.fill")
         }
+    }
+
+    private var pause: Binding<Int?> {
+        Binding(get: { paging }, set: { seconds in
+            paging = seconds
+            if seconds != nil { controls = false }
+        })
     }
 
     private func timerButton(_ title: String, chosen: Bool, change: @escaping () -> Void) -> some View {
@@ -295,7 +335,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             engine: engine,
             current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
             finder: finder,
-            page: page,
+            reading: reading,
             marks: MarksView(model: model, entry: entry, marks: marks, page: page) { mark in
                 if let place = mark.place { leaveContents { $0.goTo(place: place) } }
             },
@@ -421,6 +461,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private func finish() {
+        paging = nil
         guard !finished, let entry, entry.state != .read else { return }
         finished = true
         notice = Notice(text: "You have finished this book.", action: "Mark as read") {
@@ -436,6 +477,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
         reading.forgetReminder()
         reminder = nil
+        paging = nil
         notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.")
     }
 
@@ -506,6 +548,11 @@ private struct Notice: Identifiable {
     let text: String
     var action = ""
     var act: (() -> Void)?
+}
+
+private struct Turning: Equatable {
+    let pause: Int?
+    let place: Place?
 }
 
 private struct Page: UIViewControllerRepresentable {

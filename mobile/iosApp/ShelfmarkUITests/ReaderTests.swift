@@ -183,11 +183,12 @@ final class ReaderTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot("\(engine)-91-match")
         highlight(engine)
-        showControls()
+        leaveOut(engine)
+        turnByItself(engine)
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-96-progress")
+        shot("\(engine)-98-progress")
     }
 
     private func highlight(_ engine: String) {
@@ -226,6 +227,39 @@ final class ReaderTests: XCTestCase {
         shot("\(engine)-95-highlights")
         button("Ask the Gryphon").tap()
         XCTAssertTrue(app.buttons["Highlights"].waitForNonExistence(timeout: 10))
+    }
+
+    private func leaveOut(_ engine: String) {
+        showControls()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(app.buttons["Leave sections out"].waitForExistence(timeout: 10))
+        app.buttons["Leave sections out"].tap()
+        let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER XII.")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        last.tap()
+        shot("\(engine)-96-sections")
+        app.navigationBars.buttons["Done"].tap()
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.99)))
+        XCTAssertTrue(last.waitForNonExistence(timeout: 10))
+        let pages = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page [0-9]+ of 1[0-9][0-9] .*")).firstMatch
+        XCTAssertTrue(pages.waitForExistence(timeout: 10))
+    }
+
+    private func turnByItself(_ engine: String) {
+        let page = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Page ")).firstMatch
+        let before = page.label
+        app.buttons["Reading timer"].tap()
+        let menu = button("Turn pages automatically")
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        XCTAssertTrue(app.buttons["After 15 s"].waitForExistence(timeout: 10))
+        shot("\(engine)-97-timer")
+        app.buttons["After 15 s"].tap()
+        Thread.sleep(forTimeInterval: 50)
+        showControls()
+        shot("\(engine)-97-turned")
+        XCTAssertNotEqual(page.label, before)
     }
 
     private func skim(_ name: String) {

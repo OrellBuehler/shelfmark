@@ -8,10 +8,12 @@ struct ContentsView<Pages: ReaderPages>: View {
     let engine: Pages
     let current: Chapter?
     @ObservedObject var finder: Finder
-    let page: (Double) -> Int?
+    let reading: Reading
     let marks: MarksView
     let onJump: ((Pages) -> Void) -> Void
     @State private var showsMarks = false
+    @State private var chooses = false
+    @State private var counts: [Bool] = []
 
     var body: some View {
         NavigationStack {
@@ -41,24 +43,64 @@ struct ContentsView<Pages: ReaderPages>: View {
         }
     }
 
+    private func page(_ progress: Double) -> Int? { reading.page(at: progress)?.intValue }
+
     private var chapters: some View {
         ScrollViewReader { list in
-            List(Array(engine.chapters.enumerated()), id: \.offset) { _, chapter in
-                Button { onJump { $0.goTo(chapter: chapter) } } label: {
-                    HStack(spacing: 16) {
-                        Text(chapter.title).fontWeight(chapter == current ? .bold : .regular)
-                        Spacer(minLength: 0)
-                        if let number = chapter.start.flatMap({ page($0.doubleValue) }) {
-                            Text("\(number)").foregroundStyle(.secondary)
-                        }
-                    }
+            List {
+                ForEach(Array(engine.chapters.enumerated()), id: \.offset) { index, chapter in
+                    row(chapter, index, counted: counts.count <= index || counts[index])
                 }
-                .padding(.leading, CGFloat(chapter.level) * 16)
+            }
+            .safeAreaInset(edge: .bottom) {
+                if chooses {
+                    Text("Untick what you don't want to read, such as an appendix. "
+                        + "It then doesn't count for the pages and the time left.")
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(.bar)
+                }
+            }
+            .toolbar {
+                Button(chooses ? "Done" : "Leave sections out", systemImage: chooses ? "checkmark" : "checklist") { chooses.toggle() }
             }
             .onAppear {
+                count()
                 if let index = engine.chapters.firstIndex(where: { $0 == current }) { list.scrollTo(index, anchor: .center) }
             }
         }
+    }
+
+    private func count() {
+        counts = reading.counts(chapters: engine.chapters).map(\.boolValue)
+    }
+
+    private func row(_ chapter: Chapter, _ index: Int, counted: Bool) -> some View {
+        Button {
+            if chooses {
+                reading.setCounts(chapters: engine.chapters, index: Int32(index), on: !counted)
+                count()
+            } else {
+                onJump { $0.goTo(chapter: chapter) }
+            }
+        } label: {
+            HStack(spacing: 16) {
+                if chooses {
+                    Image(systemName: counted ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(counted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                }
+                Text(chapter.title)
+                    .fontWeight(chapter == current ? .bold : .regular)
+                    .foregroundStyle(counted ? .primary : .secondary)
+                Spacer(minLength: 0)
+                if let number = chapter.start.flatMap({ page($0.doubleValue) }) {
+                    Text("\(number)").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityAddTraits(chooses && counted ? .isSelected : [])
+        .padding(.leading, CGFloat(chapter.level) * 16)
     }
 
     private var found: some View {
