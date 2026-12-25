@@ -45,6 +45,7 @@ struct SelectionBar: View {
     let onInk: (Ink) -> Void
     let onNote: () -> Void
     let onShare: () -> Void
+    let onLookUp: () -> Void
     let onCopy: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -59,8 +60,14 @@ struct SelectionBar: View {
                 }
                 Button("Share", action: onShare)
                 Menu("Look up") {
-                    Button("Dictionary") { word = Word(id: text) }
-                    Button("Translate") { translation = text }
+                    Button("Dictionary") {
+                        onLookUp()
+                        word = Word(id: text)
+                    }
+                    Button("Translate") {
+                        onLookUp()
+                        translation = text
+                    }
                     Button("Wikipedia") {
                         if let page = URL(string: MarkingKt.wikipedia(text: text, languages: entry?.languages ?? [])) { openURL(page) }
                     }

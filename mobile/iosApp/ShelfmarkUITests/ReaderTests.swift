@@ -37,6 +37,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
         app.swipeUp()
         shot("library-4-calendar")
+        app.swipeDown()
+        words()
         discover()
         devices()
         app.tabBars.buttons["Library"].tap()
@@ -78,6 +80,18 @@ final class ReaderTests: XCTestCase {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    private func words() {
+        button("to practise").tap()
+        XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
+        shot("words-1")
+        button("Practise ").tap()
+        XCTAssertTrue(app.buttons["Got it"].waitForExistence(timeout: 10))
+        shot("words-2-practice")
+        app.buttons["Got it"].tap()
+        XCTAssertTrue(text("Nothing to practise now").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Got it"].waitForNonExistence(timeout: 10))
     }
 
     private func discover() {
@@ -189,14 +203,39 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
         shot("\(engine)-98-progress")
+        lookUp(engine)
     }
 
-    private func highlight(_ engine: String) {
-        let spots = [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }
-        let held = spots.first { spot in
+    private func lookUp(_ engine: String) {
+        let read = button("Read on")
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertNotNil(hold())
+        app.buttons["Look up"].tap()
+        XCTAssertTrue(app.buttons["Dictionary"].waitForExistence(timeout: 10))
+        app.buttons["Dictionary"].tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("\(engine)-99-dictionary")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Statistics"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Statistics"].tap()
+        XCTAssertTrue(button("words looked up").waitForExistence(timeout: 10))
+        button("words looked up").tap()
+        XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
+        shot("\(engine)-99-words")
+    }
+
+    private func hold() -> XCUICoordinate? {
+        [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }.first { spot in
             spot.press(forDuration: 1.5)
             return app.buttons["Green"].waitForExistence(timeout: 10)
         }
+    }
+
+    private func highlight(_ engine: String) {
+        let held = hold()
         shot("\(engine)-92-selected")
         guard let held else { return XCTFail("No text was selected") }
         app.buttons["Green"].tap()

@@ -202,6 +202,8 @@ struct ReaderView<Pages: ReaderPages>: View {
             } onShare: {
                 engine.clearSelection()
                 sharing = Sharing(id: quote.text)
+            } onLookUp: {
+                model.catalog.lookedUp(book: book.id, quote: quote)
             } onCopy: {
                 engine.clearSelection()
             }

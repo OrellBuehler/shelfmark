@@ -13,6 +13,7 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
+                    if !model.words.isEmpty { words }
                     if let stats = model.stats { numbers(stats) }
                 }
                 .padding(.horizontal)
@@ -36,6 +37,26 @@ struct StatsView: View {
                 if !goals.isEmpty { Task { _ = try? await model.catalog.setGoals(goals: goals) } }
             }
         }
+    }
+
+    private var words: some View {
+        let due = model.catalog.due().count
+        let all = model.words.count == 1 ? "1 word looked up" : "\(model.words.count) words looked up"
+        return NavigationLink { WordsView() } label: {
+            Panel {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Words").font(.headline)
+                        Muted(text: due > 0 ? "\(all) · \(due) to practise" : all)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(argb: scheme.palette.muted))
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private func numbers(_ stats: Stats) -> some View {
