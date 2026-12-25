@@ -50,6 +50,7 @@ struct ReportedFile {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DeviceFiles")]
 pub struct Listing {
     reported: Option<i64>,
     more: bool,

@@ -5,6 +5,7 @@ mod log;
 mod look;
 mod mcp;
 mod opds;
+mod openapi;
 mod profiles;
 mod reset;
 mod routes;
@@ -590,6 +591,10 @@ async fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         None => run().await,
         Some("reset-password") => reset::run(&args[1..]),
+        Some("openapi") => {
+            print!("{}", openapi::text());
+            Ok(())
+        }
         Some(other) => Err(format!(
             "unknown command {other}; start the server without arguments or run: shelfmark-server reset-password <name> [--create]"
         )),

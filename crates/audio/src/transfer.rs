@@ -18,6 +18,7 @@ const EDGE: u64 = 1024 * 1024;
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "TransferMode")]
 pub enum Mode {
     Copy,
     Move,
@@ -27,6 +28,7 @@ pub enum Mode {
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "TransferVerify")]
 pub enum Verify {
     Quick,
     Full,

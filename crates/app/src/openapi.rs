@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 const SCHEMAS: &str = "/components/schemas";
@@ -17,6 +18,11 @@ pub struct Route<'a> {
     spec: &'a mut Spec,
     method: &'static str,
     path: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Refusal {
+    error: String,
 }
 
 #[derive(Default)]
@@ -41,7 +47,7 @@ impl Body {
     }
 }
 
-fn settings(definitions: &str) -> SchemaSettings {
+fn settings(definitions: &'static str) -> SchemaSettings {
     SchemaSettings::draft2020_12().with(|s| {
         s.definitions_path = definitions.into();
         s.meta_schema = None;
@@ -74,11 +80,11 @@ impl Spec {
             path: path.to_string(),
         };
         let methods = route.spec.paths.entry(path).or_insert_with(|| json!({}));
-        methods[method] = json!({ "operationId": id, "tags": ["Shelfmark"], "responses": {} });
+        methods[method] = json!({ "operationId": id, "tags": ["Shelfmark"] });
         route
     }
 
-    pub fn finish(mut self, version: &str) -> Value {
+    pub fn finish(mut self) -> Value {
         let mut schemas = self.given.take_definitions(true);
         let inputs = self.taken.take_definitions(true);
         let mut own: BTreeSet<&String> = BTreeSet::new();
@@ -109,7 +115,7 @@ impl Spec {
         simplify(&mut paths);
         json!({
             "openapi": "3.1.0",
-            "info": { "title": "Shelfmark", "version": version },
+            "info": { "title": "Shelfmark", "version": "1" },
             "paths": paths,
             "components": { "schemas": schemas },
         })
@@ -170,6 +176,11 @@ fn simplify(value: &mut Value) {
         };
         if let Some(wider) = wider {
             map.insert("format".into(), json!(wider));
+        }
+        if let Some(Value::Object(keys)) = map.remove("patternProperties")
+            && let Some(value) = keys.into_values().next()
+        {
+            map.insert("additionalProperties".into(), value);
         }
         if let Some(merged) = map.get("oneOf").and_then(merged) {
             map.remove("oneOf");
@@ -256,7 +267,8 @@ impl Route<'_> {
     }
 
     pub fn body(self, kind: &str, schema: Value) -> Self {
-        let body = json!({ "required": true, "content": { kind: { "schema": schema } } });
+        let required = schema.get("required") != Some(&json!([]));
+        let body = json!({ "required": required, "content": { kind: { "schema": schema } } });
         self.set("requestBody", body)
     }
 
@@ -264,22 +276,38 @@ impl Route<'_> {
         self.set("description", json!("Needs an admin account"))
     }
 
-    pub fn gives<T: JsonSchema>(self) -> Self {
+    pub fn gives<T: JsonSchema>(self, status: u16) -> Self {
         let schema = self.spec.given::<T>();
-        self.sends("application/json", schema)
+        self.sends(status, "application/json", schema)
     }
 
-    pub fn sends(self, kind: &str, schema: Value) -> Self {
-        let answer = json!({ "description": "Done", "content": { kind: { "schema": schema } } });
-        self.set("responses", json!({ "200": answer }))
+    pub fn sends(self, status: u16, kind: &str, schema: Value) -> Self {
+        self.answers(
+            status,
+            json!({ "description": "Done", "content": { kind: { "schema": schema } } }),
+        )
     }
 
     pub fn nothing(self, status: u16) -> Self {
-        let status = status.to_string();
-        self.set("responses", json!({ status: { "description": "Done" } }))
+        self.answers(status, json!({ "description": "Done" }))
     }
 
-    pub fn note(self, text: &str) -> Self {
-        self.set("description", json!(text))
+    fn answers(self, status: u16, answer: Value) -> Self {
+        let refused = self.spec.given::<Refusal>();
+        let operation = &mut self.spec.paths[&self.path][self.method];
+        let known = operation["responses"].take();
+        let mut answers = match known {
+            Value::Object(answers) => answers,
+            _ => Map::new(),
+        };
+        answers.insert(status.to_string(), answer);
+        answers.entry("default").or_insert_with(|| {
+            json!({
+                "description": "Refused",
+                "content": { "application/json": { "schema": refused } },
+            })
+        });
+        operation["responses"] = Value::Object(answers);
+        self
     }
 }

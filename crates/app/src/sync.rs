@@ -2,8 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::SystemTime;
 
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use shelfmark_convert::{Places, Spot};
 use shelfmark_model::*;
 use shelfmark_reading::{Changes, ListenSession, ReadAt, Session, Word};
@@ -35,7 +34,7 @@ const MAX_PAGES: i64 = 100_000;
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Sync {
-    device: Reader,
+    device: SentDevice,
     sent_at: i64,
     #[serde(default)]
     cursor: Option<String>,
@@ -60,7 +59,7 @@ pub struct Sync {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct Reader {
+struct SentDevice {
     id: String,
     name: String,
 }
@@ -178,6 +177,147 @@ struct SentListening {
     seconds: f64,
     position: f64,
     fraction: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Synced {
+    cursor: String,
+    more: bool,
+    positions: Vec<Position>,
+    annotations: Vec<AnnotationChange>,
+    statuses: Vec<StatusChange>,
+    words: Vec<WordChange>,
+    listened: Vec<Listened>,
+    books: Vec<BookRead>,
+    refused: Vec<Refused>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct Position {
+    book: BookId,
+    source: String,
+    device: Option<String>,
+    format: Option<String>,
+    at: i64,
+    fraction: f64,
+    cfi: Option<String>,
+    locator: Option<TextLocator>,
+    page: Option<i64>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TextLocator {
+    href: String,
+    #[serde(rename = "type")]
+    media_type: String,
+    locations: TextLocations,
+    text: TextAround,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct TextLocations {
+    progression: f64,
+    total_progression: Option<f64>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TextAround {
+    before: String,
+    highlight: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AnnotationChange {
+    id: String,
+    book: BookId,
+    updated: i64,
+    deleted: bool,
+    #[serde(flatten)]
+    now: Option<AnnotationNow>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct AnnotationNow {
+    kind: AnnotationKind,
+    cfi: Option<String>,
+    locator: Option<TextLocator>,
+    text: Option<String>,
+    note: Option<String>,
+    color: Option<String>,
+    chapter: Option<String>,
+    created: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct StatusChange {
+    book: BookId,
+    status: Option<ReadStatus>,
+    rating: Option<u8>,
+    at: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WordChange {
+    word: String,
+    book: Option<BookId>,
+    before: String,
+    after: String,
+    looked: i64,
+    streak: i64,
+    due: i64,
+    updated: i64,
+    deleted: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Listened {
+    audiobook: AudiobookId,
+    at: i64,
+    position: i64,
+    fraction: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct BookRead {
+    book: BookId,
+    pages: i64,
+    seconds: i64,
+    fraction: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Refused {
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    book: Option<BookId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    word: Option<String>,
+    reason: &'static str,
+}
+
+impl Refused {
+    fn id(kind: &'static str, id: String, reason: &'static str) -> Self {
+        Refused {
+            kind,
+            id: Some(id),
+            book: None,
+            word: None,
+            reason,
+        }
+    }
+
+    fn book(kind: &'static str, book: BookId, reason: &'static str) -> Self {
+        Refused {
+            kind,
+            id: None,
+            book: Some(book),
+            word: None,
+            reason,
+        }
+    }
 }
 
 pub(crate) fn is_word(word: &str) -> bool {
@@ -347,16 +487,22 @@ fn sessions(span: &SentSpan, pages: i64, start: i64) -> Vec<Session> {
         .collect()
 }
 
-fn locator(spot: &Spot, fraction: Option<f64>, text: &str) -> Value {
-    json!({
-        "href": spot.href,
-        "type": spot.media_type,
-        "locations": { "progression": spot.progression, "totalProgression": fraction },
-        "text": { "before": spot.before, "highlight": text },
-    })
+fn locator(spot: Spot, total_progression: Option<f64>, text: Option<&str>) -> TextLocator {
+    TextLocator {
+        href: spot.href,
+        media_type: spot.media_type,
+        locations: TextLocations {
+            progression: spot.progression,
+            total_progression,
+        },
+        text: TextAround {
+            before: spot.before,
+            highlight: text.map_or(spot.after, str::to_string),
+        },
+    }
 }
 
-fn told(books: &mut Books, names: &HashMap<String, String>, read: &ReadAt) -> R<Value> {
+fn told(books: &mut Books, names: &HashMap<String, String>, read: &ReadAt) -> R<Position> {
     let on_device = read.format == "KOREADER";
     let position = read.position.as_deref();
     let page = position
@@ -380,17 +526,17 @@ fn told(books: &mut Books, names: &HashMap<String, String>, read: &ReadAt) -> R<
             .and_then(|places| places.find_cfi(cfi)),
         _ => None,
     };
-    Ok(json!({
-        "book": read.book,
-        "source": read.device,
-        "device": names.get(&read.device),
-        "format": format,
-        "at": read.at,
-        "fraction": read.progress,
-        "cfi": cfi,
-        "locator": spot.map(|spot| locator(&spot, Some(read.progress), &spot.after)),
-        "page": page,
-    }))
+    Ok(Position {
+        book: read.book,
+        source: read.device.clone(),
+        device: names.get(&read.device).cloned(),
+        format,
+        at: read.at,
+        fraction: read.progress,
+        cfi,
+        locator: spot.map(|spot| locator(spot, Some(read.progress), None)),
+        page,
+    })
 }
 
 pub fn names(state: &AppState, open: &OpenLibrary, user: i64) -> R<HashMap<String, String>> {
@@ -405,7 +551,7 @@ pub fn names(state: &AppState, open: &OpenLibrary, user: i64) -> R<HashMap<Strin
     Ok(names)
 }
 
-pub fn reading_position(state: &AppState, user: i64, id: BookId) -> R<Vec<Value>> {
+pub fn reading_position(state: &AppState, user: i64, id: BookId) -> R<Vec<Position>> {
     let open = state.current()?;
     let names = names(state, &open, user)?;
     let mut books = Books::new(&open);
@@ -416,7 +562,7 @@ pub fn reading_position(state: &AppState, user: i64, id: BookId) -> R<Vec<Value>
         .collect()
 }
 
-pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
+pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
     let open = state.current()?;
     let reading = &open.reading;
     if !is_id(&sent.device.id) {
@@ -461,8 +607,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         let (format, found) = match position_of(&mut books, position)? {
             Ok(found) => found,
             Err(reason) => {
-                refused
-                    .push(json!({ "kind": "position", "book": position.book, "reason": reason }));
+                refused.push(Refused::book("position", position.book, reason));
                 continue;
             }
         };
@@ -490,7 +635,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             None
         };
         if let Some(reason) = reason {
-            refused.push(json!({ "kind": "span", "id": span.id, "reason": reason }));
+            refused.push(Refused::id("span", span.id.clone(), reason));
             continue;
         }
         let pages = books.pages(user, span.book, span.pages)?;
@@ -532,7 +677,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
                 .then_some("no such place in the book")
         };
         if let Some(reason) = reason {
-            refused.push(json!({ "kind": "annotation", "id": a.id, "reason": reason }));
+            refused.push(Refused::id("annotation", a.id, reason));
             continue;
         }
         let note = Annotation {
@@ -563,11 +708,9 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             s.book = status_id(&open, user, s.book)?;
         }
         if !known {
-            refused.push(json!({ "kind": "status", "book": s.book, "reason": "no such book" }));
+            refused.push(Refused::book("status", s.book, "no such book"));
         } else if s.rating.is_some_and(|r| r > MAX_RATING) {
-            refused.push(
-                json!({ "kind": "status", "book": s.book, "reason": "the rating is not valid" }),
-            );
+            refused.push(Refused::book("status", s.book, "the rating is not valid"));
         } else if reading
             .sync_status(user, s.book, s.status, s.rating, on_time(s.at))
             .map_err(e)?
@@ -590,7 +733,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             None
         };
         if let Some(reason) = reason {
-            refused.push(json!({ "kind": "listened", "id": l.id, "reason": reason }));
+            refused.push(Refused::id("listened", l.id, reason));
             continue;
         }
         let updated = on_time(l.at);
@@ -615,8 +758,13 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     let mut kept = HashSet::new();
     for w in sent.words {
         if !is_word(&w.word) {
-            refused
-                .push(json!({ "kind": "word", "word": w.word, "reason": "the word is not valid" }));
+            refused.push(Refused {
+                kind: "word",
+                id: None,
+                book: None,
+                word: Some(w.word),
+                reason: "the word is not valid",
+            });
             continue;
         }
         let updated = on_time(w.updated);
@@ -662,52 +810,56 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         if books.known(book)? {
             let (seconds, fraction) = reading.book_read(user, book).map_err(e)?;
             let pages = books.pages(user, book, None)?;
-            reads.push(
-                json!({ "book": book, "pages": pages, "seconds": seconds, "fraction": fraction }),
-            );
+            reads.push(BookRead {
+                book,
+                pages,
+                seconds,
+                fraction,
+            });
         }
     }
     let mut annotations = Vec::new();
     for change in found
         .notes
-        .iter()
+        .into_iter()
         .filter(|change| !taken.contains(&change.id))
     {
-        let Some(a) = &change.note else {
-            annotations.push(json!({
-                "id": change.id, "book": change.book, "updated": change.at, "deleted": true,
-            }));
-            continue;
-        };
-        let cfi = Some(&a.position).filter(|p| is_cfi(p));
-        let spot = cfi.and_then(|cfi| {
-            let places = books.places(a.book_id)?;
-            let spot = places.find_cfi(cfi)?;
-            Some((places.fraction(&spot), spot))
+        let deleted = change.note.is_none();
+        let now = change.note.map(|a| {
+            let cfi = Some(a.position).filter(|p| is_cfi(p));
+            let spot = cfi.as_ref().and_then(|cfi| {
+                let places = books.places(a.book_id)?;
+                let spot = places.find_cfi(cfi)?;
+                Some((places.fraction(&spot), spot))
+            });
+            AnnotationNow {
+                kind: a.kind,
+                cfi,
+                locator: spot.map(|(at, spot)| locator(spot, at, a.text.as_deref())),
+                text: a.text,
+                note: a.note,
+                color: a.color,
+                chapter: a.chapter,
+                created: a.created,
+            }
         });
-        annotations.push(json!({
-            "id": change.id,
-            "book": change.book,
-            "updated": change.at,
-            "deleted": false,
-            "kind": a.kind,
-            "cfi": cfi,
-            "locator": spot.map(|(at, s)| locator(&s, at, a.text.as_deref().unwrap_or(&s.after))),
-            "text": a.text,
-            "note": a.note,
-            "color": a.color,
-            "chapter": a.chapter,
-            "created": a.created,
-        }));
+        annotations.push(AnnotationChange {
+            id: change.id,
+            book: change.book,
+            updated: change.at,
+            deleted,
+            now,
+        });
     }
-    let statuses: Vec<Value> = found
+    let statuses = found
         .statuses
         .iter()
         .filter(|change| (change.book > 0 || sent.audio) && !set.contains(&change.book))
-        .map(|change| {
-            json!({
-                "book": change.book, "status": change.status, "rating": change.rating, "at": change.at,
-            })
+        .map(|change| StatusChange {
+            book: change.book,
+            status: change.status,
+            rating: change.rating,
+            at: change.at,
         })
         .collect();
     let mut listened = Vec::new();
@@ -721,33 +873,41 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             && !heard.contains(&-read.book)
             && open.audio.visible(user, -read.book).map_err(e)?
         {
-            listened.push(json!({
-                "audiobook": -read.book, "at": read.at, "position": position as i64, "fraction": read.progress,
-            }));
+            listened.push(Listened {
+                audiobook: -read.book,
+                at: read.at,
+                position: position as i64,
+                fraction: read.progress,
+            });
         }
     }
-    let words: Vec<Value> = found
+    let words = found
         .words
-        .iter()
+        .into_iter()
         .filter(|word| !kept.contains(&word.word))
-        .map(|w| {
-            json!({
-                "word": w.word, "book": w.book, "before": w.before, "after": w.after, "looked": w.looked,
-                "streak": w.streak, "due": w.due, "updated": w.updated, "deleted": w.gone,
-            })
+        .map(|w| WordChange {
+            word: w.word,
+            book: w.book,
+            before: w.before,
+            after: w.after,
+            looked: w.looked,
+            streak: w.streak,
+            due: w.due,
+            updated: w.updated,
+            deleted: w.gone,
         })
         .collect();
-    Ok(json!({
-        "cursor": found.cursor.to_string(),
-        "more": found.more,
-        "positions": positions,
-        "annotations": annotations,
-        "statuses": statuses,
-        "words": words,
-        "listened": listened,
-        "books": reads,
-        "refused": refused,
-    }))
+    Ok(Synced {
+        cursor: found.cursor.to_string(),
+        more: found.more,
+        positions,
+        annotations,
+        statuses,
+        words,
+        listened,
+        books: reads,
+        refused,
+    })
 }
 
 #[cfg(test)]

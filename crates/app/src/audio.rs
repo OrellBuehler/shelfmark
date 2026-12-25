@@ -4,7 +4,7 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::duplicates;
-use shelfmark_audio::transfer::{self, Dest, Mode, TransferPlan, Verify};
+use shelfmark_audio::transfer::{self, Dest, Mode, TransferPlan, TransferSummary, Verify};
 use shelfmark_audio::{AudioStore, Issue, LoftyReader, NewRoot, RootPatch, ScanSummary, scan};
 use shelfmark_model::*;
 

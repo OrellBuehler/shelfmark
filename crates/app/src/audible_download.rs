@@ -6,7 +6,7 @@ mod target;
 #[cfg(test)]
 mod tests;
 
-pub use batch::{Busy, outcome, run_batch};
+pub use batch::{Busy, Summary, outcome, run_batch};
 pub(crate) use source::block_on;
 pub use source::{Live, Pace};
 pub use target::{DownloadTarget, NO_FOLDER, chosen_root, set_target, target};

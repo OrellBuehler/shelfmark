@@ -11,6 +11,7 @@ pub const NO_FOLDER: &str = "No download folder: turn on \"Shelfmark may add fil
 
 #[derive(Serialize, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadFolder")]
 pub struct Choice {
     pub root_id: i64,
     pub label: String,

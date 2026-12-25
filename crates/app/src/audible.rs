@@ -77,7 +77,7 @@ pub struct AudibleStatus {
 
 #[derive(Serialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct SyncSummary {
+pub struct SyncSummary {
     accounts: u32,
     titles: u32,
     added: u32,
@@ -411,7 +411,7 @@ fn save_email(state: &AppState, user: i64, key: &str, email: &str) -> R<()> {
     Ok(())
 }
 
-pub fn audible_sync(state: &Arc<AppState>, user: i64) -> R<Job> {
+pub fn audible_sync(state: &Arc<AppState>, user: i64) -> R<Job<SyncSummary>> {
     let open: Arc<OpenLibrary> = state.current()?;
     let source = open
         .audio
@@ -563,7 +563,11 @@ fn checked(
     Ok(target)
 }
 
-pub fn audible_download(state: &Arc<AppState>, user: i64, ids: Vec<AudiobookId>) -> R<Job> {
+pub fn audible_download(
+    state: &Arc<AppState>,
+    user: i64,
+    ids: Vec<AudiobookId>,
+) -> R<Job<download::Summary>> {
     let open: Arc<OpenLibrary> = state.current()?;
     let root = download::chosen_root(&open.audio)?.ok_or(NO_FOLDER)?;
     usable(state, &open.audio, &root)?;

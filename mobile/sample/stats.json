@@ -16,10 +16,10 @@
   ],
   "goals": {
     "booksYear": 12,
-    "secondsMonth": 0,
-    "secondsDay": 1800,
+    "daysWeek": 5,
     "pagesDay": 0,
-    "daysWeek": 5
+    "secondsDay": 1800,
+    "secondsMonth": 0
   },
   "progress": {
     "today": {
@@ -27,8 +27,8 @@
       "pages": 11
     },
     "week": {
-      "days": 1,
-      "seconds": 660
+      "seconds": 660,
+      "days": 1
     },
     "month": {
       "seconds": 660

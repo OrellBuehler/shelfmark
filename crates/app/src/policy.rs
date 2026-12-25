@@ -102,6 +102,7 @@ impl Drop for Staged {
 }
 
 #[derive(Serialize, Debug, PartialEq, JsonSchema)]
+#[schemars(rename = "Directory")]
 pub struct Listing {
     path: String,
     parent: Option<String>,

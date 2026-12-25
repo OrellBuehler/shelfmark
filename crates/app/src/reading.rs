@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use shelfmark_model::*;
 use shelfmark_reading::{DayRead, Goal, Word};
@@ -25,6 +26,102 @@ pub const GOALS: [(&str, &str, i64); 5] = [
     ("daysWeek", "days_week", 7),
 ];
 
+type Goals = BTreeMap<&'static str, i64>;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SentGoals(#[schemars(with = "BTreeMap<String, i64>")] Map<String, Value>);
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadingStats {
+    seconds: i64,
+    pages: i64,
+    streak: i64,
+    longest_streak: i64,
+    goal_streak: i64,
+    today: i64,
+    days: Vec<DayStats>,
+    goals: Goals,
+    progress: GoalProgress,
+    months: Vec<MonthStats>,
+    devices: Vec<DeviceStats>,
+    years: Vec<YearStats>,
+    finished: Vec<FinishedBook>,
+    books: Vec<BookStats>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DayStats {
+    day: i64,
+    date: String,
+    seconds: i64,
+    pages: i64,
+    met: Option<bool>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct GoalProgress {
+    today: Achieved,
+    week: Achieved,
+    month: Achieved,
+    year: Achieved,
+}
+
+#[derive(Default, Serialize, JsonSchema)]
+struct Achieved {
+    seconds: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    days: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    books: Option<i64>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MonthStats {
+    month: String,
+    seconds: i64,
+    pages: i64,
+    days: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DeviceStats {
+    device: Option<String>,
+    seconds: i64,
+    pages: i64,
+    recent: i64,
+    last: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct YearStats {
+    year: i64,
+    seconds: i64,
+    pages: i64,
+    days: i64,
+    books: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct FinishedBook {
+    book_id: BookId,
+    title: Option<String>,
+    authors: Option<Vec<String>>,
+    date: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct BookStats {
+    book_id: BookId,
+    title: String,
+    seconds: i64,
+    pages: i64,
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -43,7 +140,7 @@ fn civil(day: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn current(history: &[Goal]) -> Map<String, Value> {
+fn current(history: &[Goal]) -> Goals {
     GOALS
         .iter()
         .map(|(name, kind, _)| {
@@ -52,7 +149,7 @@ fn current(history: &[Goal]) -> Map<String, Value> {
                 .rev()
                 .find(|g| g.kind == *kind)
                 .map_or(0, |g| g.value);
-            ((*name).to_owned(), json!(value))
+            (*name, value)
         })
         .collect()
 }
@@ -92,12 +189,10 @@ fn save(open: &OpenLibrary, user: i64, goals: &Map<String, Value>, clamp: bool) 
     Ok(())
 }
 
-pub fn set_reading_goals(state: &AppState, user: i64, goals: Map<String, Value>) -> R<Value> {
+pub fn set_reading_goals(state: &AppState, user: i64, goals: SentGoals) -> R<Goals> {
     let open = state.current()?;
-    save(&open, user, &goals, false)?;
-    Ok(Value::Object(current(
-        &open.reading.goals(user).map_err(e)?,
-    )))
+    save(&open, user, &goals.0, false)?;
+    Ok(current(&open.reading.goals(user).map_err(e)?))
 }
 
 #[derive(Deserialize)]
@@ -233,7 +328,7 @@ fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {
     (seconds > 0 || pages > 0).then(|| day.seconds >= seconds && day.pages >= pages)
 }
 
-fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<Vec<Value>> {
+fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<Vec<DeviceStats>> {
     let names = crate::sync::names(state, open, user)?;
     let mut named: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
     for target in open.reading.reading_targets(user).map_err(e)? {
@@ -250,19 +345,19 @@ fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<
             .reading
             .device_read(user, &targets, since, offset)
             .map_err(e)?;
-        found.push((
-            read.seconds,
-            json!({
-                "device": name, "seconds": read.seconds, "pages": read.pages,
-                "recent": read.recent, "last": read.last,
-            }),
-        ));
+        found.push(DeviceStats {
+            device: name,
+            seconds: read.seconds,
+            pages: read.pages,
+            recent: read.recent,
+            last: read.last,
+        });
     }
-    found.sort_by_key(|(seconds, _)| -seconds);
-    Ok(found.into_iter().map(|(_, device)| device).collect())
+    found.sort_by_key(|device| -device.seconds);
+    Ok(found)
 }
 
-pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
+pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats> {
     let open = state.current()?;
     let offset = offset.clamp(-MAX_OFFSET, MAX_OFFSET) * 60;
     let days = open.reading.days_read(user, offset).map_err(e)?;
@@ -314,9 +409,13 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
         if y == year {
             year_seconds += d.seconds;
         }
-        listed.push(json!({
-            "day": d.day, "date": d.date, "seconds": d.seconds, "pages": d.pages, "met": reached,
-        }));
+        listed.push(DayStats {
+            day: d.day,
+            date: d.date.clone(),
+            seconds: d.seconds,
+            pages: d.pages,
+            met: reached,
+        });
     }
     let streak = if last >= today - 1 { run } else { 0 };
     let goal_streak = if goal_last >= today - 1 { goal_run } else { 0 };
@@ -342,58 +441,88 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<Value> {
             }
         }
     }
-    let recent: Vec<Value> = (0..12)
+    let months = (0..12)
         .rev()
         .map(|back| {
             let index = year * 12 + month - 1 - back;
             let (y, m) = (index.div_euclid(12), index.rem_euclid(12) + 1);
-            let [seconds, pages, read] = months.get(&(y, m)).copied().unwrap_or_default();
-            json!({ "month": format!("{y:04}-{m:02}"), "seconds": seconds, "pages": pages, "days": read })
+            let [seconds, pages, days] = months.get(&(y, m)).copied().unwrap_or_default();
+            MonthStats {
+                month: format!("{y:04}-{m:02}"),
+                seconds,
+                pages,
+                days,
+            }
         })
         .collect();
 
-    Ok(json!({
-        "seconds": days.iter().map(|d| d.seconds).sum::<i64>(),
-        "pages": days.iter().map(|d| d.pages).sum::<i64>(),
-        "streak": streak,
-        "longestStreak": longest,
-        "goalStreak": goal_streak,
-        "today": today,
-        "days": listed,
-        "goals": current(&history),
-        "progress": {
-            "today": { "seconds": now_seconds, "pages": now_pages },
-            "week": { "days": week_days, "seconds": week_seconds },
-            "month": { "seconds": month_seconds },
-            "year": { "seconds": year_seconds, "books": year_books },
+    Ok(ReadingStats {
+        seconds: days.iter().map(|d| d.seconds).sum(),
+        pages: days.iter().map(|d| d.pages).sum(),
+        streak,
+        longest_streak: longest,
+        goal_streak,
+        today,
+        days: listed,
+        goals: current(&history),
+        progress: GoalProgress {
+            today: Achieved {
+                seconds: now_seconds,
+                pages: Some(now_pages),
+                ..Achieved::default()
+            },
+            week: Achieved {
+                seconds: week_seconds,
+                days: Some(week_days),
+                ..Achieved::default()
+            },
+            month: Achieved {
+                seconds: month_seconds,
+                ..Achieved::default()
+            },
+            year: Achieved {
+                seconds: year_seconds,
+                books: Some(year_books),
+                ..Achieved::default()
+            },
         },
-        "months": recent,
-        "devices": by_device(state, &open, user, offset)?,
-        "years": years
-            .iter()
+        months,
+        devices: by_device(state, &open, user, offset)?,
+        years: years
+            .into_iter()
             .rev()
-            .map(|(y, [seconds, pages, read, books])| {
-                json!({ "year": y, "seconds": seconds, "pages": pages, "days": read, "books": books })
+            .map(|(year, [seconds, pages, days, books])| YearStats {
+                year,
+                seconds,
+                pages,
+                days,
+                books,
             })
-            .collect::<Vec<_>>(),
-        "finished": finished
-            .iter()
+            .collect(),
+        finished: finished
+            .into_iter()
             .take(FINISHED_SHOWN)
-            .map(|(id, date)| {
-                let known = titles.get(id);
-                json!({
-                    "bookId": id,
-                    "title": known.map(|k| &k.0),
-                    "authors": known.map(|k| &k.1),
-                    "date": date,
+            .map(|(book_id, date)| {
+                let known = titles.get(&book_id).cloned();
+                let (title, authors) = known.unzip();
+                FinishedBook {
+                    book_id,
+                    title,
+                    authors,
+                    date,
+                }
+            })
+            .collect(),
+        books: top
+            .into_iter()
+            .filter_map(|(book_id, seconds, pages)| {
+                Some(BookStats {
+                    book_id,
+                    title: titles.get(&book_id)?.0.clone(),
+                    seconds,
+                    pages,
                 })
             })
-            .collect::<Vec<_>>(),
-        "books": top
-            .iter()
-            .filter_map(|(id, seconds, pages)| {
-                Some(json!({ "bookId": id, "title": titles.get(id)?.0, "seconds": seconds, "pages": pages }))
-            })
-            .collect::<Vec<_>>(),
-    }))
+            .collect(),
+    })
 }

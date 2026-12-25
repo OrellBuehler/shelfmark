@@ -45,7 +45,7 @@ impl Args {
             .map_err(|err| format!("invalid args for command `{}`: {err}", self.op))
     }
 
-    fn get<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
+    pub(crate) fn get<T: DeserializeOwned>(&mut self, key: &str) -> R<T> {
         let op = &self.op;
         match self.map.remove(key) {
             Some(value) => serde_json::from_value(value)
@@ -66,7 +66,7 @@ impl Args {
         self.get(key)
     }
 
-    fn done(&self) {
+    pub(crate) fn done(&self) {
         debug_assert!(
             self.map.is_empty(),
             "unread args for command `{}`: {:?}",
@@ -183,10 +183,11 @@ fn rpc<T: JsonSchema + 'static>(name: &str, body: Option<Value>, spec: &mut Spec
     if policy::needs_admin(name) {
         route = route.admin();
     }
+    route = route.header("If-None-Match").nothing(304);
     if TypeId::of::<T>() == TypeId::of::<()>() {
         route.nothing(200);
     } else {
-        route.gives::<T>();
+        route.gives::<T>(200);
     }
 }
 
@@ -279,7 +280,7 @@ fn job<const N: usize, P: Params<N>, T: Serialize + JsonSchema + 'static>(
             if policy::needs_admin(name) {
                 route = route.admin();
             }
-            route.gives::<Started>();
+            route.gives::<Started>(200);
             spec.given::<T>();
         }),
     };
@@ -540,9 +541,11 @@ fn all() -> [Named; 101] {
             |s, caller, (item, Given(mark))| discover::wishlist_set(s, caller.user, item, mark),
         ),
         op("get_prefs", [], |s, caller, ()| prefs(s)?.get(caller.user)),
-        op("set_prefs", ["key", "value"], |s, caller, (key, value)| {
-            prefs(s)?.set(caller.user, &key, value)
-        }),
+        op(
+            "set_prefs",
+            ["key", "value"],
+            |s, caller, (key, value): (String, Value)| prefs(s)?.set(caller.user, &key, value),
+        ),
         op("kindle_status", [], |s, caller, ()| {
             kindle::status(s, caller.user)
         }),

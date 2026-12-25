@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use shelfmark_model::Metadata;
 use tempfile::TempDir;
 
@@ -137,7 +137,11 @@ fn convert(state: &Arc<AppState>, id: BookId, replace: bool, stop_at: &str) -> (
         }
         seen.lock().unwrap().push(event);
     });
-    let end = serde_json::to_value(job(&reporter, &cancel)).unwrap();
+    let end = match job(&reporter, &cancel) {
+        End::Done(result) => json!({ "event": "done", "result": result }),
+        End::Failed(message) => json!({ "event": "failed", "message": message }),
+        End::Cancelled => json!({ "event": "cancelled" }),
+    };
     (std::mem::take(&mut *events.lock().unwrap()), end)
 }
 

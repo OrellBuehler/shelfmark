@@ -35,6 +35,7 @@ impl Drop for Busy {
 
 #[derive(Serialize, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadFailure")]
 pub struct Failure {
     pub audiobook_id: AudiobookId,
     pub title: String,
@@ -43,6 +44,7 @@ pub struct Failure {
 
 #[derive(Serialize, Default, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadSummary")]
 pub struct Summary {
     pub done: u32,
     pub failed: Vec<Failure>,

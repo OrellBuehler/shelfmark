@@ -29,7 +29,8 @@ pub use caller::{Caller, Role};
 pub use device_files::DeviceReport;
 pub use device_library::{Browse, Grouping, MetaRequest};
 pub use kindle::{
-    DeviceCall, DeviceProgress, DeviceStore, DeviceSync, LinkedDevice, Pending, Security, Smtp,
+    DeviceCall, DeviceCondition, DeviceProgress, DeviceStore, DeviceSync, LinkedDevice, Pending,
+    Security, Smtp,
 };
 pub use media::audio_mime;
 pub use ops::describe;

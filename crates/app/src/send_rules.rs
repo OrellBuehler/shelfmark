@@ -14,6 +14,7 @@ const MAX_KEEP: usize = 50;
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(rename = "SendRuleField")]
 enum Field {
     Series,
     Author,
@@ -22,6 +23,7 @@ enum Field {
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "SendRule")]
 struct Match {
     field: Field,
     value: String,

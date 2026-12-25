@@ -13,7 +13,6 @@ use reqwest::header::RANGE;
 use reqwest::{Client, Response, StatusCode};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::json;
 use shelfmark_audible::cancellable;
 use shelfmark_formats as formats;
 use shelfmark_formats::sources;

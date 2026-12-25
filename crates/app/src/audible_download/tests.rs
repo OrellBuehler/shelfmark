@@ -23,7 +23,7 @@ use super::files::{
 use super::pipeline::{Book, Stop, Target, run};
 use super::source::{Live, Pace, Source};
 use super::target::{DownloadTarget, NO_FOLDER, chosen_root, set_target, target};
-use crate::jobs::JobEvent;
+use crate::jobs::End;
 
 #[path = "../../../aax/tests/common/mod.rs"]
 mod aaxc;
@@ -1307,11 +1307,10 @@ fn cancelling_reports_what_finished() {
     assert!(summary.failed.is_empty());
     assert_eq!(fake.count("license"), 2);
     assert_eq!(rig.store.remote_missing_count(0).unwrap(), 2);
-    let JobEvent::Done { result } = outcome(summary) else {
+    let End::Done(result) = outcome(summary) else {
         panic!("expected Done")
     };
-    assert_eq!(result["cancelled"], true);
-    assert_eq!(result["done"], 1);
+    assert_eq!((result.done, result.cancelled), (1, true));
     assert!(rig.work().join("B000000002.aaxc").exists());
 
     let rig = Rig::new(AudioLayout::Libation);
@@ -1333,8 +1332,8 @@ fn cancelling_reports_what_finished() {
         },
     );
     assert_eq!((summary.done, summary.cancelled), (0, true));
-    assert!(matches!(outcome(summary), JobEvent::Cancelled));
-    assert!(matches!(outcome(Summary::default()), JobEvent::Done { .. }));
+    assert!(matches!(outcome(summary), End::Cancelled));
+    assert!(matches!(outcome(Summary::default()), End::Done(_)));
 }
 
 #[test]
@@ -1724,7 +1723,7 @@ fn cancelling_the_final_scan_keeps_the_download_a_success() {
     assert!(!scanning.into_inner().unwrap().is_empty());
     assert_eq!(placed(&rig).len(), 3);
     assert_eq!(indexed(&rig), 0);
-    assert!(matches!(outcome(summary), JobEvent::Done { .. }));
+    assert!(matches!(outcome(summary), End::Done(_)));
 }
 
 fn placed(rig: &Rig) -> Vec<String> {

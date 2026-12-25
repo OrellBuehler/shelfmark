@@ -47,6 +47,24 @@ pub struct LinkedDevice {
     pub last_crash: Option<i64>,
 }
 
+#[derive(Serialize, JsonSchema)]
+pub struct DeviceCondition {
+    pub battery: Option<u64>,
+    pub charging: Option<bool>,
+    pub model: Option<String>,
+    pub koreader: Option<String>,
+    pub plugin: Option<u64>,
+    pub free: Option<u64>,
+    pub total: Option<u64>,
+    pub wifi: Option<String>,
+    pub books: Option<u64>,
+    pub firmware: Option<String>,
+    pub memory: Option<u64>,
+    pub available: Option<u64>,
+    pub used: Option<u64>,
+    pub started: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DeviceSync {
     pub at: i64,
@@ -91,6 +109,7 @@ pub struct Hub {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "KindleStatus")]
 pub struct Status {
     smtp: bool,
     sender: Option<String>,
@@ -115,6 +134,7 @@ struct DeviceTarget {
     name: String,
     kind: &'static str,
     last_seen: Option<i64>,
+    #[schemars(with = "Option<DeviceCondition>")]
     state: Option<Value>,
     state_at: Option<i64>,
     auto: bool,
