@@ -51,10 +51,13 @@ struct WordsView: View {
                 .foregroundStyle(Color(argb: scheme.palette.muted))
                 .multilineTextAlignment(.center)
         } else {
-            Button(due.count == 1 ? "Practise 1 word" : "Practise \(due.count) words") { practice = Practice(cards: due) }
-                .font(.headline)
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
+            Button { practice = Practice(cards: due) } label: {
+                Text(due.count == 1 ? "Practise 1 word" : "Practise \(due.count) words")
+                    .font(.headline)
+                    .foregroundStyle(Color(argb: scheme.palette.onAccent))
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
         }
     }
 
@@ -106,8 +109,8 @@ private struct PracticeView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 Spacer()
-                Text(card.word).font(.largeTitle).multilineTextAlignment(.center)
-                Sentence(word: card)
+                Text(card.word).font(.largeTitle).foregroundStyle(Color(argb: palette.ink)).multilineTextAlignment(.center)
+                Sentence(word: card).foregroundStyle(Color(argb: palette.ink))
                 if let book = card.book, let entry = model.catalog.find(id: book.int64Value) {
                     Text(entry.title).font(.footnote).foregroundStyle(Color(argb: palette.muted)).lineLimit(1)
                 }
@@ -115,14 +118,16 @@ private struct PracticeView: View {
                 Spacer()
                 HStack(spacing: 16) {
                     Button { answer(false) } label: { Text("Forgot").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
-                    Button { answer(true) } label: { Text("Got it").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                    Button { answer(true) } label: {
+                        Text("Got it").foregroundStyle(Color(argb: palette.onAccent)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
                 .controlSize(.large)
             }
             .padding(24)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
-            .foregroundStyle(Color(argb: palette.ink))
             .background(Color(argb: palette.background))
             .navigationTitle("\(at + 1) of \(cards.count)")
             .navigationBarTitleDisplayMode(.inline)

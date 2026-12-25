@@ -10,6 +10,7 @@ struct ShareView: View {
     let text: String
     let entry: Entry
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var cover: UIImage?
     @State private var picture: Image?
 
@@ -25,7 +26,7 @@ struct ShareView: View {
                         .buttonStyle(.bordered)
                         if let picture {
                             ShareLink(item: picture, preview: SharePreview(entry.title, image: picture)) {
-                                Text("Picture").frame(maxWidth: .infinity)
+                                Text("Picture").foregroundStyle(Color(argb: scheme.palette.onAccent)).frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
                         }
