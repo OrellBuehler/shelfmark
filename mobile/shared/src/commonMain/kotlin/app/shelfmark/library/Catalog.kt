@@ -79,6 +79,7 @@ class Catalog internal constructor(
     private var later: Job? = null
     private val jobs = mutableMapOf<Long, Job>()
     private val entries = MutableStateFlow<List<Entry>?>(null)
+    private val purchased = MutableStateFlow(emptyList<Entry>())
     private val current = MutableStateFlow(vault.load()?.let { runCatching { json.decodeFromString<Account>(it) }.getOrNull() })
     private val filtering = MutableStateFlow(Filter())
     private val trouble = MutableStateFlow<Problem?>(null)
@@ -105,6 +106,7 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val purchases: StateFlow<List<Entry>> = purchased.asStateFlow()
     val hasAudio: StateFlow<Boolean> =
         entries.map { all -> all.orEmpty().any { it.playable } }.stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -112,6 +114,9 @@ class Catalog internal constructor(
     val devices = Devices(::reach) { keep(DEVICES, it) }
 
     val imports = Imports(scope, ::tell) { refresh() }
+    val people = People(::tell)
+    val audible = Audible(child(), ::ask) { refresh() }
+    val audioFolders = AudioFolders(child(), ::ask) { refresh() }
 
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
 
@@ -653,6 +658,11 @@ class Catalog internal constructor(
             ?.takeIf { it.kind == Kind.Saved }
             ?.let { find(it.name, account) }
         table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
+        server(account).session().second.user?.let { user ->
+            changing.withLock {
+                if (current.value == account) keep(account.copy(name = user.name, isAdmin = user.role == "admin"))
+            }
+        }
     }
 
     private suspend fun find(
@@ -692,9 +702,11 @@ class Catalog internal constructor(
 
     private suspend fun attempt(work: suspend () -> Unit): Problem? = run(work)?.problem.also { trouble.value = it }
 
-    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = run { work(server(signedIn())) }?.problem
+    private suspend fun ask(work: suspend (Server) -> Unit): Refused? = run { work(server(signedIn())) }
 
-    private suspend fun tell(work: suspend (Server) -> Unit): String? = run { work(server(signedIn())) }?.text
+    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = ask(work)?.problem
+
+    private suspend fun tell(work: suspend (Server) -> Unit): String? = ask(work)?.text
 
     private suspend fun run(work: suspend () -> Unit): Refused? =
         withContext(Dispatchers.IO) {
@@ -708,6 +720,8 @@ class Catalog internal constructor(
             if (found?.problem == Problem.SignedOut) current.value?.let { keep(it.copy(token = null)) }
             found
         }
+
+    private fun child() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private fun signedIn() = current.value?.takeIf { it.signedIn } ?: throw Refused(Problem.SignedOut)
 
@@ -741,6 +755,7 @@ class Catalog internal constructor(
                 entry.copy(file = file?.let { Path(books, it).toString() }, audioSaved = entry.audiobookId in saved)
             }
         val paired = found.mapNotNullTo(mutableSetOf()) { entry -> entry.audiobookId.takeIf { !entry.isAudiobook } }
+        purchased.value = found.filter { it.audio?.state == REMOTE && !(it.isAudiobook && it.audiobookId in paired) }
         entries.value = journal.rated(found.filter { !it.isAudiobook || it.playable && it.audiobookId !in paired })
     }
 
@@ -765,11 +780,15 @@ class Catalog internal constructor(
         discover.clear()
         devices.clear()
         imports.clear()
+        people.clear()
+        audible.clear()
+        audioFolders.clear()
+        purchased.value = emptyList()
         filtering.value = Filter()
     }
 
     private fun tidyCovers() {
-        val current = entries.value.orEmpty().mapTo(mutableSetOf()) { it.coverName(0) }
+        val current = (entries.value.orEmpty() + purchased.value).mapTo(mutableSetOf()) { it.coverName(0) }
         SystemFileSystem
             .list(Path(covers))
             .filter { "${it.name.substringBeforeLast('-')}-0" !in current }

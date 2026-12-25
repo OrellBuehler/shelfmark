@@ -328,6 +328,119 @@ internal class Server(
         }
     }
 
+    suspend fun start(
+        op: String,
+        args: Map<String, JsonElement>,
+    ): Long =
+        rest(HttpMethod.Post, "/api/jobs/$op", JsonObject(args)) { response ->
+            json.decodeFromString<Running>(response.bodyAsText()).id
+        }
+
+    suspend fun step(job: Long): Step? =
+        send(HttpMethod.Get, "/api/jobs/$job") { response ->
+            if (response.status == HttpStatusCode.NotFound) {
+                Step.failed("The server was restarted, so this stopped early.")
+            } else {
+                check(response)
+                json.decodeFromString<Running>(response.bodyAsText()).event
+            }
+        }
+
+    suspend fun stop(job: Long) = call("job_cancel", mapOf("id" to JsonPrimitive(job))) {}
+
+    @Serializable
+    private data class Running(
+        val id: Long = 0,
+        val event: Step? = null,
+    )
+
+    suspend fun audible(
+        op: String,
+        vararg args: Pair<String, JsonElement>,
+    ): AudibleStatus = call(op, mapOf(*args), patient = true) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun startSignIn(market: Market): SignIn =
+        call("audible_login_start", mapOf("locale" to JsonPrimitive(market.key))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun finishSignIn(
+        id: String,
+        address: String,
+    ) = audible("audible_login_finish", "id" to JsonPrimitive(id), "redirect" to JsonPrimitive(address))
+
+    suspend fun cancelSignIn(id: String) = call("audible_login_cancel", mapOf("id" to JsonPrimitive(id))) {}
+
+    suspend fun audibleFolders(): AudibleFolders = call("audible_download_target", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun setAudibleFolder(root: Long): AudibleFolders =
+        call("audible_set_download_target", mapOf("rootId" to JsonPrimitive(root))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun audioStatus(): AudioStatus = call("audio_status", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun directory(path: String?): Directory =
+        call("browse_dirs", mapOf("path" to JsonPrimitive(path))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun addAudioFolder(path: String?): AudioFolder =
+        call("audio_add_root", mapOf("path" to JsonPrimitive(path), "inLibrary" to JsonPrimitive(path == null))) {
+            json.decodeFromString(it.bodyAsText())
+        }
+
+    suspend fun setAudioFolder(
+        id: Long,
+        setting: String,
+        on: Boolean,
+    ) = call("audio_update_root", mapOf("id" to JsonPrimitive(id), "patch" to JsonObject(mapOf(setting to JsonPrimitive(on))))) {}
+
+    suspend fun locateAudioFolder(
+        id: Long,
+        path: String,
+    ) = call("audio_locate_root", mapOf("id" to JsonPrimitive(id), "path" to JsonPrimitive(path))) {}
+
+    suspend fun removeAudioFolder(id: Long) = call("audio_remove_root", mapOf("id" to JsonPrimitive(id))) {}
+
+    suspend fun forgetMissing(id: Long) = call("audio_forget_missing", mapOf("id" to JsonPrimitive(id))) {}
+
+    suspend fun logins(): List<Login> = rest(HttpMethod.Get, "/api/account/sessions") { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun removeLogin(id: String) = rest(HttpMethod.Delete, "/api/account/sessions/$id") {}
+
+    suspend fun changePassword(
+        current: String,
+        password: String,
+    ) = rest(
+        HttpMethod.Post,
+        "/api/account/password",
+        JsonObject(mapOf("current" to JsonPrimitive(current), "password" to JsonPrimitive(password))),
+    ) {}
+
+    suspend fun members(): List<Member> = rest(HttpMethod.Get, "/api/users") { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun addMember(
+        name: String,
+        password: String,
+        role: String,
+    ): Member {
+        val member = mapOf("name" to JsonPrimitive(name), "password" to JsonPrimitive(password), "role" to JsonPrimitive(role))
+        return rest(HttpMethod.Post, "/api/users", JsonObject(member)) { json.decodeFromString(it.bodyAsText()) }
+    }
+
+    suspend fun changeMember(
+        id: Long,
+        patch: Pair<String, JsonElement>,
+    ): Member = rest(HttpMethod.Patch, "/api/users/$id", JsonObject(mapOf(patch))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun deleteMember(id: Long) = rest(HttpMethod.Delete, "/api/users/$id") {}
+
+    private suspend fun <T> rest(
+        method: HttpMethod,
+        path: String,
+        body: JsonElement? = null,
+        read: suspend (HttpResponse) -> T,
+    ): T =
+        send(method, path, { if (body != null) json(body) }) { response ->
+            check(response)
+            read(response)
+        }
+
     suspend fun audiobook(id: Long): String = call("audiobook", mapOf("id" to JsonPrimitive(id))) { it.bodyAsText() }
 
     @OptIn(ExperimentalUuidApi::class)

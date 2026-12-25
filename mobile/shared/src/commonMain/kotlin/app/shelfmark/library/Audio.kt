@@ -10,6 +10,7 @@ import app.shelfmark.library.db.Heard as Place
 import app.shelfmark.library.db.Listening as Row
 
 internal const val PRESENT = "present"
+internal const val REMOTE = "remote"
 private const val AUDIO = "audio"
 
 fun clock(time: Long): String {
