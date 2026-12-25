@@ -47,7 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
-import app.shelfmark.library.Filter
+import app.shelfmark.library.Kind
+import app.shelfmark.library.Pick
 import app.shelfmark.reader.Book
 import app.shelfmark.reader.Place
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +67,8 @@ fun BookScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val found by remember(id) { catalog.entry(id) }.collectAsState(null)
-    val find = { text: String ->
-        catalog.show(Filter(text, catalog.filter.value.order))
+    val browse = { kind: Kind, name: String ->
+        catalog.browse(Pick(kind, name))
         onBack()
     }
 
@@ -95,9 +96,9 @@ fun BookScreen(
             Alignment.CenterHorizontally,
         ) {
             Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
-            Heading(entry, find)
+            Heading(entry, browse)
             Actions(catalog, library, entry, snackbar, onOpen)
-            Tags(entry.tags, find)
+            Tags(entry.tags) { browse(Kind.Tags, it) }
             SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
         }
     }
@@ -106,17 +107,21 @@ fun BookScreen(
 @Composable
 private fun Heading(
     entry: Entry,
-    onFind: (String) -> Unit,
+    onBrowse: (Kind, String) -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val size = Formatter.formatShortFileSize(LocalContext.current, entry.size)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(entry.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         entry.authors.forEach { author ->
-            Text(author, Modifier.clickable { onFind(author) }.padding(4.dp), MaterialTheme.colorScheme.primary)
+            Text(author, Modifier.clickable { onBrowse(Kind.Authors, author) }.padding(4.dp), MaterialTheme.colorScheme.primary)
         }
         entry.series?.let { series ->
-            Text(entry.place.orEmpty(), Modifier.clickable { onFind(series) }.padding(4.dp), MaterialTheme.colorScheme.primary)
+            Text(
+                entry.place.orEmpty(),
+                Modifier.clickable { onBrowse(Kind.Series, series) }.padding(4.dp),
+                MaterialTheme.colorScheme.primary,
+            )
         }
         Text(
             listOfNotNull(entry.year, entry.publisher, entry.formats.joinToString(), size).joinToString(" · "),
@@ -193,9 +198,9 @@ private fun Actions(
 @Composable
 private fun Tags(
     tags: List<String>,
-    onFind: (String) -> Unit,
+    onBrowse: (String) -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        tags.forEach { tag -> SuggestionChip({ onFind(tag) }, { Text(tag) }) }
+        tags.forEach { tag -> SuggestionChip({ onBrowse(tag) }, { Text(tag) }) }
     }
 }

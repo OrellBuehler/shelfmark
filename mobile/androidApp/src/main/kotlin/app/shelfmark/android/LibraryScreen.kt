@@ -1,10 +1,13 @@
 package app.shelfmark.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +62,7 @@ import app.shelfmark.library.Account
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Filter
+import app.shelfmark.library.Kind
 import app.shelfmark.library.Order
 import app.shelfmark.library.Problem
 import kotlinx.coroutines.delay
@@ -71,6 +75,7 @@ fun LibraryScreen(
     catalog: Catalog,
     grid: LazyGridState,
     onChoose: (Long) -> Unit,
+    onBrowse: () -> Unit,
     onSignIn: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -82,12 +87,24 @@ fun LibraryScreen(
     var refreshing by remember { mutableStateOf(false) }
     var showsAccount by remember { mutableStateOf(false) }
 
+    BackHandler(filter.pick != null) { catalog.browse(null) }
     LaunchedEffect(catalog) { snapshotFlow { filter }.drop(1).collect { grid.scrollToItem(0) } }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { SearchField(filter.search, shown?.size ?: 0) { catalog.show(filter.copy(search = it)) } },
+                title = {
+                    val count = shown?.size ?: 0
+                    val hint =
+                        if (count ==
+                            0
+                        ) {
+                            stringResource(R.string.search)
+                        } else {
+                            pluralStringResource(R.plurals.search_books, count, count)
+                        }
+                    SearchField(filter.search, hint) { catalog.show(filter.copy(search = it)) }
+                },
                 actions = {
                     IconButton({ showsAccount = true }) {
                         Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
@@ -122,7 +139,7 @@ fun LibraryScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Controls(filter, catalog::show)
+                        Controls(filter, catalog::show, onBrowse = { if (filter.pick == null) onBrowse() else catalog.browse(null) })
                         Notice(problem, account, onSignIn)
                     }
                 }
@@ -132,7 +149,7 @@ fun LibraryScreen(
                 if (shown == null && problem == null) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
                 if (shown?.isEmpty() == true && !refreshing) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        val filtered = filter.search.isNotBlank() || filter.downloaded
+                        val filtered = filter.search.isNotBlank() || filter.downloaded || filter.pick != null
                         Text(
                             stringResource(if (filtered) R.string.no_matches else R.string.no_books),
                             Modifier.padding(vertical = 48.dp),
@@ -163,9 +180,9 @@ private fun Loading() {
 }
 
 @Composable
-private fun SearchField(
+fun SearchField(
     search: String,
-    count: Int,
+    hint: String,
     onChange: (String) -> Unit,
 ) {
     TextField(
@@ -173,12 +190,7 @@ private fun SearchField(
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth(),
         textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = {
-            Text(
-                if (count == 0) stringResource(R.string.search) else pluralStringResource(R.plurals.search_books, count, count),
-                maxLines = 1,
-            )
-        },
+        placeholder = { Text(hint, maxLines = 1) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
         trailingIcon = {
             if (search.isNotEmpty()) {
@@ -197,30 +209,50 @@ private fun SearchField(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Controls(
     filter: Filter,
     onChange: (Filter) -> Unit,
+    onBrowse: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box {
-            FilterChip(
-                selected = false,
-                onClick = { choosing = true },
-                label = { Text(stringResource(R.string.order, stringResource(filter.order.label).lowercase())) },
-                trailingIcon = { Icon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp)) },
-            )
-            DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
-                Order.entries.forEach { order ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(order.label)) },
-                        onClick = {
-                            choosing = false
-                            onChange(filter.copy(order = order))
-                        },
-                        trailingIcon = { if (order == filter.order) Icon(painterResource(R.drawable.ic_check), null) },
-                    )
+    val pick = filter.pick
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = pick != null,
+            onClick = onBrowse,
+            label = { Text(pick?.name ?: stringResource(R.string.browse), overflow = TextOverflow.Ellipsis, maxLines = 1) },
+            trailingIcon =
+                pick?.let {
+                    {
+                        Icon(
+                            painterResource(R.drawable.ic_clear),
+                            stringResource(R.string.all_books),
+                            Modifier.size(16.dp),
+                        )
+                    }
+                },
+        )
+        if (pick?.kind != Kind.Series) {
+            Box {
+                FilterChip(
+                    selected = false,
+                    onClick = { choosing = true },
+                    label = { Text(stringResource(filter.order.label)) },
+                    trailingIcon = { Icon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp)) },
+                )
+                DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                    Order.entries.forEach { order ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(order.label)) },
+                            onClick = {
+                                choosing = false
+                                onChange(filter.copy(order = order))
+                            },
+                            trailingIcon = { if (order == filter.order) Icon(painterResource(R.drawable.ic_check), null) },
+                        )
+                    }
                 }
             }
         }

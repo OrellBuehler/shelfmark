@@ -7,6 +7,7 @@ import UIKit
 final class Model: ObservableObject {
     @Published private(set) var account: Account?
     @Published private(set) var books: [Entry]?
+    @Published private(set) var choices: [Choice] = []
     @Published private(set) var filter: Filter
     @Published private(set) var problem: Problem?
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
@@ -32,6 +33,7 @@ final class Model: ObservableObject {
         covers.countLimit = 200
         Task { for await account in catalog.account { self.account = account } }
         Task { for await books in catalog.shown { self.books = books } }
+        Task { for await choices in catalog.choices { self.choices = choices } }
         Task { for await filter in catalog.filter { self.filter = filter } }
         Task { for await problem in catalog.problem { self.problem = problem } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
@@ -41,7 +43,8 @@ final class Model: ObservableObject {
         catalog.show(filter: Filter(
             search: search ?? filter.search,
             order: order ?? filter.order,
-            downloaded: downloaded ?? filter.downloaded
+            downloaded: downloaded ?? filter.downloaded,
+            pick: filter.pick
         ))
     }
 

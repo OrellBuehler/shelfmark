@@ -3,7 +3,7 @@ import SwiftUI
 
 struct BookView: View {
     let id: Int64
-    let onFind: (String) -> Void
+    let onBrowse: (Pick) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
     @State private var entry: Entry?
@@ -53,8 +53,8 @@ struct BookView: View {
             Text(entry.title)
                 .font(.title2.bold())
                 .foregroundStyle(Color(argb: scheme.palette.ink))
-            ForEach(entry.authors, id: \.self) { author in Button(author) { onFind(author) } }
-            if let series = entry.series, let place = entry.place { Button(place) { onFind(series) } }
+            ForEach(entry.authors, id: \.self) { author in Button(author) { onBrowse(Pick(kind: .authors, name: author)) } }
+            if let series = entry.series, let place = entry.place { Button(place) { onBrowse(Pick(kind: .series, name: series)) } }
             Text(facts.compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote)
                 .foregroundStyle(Color(argb: scheme.palette.muted))
@@ -101,7 +101,7 @@ struct BookView: View {
         ScrollView(.horizontal) {
             HStack {
                 ForEach(tags, id: \.self) { tag in
-                    Button(tag) { onFind(tag) }
+                    Button(tag) { onBrowse(Pick(kind: .tags, name: tag)) }
                         .font(.footnote)
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)

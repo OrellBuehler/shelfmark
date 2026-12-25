@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var path: [Int64] = []
     @State private var search = ""
+    @State private var browses = false
     @State private var showsAccount = false
     @State private var signsIn = false
 
@@ -15,6 +16,15 @@ struct LibraryView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     notice
+                    if let pick = model.filter.pick {
+                        Button { browse(nil) } label: {
+                            Label(pick.name, systemImage: "xmark").lineLimit(1)
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityHint("Show all books")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
                         ForEach(model.books ?? [], id: \.id) { entry in
                             NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id)) }
@@ -29,7 +39,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(search.isEmpty && !model.filter.downloaded ? "Your library is empty." : "No books found.")
+                    Text(search.isEmpty && !model.filter.downloaded && model.filter.pick == nil ? "Your library is empty." : "No books found.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -45,24 +55,28 @@ struct LibraryView: View {
             .textInputAutocapitalization(.never)
             .onChange(of: search) { _, search in model.show(search: search) }
             .toolbar {
+                Button("Browse", systemImage: "books.vertical") { browses = true }
                 Menu("Sort and filter", systemImage: "line.3.horizontal.decrease") {
-                    Picker("Sort by", selection: Binding(get: { model.filter.order }, set: { model.show(order: $0) })) {
-                        Text("Date added").tag(Order.added)
-                        Text("Title").tag(Order.title)
-                        Text("Author").tag(Order.author)
-                        Text("Series").tag(Order.series)
+                    if model.filter.pick?.kind != .series {
+                        Picker("Sort by", selection: Binding(get: { model.filter.order }, set: { model.show(order: $0) })) {
+                            Text("Date added").tag(Order.added)
+                            Text("Title").tag(Order.title)
+                            Text("Author").tag(Order.author)
+                            Text("Series").tag(Order.series)
+                        }
                     }
                     Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
                 }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
             .navigationDestination(for: Int64.self) { id in
-                BookView(id: id) { text in
-                    search = text
+                BookView(id: id) { pick in
+                    browse(pick)
                     path = []
                 }
             }
         }
+        .sheet(isPresented: $browses) { BrowseView { browse($0) } }
         .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
         .alert(model.account?.name ?? "", isPresented: $showsAccount) {
             Button("Sign out", role: .destructive) { Task { try? await model.catalog.signOut() } }
@@ -70,6 +84,11 @@ struct LibraryView: View {
         } message: {
             Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
         }
+    }
+
+    private func browse(_ pick: Pick?) {
+        search = ""
+        model.catalog.browse(pick: pick)
     }
 
     private var prompt: String {

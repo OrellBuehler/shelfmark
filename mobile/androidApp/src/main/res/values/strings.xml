@@ -25,8 +25,13 @@
         <item quantity="other">Search %1$d books</item>
     </plurals>
     <string name="clear">Clear search</string>
+    <string name="browse">Browse</string>
+    <string name="authors">Authors</string>
+    <string name="tags">Tags</string>
+    <string name="saved">Saved</string>
+    <string name="nothing_found">Nothing found.</string>
+    <string name="all_books">Show all books</string>
     <string name="downloaded">Downloaded</string>
-    <string name="order">Sort by %1$s</string>
     <string name="order_added">Date added</string>
     <string name="order_title">Title</string>
     <string name="order_author">Author</string>

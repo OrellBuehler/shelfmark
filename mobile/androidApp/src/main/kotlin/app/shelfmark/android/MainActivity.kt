@@ -19,6 +19,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
+import app.shelfmark.library.Pick
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -38,6 +39,7 @@ class MainActivity : FragmentActivity() {
         val scope = rememberCoroutineScope()
         val grid = rememberLazyGridState()
         var chosen by remember { mutableStateOf<Long?>(null) }
+        var browses by remember { mutableStateOf(false) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
         val book = open
@@ -64,13 +66,22 @@ class MainActivity : FragmentActivity() {
             }
 
             else -> {
-                BackHandler(chosen != null) { chosen = null }
-                Crossfade(chosen) { id ->
-                    if (id == null) {
-                        LibraryScreen(catalog, grid, onChoose = { chosen = it }, onSignIn = { signsIn = true })
+                Crossfade(browses to chosen) { (browsing, id) ->
+                    if (browsing) {
+                        val pick = { pick: Pick ->
+                            catalog.browse(pick)
+                            browses = false
+                        }
+                        BrowseScreen(catalog, pick, onBack = { browses = false })
+                    } else if (id == null) {
+                        LibraryScreen(catalog, grid, { chosen = it }, onBrowse = { browses = true }, onSignIn = { signsIn = true })
                     } else {
                         BookScreen(catalog, library, id, onOpen = { open = it }, onBack = { chosen = null })
                     }
+                }
+                BackHandler(chosen != null || browses) {
+                    chosen = null
+                    browses = false
                 }
             }
         }

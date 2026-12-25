@@ -1,6 +1,6 @@
 # Shelfmark for iPhone and Android
 
-Sign in to your Shelfmark server, search your library, download books and read them offline. Reading positions stay on the phone for now.
+Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. Reading positions stay on the phone for now.
 
 There are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default.
 
