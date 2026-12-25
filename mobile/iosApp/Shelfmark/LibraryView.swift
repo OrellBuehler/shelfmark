@@ -9,7 +9,7 @@ struct LibraryView: View {
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
     @State private var browses = false
-    @State private var showsAccount = false
+    @State private var settles = false
     @State private var adds = false
 
     var body: some View {
@@ -74,7 +74,7 @@ struct LibraryView: View {
                     }
                 }
                 if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
-                Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
+                Button("Settings", systemImage: "person.crop.circle") { settles = true }
             }
             .opensBooks(onBrowse)
         }
@@ -82,12 +82,7 @@ struct LibraryView: View {
             if case let .success(files) = result, !files.isEmpty { model.add(files) }
         }
         .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
-        .alert(model.account?.name ?? "", isPresented: $showsAccount) {
-            Button("Sign out", role: .destructive) { Task { try? await model.catalog.signOut() } }
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
-        }
+        .sheet(isPresented: $settles) { SettingsView() }
     }
 
     private var prompt: String {

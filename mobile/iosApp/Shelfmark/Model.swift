@@ -31,6 +31,7 @@ final class Model: ObservableObject {
     let catalog: Catalog
     let library: Library
     let speaker: PhoneSpeaker
+    let server: ServerModel
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -47,6 +48,7 @@ final class Model: ObservableObject {
         self.catalog = catalog
         library = Library(folder: folder)
         speaker = PhoneSpeaker(player: catalog.player)
+        server = ServerModel(catalog: catalog)
         filter = catalog.filter.value
         account = catalog.account.value
         covers.countLimit = 200

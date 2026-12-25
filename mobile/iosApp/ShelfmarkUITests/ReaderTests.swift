@@ -253,6 +253,67 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(button("Tom & Huck").waitForNonExistence(timeout: 10))
     }
 
+    func testTheServerIsManaged() {
+        openLibrary()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(button("Users").waitForExistence(timeout: 10))
+        shot("settings-1")
+        button("Users").tap()
+        XCTAssertTrue(text("Member · Disabled").waitForExistence(timeout: 10))
+        app.switches["Can sign in"].switches.firstMatch.tap()
+        XCTAssertTrue(text("Member · Disabled").waitForNonExistence(timeout: 10))
+        app.buttons["Add a user"].tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 10))
+        app.textFields["Name"].tap()
+        app.textFields["Name"].typeText("noah")
+        for field in ["Password", "Repeat password"] {
+            app.secureTextFields[field].tap()
+            app.secureTextFields[field].typeText("a longer password")
+        }
+        shot("settings-2-add")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.staticTexts["noah"].waitForExistence(timeout: 10))
+        shot("settings-3-users")
+        app.navigationBars["Users"].buttons.firstMatch.tap()
+
+        XCTAssertTrue(button("Audiobook folders").waitForExistence(timeout: 10))
+        button("Audiobook folders").tap()
+        XCTAssertTrue(app.buttons["Scan all"].waitForExistence(timeout: 10))
+        app.buttons["Add a folder"].tap()
+        XCTAssertTrue(app.buttons["Use an existing folder"].waitForExistence(timeout: 10))
+        app.buttons["Use an existing folder"].tap()
+        XCTAssertTrue(button("/srv/media").waitForExistence(timeout: 10))
+        button("/srv/media").tap()
+        XCTAssertTrue(app.buttons["Folder above"].waitForExistence(timeout: 10))
+        shot("settings-4-folder")
+        app.buttons["Use this folder"].tap()
+        XCTAssertTrue(text("2 audiobooks, 1 new").waitForExistence(timeout: 30))
+        shot("settings-5-folders")
+        app.navigationBars["Audiobook folders"].buttons.firstMatch.tap()
+
+        XCTAssertTrue(button("Audible").waitForExistence(timeout: 10))
+        button("Audible").tap()
+        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10))
+        app.buttons["Sign in"].tap()
+        let page = app.navigationBars["www.amazon.com"]
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        shot("settings-6-sign-in")
+        page.buttons["Cancel"].tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 10))
+        server("connect")
+        app.navigationBars["Audible"].buttons.firstMatch.tap()
+        XCTAssertTrue(button("Audible").waitForExistence(timeout: 10))
+        button("Audible").tap()
+        XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 10))
+        app.buttons["Sync now"].tap()
+        XCTAssertTrue(button("Add audiobooks (2)").waitForExistence(timeout: 30))
+        button("Add audiobooks (2)").tap()
+        XCTAssertTrue(text("The Winter Ferry").waitForExistence(timeout: 10))
+        app.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(text("1 audiobook added to your library").waitForExistence(timeout: 30))
+        shot("settings-7-added")
+    }
+
     private func heard() -> Int {
         let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9]+")).firstMatch
         XCTAssertTrue(clock.waitForExistence(timeout: 10))

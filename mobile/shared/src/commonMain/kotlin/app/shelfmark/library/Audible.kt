@@ -203,7 +203,7 @@ class Audible internal constructor(
 
     val status: StateFlow<AudibleStatus?> = known.asStateFlow()
     val folders: StateFlow<AudibleFolders?> = target.asStateFlow()
-    val signIn: StateFlow<SignIn?> = login.asStateFlow()
+    val signInPage: StateFlow<SignIn?> = login.asStateFlow()
     val waiting: StateFlow<List<Long>> = queue.asStateFlow()
     val failed: StateFlow<Map<Long, String>> = failures.asStateFlow()
     val market get() = known.value?.market ?: Market.near(country)

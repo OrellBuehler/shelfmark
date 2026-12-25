@@ -75,7 +75,7 @@ fun AudibleScreen(
     val account by catalog.account.collectAsState()
     val status by audible.status.collectAsState()
     val folders by audible.folders.collectAsState()
-    val signIn by audible.signIn.collectAsState()
+    val signIn by audible.signInPage.collectAsState()
     val syncing by audible.syncing.stage.collectAsState()
     val purchases by catalog.purchases.collectAsState()
     var removes by remember { mutableStateOf<AudibleAccount?>(null) }

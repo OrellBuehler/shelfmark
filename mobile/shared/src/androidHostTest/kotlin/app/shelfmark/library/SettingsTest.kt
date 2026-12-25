@@ -96,9 +96,9 @@ class SettingsTest {
             assertNull(audible.folders.value?.problem(isAdmin = false))
 
             assertEquals("The server gave an address that doesn't belong to Amazon.", audible.signIn(Market.UnitedKingdom))
-            assertNull(audible.signIn.value)
+            assertNull(audible.signInPage.value)
             assertNull(audible.signIn(Market.Germany))
-            val signIn = assertNotNull(audible.signIn.value)
+            val signIn = assertNotNull(audible.signInPage.value)
             assertFalse(signIn.isDone("https://www.amazon.de/ap/signin?openid.return_to=https://www.audible.de/ap/maplanding"))
             assertFalse(signIn.isDone("https://www.audible.de.example.com/ap/maplanding?code=1"))
             val landed = "https://www.audible.de/ap/maplanding?openid.oa2.authorization_code=1"
@@ -108,7 +108,7 @@ class SettingsTest {
             assertEquals("1,200 titles, 3 new", audible.syncing.end())
             assertEquals("""POST audible_login_finish {"id":"l1","redirect":"$landed"}""", asked.first())
             assertEquals("POST jobs/audible_sync {}", asked[1])
-            assertNull(audible.signIn.value)
+            assertNull(audible.signInPage.value)
             assertEquals(1, refreshed)
         }
 

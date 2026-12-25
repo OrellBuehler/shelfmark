@@ -7,7 +7,7 @@ struct ShelfmarkApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(model).environmentObject(model.speaker)
+            RootView().environmentObject(model).environmentObject(model.speaker).environmentObject(model.server)
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Task { await model.refresh() } }
