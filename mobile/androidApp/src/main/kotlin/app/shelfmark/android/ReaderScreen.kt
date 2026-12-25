@@ -208,7 +208,9 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(place, engine?.chapters.orEmpty(), reading, back, onBack = ::goBack) { jump { pages -> pages.goTo(it) } }
+                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), reading, back, onBack = ::goBack) {
+                    jump { pages -> pages.goTo(it) }
+                }
             }
         }
     }
@@ -341,6 +343,8 @@ private fun Action(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BottomControls(
+    path: String,
+    look: Look,
     place: Place?,
     chapters: List<Chapter>,
     reading: Reading,
@@ -349,50 +353,62 @@ private fun BottomControls(
     onJump: (Double) -> Unit,
 ) {
     var sliding by remember(place) { mutableStateOf<Double?>(null) }
+    var skims by remember { mutableStateOf(false) }
     val state = remember(place) { SliderState((place?.totalProgression ?: 0.0).toFloat()) }
     val progress = sliding ?: place?.totalProgression ?: 0.0
     val outlook = remember(progress, chapters) { reading.outlook(chapters, progress) }
+    val here = percent(progress)
     val mark = MaterialTheme.colorScheme.surface
     val label = stringResource(R.string.place)
-    Surface(Modifier.fillMaxWidth()) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Info(outlook.chapter?.title.orEmpty(), outlook.chapterMinutes?.let { stringResource(R.string.left_in_chapter, duration(it)) })
-            Slider(
-                state = state,
-                onValueChange = {
-                    state.value = it
-                    sliding = it.toDouble()
-                },
-                onValueChangeFinished = { sliding?.let(onJump) },
-                modifier = Modifier.semantics { contentDescription = label },
-                track = {
-                    SliderDefaults.Track(
-                        it,
-                        Modifier.drawWithContent {
-                            drawContent()
-                            chapters.forEach { chapter ->
-                                val x = (chapter.start?.takeIf { it > 0 && chapter.level == 0 } ?: return@forEach) * size.width
-                                drawLine(mark, Offset(x.toFloat(), 0f), Offset(x.toFloat(), size.height), 2.dp.toPx())
-                            }
-                        },
-                        drawStopIndicator = null,
-                    )
-                },
-            )
-            Info(
-                outlook.page?.let { stringResource(R.string.page_of, it, outlook.pages ?: it, percent(progress)) } ?: percent(progress),
-                outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) },
-            )
-            if (back != null) {
-                val page = reading.page(back.totalProgression)
-                TextButton({ onBack(back) }) {
-                    Text(
-                        if (page == null) {
-                            stringResource(R.string.back_to, percent(back.totalProgression))
-                        } else {
-                            stringResource(R.string.back_to_page, page)
-                        },
-                    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        PagePreview(path, look, sliding.takeIf { skims }, Modifier.padding(bottom = 16.dp))
+        Surface(Modifier.fillMaxWidth()) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Info(
+                    outlook.chapter?.title.orEmpty(),
+                    outlook.chapterMinutes?.let { stringResource(R.string.left_in_chapter, duration(it)) },
+                )
+                Slider(
+                    state = state,
+                    onValueChange = {
+                        state.value = it
+                        sliding = it.toDouble()
+                        skims = true
+                    },
+                    onValueChangeFinished = {
+                        skims = false
+                        sliding?.let(onJump)
+                    },
+                    modifier = Modifier.semantics { contentDescription = label },
+                    track = {
+                        SliderDefaults.Track(
+                            it,
+                            Modifier.drawWithContent {
+                                drawContent()
+                                chapters.forEach { chapter ->
+                                    val x = (chapter.start?.takeIf { it > 0 && chapter.level == 0 } ?: return@forEach) * size.width
+                                    drawLine(mark, Offset(x.toFloat(), 0f), Offset(x.toFloat(), size.height), 2.dp.toPx())
+                                }
+                            },
+                            drawStopIndicator = null,
+                        )
+                    },
+                )
+                Info(
+                    outlook.page?.let { stringResource(R.string.page_of, it, outlook.pages ?: it, here) } ?: here,
+                    outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) },
+                )
+                if (back != null) {
+                    val page = reading.page(back.totalProgression)
+                    TextButton({ onBack(back) }) {
+                        Text(
+                            if (page == null) {
+                                stringResource(R.string.back_to, percent(back.totalProgression))
+                            } else {
+                                stringResource(R.string.back_to_page, page)
+                            },
+                        )
+                    }
                 }
             }
         }

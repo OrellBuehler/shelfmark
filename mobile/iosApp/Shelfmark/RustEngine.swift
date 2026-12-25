@@ -149,7 +149,7 @@ private extension EpubReader {
     }
 }
 
-private extension Look {
+extension Look {
     func style(edges: UIEdgeInsets) -> Style {
         let sides = Float(max(edges.left, edges.right)) + 24
         return Style(

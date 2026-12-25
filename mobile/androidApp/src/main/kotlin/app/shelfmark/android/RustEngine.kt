@@ -1,14 +1,8 @@
 package app.shelfmark.android
 
 import android.net.Uri
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -113,7 +107,6 @@ class RustEngine(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RustPages(
     reader: EpubReader,
@@ -123,7 +116,7 @@ fun RustPages(
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
 ) {
-    val edges = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
+    val edges = pageEdges()
     var engine by remember { mutableStateOf<RustEngine?>(null) }
     var hit by remember { mutableStateOf<Hit?>(null) }
 

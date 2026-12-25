@@ -98,22 +98,39 @@ final class ReaderTests: XCTestCase {
         let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page")).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         shot("\(engine)-7-controls")
+        skim("\(engine)-8-skim")
         app.buttons["Contents"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("gryphon")
         XCTAssertTrue(button("upon a Gryphon").waitForExistence(timeout: 60))
-        shot("\(engine)-8-found")
+        shot("\(engine)-9-found")
         button("upon a Gryphon").tap()
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
-        shot("\(engine)-9-match")
+        shot("\(engine)-91-match")
         showControls()
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-91-progress")
+        shot("\(engine)-92-progress")
+    }
+
+    private func skim(_ name: String) {
+        let slider = app.sliders.firstMatch
+        let taken = expectation(description: name)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) {
+            let picture = XCUIScreen.main.screenshot()
+            DispatchQueue.main.async {
+                self.keep(picture, name)
+                taken.fulfill()
+            }
+        }
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 10)
+        wait(for: [taken], timeout: 60)
     }
 
     @discardableResult private func openLibrary() -> XCUIElement {
@@ -194,7 +211,11 @@ final class ReaderTests: XCTestCase {
 
     private func shot(_ name: String) {
         Thread.sleep(forTimeInterval: 1)
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        keep(XCUIScreen.main.screenshot(), name)
+    }
+
+    private func keep(_ picture: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: picture)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

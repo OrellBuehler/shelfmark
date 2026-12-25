@@ -3,6 +3,8 @@ package app.shelfmark.android
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -94,17 +96,38 @@ class ReaderTest {
         find(By.text("End of chapter")).click()
         find(By.textStartsWith("Back to page"))
         shot("$engine-6-controls")
+        skim("$engine-7-skim")
         find(By.desc("Contents")).click()
         find(By.clazz("android.widget.EditText")).text = "gryphon"
         find(By.textContains("upon a Gryphon"))
-        shot("$engine-7-found")
+        shot("$engine-8-found")
         find(By.textContains("upon a Gryphon")).click()
         Thread.sleep(3_000)
-        shot("$engine-8-match")
+        shot("$engine-9-match")
         showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
-        shot("$engine-9-progress")
+        shot("$engine-91-progress")
+    }
+
+    private fun skim(name: String) {
+        val slider = find(By.desc("Place in the book")).visibleBounds
+        val start = SystemClock.uptimeMillis()
+
+        fun touch(
+            action: Int,
+            part: Double,
+        ) {
+            val x = slider.left + slider.width() * part
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x.toFloat(), slider.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+        }
+        touch(MotionEvent.ACTION_DOWN, 0.2)
+        for (step in 3..15) touch(MotionEvent.ACTION_MOVE, step / 20.0)
+        Thread.sleep(5_000)
+        shot(name)
+        touch(MotionEvent.ACTION_UP, 0.75)
     }
 
     private fun openLibrary() {

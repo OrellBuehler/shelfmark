@@ -18,6 +18,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var back: Place?
     @State private var reminder: Reminder?
     @State private var sliding: Double?
+    @State private var skims = false
     @State private var controls = false
     @State private var showsContents = false
     @State private var showsLook = false
@@ -56,7 +57,10 @@ struct ReaderView<Pages: ReaderPages>: View {
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let notice { banner(notice) }
-                    if controls, !testing { bottom }
+                    if controls, !testing {
+                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil)
+                        bottom
+                    }
                 }
             }
             .animation(.easeOut(duration: 0.15), value: controls)
@@ -153,8 +157,10 @@ struct ReaderView<Pages: ReaderPages>: View {
             info(outlook.chapter?.title ?? "", outlook.chapterMinutes.map { "\(duration($0)) left in chapter" })
             PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted()) {
                 sliding = $0
+                skims = true
             } onEnd: { target in
                 sliding = target
+                skims = false
                 jump { $0.goTo(progress: target) }
             }
             info(place(progress, outlook), outlook.bookMinutes.map { "\(duration($0)) left in book" })
