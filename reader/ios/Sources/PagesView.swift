@@ -40,6 +40,7 @@ private struct Loaded {
     let sheets: [Int: Sheet]
     let wanted: ClosedRange<Int>
     let scrolling: Scrolling
+    let axis: ScrollDirection
     let top: Int
 }
 
@@ -74,7 +75,7 @@ public final class PagesView: UIView {
     private let row = UIView()
     private let scroller = UIScrollView()
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(dragged))
-    private lazy var swipes: [UISwipeGestureRecognizer] = [UISwipeGestureRecognizer.Direction.left, .right].map { direction in
+    private lazy var swipes: [UISwipeGestureRecognizer] = [UISwipeGestureRecognizer.Direction.left, .right, .up, .down].map { direction in
         let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
         swipe.direction = direction
         return swipe
@@ -99,7 +100,8 @@ public final class PagesView: UIView {
     private var laidOut = CGSize.zero
 
     private(set) var scrolling = Scrolling.no
-    private var strip = Strip(height: 0)
+    private(set) var axis = ScrollDirection.down
+    private var strip = Strip(length: 0)
     private var shift: Int?
     private var goal: Double?
     private var asked: Double?
@@ -119,7 +121,15 @@ public final class PagesView: UIView {
     }
 
     private var margin: Int {
-        Int((CGFloat(style?.marginTop ?? 0) * scale).rounded())
+        marginOf(style, along: axis, scale)
+    }
+
+    private var ahead: Int {
+        switch axis {
+        case .down: direction
+        case .left: -1
+        case .right: 1
+        }
     }
 
     override public init(frame: CGRect) {
@@ -142,7 +152,7 @@ public final class PagesView: UIView {
         for gesture in [drag] + swipes {
             addGestureRecognizer(gesture)
         }
-        use(.no)
+        use(.no, .down)
     }
 
     @available(*, unavailable)
@@ -250,16 +260,16 @@ public final class PagesView: UIView {
                 let index = self.pages.first { $0.value.isSame(page) }?.key
                 return index.flatMap { self.strip.tops[$0] }.map { Double($0 + Int(page.at)) }
             }
-            let bottom = self.offset + Double(self.strip.height)
+            let bottom = self.offset + Double(self.strip.length)
             answer(lines.count == 2 && lines[0] < bottom && lines[1] >= self.offset)
         })
     }
 
     func firstPart(_ skip: Skip, answer: @escaping (Part?) -> Void) {
         guard let page = pages[target] else { return }
-        let y = scrolls ? offset + Double(margin - (strip.tops[target] ?? 0)) : nil
+        let spot = scrolls ? strip.line(at: Double(margin), from: offset) : nil
         query({ book in
-            let line = try y.flatMap { try book.offsetNear(page: page, x: 0, y: Float(min(max($0, 0), Double(page.height) - 1))) }
+            let line = try spot.flatMap { try book.offsetNear(page: page, x: Float($0.x), y: Float($0.y)) }
             guard let line else { return try book.partOn(page: page, skip: skip) }
             return try book.partAt(section: line.section, offset: line.start, skip: skip)
         }, then: { answer($0 ?? nil) })
@@ -288,20 +298,46 @@ public final class PagesView: UIView {
         load()
     }
 
-    private func use(_ scrolling: Scrolling) {
+    private func use(_ scrolling: Scrolling, _ axis: ScrollDirection) {
         self.scrolling = scrolling
+        self.axis = axis
         row.isHidden = scrolls
         scroller.isHidden = !scrolls
         drag.isEnabled = !scrolls
-        swipes.forEach { $0.isEnabled = scrolling == .chapter }
+        for swipe in swipes {
+            swipe.isEnabled = scrolling == .chapter && (axis == .down) == [.left, .right].contains(swipe.direction)
+        }
+        scroller.contentSize = axis == .down
+            ? CGSize(width: bounds.width, height: 2 * middle)
+            : CGSize(width: 2 * middle, height: bounds.height)
     }
 
     private var offset: Double {
-        Double((scroller.contentOffset.y - middle) * scale)
+        switch axis {
+        case .down: Double((scroller.contentOffset.y - middle) * scale)
+        case .left: Double((middle - scroller.contentOffset.x) * scale)
+        case .right: Double((scroller.contentOffset.x - middle) * scale)
+        }
     }
 
     private func scroll(to offset: Double, animated: Bool) {
-        scroller.setContentOffset(CGPoint(x: 0, y: middle + CGFloat(offset) / scale), animated: animated)
+        let along = CGFloat(offset) / scale
+        let point = switch axis {
+        case .down: CGPoint(x: 0, y: middle + along)
+        case .left: CGPoint(x: middle - along, y: 0)
+        case .right: CGPoint(x: middle + along, y: 0)
+        }
+        scroller.setContentOffset(point, animated: animated)
+    }
+
+    private func limitScrolling(from least: Double, to most: Double) {
+        let (low, high) = axis == .left ? (-most, -least) : (least, most)
+        let room = axis == .down ? bounds.height : bounds.width
+        let before = low.isFinite ? -(middle + CGFloat(low) / scale) : 0
+        let after = high.isFinite ? CGFloat(high) / scale + room - middle : 0
+        scroller.contentInset = axis == .down
+            ? UIEdgeInsets(top: before, left: 0, bottom: after, right: 0)
+            : UIEdgeInsets(top: 0, left: before, bottom: 0, right: after)
     }
 
     private func scrollOn(forward: Bool) {
@@ -346,13 +382,13 @@ public final class PagesView: UIView {
 
     private func findPlace() {
         let offset = offset
-        guard let reader, let page = pages[target], let top = strip.tops[target], !asking, !fresh, offset != asked else { return }
+        guard !asking, !fresh, offset != asked else { return }
+        guard let reader, let page = pages[target], let spot = strip.line(at: Double(margin), from: offset) else { return }
         let current = generation
-        let y = Float(min(max(offset + Double(margin - top), 0), Double(page.height) - 1))
         asking = true
         worker.async {
             let line = try? {
-                let range = try reader.offsetNear(page: page, x: 0, y: y)
+                let range = try reader.offsetNear(page: page, x: Float(spot.x), y: Float(spot.y))
                     ?? TextRange(section: page.section, start: page.start, end: page.start)
                 return try Line(
                     range: range,
@@ -376,7 +412,7 @@ public final class PagesView: UIView {
         anchor = { try $0.page(section: line.range.section, offset: line.range.start) }
         onPage(page, line.place)
         guard rests else { return }
-        if abs(scroller.contentOffset.y - middle) > farthest {
+        if abs(offset) / Double(scale) > farthest {
             startOver()
         } else {
             findPlace()
@@ -422,7 +458,7 @@ public final class PagesView: UIView {
         let marks = marks
         let (part, color) = (spoken, color)
         let canvas = Canvas(size: bounds.size, scale: scale)
-        let (before, shift, margin) = (scrolling, shift, margin)
+        let (before, shift) = ((scrolling, axis), shift)
         loading = true
         worker.async {
             let result = Result { () -> Loaded? in
@@ -435,18 +471,18 @@ public final class PagesView: UIView {
                 if restart {
                     found[0] = try anchor(reader) ?? reader.firstPage()
                 }
-                let scrolling = restart ? reader.scrolling() : before
+                let (scrolling, axis) = restart ? (reader.scrolling(), reader.scrollDirection()) : before
                 let inChapter = scrolling == .chapter
-                let top = found[0].map { start(on: $0, shift, margin) } ?? 0
+                let top = found[0].map { start(on: $0, shift, marginOf(style, along: axis, canvas.scale)) } ?? 0
                 let wanted = try restart && scrolling != .no
-                    ? visible(reader, &found, from: top, height: Int(canvas.screen.height), inChapter: inChapter)
+                    ? visible(reader, &found, from: top, canvas.screen, along: axis, inChapter: inChapter)
                     : index ... index
                 var sheets: [Int: Sheet] = [:]
                 for index in wanted {
                     guard let page = try findPage(reader, &found, index, inChapter: inChapter) else { continue }
                     sheets[index] = try makeSheet(reader, page, marks, part, canvas)
                 }
-                return Loaded(pages: found, sheets: sheets, wanted: wanted, scrolling: scrolling, top: top)
+                return Loaded(pages: found, sheets: sheets, wanted: wanted, scrolling: scrolling, axis: axis, top: top)
             }
             DispatchQueue.main.async { self.finish(current, result) }
         }
@@ -474,13 +510,16 @@ public final class PagesView: UIView {
             asked = nil
             row.layer.removeAllAnimations()
             row.frame.origin.x = 0
-            use(loaded.scrolling)
+            use(loaded.scrolling, loaded.axis)
         }
         pages = loaded.pages
         if loaded.wanted.upperBound > 0, pages[loaded.wanted.upperBound] == nil { last = pages.keys.max() ?? 0 }
         if loaded.wanted.lowerBound < 0, pages[loaded.wanted.lowerBound] == nil { first = pages.keys.min() ?? 0 }
         if scrolls {
-            if restarted { strip = Strip(height: Int((bounds.height * scale).rounded(.down))) }
+            if restarted {
+                let room = axis == .down ? bounds.height : bounds.width
+                strip = Strip(length: Int((room * scale).rounded(.down)), axis: axis)
+            }
             strip.place(pages)
         }
         for (index, sheet) in loaded.sheets { show(sheet, at: index) }
@@ -500,18 +539,25 @@ public final class PagesView: UIView {
     private func show(_ sheet: Sheet, at index: Int) {
         sheets[index] = sheet
         let view = UIImageView(image: sheet.image)
-        let y = scrolls ? middle + CGFloat(strip.tops[index] ?? 0) / scale : 0
-        view.frame = CGRect(origin: CGPoint(x: scrolls ? 0 : x(of: index), y: y), size: sheet.image.size)
+        view.frame = CGRect(origin: scrolls ? corner(of: index) : CGPoint(x: x(of: index), y: 0), size: sheet.image.size)
         (scrolls ? scroller : row).addSubview(view)
         views.updateValue(view, forKey: index)?.removeFromSuperview()
+    }
+
+    private func corner(of index: Int) -> CGPoint {
+        let (top, bottom) = (strip.tops[index] ?? 0, strip.bottoms[index] ?? 0)
+        return switch axis {
+        case .down: CGPoint(x: 0, y: middle + CGFloat(top) / scale)
+        case .left: CGPoint(x: middle + CGFloat(strip.length - bottom) / scale, y: 0)
+        case .right: CGPoint(x: middle + CGFloat(top) / scale, y: 0)
+        }
     }
 
     private func finishStrip(top: Int?) {
         let (least, most) = strip.limits(first: first, last: last)
         let now = top.map(Double.init) ?? offset
         fresh = true
-        scroller.contentInset.top = least.isFinite ? -(middle + CGFloat(least) / scale) : 0
-        scroller.contentInset.bottom = most.isFinite ? CGFloat(most) / scale + bounds.height - middle : 0
+        limitScrolling(from: least, to: most)
         if top != nil || !scroller.isTracking && (now < least || now > most) {
             scroll(to: min(max(now, least), most), animated: false)
         }
@@ -562,7 +608,6 @@ public final class PagesView: UIView {
         guard bounds.size != laidOut else { return }
         laidOut = bounds.size
         scroller.frame = bounds
-        scroller.contentSize = CGSize(width: bounds.width, height: 2 * middle)
         startOver()
     }
 
@@ -597,7 +642,8 @@ public final class PagesView: UIView {
     }
 
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
-        turnChapter(forward: (gesture.direction == .left) == (direction > 0))
+        let forward = axis == .down ? (gesture.direction == .left) == (direction > 0) : gesture.direction == .up
+        turnChapter(forward: forward)
     }
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
@@ -618,9 +664,9 @@ public final class PagesView: UIView {
                 }
             }
         } else if point.x < bounds.width * edge {
-            turn(forward: direction < 0)
+            turn(forward: ahead < 0)
         } else if point.x > bounds.width * (1 - edge) {
-            turn(forward: direction > 0)
+            turn(forward: ahead > 0)
         } else {
             onTap()
         }
@@ -635,10 +681,8 @@ public final class PagesView: UIView {
     }
 
     private func place(of point: CGPoint) -> (Int, CGPoint) {
-        guard scrolls else { return (target, point) }
-        let y = offset + Double(point.y * scale)
-        let index = strip.index(at: y) ?? target
-        return (index, CGPoint(x: point.x, y: CGFloat(y - Double(strip.tops[index] ?? 0)) / scale))
+        guard scrolls, let spot = strip.spot(x: point.x * scale, y: point.y * scale, from: offset) else { return (target, point) }
+        return (spot.index, CGPoint(x: spot.x / scale, y: spot.y / scale))
     }
 
     private func pixels(_ point: CGPoint) -> (Float, Float) {
@@ -660,7 +704,7 @@ public final class PagesView: UIView {
     }
 
     private func describe(_ sheet: Sheet) {
-        let elements = elements(of: sheet, in: self, below: 0)
+        let elements = elements(of: sheet, in: self, at: .zero)
         elements.last?.accessibilityTraits.insert(.causesPageTurn)
         scroller.accessibilityElements = nil
         accessibilityElements = elements
@@ -669,25 +713,25 @@ public final class PagesView: UIView {
     private func describeStrip() {
         accessibilityElements = [scroller]
         let elements: [UIAccessibilityElement] = sheets.sorted { $0.key < $1.key }.flatMap { index, sheet in
-            self.elements(of: sheet, in: scroller, below: middle + CGFloat(strip.tops[index] ?? 0) / scale)
+            self.elements(of: sheet, in: scroller, at: corner(of: index))
         }
         scroller.accessibilityElements = elements
     }
 
-    private func elements(of sheet: Sheet, in container: UIView, below top: CGFloat) -> [UIAccessibilityElement] {
+    private func elements(of sheet: Sheet, in container: UIView, at corner: CGPoint) -> [UIAccessibilityElement] {
         sheet.blocks.map { block in
             let element = UIAccessibilityElement(accessibilityContainer: container)
             element.accessibilityLabel = block.text
             element.accessibilityTraits = .staticText
-            element.accessibilityFrameInContainerSpace = CGRect(block.area, scale: scale).offsetBy(dx: 0, dy: top)
+            element.accessibilityFrameInContainerSpace = CGRect(block.area, scale: scale).offsetBy(dx: corner.x, dy: corner.y)
             return element
         }
     }
 
     override public func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
         switch direction {
-        case .left, .next: turn(forward: self.direction > 0)
-        case .right, .previous: turn(forward: self.direction < 0)
+        case .left, .next: turn(forward: ahead > 0)
+        case .right, .previous: turn(forward: ahead < 0)
         default: return false
         }
         return true
@@ -736,6 +780,15 @@ private extension CGRect {
     }
 }
 
+private func marginOf(_ style: Style?, along axis: ScrollDirection, _ scale: CGFloat) -> Int {
+    let margin = switch axis {
+    case .down: style?.marginTop
+    case .left: style?.marginRight
+    case .right: style?.marginLeft
+    }
+    return Int((CGFloat(margin ?? 0) * scale).rounded())
+}
+
 private func start(on page: Page, _ shift: Int?, _ margin: Int) -> Int {
     let at = Int(page.at)
     if let shift { return at + shift }
@@ -746,24 +799,26 @@ private func visible(
     _ reader: EpubReader,
     _ found: inout [Int: Page],
     from start: Int,
-    height: Int,
+    _ screen: Screen,
+    along axis: ScrollDirection,
     inChapter: Bool
 ) throws -> ClosedRange<Int> {
+    let length = Int(axis == .down ? screen.height : screen.width)
     var top = start
-    var (above, below) = (0, Int(found[0]?.height ?? 0))
+    var (above, below) = (0, found[0]?.length(along: axis) ?? 0)
     var (from, to) = (0, 0)
-    while below < top + height {
+    while below < top + length {
         to += 1
         if let page = try findPage(reader, &found, to, inChapter: inChapter) {
-            below += Int(page.height)
+            below += page.length(along: axis)
         } else {
-            top = below - height
+            top = below - length
         }
     }
     while above > top {
         from -= 1
         guard let page = try findPage(reader, &found, from, inChapter: inChapter) else { break }
-        above -= Int(page.height)
+        above -= page.length(along: axis)
     }
     return from ... to
 }
@@ -780,7 +835,7 @@ private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index:
 }
 
 private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ part: Part?, _ canvas: Canvas) throws -> Sheet {
-    let (width, height) = (Int(canvas.screen.width), Int(page.height))
+    let (width, height) = (Int(page.width), Int(page.height))
     let size = width * height * 4
     let memory = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
     do {

@@ -263,8 +263,7 @@ class PagesViewTest {
 
     @Test
     fun scrollsVerticalTextSideways() {
-        val text = "<div style='writing-mode: vertical-rl'>${"<p>${"灯台の明かりが海を照らした。".repeat(12)}</p>".repeat(12)}</div>"
-        val reader = EpubReader.open(book("lighthouse", flow = "scrolled-doc", text, text).path, Screen(1080u, 2400u, 2.6f), paper)
+        val reader = EpubReader.open(sample("lighthouse").path, Screen(1080u, 2400u, 2.6f), paper)
         show(reader, paper) { view ->
             assertEquals(ScrollDirection.LEFT, reader.scrollDirection())
             assertEquals(0, start(reader))

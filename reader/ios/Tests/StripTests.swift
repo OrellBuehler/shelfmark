@@ -5,9 +5,9 @@ final class StripTests: XCTestCase {
     private let heights = [-1: 900, 0: 1000, 1: 400, 2: 1000, 3: 700]
 
     private func strip(_ indices: ClosedRange<Int>) -> Strip {
-        var strip = Strip(height: 1000)
+        var strip = Strip(length: 1000)
         strip.place(heights.filter { indices.contains($0.key) }.mapValues { height in
-            Page(section: 0, index: 0, count: 1, start: 0, end: 0, height: UInt32(height), at: 0)
+            Page(section: 0, index: 0, count: 1, start: 0, end: 0, width: 600, height: UInt32(height), at: 0)
         })
         return strip
     }
@@ -17,6 +17,21 @@ final class StripTests: XCTestCase {
         XCTAssertEqual((-1 ... 2).map { strip.tops[$0] }, [-900, 0, 1000, 1400])
         XCTAssertEqual(strip.bottoms[2], 2400)
         XCTAssertEqual([-2000, -1, 0, 1399, 1400, 9000].map { strip.index(at: $0) }, [-1, -1, 0, 1, 2, 2])
+    }
+
+    func testFindsPlacesInPagesBesideEachOther() {
+        let strips = [ScrollDirection.right, .left].map { axis in
+            var strip = Strip(length: 600, axis: axis)
+            strip.place([0: 500, 1: 400].mapValues { width in
+                Page(section: 0, index: 0, count: 1, start: 0, end: 0, width: width, height: 1000, at: 0)
+            })
+            return strip
+        }
+        XCTAssertEqual(strips.map { $0.bottoms[1] }, [900, 900])
+        XCTAssertEqual(strips[0].spot(x: 500, y: 70, from: 50), Spot(index: 1, x: 50, y: 70))
+        XCTAssertEqual(strips[1].spot(x: 100, y: 70, from: 50), Spot(index: 1, x: 349, y: 70))
+        XCTAssertEqual(strips[1].line(at: 10, from: 50), Spot(index: 0, x: 439, y: 0))
+        XCTAssertEqual(strip(0 ... 0).spot(x: 20, y: 60, from: 0), Spot(index: 0, x: 20, y: 60))
     }
 
     func testLoadsWhatIsNearTheScreen() {
