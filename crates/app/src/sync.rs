@@ -735,7 +735,13 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
         } else if s.rating.is_some_and(|r| r > MAX_RATING) {
             refused.push(Refused::book("status", s.book, "the rating is not valid"));
         } else if reading
-            .sync_status(user, s.book, s.status, s.rating, on_time(s.at))
+            .sync_status(
+                user,
+                s.book,
+                s.status,
+                s.rating,
+                on_time(s.at),
+            )
             .map_err(e)?
         {
             set.insert(s.book);
@@ -888,11 +894,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
         })
         .collect();
     let mut listened = Vec::new();
-    for read in found
-        .positions
-        .iter()
-        .filter(|read| sent.audio && read.book < 0)
-    {
+    for read in found.positions.iter().filter(|read| sent.audio && read.book < 0) {
         let place = read.position.as_deref().and_then(|p| p.parse::<f64>().ok());
         if let Some(position) = place.filter(|_| read.format == AUDIO)
             && !heard.contains(&-read.book)

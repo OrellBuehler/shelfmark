@@ -112,9 +112,7 @@ pub fn parse_cue(text: &str) -> Vec<AudioChapter> {
                 .collect();
             if let [m, s, f] = parts[..] {
                 out.push(AudioChapter {
-                    title: title
-                        .take()
-                        .unwrap_or_else(|| format!("Chapter {}", out.len() + 1)),
+                    title: title.take().unwrap_or_else(|| format!("Chapter {}", out.len() + 1)),
                     start_ms: m * 60_000 + s * 1000 + f * 1000 / 75,
                 });
             }
@@ -161,10 +159,7 @@ mod tests {
         assert_eq!(c.len(), 3);
         assert_eq!((c[0].title.as_str(), c[0].start_ms), ("Opening Credits", 0));
         assert_eq!((c[1].title.as_str(), c[1].start_ms), ("Chapter 1", 90_493));
-        assert_eq!(
-            (c[2].title.as_str(), c[2].start_ms),
-            ("Chapter 3", 4_500_000)
-        );
+        assert_eq!((c[2].title.as_str(), c[2].start_ms), ("Chapter 3", 4_500_000));
         assert!(parse_cue("garbage").is_empty());
     }
 

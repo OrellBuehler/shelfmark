@@ -4,8 +4,8 @@ use rusqlite::Connection;
 use shelfmark_model::{Category, CategoryItem};
 
 use crate::error::Result;
-use crate::langs;
 use crate::record::Record;
+use crate::langs;
 use crate::text;
 
 struct Acc {
@@ -292,9 +292,7 @@ pub fn from_records(recs: &[&Record]) -> Vec<Category> {
             tally(&mut tags, t.clone(), || plain("tags", t, t.clone()));
         }
         if let Some(p) = &r.publisher {
-            tally(&mut publisher, p.clone(), || {
-                plain("publisher", p, p.clone())
-            });
+            tally(&mut publisher, p.clone(), || plain("publisher", p, p.clone()));
         }
         for code in &r.languages {
             tally(&mut languages, code.clone(), || {
@@ -370,11 +368,7 @@ pub fn from_records(recs: &[&Record]) -> Vec<Category> {
     let audio: Vec<CategoryItem> = [
         ("Has audiobook", with_audio, "audio:true"),
         ("Has ebook", with_ebook, "ebook:true"),
-        (
-            "Both formats",
-            with_audio + with_ebook - (recs.len() as u32),
-            "audio:true and ebook:true",
-        ),
+        ("Both formats", with_audio + with_ebook - (recs.len() as u32), "audio:true and ebook:true"),
         ("No audiobook", ebook_only, "audio:false"),
         ("No ebook", audio_only, "ebook:false"),
         ("Not downloaded", remote, "audio:true and downloaded:false"),

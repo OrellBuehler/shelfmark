@@ -88,20 +88,14 @@ fn wrap(name: &str, id: i64, key: &str, kind: Option<&str>) -> String {
     }
     let head = BASE64.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
     let claims = BASE64.encode(claims.to_string());
-    let seal = ring::digest::digest(
-        &ring::digest::SHA256,
-        format!("{head}.{claims}.{key}").as_bytes(),
-    );
+    let seal = ring::digest::digest(&ring::digest::SHA256, format!("{head}.{claims}.{key}").as_bytes());
     format!("{head}.{claims}.{}", BASE64.encode(seal))
 }
 
 fn unwrap(token: &str) -> Option<String> {
     let claims = BASE64.decode(token.split('.').nth(1)?).ok()?;
     let claims: Value = serde_json::from_slice(&claims).ok()?;
-    claims["key"]
-        .as_str()
-        .filter(|k| k.starts_with(ACCESS_PREFIX))
-        .map(str::to_owned)
+    claims["key"].as_str().filter(|k| k.starts_with(ACCESS_PREFIX)).map(str::to_owned)
 }
 
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -124,11 +118,9 @@ fn presented(request: &Request) -> Option<String> {
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, token)| token.trim().to_owned());
     bearer.or_else(|| {
-        request
-            .uri()
-            .query()?
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("token=").map(str::to_owned))
+        request.uri().query()?.split('&').find_map(|pair| {
+            pair.strip_prefix("token=").map(str::to_owned)
+        })
     })
 }
 
@@ -147,11 +139,7 @@ async fn known(server: &Server, headers: &HeaderMap, token: &str) -> Option<Play
     }
     Some(Player {
         token: wrap(&user.name, user.id, &key, None),
-        who: std::sync::Arc::new(Listener {
-            id: user.id,
-            name: user.name,
-            created: user.created,
-        }),
+        who: std::sync::Arc::new(Listener { id: user.id, name: user.name, created: user.created }),
         key,
     })
 }
@@ -195,25 +183,15 @@ async fn signed(server: &Server, player: &Player, refresh: Option<bool>) -> Resp
 }
 
 fn returns(headers: &HeaderMap) -> bool {
-    headers
-        .get("x-return-tokens")
-        .is_some_and(|v| v.as_bytes() == b"true")
+    headers.get("x-return-tokens").is_some_and(|v| v.as_bytes() == b"true")
 }
 
 fn keep(response: &mut Response, player: &Player, secure: bool) {
-    let refresh = wrap(
-        &player.who.name,
-        player.who.id,
-        &player.key,
-        Some("refresh"),
-    );
+    let refresh = wrap(&player.who.name, player.who.id, &player.key, Some("refresh"));
     let flag = if secure { "; Secure" } else { "" };
-    let value =
-        format!("refresh_token={refresh}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{flag}");
+    let value = format!("refresh_token={refresh}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{flag}");
     if let Ok(value) = HeaderValue::from_str(&value) {
-        response
-            .headers_mut()
-            .append(axum::http::header::SET_COOKIE, value);
+        response.headers_mut().append(axum::http::header::SET_COOKIE, value);
     }
 }
 
@@ -227,20 +205,12 @@ async fn login(
         return text(StatusCode::UNAUTHORIZED, "Unauthorized");
     };
     let sent = body(&bytes);
-    let (Some(name), Some(password)) = (sent["username"].as_str(), sent["password"].as_str())
-    else {
+    let (Some(name), Some(password)) = (sent["username"].as_str(), sent["password"].as_str()) else {
         return text(StatusCode::BAD_REQUEST, "Bad Request");
     };
-    let from = info.map_or_else(
-        || "unknown".to_string(),
-        |Extension(ConnectInfo(peer))| peer.ip().to_string(),
-    );
+    let from = info.map_or_else(|| "unknown".to_string(), |Extension(ConnectInfo(peer))| peer.ip().to_string());
     let Ok(keys) = cookies.enter(&from, name) else {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"error": "Too many authentication requests"})),
-        )
-            .into_response();
+        return (StatusCode::TOO_MANY_REQUESTS, Json(json!({"error": "Too many authentication requests"}))).into_response();
     };
     println!("audiobook app sign-in attempt from {from}");
     let app = headers
@@ -248,15 +218,7 @@ async fn login(
         .and_then(|v| v.to_str().ok())
         .and_then(|agent| agent.split(['/', ' ']).next())
         .filter(|app| !app.is_empty())
-        .map_or_else(
-            || "Audiobook app".to_string(),
-            |app| {
-                format!(
-                    "Audiobook app ({})",
-                    app.chars().take(40).collect::<String>()
-                )
-            },
-        );
+        .map_or_else(|| "Audiobook app".to_string(), |app| format!("Audiobook app ({})", app.chars().take(40).collect::<String>()));
     let accounts = server.users().clone();
     let (name, password) = (name.to_owned(), password.to_owned());
     let found = blocking(move || accounts.player_login(&name, &password, &app, now())).await;
@@ -266,11 +228,7 @@ async fn login(
     cookies.leave(&keys);
     let player = Player {
         token: wrap(&user.name, user.id, &key, None),
-        who: std::sync::Arc::new(Listener {
-            id: user.id,
-            name: user.name,
-            created: user.created,
-        }),
+        who: std::sync::Arc::new(Listener { id: user.id, name: user.name, created: user.created }),
         key,
     };
     let in_body = returns(&headers);
@@ -282,24 +240,13 @@ async fn login(
 }
 
 async fn refresh(State(server): State<Server>, headers: HeaderMap) -> Response {
-    let sent = headers
-        .get("x-refresh-token")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
+    let sent = headers.get("x-refresh-token").and_then(|v| v.to_str().ok()).map(str::to_owned);
     let in_body = sent.is_some();
     let Some(token) = sent.or_else(|| cookie(&headers, "refresh_token")) else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": "No refresh token provided"})),
-        )
-            .into_response();
+        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "No refresh token provided"}))).into_response();
     };
     let Some(player) = known(&server, &headers, &token).await else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error": "Invalid refresh token"})),
-        )
-            .into_response();
+        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "Invalid refresh token"}))).into_response();
     };
     let mut response = signed(&server, &player, Some(in_body)).await;
     if !in_body && response.status().is_success() {
@@ -341,12 +288,7 @@ async fn library(
     Params(id): Params<String>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::library(s, who, &id, "", &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::library(s, who, &id, "", &query)).await)
 }
 
 async fn library_part(
@@ -355,12 +297,7 @@ async fn library_part(
     Params((id, part)): Params<(String, String)>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::library(s, who, &id, &part, &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::library(s, who, &id, &part, &query)).await)
 }
 
 async fn library_series(
@@ -369,12 +306,7 @@ async fn library_series(
     Params((_, id)): Params<(String, String)>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::series(s, who, &id, &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::series(s, who, &id, &query)).await)
 }
 
 async fn series(
@@ -383,12 +315,7 @@ async fn series(
     Params(id): Params<String>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::series(s, who, &id, &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::series(s, who, &id, &query)).await)
 }
 
 async fn author(
@@ -397,12 +324,7 @@ async fn author(
     Params(id): Params<String>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::author(s, who, &id, &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::author(s, who, &id, &query)).await)
 }
 
 async fn item(
@@ -411,36 +333,20 @@ async fn item(
     Params(id): Params<String>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::item(s, who, &id, &query)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::item(s, who, &id, &query)).await)
 }
 
-async fn batch(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    bytes: Bytes,
-) -> Response {
+async fn batch(State(server): State<Server>, Extension(player): Extension<Player>, bytes: Bytes) -> Response {
     let sent = body(&bytes);
     reply(work(&server, &player, move |s, who, _| abs::batch(s, who, &sent)).await)
 }
 
-async fn cover(
-    State(server): State<Server>,
-    Params(id): Params<String>,
-    Query(query): Args,
-) -> Response {
+async fn cover(State(server): State<Server>, Params(id): Params<String>, Query(query): Args) -> Response {
     let width = query.get("width").and_then(|w| w.parse().ok());
     let service = server.service.clone();
     match blocking(move || abs::cover(&service, &id, width)).await {
         Some((bytes, mime)) => (
-            [
-                (CONTENT_TYPE, mime),
-                (CACHE_CONTROL, "private, max-age=86400"),
-            ],
+            [(CONTENT_TYPE, mime), (CACHE_CONTROL, "private, max-age=86400")],
             bytes,
         )
             .into_response(),
@@ -458,11 +364,7 @@ async fn file(
     Params((id, ino)): Params<(String, String)>,
     request: Request,
 ) -> Response {
-    match work(&server, &player, move |s, who, _| {
-        abs::file(s, who, &id, &ino)
-    })
-    .await
-    {
+    match work(&server, &player, move |s, who, _| abs::file(s, who, &id, &ino)).await {
         Ok(path) => {
             let mime = shelfmark_app::audio_mime(&path);
             serve(request, path, mime).await
@@ -505,12 +407,7 @@ async fn play(
     bytes: Bytes,
 ) -> Response {
     let sent = body(&bytes);
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::play(s, who, &id, &sent)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::play(s, who, &id, &sent)).await)
 }
 
 async fn session_open(
@@ -518,12 +415,7 @@ async fn session_open(
     Extension(player): Extension<Player>,
     Params(id): Params<String>,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::session_open(s, who, &id)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::session_open(s, who, &id)).await)
 }
 
 async fn session_sync(
@@ -533,46 +425,20 @@ async fn session_sync(
     bytes: Bytes,
 ) -> Response {
     let sent = body(&bytes);
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::session_sync(s, who, &id, &sent)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::session_sync(s, who, &id, &sent)).await)
 }
 
-async fn session_local(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    bytes: Bytes,
-) -> Response {
+async fn session_local(State(server): State<Server>, Extension(player): Extension<Player>, bytes: Bytes) -> Response {
     let sent = body(&bytes);
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::session_local(s, who, &sent)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::session_local(s, who, &sent)).await)
 }
 
-async fn sessions_local(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    bytes: Bytes,
-) -> Response {
+async fn sessions_local(State(server): State<Server>, Extension(player): Extension<Player>, bytes: Bytes) -> Response {
     let sent = body(&bytes);
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::sessions_local(s, who, &sent)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::sessions_local(s, who, &sent)).await)
 }
 
-async fn progress_all(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-) -> Response {
+async fn progress_all(State(server): State<Server>, Extension(player): Extension<Player>) -> Response {
     reply(work(&server, &player, |s, who, _| abs::progress(s, who, None)).await)
 }
 
@@ -581,12 +447,7 @@ async fn progress(
     Extension(player): Extension<Player>,
     Params(id): Params<String>,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::progress(s, who, Some(&id))
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::progress(s, who, Some(&id))).await)
 }
 
 async fn progress_patch(
@@ -596,26 +457,12 @@ async fn progress_patch(
     bytes: Bytes,
 ) -> Response {
     let sent = body(&bytes);
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::progress_patch(s, who, &id, &sent)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::progress_patch(s, who, &id, &sent)).await)
 }
 
-async fn progress_batch(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    bytes: Bytes,
-) -> Response {
+async fn progress_batch(State(server): State<Server>, Extension(player): Extension<Player>, bytes: Bytes) -> Response {
     let sent = body(&bytes);
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::progress_batch(s, who, &sent)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::progress_batch(s, who, &sent)).await)
 }
 
 async fn progress_delete(
@@ -623,12 +470,7 @@ async fn progress_delete(
     Extension(player): Extension<Player>,
     Params(id): Params<String>,
 ) -> Response {
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::progress_delete(s, who, &id)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::progress_delete(s, who, &id)).await)
 }
 
 async fn progress_hide(
@@ -636,25 +478,11 @@ async fn progress_hide(
     Extension(player): Extension<Player>,
     Params(id): Params<String>,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, token| {
-            abs::progress_hide(s, who, token, &id)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, token| abs::progress_hide(s, who, token, &id)).await)
 }
 
-async fn in_progress(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    Query(query): Args,
-) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::in_progress(s, who, &query)
-        })
-        .await,
-    )
+async fn in_progress(State(server): State<Server>, Extension(player): Extension<Player>, Query(query): Args) -> Response {
+    reply(work(&server, &player, move |s, who, _| abs::in_progress(s, who, &query)).await)
 }
 
 async fn bookmarks(State(server): State<Server>, Extension(player): Extension<Player>) -> Response {
@@ -666,12 +494,7 @@ async fn item_bookmarks(
     Extension(player): Extension<Player>,
     Params(id): Params<String>,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::bookmarks(s, who, Some(&id))
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::bookmarks(s, who, Some(&id))).await)
 }
 
 async fn bookmark_add(
@@ -681,12 +504,7 @@ async fn bookmark_add(
     bytes: Bytes,
 ) -> Response {
     let sent = body(&bytes);
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::bookmark_save(s, who, &id, &sent, false)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::bookmark_save(s, who, &id, &sent, false)).await)
 }
 
 async fn bookmark_change(
@@ -696,12 +514,7 @@ async fn bookmark_change(
     bytes: Bytes,
 ) -> Response {
     let sent = body(&bytes);
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::bookmark_save(s, who, &id, &sent, true)
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::bookmark_save(s, who, &id, &sent, true)).await)
 }
 
 async fn bookmark_delete(
@@ -709,25 +522,11 @@ async fn bookmark_delete(
     Extension(player): Extension<Player>,
     Params((id, time)): Params<(String, String)>,
 ) -> Response {
-    done(
-        work(&server, &player, move |s, who, _| {
-            abs::bookmark_delete(s, who, &id, &time)
-        })
-        .await,
-    )
+    done(work(&server, &player, move |s, who, _| abs::bookmark_delete(s, who, &id, &time)).await)
 }
 
-async fn listening_sessions(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-    Query(query): Args,
-) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::listening_sessions(s, who, &query, None)
-        })
-        .await,
-    )
+async fn listening_sessions(State(server): State<Server>, Extension(player): Extension<Player>, Query(query): Args) -> Response {
+    reply(work(&server, &player, move |s, who, _| abs::listening_sessions(s, who, &query, None)).await)
 }
 
 async fn item_sessions(
@@ -736,18 +535,10 @@ async fn item_sessions(
     Params(id): Params<String>,
     Query(query): Args,
 ) -> Response {
-    reply(
-        work(&server, &player, move |s, who, _| {
-            abs::listening_sessions(s, who, &query, Some(&id))
-        })
-        .await,
-    )
+    reply(work(&server, &player, move |s, who, _| abs::listening_sessions(s, who, &query, Some(&id))).await)
 }
 
-async fn listening_stats(
-    State(server): State<Server>,
-    Extension(player): Extension<Player>,
-) -> Response {
+async fn listening_stats(State(server): State<Server>, Extension(player): Extension<Player>) -> Response {
     reply(work(&server, &player, |s, who, _| abs::listening_stats(s, who)).await)
 }
 
@@ -757,21 +548,12 @@ pub fn router(server: Server) -> Router<Server> {
         .route("/api/me", get(me))
         .route("/api/me/progress", get(progress_all))
         .route("/api/me/progress/batch/update", patch(progress_batch))
-        .route(
-            "/api/me/progress/{id}",
-            get(progress).patch(progress_patch).delete(progress_delete),
-        )
-        .route(
-            "/api/me/progress/{id}/remove-from-continue-listening",
-            get(progress_hide),
-        )
+        .route("/api/me/progress/{id}", get(progress).patch(progress_patch).delete(progress_delete))
+        .route("/api/me/progress/{id}/remove-from-continue-listening", get(progress_hide))
         .route("/api/me/items-in-progress", get(in_progress))
         .route("/api/me/bookmarks", get(bookmarks))
         .route("/api/me/bookmarks/{id}", get(item_bookmarks))
-        .route(
-            "/api/me/item/{id}/bookmark",
-            post(bookmark_add).patch(bookmark_change),
-        )
+        .route("/api/me/item/{id}/bookmark", post(bookmark_add).patch(bookmark_change))
         .route("/api/me/item/{id}/bookmark/{time}", delete(bookmark_delete))
         .route("/api/me/listening-sessions", get(listening_sessions))
         .route("/api/me/item/listening-sessions/{id}", get(item_sessions))
@@ -782,14 +564,8 @@ pub fn router(server: Server) -> Router<Server> {
         .route("/api/libraries/{id}/series/{series}", get(library_series))
         .route("/api/series/{id}", get(series))
         .route("/api/authors/{id}", get(author))
-        .route(
-            "/api/collections",
-            get(|| async { Json(json!({"collections": []})) }),
-        )
-        .route(
-            "/api/playlists",
-            get(|| async { Json(json!({"playlists": []})) }),
-        )
+        .route("/api/collections", get(|| async { Json(json!({"collections": []})) }))
+        .route("/api/playlists", get(|| async { Json(json!({"playlists": []})) }))
         .route("/api/items/batch/get", post(batch))
         .route("/api/items/{id}", get(item))
         .route("/api/items/{id}/play", post(play))

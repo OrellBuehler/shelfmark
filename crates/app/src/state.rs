@@ -181,13 +181,7 @@ impl AppState {
         };
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
-        audio.set_folders(
-            lock(&self.config)
-                .audio_folders
-                .clone()
-                .into_iter()
-                .collect(),
-        );
+        audio.set_folders(lock(&self.config).audio_folders.clone().into_iter().collect());
         let info = info(&library);
         self.jobs.cancel_all();
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(OpenLibrary {
@@ -229,13 +223,7 @@ impl AppState {
         let open = self.current()?;
         let mut config = lock(&self.config);
         let changed = match here.filter(|here| *here != stored) {
-            Some(here) => {
-                config
-                    .audio_folders
-                    .insert(stored.into(), here.into())
-                    .as_deref()
-                    != Some(here)
-            }
+            Some(here) => config.audio_folders.insert(stored.into(), here.into()).as_deref() != Some(here),
             None => config.audio_folders.remove(stored).is_some(),
         };
         if changed {

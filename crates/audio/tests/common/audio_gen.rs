@@ -54,8 +54,7 @@ impl M4b {
     }
 
     pub fn text(mut self, fourcc: &[u8; 4], value: &str) -> Self {
-        self.items
-            .push((fourcc.to_vec(), value.as_bytes().to_vec()));
+        self.items.push((fourcc.to_vec(), value.as_bytes().to_vec()));
         self
     }
 

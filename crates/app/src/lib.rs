@@ -1,4 +1,3 @@
-pub mod abs;
 mod audible;
 mod audible_download;
 mod audio;
@@ -7,6 +6,7 @@ mod device_files;
 mod device_library;
 mod devices;
 mod discover;
+pub mod abs;
 pub mod jobs;
 mod kindle;
 mod library;

@@ -247,19 +247,8 @@ fn edges(path: &Path) -> Result<(Vec<u8>, Vec<u8>)> {
     Ok((head, tail))
 }
 
-fn verify(
-    src: &Path,
-    dest: &Path,
-    hash: blake3::Hash,
-    mode: Verify,
-    cancel: &AtomicBool,
-) -> Result<()> {
-    let mismatch = || {
-        Error::Invalid(format!(
-            "copy does not match the original: {}",
-            dest.display()
-        ))
-    };
+fn verify(src: &Path, dest: &Path, hash: blake3::Hash, mode: Verify, cancel: &AtomicBool) -> Result<()> {
+    let mismatch = || Error::Invalid(format!("copy does not match the original: {}", dest.display()));
     if fs::metadata(src)?.len() != fs::metadata(dest)?.len() {
         return Err(mismatch());
     }
@@ -355,14 +344,10 @@ pub fn run(
     progress: &dyn Fn(TransferProgress),
 ) -> Result<TransferSummary> {
     if !plan.enough_space {
-        return Err(Error::Invalid(
-            "not enough free space at the destination".into(),
-        ));
+        return Err(Error::Invalid("not enough free space at the destination".into()));
     }
     if mode == Mode::Move && plan.dest_root_id.is_none() {
-        return Err(Error::Invalid(
-            "moving is only possible between audiobook locations".into(),
-        ));
+        return Err(Error::Invalid("moving is only possible between audiobook locations".into()));
     }
     let mut summary = TransferSummary::default();
     let items = plan.items.len();

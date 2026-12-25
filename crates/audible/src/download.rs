@@ -11,8 +11,7 @@ use reqwest::{Client, Response};
 use crate::client::secure;
 use crate::{Error, Result};
 
-const USER_AGENT: &str =
-    "com.audible.playersdk.player/3.96.1 (Linux;Android 14) AndroidXMedia3/1.3.0";
+const USER_AGENT: &str = "com.audible.playersdk.player/3.96.1 (Linux;Android 14) AndroidXMedia3/1.3.0";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const CANCEL_POLL: Duration = Duration::from_millis(200);
@@ -90,9 +89,7 @@ fn discard(dest: &Path) -> Result<()> {
 fn content_range(response: &Response) -> Option<(Option<u64>, Option<u64>)> {
     let value = response.headers().get(CONTENT_RANGE)?.to_str().ok()?;
     let (span, total) = value.strip_prefix("bytes ")?.split_once('/')?;
-    let first = span
-        .split_once('-')
-        .and_then(|(first, _)| first.trim().parse().ok());
+    let first = span.split_once('-').and_then(|(first, _)| first.trim().parse().ok());
     Some((first, total.trim().parse().ok()))
 }
 
@@ -213,15 +210,7 @@ async fn fetch(
     };
     let mut out = BufWriter::with_capacity(WRITE_BUFFER, file);
     let mut done = start;
-    let streamed = pump(
-        &mut response,
-        &mut out,
-        &mut done,
-        total.unwrap_or(0),
-        cancel,
-        progress,
-    )
-    .await;
+    let streamed = pump(&mut response, &mut out, &mut done, total.unwrap_or(0), cancel, progress).await;
     let flushed = out.flush();
     streamed?;
     flushed?;
@@ -270,11 +259,7 @@ async fn run(
             Err(error) if transient(&error) => (error, None),
             Err(error) => return Err(error),
         };
-        failures = if stored(dest) > before {
-            1
-        } else {
-            failures + 1
-        };
+        failures = if stored(dest) > before { 1 } else { failures + 1 };
         if failures > pace.retries {
             return Err(error);
         }
@@ -290,9 +275,7 @@ pub async fn download(
     progress: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<()> {
     if !secure(url) {
-        return Err(Error::BadResponse(
-            "the download link is not a secure address".into(),
-        ));
+        return Err(Error::BadResponse("the download link is not a secure address".into()));
     }
     run(&client()?, url, dest, cancel, progress, PACE).await
 }
@@ -351,15 +334,7 @@ mod tests {
 
     async fn run_with(server: &Server, dest: &Path, pace: Pace) -> Result<()> {
         let cancel = AtomicBool::new(false);
-        run(
-            &client().unwrap(),
-            &url(server),
-            dest,
-            &cancel,
-            &|_, _| {},
-            pace,
-        )
-        .await
+        run(&client().unwrap(), &url(server), dest, &cancel, &|_, _| {}, pace).await
     }
 
     #[tokio::test]
@@ -443,16 +418,9 @@ mod tests {
         let dest = dir.path().join("book.aaxc");
         fs::write(&dest, &content).unwrap();
         let cancel = AtomicBool::new(false);
-        let step = fetch(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &mut None,
-            &cancel,
-            &|_, _| {},
-        )
-        .await
-        .unwrap();
+        let step = fetch(&client().unwrap(), &url(&server), &dest, &mut None, &cancel, &|_, _| {})
+            .await
+            .unwrap();
         assert!(matches!(step, Step::Done));
         assert_eq!(fs::read(&dest).unwrap(), content);
         assert_eq!(ranges(&server), [Some(100_000)]);
@@ -483,10 +451,7 @@ mod tests {
         let body = content.clone();
         let server = serve(move |n, request, stream| {
             if n == 0 {
-                let headers = [(
-                    "Content-Range",
-                    format!("bytes 0-{}/{}", body.len() - 1, body.len()),
-                )];
+                let headers = [("Content-Range", format!("bytes 0-{}/{}", body.len() - 1, body.len()))];
                 reply(stream, "206 Partial Content", &headers, &body);
             } else {
                 assert_eq!(request.range_start(), None);
@@ -515,12 +480,7 @@ mod tests {
                     "Content-Range",
                     format!("bytes {from}-{}/{}", body.len() - 1, body.len()),
                 )];
-                reply(
-                    stream,
-                    "206 Partial Content",
-                    &headers,
-                    &body[from as usize..],
-                );
+                reply(stream, "206 Partial Content", &headers, &body[from as usize..]);
             }
             _ => reply(stream, "500 Internal Server Error", &[], b""),
         });
@@ -582,10 +542,7 @@ mod tests {
             .await
             .unwrap_err();
         hold.store(false, Ordering::Relaxed);
-        assert!(
-            matches!(&error, Error::Http(e) if e.is_timeout()),
-            "{error:?}"
-        );
+        assert!(matches!(&error, Error::Http(e) if e.is_timeout()), "{error:?}");
         assert!(started.elapsed() < Duration::from_secs(3));
         assert_eq!(stored(&dest), 100_000);
     }
@@ -624,42 +581,21 @@ mod tests {
             trigger.store(true, Ordering::SeqCst);
         });
         let started = Instant::now();
-        let error = run(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &cancel,
-            &|_, _| {},
-            FAST,
-        )
-        .await
-        .unwrap_err();
+        let error = run(&client().unwrap(), &url(&server), &dest, &cancel, &|_, _| {}, FAST)
+            .await
+            .unwrap_err();
         assert!(matches!(error, Error::Cancelled), "{error:?}");
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         let kept = stored(&dest);
         assert!(kept > RESUME_MARGIN && kept <= 5 * MIB as u64, "{kept}");
         assert_eq!(fs::read(&dest).unwrap(), content[..kept as usize]);
 
         let again = AtomicBool::new(false);
-        run(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &again,
-            &|_, _| {},
-            FAST,
-        )
-        .await
-        .unwrap();
+        run(&client().unwrap(), &url(&server), &dest, &again, &|_, _| {}, FAST)
+            .await
+            .unwrap();
         assert_eq!(fs::read(&dest).unwrap(), content);
-        assert_eq!(
-            server.requests()[1].range_start(),
-            Some(kept - RESUME_MARGIN)
-        );
+        assert_eq!(server.requests()[1].range_start(), Some(kept - RESUME_MARGIN));
     }
 
     #[tokio::test]
@@ -668,16 +604,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("book.aaxc");
         let cancel = AtomicBool::new(true);
-        let error = run(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &cancel,
-            &|_, _| {},
-            FAST,
-        )
-        .await
-        .unwrap_err();
+        let error = run(&client().unwrap(), &url(&server), &dest, &cancel, &|_, _| {}, FAST)
+            .await
+            .unwrap_err();
         assert!(matches!(error, Error::Cancelled));
         assert!(server.requests().is_empty());
         assert!(!dest.exists());
@@ -686,12 +615,7 @@ mod tests {
     #[tokio::test]
     async fn explains_expired_links_and_server_errors() {
         let server = serve(move |n, _, stream| match n {
-            0 => reply(
-                stream,
-                "403 Forbidden",
-                &[],
-                b"<Error>Request has expired</Error>",
-            ),
+            0 => reply(stream, "403 Forbidden", &[], b"<Error>Request has expired</Error>"),
             1 => reply(stream, "404 Not Found", &[], b""),
             2 => reply(
                 stream,
@@ -797,16 +721,8 @@ mod tests {
         run_with(&server, &dest, FAST).await.unwrap();
         assert_eq!(fs::read(&dest).unwrap(), content);
         assert_eq!(server.requests().len(), 3);
-        assert!(
-            started.elapsed() >= Duration::from_millis(900),
-            "{:?}",
-            started.elapsed()
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() >= Duration::from_millis(900), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[tokio::test]
@@ -843,22 +759,11 @@ mod tests {
             trigger.store(true, Ordering::SeqCst);
         });
         let started = Instant::now();
-        let error = run(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &cancel,
-            &|_, _| {},
-            FAST,
-        )
-        .await
-        .unwrap_err();
+        let error = run(&client().unwrap(), &url(&server), &dest, &cancel, &|_, _| {}, FAST)
+            .await
+            .unwrap_err();
         assert!(matches!(error, Error::Cancelled), "{error:?}");
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[test]
@@ -866,10 +771,7 @@ mod tests {
         assert_eq!(wait_for("3"), Some(Duration::from_secs(3)));
         assert_eq!(wait_for(" 0 "), Some(Duration::ZERO));
         assert_eq!(wait_for("86400"), Some(MAX_RETRY_AFTER));
-        assert_eq!(
-            wait_for("Wed, 21 Oct 2099 07:28:00 GMT"),
-            Some(MAX_RETRY_AFTER)
-        );
+        assert_eq!(wait_for("Wed, 21 Oct 2099 07:28:00 GMT"), Some(MAX_RETRY_AFTER));
         assert_eq!(wait_for("Wed, 21 Oct 2015 07:28:00 GMT"), None);
         assert_eq!(wait_for("soon"), None);
     }
@@ -885,8 +787,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("book.aaxc");
         fs::write(&dest, &content[..6 * MIB]).unwrap();
-        let outcome =
-            tokio::time::timeout(Duration::from_secs(5), run_with(&server, &dest, FAST)).await;
+        let outcome = tokio::time::timeout(Duration::from_secs(5), run_with(&server, &dest, FAST)).await;
         let error = outcome.expect("the download must stop").unwrap_err();
         assert!(matches!(error, Error::BadResponse(_)), "{error:?}");
         assert_eq!(ranges(&server), [Some(2 * MIB as u64), None]);
@@ -906,8 +807,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("book.aaxc");
         fs::write(&dest, data(6 * MIB)).unwrap();
-        let outcome =
-            tokio::time::timeout(Duration::from_secs(5), run_with(&server, &dest, FAST)).await;
+        let outcome = tokio::time::timeout(Duration::from_secs(5), run_with(&server, &dest, FAST)).await;
         let error = outcome.expect("the download must stop").unwrap_err();
         assert!(matches!(error, Error::BadResponse(_)), "{error:?}");
         assert_eq!(server.requests().len(), 2);
@@ -918,10 +818,7 @@ mod tests {
             run_with(&server, &empty.path().join("none.aaxc"), FAST),
         )
         .await;
-        assert!(matches!(
-            outcome.expect("the download must stop"),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(outcome.expect("the download must stop"), Err(Error::BadResponse(_))));
     }
 
     #[tokio::test]
@@ -939,12 +836,7 @@ mod tests {
                     "Content-Range",
                     format!("bytes {from}-{}/{}", second.len() - 1, second.len()),
                 )];
-                reply(
-                    stream,
-                    "206 Partial Content",
-                    &headers,
-                    &second[from as usize..],
-                );
+                reply(stream, "206 Partial Content", &headers, &second[from as usize..]);
             }
             _ => reply(stream, "200 OK", &[], &second),
         });
@@ -961,9 +853,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("book.aaxc");
         let cancel = AtomicBool::new(false);
-        let error = download(&url(&server), &dest, &cancel, &|_, _| {})
-            .await
-            .unwrap_err();
+        let error = download(&url(&server), &dest, &cancel, &|_, _| {}).await.unwrap_err();
         assert!(matches!(error, Error::BadResponse(_)), "{error:?}");
         assert!(server.requests().is_empty() && !dest.exists());
     }
@@ -981,16 +871,9 @@ mod tests {
         let waiting = client().unwrap().get(url(&server)).send();
         let outcome = cancellable(&cancel, waiting).await;
         assert!(matches!(outcome, Err(Error::Cancelled)));
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         let already = AtomicBool::new(true);
-        assert!(matches!(
-            cancellable(&already, async { 1 }).await,
-            Err(Error::Cancelled)
-        ));
+        assert!(matches!(cancellable(&already, async { 1 }).await, Err(Error::Cancelled)));
     }
 
     #[tokio::test]
@@ -1002,15 +885,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("book.aaxc");
         let cancel = AtomicBool::new(false);
-        let outcome = fetch(
-            &client().unwrap(),
-            &url(&server),
-            &dest,
-            &mut None,
-            &cancel,
-            &|_, _| {},
-        )
-        .await;
+        let outcome = fetch(&client().unwrap(), &url(&server), &dest, &mut None, &cancel, &|_, _| {}).await;
         assert!(matches!(outcome, Err(Error::Incomplete)));
         assert_eq!(stored(&dest), 1000);
     }

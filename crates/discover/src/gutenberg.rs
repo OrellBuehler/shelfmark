@@ -11,12 +11,7 @@ pub fn epub_url(id: u32) -> String {
 
 async fn feed(client: &reqwest::Client, base: &str, query: &str) -> Result<String> {
     let url = format!("{base}/ebooks/search.opds/");
-    get_text(
-        client,
-        &url,
-        &[("sort_order", "downloads"), ("query", query)],
-    )
-    .await
+    get_text(client, &url, &[("sort_order", "downloads"), ("query", query)]).await
 }
 
 fn parsed(base: &str, xml: &str, language: Option<Language>) -> Result<Vec<DiscoverItem>> {
@@ -75,8 +70,7 @@ pub fn parse_feed(xml: &str, language: Option<Language>) -> Option<Vec<DiscoverI
             let text = found.text()?.trim();
             (!text.is_empty()).then(|| text.to_string())
         };
-        let (Some(id), Some(title)) = (text("id").and_then(|id| book_id(&id)), text("title"))
-        else {
+        let (Some(id), Some(title)) = (text("id").and_then(|id| book_id(&id)), text("title")) else {
             continue;
         };
         let title = match language {
@@ -145,10 +139,7 @@ mod tests {
             a.cover_url.as_deref(),
             Some("https://www.gutenberg.org/cache/epub/2229/pg2229.cover.medium.jpg")
         );
-        assert_eq!(
-            a.url.as_deref(),
-            Some("https://www.gutenberg.org/ebooks/2229")
-        );
+        assert_eq!(a.url.as_deref(), Some("https://www.gutenberg.org/ebooks/2229"));
         assert_eq!(got[1].title, "Metamorphosis & Co (Illustrated)");
         assert!(got[1].authors.is_empty());
 
@@ -157,10 +148,7 @@ mod tests {
         assert_eq!(found[0].language, None);
         assert_eq!(parse_feed("<feed/>", None), Some(Vec::new()));
         assert_eq!(parse_feed("<html>", None), None);
-        assert_eq!(
-            epub_url(84),
-            "https://www.gutenberg.org/ebooks/84.epub3.images"
-        );
+        assert_eq!(epub_url(84), "https://www.gutenberg.org/ebooks/84.epub3.images");
     }
 
     #[test]
@@ -168,16 +156,9 @@ mod tests {
         let server = serve(200, FEED);
         let client = crate::client().unwrap();
         let german = language("de").unwrap();
-        assert_eq!(
-            block(popular(&client, &server.base, german)).unwrap().len(),
-            2
-        );
+        assert_eq!(block(popular(&client, &server.base, german)).unwrap().len(), 2);
         block(search(&client, &server.base, " pride & prejudice ")).unwrap();
-        assert!(
-            block(search(&client, &server.base, " "))
-                .unwrap()
-                .is_empty()
-        );
+        assert!(block(search(&client, &server.base, " ")).unwrap().is_empty());
         assert_eq!(
             server.targets(),
             [

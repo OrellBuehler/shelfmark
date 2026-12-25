@@ -26,15 +26,7 @@ const LIBRARY: u8 = 5;
 const FOLDER: u8 = 6;
 const AUTHOR: u8 = 7;
 const SERIES: u8 = 8;
-const DAYS: [&str; 7] = [
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-];
+const DAYS: [&str; 7] = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
 
 pub struct Listener {
     pub id: i64,
@@ -116,12 +108,7 @@ fn millis(text: &str) -> i64 {
     }
     let fraction = text
         .split_once('.')
-        .map(|(_, f)| {
-            f.chars()
-                .take_while(char::is_ascii_digit)
-                .take(3)
-                .collect::<String>()
-        })
+        .map(|(_, f)| f.chars().take_while(char::is_ascii_digit).take(3).collect::<String>())
         .filter(|f| !f.is_empty() && digits.len() > 6)
         .map_or(0, |f| format!("{f:0<3}").parse().unwrap_or(0));
     days(at(0), at(1).max(1), at(2).max(1)) * 86_400_000
@@ -135,14 +122,7 @@ fn shaped(mut bytes: [u8; 16]) -> String {
     bytes[6] = 0x40 | (bytes[6] & 0x0f);
     bytes[8] = 0x80 | (bytes[8] & 0x3f);
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    )
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
 fn numbered(secret: &[u8], kind: u8, n: i64) -> String {
@@ -165,10 +145,7 @@ fn number(secret: &[u8], kind: u8, id: &str) -> Option<i64> {
 }
 
 fn named(secret: &[u8], kind: u8, name: &str) -> String {
-    let tag = digest(
-        &SHA256,
-        &[secret, &[kind], name.to_lowercase().as_bytes()].concat(),
-    );
+    let tag = digest(&SHA256, &[secret, &[kind], name.to_lowercase().as_bytes()].concat());
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&tag.as_ref()[..16]);
     shaped(bytes)
@@ -227,13 +204,7 @@ fn unbase64(text: &str) -> Option<String> {
 }
 
 fn mime(path: &str) -> &'static str {
-    match path
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
         "m4b" | "m4a" | "mp4" => "audio/mp4",
         "ogg" | "oga" | "opus" => "audio/ogg",
         "aac" => "audio/aac",
@@ -268,13 +239,7 @@ fn last_first(name: &str) -> String {
 }
 
 fn sequence(index: Option<f64>) -> Option<String> {
-    index.map(|n| {
-        if n.fract() == 0.0 {
-            format!("{n:.0}")
-        } else {
-            format!("{n}")
-        }
-    })
+    index.map(|n| if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n}") })
 }
 
 fn year(row: &AudiobookRow) -> Option<String> {
@@ -304,13 +269,9 @@ fn secret(open: &OpenLibrary) -> A<Vec<u8>> {
         return Ok(found.into_bytes());
     }
     let mut bytes = [0u8; 24];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| broken("no random numbers"))?;
+    SystemRandom::new().fill(&mut bytes).map_err(|_| broken("no random numbers"))?;
     let made: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    open.audio
-        .set_setting(SECRET, Some(&made))
-        .map_err(broken)?;
+    open.audio.set_setting(SECRET, Some(&made)).map_err(broken)?;
     Ok(made.into_bytes())
 }
 
@@ -332,19 +293,8 @@ fn shelf(service: &Service, user: i64) -> A<Shelf> {
         .into_iter()
         .map(|(book, day)| (book, (millis(&day) + 43_200_000).min(now())))
         .collect();
-    let pairs = open
-        .library
-        .audio_pairs(&open.audio.view(user))
-        .map_err(broken)?;
-    Ok(Shelf {
-        open,
-        secret,
-        user,
-        rows,
-        heard,
-        done,
-        pairs,
-    })
+    let pairs = open.library.audio_pairs(&open.audio.view(user)).map_err(broken)?;
+    Ok(Shelf { open, secret, user, rows, heard, done, pairs })
 }
 
 impl Shelf {
@@ -377,11 +327,7 @@ impl Shelf {
     fn finished(&self, id: AudiobookId) -> Option<i64> {
         let done = self.done.get(&self.status(id)).copied()?;
         let again = self.heard.get(&id).is_some_and(|h| {
-            let total = self
-                .rows
-                .iter()
-                .find(|r| r.id == id)
-                .map_or(0.0, |r| seconds(r.duration_ms));
+            let total = self.rows.iter().find(|r| r.id == id).map_or(0.0, |r| seconds(r.duration_ms));
             date(h.updated) > date(done)
                 && h.progress < 1.0
                 && h.position_ms > 0.0
@@ -418,8 +364,7 @@ impl Shelf {
     }
 
     fn started(&self, row: &AudiobookRow) -> bool {
-        self.finished(row.id).is_none()
-            && self.heard.get(&row.id).is_some_and(|h| h.position_ms > 0.0)
+        self.finished(row.id).is_none() && self.heard.get(&row.id).is_some_and(|h| h.position_ms > 0.0)
     }
 
     fn series_name(&self, row: &AudiobookRow) -> String {
@@ -508,11 +453,7 @@ impl Shelf {
     }
 
     fn detail(&self, service: &Service, row: &AudiobookRow) -> A<AudiobookDetail> {
-        let mut detail = self
-            .open
-            .audio
-            .detail_for(self.user, row.id)
-            .map_err(broken)?;
+        let mut detail = self.open.audio.detail_for(self.user, row.id).map_err(broken)?;
         crate::audio::fill_chapters(service.state(), &self.open, &mut detail);
         Ok(detail)
     }
@@ -685,9 +626,7 @@ impl Shelf {
             .map(|(name, mut books)| {
                 books.sort_by(|a, b| {
                     let key = |r: &AudiobookRow| r.series_index.unwrap_or(f64::MAX);
-                    key(a)
-                        .total_cmp(&key(b))
-                        .then_with(|| sortable(&a.title).cmp(&sortable(&b.title)))
+                    key(a).total_cmp(&key(b)).then_with(|| sortable(&a.title).cmp(&sortable(&b.title)))
                 });
                 (name, books)
             })
@@ -788,22 +727,14 @@ impl Shelf {
     fn matches(&self, row: &AudiobookRow, group: &str, value: &str) -> bool {
         let same = |a: &String| a.eq_ignore_ascii_case(value);
         match group {
-            "authors" => row
-                .authors
-                .iter()
-                .any(|a| named(&self.secret, AUTHOR, a) == value),
+            "authors" => row.authors.iter().any(|a| named(&self.secret, AUTHOR, a) == value),
             "series" if value == "no-series" => row.series.is_none(),
-            "series" => row
-                .series
-                .as_ref()
-                .is_some_and(|s| named(&self.secret, SERIES, s) == value),
+            "series" => row.series.as_ref().is_some_and(|s| named(&self.secret, SERIES, s) == value),
             "genres" => row.genres.iter().any(same),
             "narrators" => row.narrators.iter().any(same),
             "languages" => row.language.as_ref().is_some_and(same),
             "publishers" => row.publisher.as_ref().is_some_and(same),
-            "publishedDecades" => {
-                year(row).is_some_and(|y| value.len() >= 3 && y.starts_with(&value[..3]))
-            }
+            "publishedDecades" => year(row).is_some_and(|y| value.len() >= 3 && y.starts_with(&value[..3])),
             "tags" | "missing" => false,
             "tracks" => match value {
                 "none" => false,
@@ -826,62 +757,36 @@ impl Shelf {
         let Some((group, value)) = query.get("filter").and_then(|f| f.split_once('.')) else {
             let recent = query.get("filter").is_some_and(|f| f == "recent");
             let since = now() - RECENT;
-            return (
-                self.books()
-                    .filter(|r| !recent || millis(&r.added) > since)
-                    .collect(),
-                None,
-            );
+            return (self.books().filter(|r| !recent || millis(&r.added) > since).collect(), None);
         };
         let value = unescape(value);
         let value = unbase64(&value).unwrap_or(value);
         (
-            self.books()
-                .filter(|r| self.matches(r, group, &value))
-                .collect(),
+            self.books().filter(|r| self.matches(r, group, &value)).collect(),
             Some(group.to_owned()),
         )
     }
 
     fn sort(&self, rows: &mut [&AudiobookRow], query: &Query) {
         let key = query.get("sort").map_or("", String::as_str);
-        let heard =
-            |r: &AudiobookRow, pick: fn(&Listening) -> i64| self.heard.get(&r.id).map_or(0, pick);
+        let heard = |r: &AudiobookRow, pick: fn(&Listening) -> i64| self.heard.get(&r.id).map_or(0, pick);
         match key {
             "addedAt" | "birthtimeMs" | "mtimeMs" => rows.sort_by_key(|r| millis(&r.added)),
             "size" => rows.sort_by_key(|r| r.size),
             "media.duration" => rows.sort_by_key(|r| r.duration_ms),
             "media.metadata.publishedYear" => rows.sort_by_key(|r| year(r)),
-            "media.metadata.authorName" => {
-                rows.sort_by_key(|r| (r.authors.join(", ").to_lowercase(), sortable(&r.title)))
-            }
+            "media.metadata.authorName" => rows.sort_by_key(|r| (r.authors.join(", ").to_lowercase(), sortable(&r.title))),
             "media.metadata.authorNameLF" => rows.sort_by_key(|r| {
-                (
-                    r.authors
-                        .iter()
-                        .map(|a| last_first(a))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                        .to_lowercase(),
-                    sortable(&r.title),
-                )
+                (r.authors.iter().map(|a| last_first(a)).collect::<Vec<_>>().join(", ").to_lowercase(), sortable(&r.title))
             }),
             "sequence" => rows.sort_by(|a, b| {
                 let n = |r: &AudiobookRow| r.series_index.unwrap_or(f64::MAX);
-                n(a).total_cmp(&n(b))
-                    .then_with(|| sortable(&a.title).cmp(&sortable(&b.title)))
+                n(a).total_cmp(&n(b)).then_with(|| sortable(&a.title).cmp(&sortable(&b.title)))
             }),
             "progress" => rows.sort_by_key(|r| heard(r, |h| h.updated)),
             "progress.createdAt" => rows.sort_by_key(|r| heard(r, |h| h.started)),
             "progress.finishedAt" => rows.sort_by_key(|r| self.finished(r.id).unwrap_or(0)),
-            "random" => rows.sort_by_key(|r| {
-                digest(
-                    &SHA256,
-                    &[&r.id.to_be_bytes()[..], &now().to_be_bytes()[..5]].concat(),
-                )
-                .as_ref()
-                .to_vec()
-            }),
+            "random" => rows.sort_by_key(|r| digest(&SHA256, &[&r.id.to_be_bytes()[..], &now().to_be_bytes()[..5]].concat()).as_ref().to_vec()),
             _ => rows.sort_by_key(|r| sortable(&r.title)),
         }
         if query.get("desc").is_some_and(|d| d == "1") {
@@ -893,11 +798,9 @@ impl Shelf {
 fn paging(query: &Query) -> A<(usize, usize)> {
     let read = |name: &str| match query.get(name) {
         None => Ok(0),
-        Some(text) => text.parse::<usize>().map_err(|_| {
-            bad(&format!(
-                "Invalid request. {name} must be a positive integer"
-            ))
-        }),
+        Some(text) => text
+            .parse::<usize>()
+            .map_err(|_| bad(&format!("Invalid request. {name} must be a positive integer"))),
     };
     Ok((read("limit")?, read("page")?))
 }
@@ -906,11 +809,7 @@ fn page<T: Clone>(all: &[T], limit: usize, page: usize) -> Vec<T> {
     if limit == 0 {
         return all.to_vec();
     }
-    all.iter()
-        .skip(page.saturating_mul(limit))
-        .take(limit)
-        .cloned()
-        .collect()
+    all.iter().skip(page.saturating_mul(limit)).take(limit).cloned().collect()
 }
 
 fn listed(results: Vec<Value>, total: usize, limit: usize, page: usize, query: &Query) -> Value {
@@ -984,12 +883,7 @@ fn settings() -> Value {
 
 const SETTINGS: &str = r#"{"id": "server-settings", "scannerFindCovers": false, "scannerCoverProvider": "google", "scannerParseSubtitle": false, "scannerPreferMatchedMetadata": false, "scannerDisableWatcher": true, "storeCoverWithItem": false, "storeMetadataWithItem": false, "metadataFileFormat": "json", "rateLimitLoginRequests": 10, "rateLimitLoginWindow": 600000, "allowIframe": false, "backupPath": "/metadata/backups", "backupSchedule": false, "backupsToKeep": 2, "maxBackupSize": 1, "loggerDailyLogsToKeep": 7, "loggerScannerLogsToKeep": 2, "homeBookshelfView": 1, "bookshelfView": 1, "podcastEpisodeSchedule": "0 * * * *", "sortingIgnorePrefix": true, "sortingPrefixes": ["the", "a"], "chromecastEnabled": false, "dateFormat": "MM/dd/yyyy", "timeFormat": "HH:mm", "language": "en-us", "allowedOrigins": [], "logLevel": 2, "version": "2.39.0", "buildNumber": 1, "authLoginCustomMessage": null, "authActiveAuthMethods": ["local"], "authOpenIDIssuerURL": null, "authOpenIDAuthorizationURL": null, "authOpenIDTokenURL": null, "authOpenIDUserInfoURL": null, "authOpenIDJwksURL": null, "authOpenIDLogoutURL": null, "authOpenIDTokenSigningAlgorithm": "RS256", "authOpenIDButtonText": "Login with OpenId", "authOpenIDAutoLaunch": false, "authOpenIDAutoRegister": false, "authOpenIDMatchExistingBy": null, "timeZone": "UTC"}"#;
 
-pub fn session(
-    service: &Service,
-    who: &Listener,
-    token: &str,
-    fresh: Option<Option<&str>>,
-) -> A<Value> {
+pub fn session(service: &Service, who: &Listener, token: &str, fresh: Option<Option<&str>>) -> A<Value> {
     let shelf = shelf(service, who.id)?;
     let mut user = user_json(&shelf, who, token)?;
     if let Some(refresh) = fresh {
@@ -1026,17 +920,12 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
     owned(&shelf, id)?;
     let (limit, at) = paging(query)?;
     match part {
-        "" if query
-            .get("include")
-            .is_some_and(|i| i.contains("filterdata")) =>
-        {
-            Ok(json!({
-                "filterdata": shelf.filterdata(),
-                "issues": 0,
-                "numUserPlaylists": 0,
-                "library": shelf.library_json(),
-            }))
-        }
+        "" if query.get("include").is_some_and(|i| i.contains("filterdata")) => Ok(json!({
+            "filterdata": shelf.filterdata(),
+            "issues": 0,
+            "numUserPlaylists": 0,
+            "library": shelf.library_json(),
+        })),
         "" => Ok(shelf.library_json()),
         "filterdata" => Ok(shelf.filterdata()),
         "items" => {
@@ -1048,11 +937,7 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
             let mut results = Vec::new();
             for row in &rows {
                 let Some(name) = row.series.as_ref().filter(|_| collapse) else {
-                    results.push(if in_series {
-                        shelf.in_series(row)
-                    } else {
-                        shelf.minified(row)
-                    });
+                    results.push(if in_series { shelf.in_series(row) } else { shelf.minified(row) });
                     continue;
                 };
                 if !seen.insert(name.to_lowercase()) {
@@ -1060,11 +945,7 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
                 }
                 let all: Vec<&&AudiobookRow> = rows
                     .iter()
-                    .filter(|r| {
-                        r.series
-                            .as_ref()
-                            .is_some_and(|s| s.eq_ignore_ascii_case(name))
-                    })
+                    .filter(|r| r.series.as_ref().is_some_and(|s| s.eq_ignore_ascii_case(name)))
                     .collect();
                 let mut item = shelf.minified(row);
                 if all.len() > 1 {
@@ -1079,21 +960,12 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
                 }
                 results.push(item);
             }
-            Ok(listed(
-                page(&results, limit, at),
-                results.len(),
-                limit,
-                at,
-                query,
-            ))
+            Ok(listed(page(&results, limit, at), results.len(), limit, at, query))
         }
         "personalized" => Ok(personalized(&shelf, if limit == 0 { 10 } else { limit })),
         "series" => {
             let mut all = shelf.series();
-            if query
-                .get("sort")
-                .is_some_and(|s| s == "addedAt" || s == "lastBookAdded")
-            {
+            if query.get("sort").is_some_and(|s| s == "addedAt" || s == "lastBookAdded") {
                 all.sort_by_key(|(_, books)| books.iter().map(|b| millis(&b.added)).max());
             } else if query.get("sort").is_some_and(|s| s == "numBooks") {
                 all.sort_by_key(|(_, books)| books.len());
@@ -1108,8 +980,7 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
                 .map(|(name, books)| {
                     let mut series = shelf.series_json(name, books);
                     series["books"] = books.iter().map(|b| shelf.in_series(b)).collect();
-                    series["totalDuration"] =
-                        json!(seconds(books.iter().map(|b| b.duration_ms).sum()));
+                    series["totalDuration"] = json!(seconds(books.iter().map(|b| b.duration_ms).sum()));
                     series
                 })
                 .collect();
@@ -1130,13 +1001,7 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
             if limit == 0 && !query.contains_key("page") {
                 return Ok(json!({"authors": all.iter().map(json).collect::<Vec<_>>()}));
             }
-            Ok(listed(
-                page(&all, limit, at).iter().map(json).collect(),
-                all.len(),
-                limit,
-                at,
-                query,
-            ))
+            Ok(listed(page(&all, limit, at).iter().map(json).collect(), all.len(), limit, at, query))
         }
         "narrators" => {
             let mut count: BTreeMap<&str, usize> = BTreeMap::new();
@@ -1145,9 +1010,7 @@ pub fn library(service: &Service, who: &Listener, id: &str, part: &str, query: &
                     *count.entry(name).or_default() += 1;
                 }
             }
-            Ok(
-                json!({"narrators": count.iter().map(|(name, n)| json!({"id": name, "name": name, "numBooks": n})).collect::<Vec<_>>()}),
-            )
+            Ok(json!({"narrators": count.iter().map(|(name, n)| json!({"id": name, "name": name, "numBooks": n})).collect::<Vec<_>>()}))
         }
         "collections" | "playlists" => Ok(listed(Vec::new(), 0, limit, at, query)),
         "search" => {
@@ -1226,13 +1089,7 @@ fn personalized(shelf: &Shelf, limit: usize) -> Value {
         .filter(|r| shelf.started(r) && !shelf.heard.get(&r.id).is_some_and(|h| h.hidden))
         .collect();
     going.sort_by_key(|r| std::cmp::Reverse(shelf.heard.get(&r.id).map_or(0, |h| h.updated)));
-    add(
-        "continue-listening",
-        "Continue Listening",
-        "LabelContinueListening",
-        "book",
-        going.iter().map(|r| shelf.minified(r)).collect(),
-    );
+    add("continue-listening", "Continue Listening", "LabelContinueListening", "book", going.iter().map(|r| shelf.minified(r)).collect());
 
     let mut next = Vec::new();
     for (_, books) in shelf.series() {
@@ -1241,63 +1098,28 @@ fn personalized(shelf: &Shelf, limit: usize) -> Value {
             continue;
         }
         if let Some(book) = books.iter().find(|b| shelf.finished(b.id).is_none()) {
-            next.push((
-                finished.into_iter().max().unwrap_or(0),
-                shelf.in_series(book),
-            ));
+            next.push((finished.into_iter().max().unwrap_or(0), shelf.in_series(book)));
         }
     }
     next.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    add(
-        "continue-series",
-        "Continue Series",
-        "LabelContinueSeries",
-        "book",
-        next.into_iter().map(|(_, item)| item).collect(),
-    );
+    add("continue-series", "Continue Series", "LabelContinueSeries", "book", next.into_iter().map(|(_, item)| item).collect());
 
     let since = now() - RECENT;
-    let mut recent: Vec<&AudiobookRow> =
-        shelf.books().filter(|r| millis(&r.added) > since).collect();
+    let mut recent: Vec<&AudiobookRow> = shelf.books().filter(|r| millis(&r.added) > since).collect();
     recent.sort_by_key(|r| std::cmp::Reverse(millis(&r.added)));
-    add(
-        "recently-added",
-        "Recently Added",
-        "LabelRecentlyAdded",
-        "book",
-        recent.iter().map(|r| shelf.minified(r)).collect(),
-    );
+    add("recently-added", "Recently Added", "LabelRecentlyAdded", "book", recent.iter().map(|r| shelf.minified(r)).collect());
 
     let mut fresh: Vec<&AudiobookRow> = shelf
         .books()
         .filter(|r| shelf.finished(r.id).is_none() && !shelf.heard.contains_key(&r.id))
         .collect();
     let salt = (now() / 3_600_000).to_be_bytes();
-    fresh.sort_by_key(|r| {
-        digest(&SHA256, &[&r.id.to_be_bytes()[..], &salt[..]].concat())
-            .as_ref()
-            .to_vec()
-    });
-    add(
-        "discover",
-        "Discover",
-        "LabelDiscover",
-        "book",
-        fresh.iter().map(|r| shelf.minified(r)).collect(),
-    );
+    fresh.sort_by_key(|r| digest(&SHA256, &[&r.id.to_be_bytes()[..], &salt[..]].concat()).as_ref().to_vec());
+    add("discover", "Discover", "LabelDiscover", "book", fresh.iter().map(|r| shelf.minified(r)).collect());
 
-    let mut again: Vec<&AudiobookRow> = shelf
-        .books()
-        .filter(|r| shelf.finished(r.id).is_some())
-        .collect();
+    let mut again: Vec<&AudiobookRow> = shelf.books().filter(|r| shelf.finished(r.id).is_some()).collect();
     again.sort_by_key(|r| std::cmp::Reverse(shelf.finished(r.id)));
-    add(
-        "listen-again",
-        "Listen Again",
-        "LabelListenAgain",
-        "book",
-        again.iter().map(|r| shelf.minified(r)).collect(),
-    );
+    add("listen-again", "Listen Again", "LabelListenAgain", "book", again.iter().map(|r| shelf.minified(r)).collect());
     Value::Array(shelves)
 }
 
@@ -1310,11 +1132,7 @@ pub fn series(service: &Service, who: &Listener, id: &str, query: &Query) -> A<V
         .ok_or_else(missing)?;
     let mut series = shelf.series_json(name, books);
     if query.get("include").is_some_and(|i| i.contains("progress")) {
-        let done: Vec<String> = books
-            .iter()
-            .filter(|b| shelf.finished(b.id).is_some())
-            .map(|b| shelf.id(ITEM, b.id))
-            .collect();
+        let done: Vec<String> = books.iter().filter(|b| shelf.finished(b.id).is_some()).map(|b| shelf.id(ITEM, b.id)).collect();
         series["progress"] = json!({
             "libraryItemIds": books.iter().map(|b| shelf.id(ITEM, b.id)).collect::<Vec<_>>(),
             "isFinished": done.len() >= books.len(),
@@ -1402,8 +1220,7 @@ pub fn session_track(service: &Service, session: &str, index: &str) -> A<(i64, P
         .ok_or_else(missing)?;
     let row = shelf(service, user)?.book(audiobook)?.id;
     let n: usize = index.parse().ok().filter(|n| *n > 0).ok_or_else(missing)?;
-    let path =
-        crate::audio::audiobook_file(service.state(), user, row, n - 1).map_err(|_| missing())?;
+    let path = crate::audio::audiobook_file(service.state(), user, row, n - 1).map_err(|_| missing())?;
     Ok((user, path))
 }
 
@@ -1411,33 +1228,12 @@ fn weekday(ms: i64) -> &'static str {
     DAYS[ms.div_euclid(86_400_000).rem_euclid(7) as usize]
 }
 
-fn session_json(
-    shelf: &Shelf,
-    service: &Service,
-    row: &AudiobookRow,
-    s: &ListenSession,
-    open: bool,
-) -> A<Value> {
+fn session_json(shelf: &Shelf, service: &Service, row: &AudiobookRow, s: &ListenSession, open: bool) -> A<Value> {
     let item = shelf.expanded(service, row)?;
     let media = &item["media"];
     let mut meta = Map::new();
-    for key in [
-        "title",
-        "subtitle",
-        "authors",
-        "narrators",
-        "series",
-        "genres",
-        "publishedYear",
-        "publishedDate",
-        "publisher",
-        "description",
-        "isbn",
-        "asin",
-        "language",
-        "explicit",
-        "abridged",
-    ] {
+    for key in ["title", "subtitle", "authors", "narrators", "series", "genres", "publishedYear", "publishedDate",
+                "publisher", "description", "isbn", "asin", "language", "explicit", "abridged"] {
         meta.insert(key.into(), media["metadata"][key].clone());
     }
     let mut out = json!({
@@ -1499,11 +1295,7 @@ pub fn play(service: &Service, who: &Listener, id: &str, body: &Value) -> A<Valu
         seconds: 0.0,
         position,
     };
-    shelf
-        .open
-        .reading
-        .save_listen_session(who.id, &session)
-        .map_err(broken)?;
+    shelf.open.reading.save_listen_session(who.id, &session).map_err(broken)?;
     let mut out = session_json(&shelf, service, row, &session, true)?;
     if let Some(player) = body["mediaPlayer"].as_str() {
         out["mediaPlayer"] = json!(player);
@@ -1520,23 +1312,10 @@ fn finish(shelf: &Shelf, row: &AudiobookRow, at: i64) -> A<()> {
         .map_err(broken)
 }
 
-fn heard(
-    shelf: &Shelf,
-    row: &AudiobookRow,
-    time: f64,
-    duration: Option<f64>,
-    at: i64,
-    newer: bool,
-) -> A<bool> {
-    let total = duration
-        .filter(|d| *d > 0.0)
-        .unwrap_or(seconds(row.duration_ms));
+fn heard(shelf: &Shelf, row: &AudiobookRow, time: f64, duration: Option<f64>, at: i64, newer: bool) -> A<bool> {
+    let total = duration.filter(|d| *d > 0.0).unwrap_or(seconds(row.duration_ms));
     let time = time.max(0.0);
-    let fraction = if total > 0.0 {
-        (time / total).min(1.0)
-    } else {
-        0.0
-    };
+    let fraction = if total > 0.0 { (time / total).min(1.0) } else { 0.0 };
     let saved = shelf
         .open
         .reading
@@ -1554,110 +1333,49 @@ fn number_in(body: &Value, key: &str) -> Option<f64> {
 
 pub fn session_sync(service: &Service, who: &Listener, id: &str, body: &Value) -> A<()> {
     let shelf = shelf(service, who.id)?;
-    let mut session = shelf
-        .open
-        .reading
-        .listen_session(who.id, id)
-        .map_err(broken)?
-        .ok_or_else(missing)?;
+    let mut session = shelf.open.reading.listen_session(who.id, id).map_err(broken)?.ok_or_else(missing)?;
     let row = shelf.book(session.audiobook)?;
     session.updated = now();
-    session.seconds += number_in(body, "timeListened")
-        .filter(|t| *t > 0.0 && *t < 86_400.0)
-        .unwrap_or(0.0);
+    session.seconds += number_in(body, "timeListened").filter(|t| *t > 0.0 && *t < 86_400.0).unwrap_or(0.0);
     if let Some(time) = number_in(body, "currentTime") {
         session.position = time;
-        heard(
-            &shelf,
-            row,
-            time,
-            number_in(body, "duration"),
-            session.updated,
-            false,
-        )?;
+        heard(&shelf, row, time, number_in(body, "duration"), session.updated, false)?;
     }
-    shelf
-        .open
-        .reading
-        .save_listen_session(who.id, &session)
-        .map_err(broken)
+    shelf.open.reading.save_listen_session(who.id, &session).map_err(broken)
 }
 
 pub fn session_open(service: &Service, who: &Listener, id: &str) -> A<Value> {
     let shelf = shelf(service, who.id)?;
-    let session = shelf
-        .open
-        .reading
-        .listen_session(who.id, id)
-        .map_err(broken)?
-        .ok_or_else(missing)?;
-    session_json(
-        &shelf,
-        service,
-        shelf.book(session.audiobook)?,
-        &session,
-        true,
-    )
+    let session = shelf.open.reading.listen_session(who.id, id).map_err(broken)?.ok_or_else(missing)?;
+    session_json(&shelf, service, shelf.book(session.audiobook)?, &session, true)
 }
 
 fn local(shelf: &Shelf, sent: &Value) -> Result<bool, (u16, &'static str)> {
     let gone = (500, "Media item not found");
-    let row = sent["libraryItemId"]
-        .as_str()
-        .and_then(|id| shelf.item(id).ok())
-        .ok_or(gone)?;
-    let id = sent["id"]
-        .as_str()
-        .filter(|id| !id.is_empty() && id.len() <= 80)
-        .ok_or(gone)?;
+    let row = sent["libraryItemId"].as_str().and_then(|id| shelf.item(id).ok()).ok_or(gone)?;
+    let id = sent["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 80).ok_or(gone)?;
     let failed = |_| (500, "Internal Server Error");
-    if shelf
-        .open
-        .reading
-        .listen_session_taken(shelf.user, id)
-        .map_err(failed)?
-    {
+    if shelf.open.reading.listen_session_taken(shelf.user, id).map_err(failed)? {
         return Err((403, "Unauthorized"));
     }
-    let updated = sent["updatedAt"]
-        .as_i64()
-        .filter(|at| *at > 0)
-        .unwrap_or_else(now)
-        .min(now());
+    let updated = sent["updatedAt"].as_i64().filter(|at| *at > 0).unwrap_or_else(now).min(now());
     let position = number_in(sent, "currentTime").unwrap_or(0.0);
     let session = ListenSession {
         id: id.to_owned(),
         audiobook: row.id,
-        client: sent["deviceInfo"]["clientName"]
-            .as_str()
-            .unwrap_or("")
-            .chars()
-            .take(80)
-            .collect(),
-        started: sent["startedAt"]
-            .as_i64()
-            .filter(|at| *at > 0)
-            .unwrap_or(updated)
-            .min(updated),
+        client: sent["deviceInfo"]["clientName"].as_str().unwrap_or("").chars().take(80).collect(),
+        started: sent["startedAt"].as_i64().filter(|at| *at > 0).unwrap_or(updated).min(updated),
         updated,
-        seconds: number_in(sent, "timeListening")
-            .filter(|t| *t >= 0.0)
-            .unwrap_or(0.0),
+        seconds: number_in(sent, "timeListening").filter(|t| *t >= 0.0).unwrap_or(0.0),
         position,
     };
-    shelf
-        .open
-        .reading
-        .save_listen_session(shelf.user, &session)
-        .map_err(failed)?;
+    shelf.open.reading.save_listen_session(shelf.user, &session).map_err(failed)?;
     heard(shelf, row, position, None, updated, true).map_err(|_| (500, "Internal Server Error"))
 }
 
 pub fn session_local(service: &Service, who: &Listener, body: &Value) -> A<()> {
     let shelf = shelf(service, who.id)?;
-    local(&shelf, body)
-        .map(|_| ())
-        .map_err(|(status, message)| Fail(status, message.into()))
+    local(&shelf, body).map(|_| ()).map_err(|(status, message)| Fail(status, message.into()))
 }
 
 pub fn sessions_local(service: &Service, who: &Listener, body: &Value) -> A<Value> {
@@ -1669,51 +1387,24 @@ pub fn sessions_local(service: &Service, who: &Listener, body: &Value) -> A<Valu
         .iter()
         .map(|sent| match local(&shelf, sent) {
             Ok(synced) => json!({"id": sent["id"], "success": true, "progressSynced": synced}),
-            Err((403, message)) => {
-                json!({"id": sent["id"], "success": false, "statusCode": 403, "error": message})
-            }
+            Err((403, message)) => json!({"id": sent["id"], "success": false, "statusCode": 403, "error": message}),
             Err((_, message)) => json!({"id": sent["id"], "success": false, "error": message}),
         })
         .collect();
     Ok(json!({"results": results}))
 }
 
-pub fn listening_sessions(
-    service: &Service,
-    who: &Listener,
-    query: &Query,
-    only: Option<&str>,
-) -> A<Value> {
+pub fn listening_sessions(service: &Service, who: &Listener, query: &Query, only: Option<&str>) -> A<Value> {
     let shelf = shelf(service, who.id)?;
-    let read = |name: &str, default: i64| {
-        query
-            .get(name)
-            .and_then(|v| v.parse::<i64>().ok())
-            .filter(|n| *n >= 0)
-            .unwrap_or(default)
-    };
+    let read = |name: &str, default: i64| query.get(name).and_then(|v| v.parse::<i64>().ok()).filter(|n| *n >= 0).unwrap_or(default);
     let (at, per) = (read("page", 0), read("itemsPerPage", 10).clamp(1, 200));
     let only = only.map(|id| shelf.item(id).map(|r| r.id)).transpose()?;
     let (total, sessions) = match only {
-        None => shelf
-            .open
-            .reading
-            .listen_sessions(who.id, per, at * per)
-            .map_err(broken)?,
+        None => shelf.open.reading.listen_sessions(who.id, per, at * per).map_err(broken)?,
         Some(id) => {
-            let (_, all) = shelf
-                .open
-                .reading
-                .listen_sessions(who.id, 100_000, 0)
-                .map_err(broken)?;
+            let (_, all) = shelf.open.reading.listen_sessions(who.id, 100_000, 0).map_err(broken)?;
             let mine: Vec<ListenSession> = all.into_iter().filter(|s| s.audiobook == id).collect();
-            (
-                mine.len() as i64,
-                mine.into_iter()
-                    .skip((at * per) as usize)
-                    .take(per as usize)
-                    .collect(),
-            )
+            (mine.len() as i64, mine.into_iter().skip((at * per) as usize).take(per as usize).collect())
         }
     };
     let mut out = Vec::new();
@@ -1722,20 +1413,13 @@ pub fn listening_sessions(
             out.push(session_json(&shelf, service, row, s, false)?);
         }
     }
-    Ok(
-        json!({"total": total, "numPages": (total + per - 1) / per, "page": at, "itemsPerPage": per, "sessions": out}),
-    )
+    Ok(json!({"total": total, "numPages": (total + per - 1) / per, "page": at, "itemsPerPage": per, "sessions": out}))
 }
 
 pub fn listening_stats(service: &Service, who: &Listener) -> A<Value> {
     let shelf = shelf(service, who.id)?;
-    let (_, all) = shelf
-        .open
-        .reading
-        .listen_sessions(who.id, 100_000, 0)
-        .map_err(broken)?;
-    let (mut total, mut items, mut by_day, mut by_weekday) =
-        (0.0, Map::new(), BTreeMap::new(), BTreeMap::new());
+    let (_, all) = shelf.open.reading.listen_sessions(who.id, 100_000, 0).map_err(broken)?;
+    let (mut total, mut items, mut by_day, mut by_weekday) = (0.0, Map::new(), BTreeMap::new(), BTreeMap::new());
     for s in &all {
         total += s.seconds;
         *by_day.entry(date(s.updated)).or_insert(0.0) += s.seconds;
@@ -1745,8 +1429,7 @@ pub fn listening_stats(service: &Service, who: &Listener) -> A<Value> {
             let entry = items.entry(id.clone()).or_insert_with(|| {
                 json!({"id": id, "timeListening": 0.0, "mediaMetadata": shelf.metadata(row, true)})
             });
-            entry["timeListening"] =
-                json!(entry["timeListening"].as_f64().unwrap_or(0.0) + s.seconds);
+            entry["timeListening"] = json!(entry["timeListening"].as_f64().unwrap_or(0.0) + s.seconds);
         }
     }
     let mut recent = Vec::new();
@@ -1769,9 +1452,7 @@ pub fn progress(service: &Service, who: &Listener, id: Option<&str>) -> A<Value>
     let shelf = shelf(service, who.id)?;
     match id {
         Some(id) => shelf.progress(shelf.item(id)?).ok_or_else(missing),
-        None => Ok(
-            json!({"mediaProgress": shelf.books().filter_map(|r| shelf.progress(r)).collect::<Vec<_>>()}),
-        ),
+        None => Ok(json!({"mediaProgress": shelf.books().filter_map(|r| shelf.progress(r)).collect::<Vec<_>>()})),
     }
 }
 
@@ -1779,85 +1460,51 @@ fn unfinish(shelf: &Shelf, row: &AudiobookRow) -> A<()> {
     let key = shelf.status(row.id);
     let reading = &shelf.open.reading;
     let rating = reading.book_status(shelf.user, key).map_err(broken)?.rating;
-    reading
-        .set_book_status(shelf.user, key, None, rating)
-        .map_err(broken)
+    reading.set_book_status(shelf.user, key, None, rating).map_err(broken)
 }
 
 fn patch(shelf: &Shelf, row: &AudiobookRow, body: &Value) -> A<()> {
-    let stamp = body["lastUpdate"]
-        .as_i64()
-        .filter(|at| *at > 0)
-        .map(|at| at.min(now()));
+    let stamp = body["lastUpdate"].as_i64().filter(|at| *at > 0).map(|at| at.min(now()));
     let at = stamp.unwrap_or_else(now);
     let was = shelf.finished(row.id).is_some();
     let time = number_in(body, "currentTime").or_else(|| {
-        number_in(body, "progress")
-            .filter(|_| body["isFinished"].is_null())
-            .map(|p| p.clamp(0.0, 1.0) * seconds(row.duration_ms))
+        number_in(body, "progress").filter(|_| body["isFinished"].is_null()).map(|p| p.clamp(0.0, 1.0) * seconds(row.duration_ms))
     });
     match body["isFinished"].as_bool() {
         Some(true) => {
             if let Some(time) = time {
-                shelf
-                    .open
-                    .reading
-                    .listen(shelf.user, row.id, time * 1000.0, 1.0, at, stamp.is_some())
-                    .map_err(broken)?;
+                shelf.open.reading.listen(shelf.user, row.id, time * 1000.0, 1.0, at, stamp.is_some()).map_err(broken)?;
             }
             let day = body["finishedAt"].as_i64().filter(|d| *d > 0).unwrap_or(at);
             finish(shelf, row, day)?;
         }
         Some(false) if was => {
             unfinish(shelf, row)?;
-            shelf
-                .open
-                .reading
-                .listen(shelf.user, row.id, 0.0, 0.0, at, false)
-                .map_err(broken)?;
+            shelf.open.reading.listen(shelf.user, row.id, 0.0, 0.0, at, false).map_err(broken)?;
         }
         _ => {
             if let Some(time) = time {
-                heard(
-                    shelf,
-                    row,
-                    time,
-                    number_in(body, "duration"),
-                    at,
-                    stamp.is_some(),
-                )?;
+                heard(shelf, row, time, number_in(body, "duration"), at, stamp.is_some())?;
             }
         }
     }
     if body["hideFromContinueListening"].as_bool() == Some(true) {
-        shelf
-            .open
-            .reading
-            .listen_hide(shelf.user, row.id, at)
-            .map_err(broken)?;
+        shelf.open.reading.listen_hide(shelf.user, row.id, at).map_err(broken)?;
     }
     Ok(())
 }
 
 pub fn progress_patch(service: &Service, who: &Listener, id: &str, body: &Value) -> A<()> {
     let shelf = shelf(service, who.id)?;
-    let row = shelf
-        .item(id)
-        .map_err(|_| Fail(404, "Library item not found".into()))?;
+    let row = shelf.item(id).map_err(|_| Fail(404, "Library item not found".into()))?;
     patch(&shelf, row, body)
 }
 
 pub fn progress_batch(service: &Service, who: &Listener, body: &Value) -> A<()> {
-    let all = body
-        .as_array()
-        .filter(|a| !a.is_empty())
-        .ok_or_else(|| bad("Missing request payload"))?;
+    let all = body.as_array().filter(|a| !a.is_empty()).ok_or_else(|| bad("Missing request payload"))?;
     for one in all {
         let shelf = shelf(service, who.id)?;
-        if let Some(row) = one["libraryItemId"]
-            .as_str()
-            .and_then(|id| shelf.item(id).ok())
-        {
+        if let Some(row) = one["libraryItemId"].as_str().and_then(|id| shelf.item(id).ok()) {
             patch(&shelf, row, one)?;
         }
     }
@@ -1875,31 +1522,19 @@ pub fn progress_delete(service: &Service, who: &Listener, id: &str) -> A<()> {
     if shelf.finished(row.id).is_some() {
         unfinish(&shelf, row)?;
     }
-    shelf
-        .open
-        .reading
-        .listen_forget(who.id, row.id)
-        .map_err(broken)
+    shelf.open.reading.listen_forget(who.id, row.id).map_err(broken)
 }
 
 pub fn progress_hide(service: &Service, who: &Listener, token: &str, id: &str) -> A<Value> {
     let found = shelf(service, who.id)?;
     let row = by_progress(&found, id)?;
-    found
-        .open
-        .reading
-        .listen_hide(who.id, row.id, now())
-        .map_err(broken)?;
+    found.open.reading.listen_hide(who.id, row.id, now()).map_err(broken)?;
     me(service, who, token)
 }
 
 pub fn in_progress(service: &Service, who: &Listener, query: &Query) -> A<Value> {
     let shelf = shelf(service, who.id)?;
-    let limit = query
-        .get("limit")
-        .and_then(|l| l.parse::<usize>().ok())
-        .filter(|l| *l > 0)
-        .unwrap_or(25);
+    let limit = query.get("limit").and_then(|l| l.parse::<usize>().ok()).filter(|l| *l > 0).unwrap_or(25);
     let mut going: Vec<&AudiobookRow> = shelf.books().filter(|r| shelf.started(r)).collect();
     going.sort_by_key(|r| std::cmp::Reverse(shelf.heard.get(&r.id).map_or(0, |h| h.updated)));
     let items: Vec<Value> = going
@@ -1928,12 +1563,7 @@ fn mark_at(shelf: &Shelf, audiobook: AudiobookId, at: i64) -> A<Option<Annotatio
 fn bookmark_list(shelf: &Shelf, only: Option<AudiobookId>) -> A<Vec<Value>> {
     let mut out = Vec::new();
     for row in shelf.books().filter(|r| only.is_none_or(|id| id == r.id)) {
-        for mark in shelf
-            .open
-            .reading
-            .annotations(shelf.user, -row.id)
-            .map_err(broken)?
-        {
+        for mark in shelf.open.reading.annotations(shelf.user, -row.id).map_err(broken)? {
             if mark.kind != AnnotationKind::Bookmark {
                 continue;
             }
@@ -1954,18 +1584,10 @@ pub fn bookmarks(service: &Service, who: &Listener, id: Option<&str>) -> A<Value
     Ok(json!({"bookmarks": bookmark_list(&shelf, only)?}))
 }
 
-pub fn bookmark_save(
-    service: &Service,
-    who: &Listener,
-    id: &str,
-    body: &Value,
-    update: bool,
-) -> A<Value> {
+pub fn bookmark_save(service: &Service, who: &Listener, id: &str, body: &Value, update: bool) -> A<Value> {
     let shelf = shelf(service, who.id)?;
     let row = shelf.item(id)?;
-    let time = number_in(body, "time")
-        .filter(|t| *t >= 0.0)
-        .ok_or_else(|| bad("Invalid time"))?;
+    let time = number_in(body, "time").filter(|t| *t >= 0.0).ok_or_else(|| bad("Invalid time"))?;
     let title: String = body["title"]
         .as_str()
         .filter(|t| !t.is_empty())
@@ -1991,14 +1613,8 @@ pub fn bookmark_save(
             ..Annotation::default()
         })
     };
-    shelf
-        .open
-        .reading
-        .save_annotation(who.id, &mark)
-        .map_err(broken)?;
-    Ok(
-        json!({"libraryItemId": shelf.id(ITEM, row.id), "time": time, "title": title, "createdAt": millis(&mark.created)}),
-    )
+    shelf.open.reading.save_annotation(who.id, &mark).map_err(broken)?;
+    Ok(json!({"libraryItemId": shelf.id(ITEM, row.id), "time": time, "title": title, "createdAt": millis(&mark.created)}))
 }
 
 pub fn bookmark_delete(service: &Service, who: &Listener, id: &str, time: &str) -> A<()> {

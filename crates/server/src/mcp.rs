@@ -74,10 +74,7 @@ fn foreign(headers: &HeaderMap) -> bool {
 
 pub async fn admit(State(server): State<Server>, mut request: Request, next: Next) -> Response {
     if foreign(request.headers()) {
-        return error(
-            StatusCode::FORBIDDEN,
-            "requests from other sites are refused",
-        );
+        return error(StatusCode::FORBIDDEN, "requests from other sites are refused");
     }
     let token = bearer(request.headers()).filter(|_| server.trusts(request.headers()));
     let found = match token {
@@ -92,9 +89,7 @@ pub async fn admit(State(server): State<Server>, mut request: Request, next: Nex
         }
         None => None,
     };
-    let Some((user, token)) =
-        found.filter(|(_, token)| token.scopes.iter().any(|s| s != shelfmark_accounts::PLAYER))
-    else {
+    let Some((user, token)) = found.filter(|(_, token)| token.scopes.iter().any(|s| s != shelfmark_accounts::PLAYER)) else {
         let mut response = error(StatusCode::UNAUTHORIZED, "unauthorized");
         response
             .headers_mut()
@@ -157,10 +152,7 @@ fn spec(
         scope,
         about,
         input,
-        changes: !matches!(scope, "read")
-            && !name.starts_with("list_")
-            && !name.starts_with("get_")
-            && name != "fetch_metadata",
+        changes: !matches!(scope, "read") && !name.starts_with("list_") && !name.starts_with("get_") && name != "fetch_metadata",
         destroys: scope == "delete",
     }
 }
@@ -342,10 +334,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "Take a book off the list",
             "send",
             "Removes a book from a device's list. A copy already on the device stays there.",
-            object(
-                json!({"target": target, "bookId": id}),
-                &["target", "bookId"],
-            ),
+            object(json!({"target": target, "bookId": id}), &["target", "bookId"]),
         ),
         spec(
             "set_send_rules",
@@ -386,10 +375,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "Remove a book from a device",
             "devices",
             "Has a KOReader device delete its copy of a book at its next sync.",
-            object(
-                json!({"target": target, "bookId": id}),
-                &["target", "bookId"],
-            ),
+            object(json!({"target": target, "bookId": id}), &["target", "bookId"]),
         ),
         spec(
             "list_device_files",
@@ -451,10 +437,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "Get an audiobook",
             "audio",
             "One audiobook with its files, chapters and listening position. Audiobooks are found with search_books and the scope audiobooks.",
-            object(
-                json!({"id": {"type": "integer", "description": "The audiobook's id"}}),
-                &["id"],
-            ),
+            object(json!({"id": {"type": "integer", "description": "The audiobook's id"}}), &["id"]),
         ),
         spec(
             "link_audiobook",
@@ -515,21 +498,8 @@ fn brief(row: Value) -> Value {
     };
     let mut kept = Map::new();
     for key in [
-        "id",
-        "title",
-        "authors",
-        "series",
-        "seriesIndex",
-        "tags",
-        "formats",
-        "languages",
-        "pubdate",
-        "rating",
-        "status",
-        "myRating",
-        "kind",
-        "audiobookId",
-        "pairedBookId",
+        "id", "title", "authors", "series", "seriesIndex", "tags", "formats", "languages", "pubdate",
+        "rating", "status", "myRating", "kind", "audiobookId", "pairedBookId",
     ] {
         match row.get(key) {
             None | Some(Value::Null) => {}
@@ -562,31 +532,17 @@ impl Mcp {
         match name {
             "search_books" => {
                 let query = pick(&args, &["search", "sortBy", "descending", "scope"]);
-                let raw = self
-                    .op(access, "list_books", json!({"query": query}))
-                    .await?;
+                let raw = self.op(access, "list_books", json!({"query": query})).await?;
                 let rows: Vec<Value> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-                let (limit, offset) = (
-                    count(&args, "limit", 50, 200).max(1),
-                    count(&args, "offset", 0, usize::MAX),
-                );
+                let (limit, offset) = (count(&args, "limit", 50, 200).max(1), count(&args, "offset", 0, usize::MAX));
                 let total = rows.len();
-                let books: Vec<Value> = rows
-                    .into_iter()
-                    .skip(offset)
-                    .take(limit)
-                    .map(brief)
-                    .collect();
+                let books: Vec<Value> = rows.into_iter().skip(offset).take(limit).map(brief).collect();
                 Ok(json!({"total": total, "offset": offset, "books": books}).to_string())
             }
             "get_book" => self.op(access, "get_book", pick(&args, &["id"])).await,
             "list_categories" => {
                 let raw = self
-                    .op(
-                        access,
-                        "get_categories",
-                        json!({"search": args.get("search"), "scope": "all"}),
-                    )
+                    .op(access, "get_categories", json!({"search": args.get("search"), "scope": "all"}))
                     .await?;
                 let groups: Vec<Value> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
                 let kind = args.get("kind").and_then(Value::as_str);
@@ -597,13 +553,9 @@ impl Mcp {
                     if kind.is_some_and(|k| !k.eq_ignore_ascii_case(&key)) {
                         continue;
                     }
-                    let mut items: Vec<&Value> = group["items"]
-                        .as_array()
-                        .map(|a| a.iter().collect())
-                        .unwrap_or_default();
+                    let mut items: Vec<&Value> = group["items"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
                     let total = items.len();
-                    items
-                        .sort_by_key(|item| std::cmp::Reverse(item["count"].as_u64().unwrap_or(0)));
+                    items.sort_by_key(|item| std::cmp::Reverse(item["count"].as_u64().unwrap_or(0)));
                     let values: Vec<Value> = items
                         .into_iter()
                         .take(limit)
@@ -615,25 +567,14 @@ impl Mcp {
             }
             "get_highlights" => self.op(access, "annotations", pick(&args, &["id"])).await,
             "reading_overview" => {
-                let offset = args
-                    .get("utcOffsetMinutes")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                let stats = self
-                    .op(access, "reading_stats", json!({"offset": offset}))
-                    .await?;
+                let offset = args.get("utcOffsetMinutes").and_then(Value::as_i64).unwrap_or(0);
+                let stats = self.op(access, "reading_stats", json!({"offset": offset})).await?;
                 let progress = self.op(access, "reading_progress", json!({})).await?;
                 Ok(format!(r#"{{"stats":{stats},"progress":{progress}}}"#))
             }
             "list_devices" => self.op(access, "kindle_status", json!({})).await,
-            "update_book" => {
-                self.op(access, "update_book", pick(&args, &["id", "patch"]))
-                    .await
-            }
-            "bulk_update_books" => {
-                self.op(access, "bulk_update", pick(&args, &["ids", "patch"]))
-                    .await
-            }
+            "update_book" => self.op(access, "update_book", pick(&args, &["id", "patch"])).await,
+            "bulk_update_books" => self.op(access, "bulk_update", pick(&args, &["ids", "patch"])).await,
             "set_book_status" => {
                 let now = self.op(access, "book_status", pick(&args, &["id"])).await?;
                 let now: Value = serde_json::from_str(&now).map_err(|e| e.to_string())?;
@@ -645,15 +586,9 @@ impl Mcp {
                 }
                 self.op(access, "set_book_status", next).await
             }
-            "set_reading_goals" => {
-                self.op(access, "set_reading_goals", json!({"goals": args}))
-                    .await
-            }
+            "set_reading_goals" => self.op(access, "set_reading_goals", json!({"goals": args})).await,
             "fetch_metadata" => self.op(access, "best_metadata", pick(&args, &["id"])).await,
-            "send_to_device" => {
-                self.op(access, "kindle_send", pick(&args, &["ids", "target"]))
-                    .await
-            }
+            "send_to_device" => self.op(access, "kindle_send", pick(&args, &["ids", "target"])).await,
             "set_send_rules" => {
                 let auto = match args.get("auto") {
                     None | Some(Value::Null) => None,
@@ -670,12 +605,7 @@ impl Mcp {
                     self.op(access, "kindle_set_auto", switch.clone()).await?;
                 }
                 if rules {
-                    self.op(
-                        access,
-                        "kindle_set_rules",
-                        pick(&args, &["target", "rules"]),
-                    )
-                    .await?;
+                    self.op(access, "kindle_set_rules", pick(&args, &["target", "rules"])).await?;
                 }
                 if auto == Some(true) {
                     self.op(access, "kindle_set_auto", switch).await?;
@@ -690,27 +620,13 @@ impl Mcp {
                         .and_then(|devices| devices.iter().find(|d| d["target"] == target))
                         .unwrap_or(&Value::Null)
                 };
-                Ok(
-                    json!({"target": target, "auto": found["auto"], "rules": found["rules"]})
-                        .to_string(),
-                )
+                Ok(json!({"target": target, "auto": found["auto"], "rules": found["rules"]}).to_string())
             }
-            "unsend_book" => {
-                self.op(access, "kindle_remove", pick(&args, &["target", "bookId"]))
-                    .await
-            }
+            "unsend_book" => self.op(access, "kindle_remove", pick(&args, &["target", "bookId"])).await,
             "remove_from_device" => {
-                self.op(
-                    access,
-                    "kindle_remove_from_device",
-                    pick(&args, &["target", "bookId"]),
-                )
-                .await
+                self.op(access, "kindle_remove_from_device", pick(&args, &["target", "bookId"])).await
             }
-            "list_device_files" => {
-                self.op(access, "kindle_device_files", pick(&args, &["target"]))
-                    .await
-            }
+            "list_device_files" => self.op(access, "kindle_device_files", pick(&args, &["target"])).await,
             "remove_device_files" => {
                 let mut asked = pick(&args, &["target", "paths", "remove"]);
                 if asked.get("remove").is_none() {
@@ -723,14 +639,9 @@ impl Mcp {
                 .map(|found| found.to_string())
                 .map_err(|e| e.to_string()),
             "save_reader_settings" => {
-                let name = args
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let settings =
-                    serde_json::from_value(args.get("settings").cloned().unwrap_or(json!({})))
-                        .map_err(|e| format!("These settings are not understood: {e}"))?;
+                let name = args.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let settings = serde_json::from_value(args.get("settings").cloned().unwrap_or(json!({})))
+                    .map_err(|e| format!("These settings are not understood: {e}"))?;
                 let id = args.get("id").and_then(Value::as_i64);
                 profiles::store(&self.server, user, id, name, settings)
                     .await
@@ -738,10 +649,7 @@ impl Mcp {
                     .map_err(|e| e.to_string())
             }
             "assign_reader_settings" => {
-                let device = args
-                    .get("device")
-                    .and_then(Value::as_i64)
-                    .ok_or("device is missing")?;
+                let device = args.get("device").and_then(Value::as_i64).ok_or("device is missing")?;
                 let profile = args.get("profile").and_then(Value::as_i64);
                 let accounts = self.server.users().clone();
                 match blocking(move || accounts.assign_profile(user, device, profile)).await {
@@ -751,24 +659,12 @@ impl Mcp {
                 }
             }
             "get_audiobook" => self.op(access, "audiobook", pick(&args, &["id"])).await,
-            "link_audiobook" => {
-                self.op(
-                    access,
-                    "audio_link",
-                    pick(&args, &["audiobookId", "bookId"]),
-                )
-                .await
-            }
+            "link_audiobook" => self.op(access, "audio_link", pick(&args, &["audiobookId", "bookId"])).await,
             "delete_books" => self.op(access, "delete_books", pick(&args, &["ids"])).await,
-            "remove_format" => {
-                self.op(access, "remove_format", pick(&args, &["id", "format"]))
-                    .await
-            }
+            "remove_format" => self.op(access, "remove_format", pick(&args, &["id", "format"])).await,
             "list_users" => {
                 let accounts = self.server.users().clone();
-                let users = blocking(move || accounts.list())
-                    .await
-                    .map_err(|e| e.to_string())?;
+                let users = blocking(move || accounts.list()).await.map_err(|e| e.to_string())?;
                 let users: Vec<Value> = users
                     .iter()
                     .map(|u| {
@@ -900,11 +796,7 @@ pub async fn create_token(
 ) -> Reply {
     let new: NewToken = parse(&body)?;
     if new.days.is_some_and(|days| days == 0 || days > 3650) {
-        return Err(error(
-            StatusCode::BAD_REQUEST,
-            "The expiry is between 1 and 3650 days",
-        )
-        .into());
+        return Err(error(StatusCode::BAD_REQUEST, "The expiry is between 1 and 3650 days").into());
     }
     let accounts = server.users().clone();
     let user = authed.user.id;

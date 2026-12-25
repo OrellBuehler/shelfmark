@@ -73,10 +73,7 @@ pub fn parse_library(body: &Value) -> Vec<RemoteBook> {
                 publisher: text(it, "publisher_name"),
                 language: text(it, "language"),
                 release_date: text(it, "release_date").or_else(|| text(it, "issue_date")),
-                duration_ms: it["runtime_length_min"]
-                    .as_u64()
-                    .unwrap_or(0)
-                    .saturating_mul(60_000),
+                duration_ms: it["runtime_length_min"].as_u64().unwrap_or(0).saturating_mul(60_000),
                 description: text(it, "publisher_summary")
                     .or_else(|| text(it, "merchandising_summary")),
                 cover_url: text(&it["product_images"], "500"),
@@ -93,9 +90,7 @@ fn builder() -> reqwest::ClientBuilder {
 }
 
 pub(crate) fn http() -> Result<reqwest::Client> {
-    Ok(builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?)
+    Ok(builder().redirect(reqwest::redirect::Policy::none()).build()?)
 }
 
 pub async fn fetch_library(
@@ -148,9 +143,7 @@ pub(crate) fn redact_ids(message: &str) -> String {
         match tail.find(']') {
             Some(close)
                 if (11..=21).contains(&close)
-                    && tail[..close]
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || c == '_') =>
+                    && tail[..close].chars().all(|c| c.is_alphanumeric() || c == '_') =>
             {
                 out.push_str(&rest[..open]);
                 out.push_str("[##############]");
@@ -186,10 +179,7 @@ async fn read_cover(url: &str) -> Option<Vec<u8>> {
     if !response.status().is_success() {
         return None;
     }
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_COVER as u64)
-    {
+    if response.content_length().is_some_and(|n| n > MAX_COVER as u64) {
         return None;
     }
     let mut bytes = Vec::new();
@@ -231,10 +221,7 @@ mod tests {
         let b = &books[0];
         assert_eq!(b.asin, "B01GSIZ5AC");
         assert_eq!(b.authors, ["Ryan Holiday"]);
-        assert_eq!(
-            (b.series.as_deref(), b.series_index),
-            (Some("Stoic"), Some(2.0))
-        );
+        assert_eq!((b.series.as_deref(), b.series_index), (Some("Stoic"), Some(2.0)));
         assert_eq!(b.duration_ms, 416 * 60_000);
         assert!(b.cover_url.as_deref().unwrap().starts_with("https://"));
         assert_eq!(books[1].series, None);
@@ -247,8 +234,7 @@ mod tests {
         let written = Arc::new(AtomicUsize::new(0));
         let count = written.clone();
         let server = serve(move |_, _, stream| {
-            let mut text =
-                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/jpeg\r\n".to_string();
+            let mut text = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/jpeg\r\n".to_string();
             if declare {
                 text.push_str(&format!("Content-Length: {total}\r\n"));
             }
@@ -271,17 +257,10 @@ mod tests {
     async fn stops_reading_an_oversized_cover_early() {
         for declare in [true, false] {
             let (server, written) = streamed(BIG, declare);
-            assert_eq!(
-                read_cover(&format!("{}/c.jpg", server.base)).await,
-                None,
-                "{declare}"
-            );
+            assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await, None, "{declare}");
             std::thread::sleep(Duration::from_millis(200));
             let sent = written.load(Ordering::SeqCst);
-            assert!(
-                sent < BIG / 2,
-                "declared {declare}: the server could send {sent} bytes"
-            );
+            assert!(sent < BIG / 2, "declared {declare}: the server could send {sent} bytes");
         }
     }
 
@@ -300,12 +279,7 @@ mod tests {
         let exact = vec![1u8; MAX_COVER];
         let body = exact.clone();
         let server = serve(move |_, _, stream| reply(stream, "200 OK", &[], &body));
-        assert_eq!(
-            read_cover(&format!("{}/c.jpg", server.base))
-                .await
-                .map(|b| b.len()),
-            Some(exact.len())
-        );
+        assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await.map(|b| b.len()), Some(exact.len()));
         let long = vec![1u8; MAX_COVER + 1];
         let server = serve(move |_, _, stream| reply(stream, "200 OK", &[], &long));
         assert_eq!(read_cover(&format!("{}/c.jpg", server.base)).await, None);
@@ -316,12 +290,7 @@ mod tests {
         let elsewhere = serve(|_, _, stream| reply(stream, "200 OK", &[], b"credentials welcome"));
         let target = format!("{}/steal", elsewhere.base);
         let server = serve(move |_, _, stream| {
-            reply(
-                stream,
-                "302 Found",
-                &[("Location", target.clone())],
-                b"moved",
-            );
+            reply(stream, "302 Found", &[("Location", target.clone())], b"moved");
         });
         let response = http()
             .unwrap()

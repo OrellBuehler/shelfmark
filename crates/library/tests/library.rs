@@ -701,11 +701,7 @@ fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
         }
     }
     !crc
@@ -714,19 +710,8 @@ fn crc32(data: &[u8]) -> u32 {
 fn png_header(width: u32, height: u32, color: u8) -> Vec<u8> {
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     for (kind, data) in [
-        (
-            *b"IHDR",
-            [
-                &width.to_be_bytes()[..],
-                &height.to_be_bytes(),
-                &[8, color, 0, 0, 0],
-            ]
-            .concat(),
-        ),
-        (
-            *b"IDAT",
-            vec![0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01],
-        ),
+        (*b"IHDR", [&width.to_be_bytes()[..], &height.to_be_bytes(), &[8, color, 0, 0, 0]].concat()),
+        (*b"IDAT", vec![0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
         (*b"IEND", Vec::new()),
     ] {
         out.extend((data.len() as u32).to_be_bytes());
@@ -742,29 +727,19 @@ fn covers_are_decoded_within_limits_and_shrunk_before_conversion() {
     let limited = |bytes: &[u8]| {
         matches!(
             shelfmark_library::decode_image(bytes),
-            Err(shelfmark_library::Error::Image(image::ImageError::Limits(
-                _
-            )))
+            Err(shelfmark_library::Error::Image(image::ImageError::Limits(_)))
         )
     };
     assert!(limited(&png_header(20000, 20000, 0)), "too wide and tall");
     assert!(limited(&png_header(16000, 16000, 6)), "needs a gigabyte");
-    assert!(
-        !limited(&png_header(6000, 9000, 2)),
-        "a large scan is decoded"
-    );
-    assert!(
-        !limited(&png_header(800, 16000, 6)),
-        "a long strip is decoded"
-    );
+    assert!(!limited(&png_header(6000, 9000, 2)), "a large scan is decoded");
+    assert!(!limited(&png_header(800, 16000, 6)), "a long strip is decoded");
 
     let (_tmp, lib) = new_library();
     let id = lib.add_book(&meta("Big", &["Er"]), None, &[]).unwrap();
     assert!(matches!(
         lib.set_cover(id, &png_header(20000, 20000, 0)),
-        Err(shelfmark_library::Error::Image(image::ImageError::Limits(
-            _
-        )))
+        Err(shelfmark_library::Error::Image(image::ImageError::Limits(_)))
     ));
     let wide = image::RgbaImage::from_pixel(5000, 100, image::Rgba([10, 20, 30, 255]));
     let mut bytes = std::io::Cursor::new(Vec::new());

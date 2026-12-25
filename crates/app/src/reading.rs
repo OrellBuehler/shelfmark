@@ -256,13 +256,9 @@ struct DeviceRating {
 fn dated(text: &str) -> bool {
     let b = text.as_bytes();
     b.len() == 10
-        && b.iter().enumerate().all(|(i, c)| {
-            if i == 4 || i == 7 {
-                *c == b'-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
 }
 
 pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Option<Value>> {
@@ -303,11 +299,7 @@ pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Opt
         if id <= 0 || !(1..=10).contains(&rating) || !open.library.has_book(id).map_err(e)? {
             continue;
         }
-        if open
-            .reading
-            .rate(user, id, rating, given.initial)
-            .map_err(e)?
-        {
+        if open.reading.rate(user, id, rating, given.initial).map_err(e)? {
             rated += 1;
         }
     }
@@ -334,9 +326,7 @@ pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Opt
         }
     }
     let goals = current(&open.reading.goals(user).map_err(e)?);
-    Ok(Some(
-        json!({ "goals": goals, "finished": marked, "rated": rated, "words": words }),
-    ))
+    Ok(Some(json!({ "goals": goals, "finished": marked, "rated": rated, "words": words })))
 }
 
 fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {
@@ -350,10 +340,7 @@ fn by_device(state: &AppState, open: &OpenLibrary, user: i64, offset: i64) -> R<
     let names = crate::sync::names(state, open, user)?;
     let mut named: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
     for target in open.reading.reading_targets(user).map_err(e)? {
-        named
-            .entry(names.get(&target).cloned())
-            .or_default()
-            .push(target);
+        named.entry(names.get(&target).cloned()).or_default().push(target);
     }
     let today = (now() + offset).div_euclid(DAY);
     let since = (today + 1 - RECENT_DAYS) * DAY - offset;
@@ -398,11 +385,7 @@ pub fn reading_stats(state: &AppState, user: i64, offset: i64) -> R<ReadingStats
         last = d.day;
         let reached = met(&history, d, offset);
         if reached == Some(true) {
-            goal_run = if d.day == goal_last + 1 {
-                goal_run + 1
-            } else {
-                1
-            };
+            goal_run = if d.day == goal_last + 1 { goal_run + 1 } else { 1 };
             goal_last = d.day;
         }
         let (y, m, _) = civil(d.day);

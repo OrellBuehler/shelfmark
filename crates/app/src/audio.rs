@@ -164,12 +164,9 @@ pub fn audio_add_root(state: &AppState, path: Option<String>, in_library: bool) 
         if !PathBuf::from(&path).is_dir() {
             return Err(format!("Not a folder: {path}"));
         }
-        let taken = open
-            .audio
-            .roots()
-            .map_err(e)?
-            .iter()
-            .any(|root| open.audio.root_dir(root) == PathBuf::from(&path));
+        let taken = open.audio.roots().map_err(e)?.iter().any(|root| {
+            open.audio.root_dir(root) == PathBuf::from(&path)
+        });
         if taken {
             return Err(format!("location already added: {path}"));
         }

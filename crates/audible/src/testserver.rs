@@ -20,11 +20,7 @@ impl Request {
     }
 
     pub fn range_start(&self) -> Option<u64> {
-        self.header("range")?
-            .strip_prefix("bytes=")?
-            .strip_suffix('-')?
-            .parse()
-            .ok()
+        self.header("range")?.strip_prefix("bytes=")?.strip_suffix('-')?.parse().ok()
     }
 }
 
@@ -103,8 +99,7 @@ pub fn serve(handler: impl Fn(usize, &Request, &mut TcpStream) + Send + Sync + '
 }
 
 pub fn head(stream: &mut TcpStream, status: &str, headers: &[(&str, String)], length: usize) {
-    let mut text =
-        format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {length}\r\n");
+    let mut text = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {length}\r\n");
     for (name, value) in headers {
         text.push_str(&format!("{name}: {value}\r\n"));
     }

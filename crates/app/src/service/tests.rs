@@ -459,18 +459,8 @@ fn a_location_saved_on_another_computer_gets_its_own_folder_on_the_server() {
     let target = call(&service, "audible_download_target", json!({})).unwrap();
     assert_eq!(target["choices"][0]["available"], json!(false));
 
-    let locate = |path: &Path| {
-        call(
-            &service,
-            "audio_locate_root",
-            json!({"id": stored.id, "path": path}),
-        )
-    };
-    assert!(
-        locate(&empty)
-            .unwrap_err()
-            .contains("None of this location's audiobooks")
-    );
+    let locate = |path: &Path| call(&service, "audio_locate_root", json!({"id": stored.id, "path": path}));
+    assert!(locate(&empty).unwrap_err().contains("None of this location's audiobooks"));
     assert!(locate(&dir.path().join("outside")).is_err());
     locate(&books).unwrap();
 
@@ -481,11 +471,7 @@ fn a_location_saved_on_another_computer_gets_its_own_folder_on_the_server() {
     assert!(service.unavailable_locations().is_empty());
     assert_eq!(store.root(stored.id).unwrap().path, "T:\\");
     let twice = json!({"path": books, "inLibrary": false});
-    assert!(
-        call(&service, "audio_add_root", twice)
-            .unwrap_err()
-            .contains("already added")
-    );
+    assert!(call(&service, "audio_add_root", twice).unwrap_err().contains("already added"));
     let config = std::fs::read_dir(dir.path())
         .unwrap()
         .flatten()
@@ -1331,45 +1317,19 @@ fn members_sign_in_to_audible_with_logins_of_their_own() {
     let expired = Err("The sign-in expired. Start again.".to_string());
     let no_code = |result: Result<Value, String>| {
         assert!(
-            result
-                .unwrap_err()
-                .contains("doesn't contain a sign-in code"),
+            result.unwrap_err().contains("doesn't contain a sign-in code"),
             "the login should still be open"
         )
     };
 
-    let started = call_as(
-        &ann,
-        &service,
-        "audible_login_start",
-        json!({"locale": "us"}),
-    )
-    .unwrap();
+    let started = call_as(&ann, &service, "audible_login_start", json!({"locale": "us"})).unwrap();
     let id = started["id"].as_str().unwrap().to_string();
     assert_eq!(started["landing"], "https://www.audible.com/ap/maplanding");
-    assert!(
-        started["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("https://www.amazon.com/ap/signin?")
-    );
-    assert!(
-        call_as(
-            &ann,
-            &service,
-            "audible_login_start",
-            json!({"locale": "mars"})
-        )
-        .is_err()
-    );
+    assert!(started["url"].as_str().unwrap().starts_with("https://www.amazon.com/ap/signin?"));
+    assert!(call_as(&ann, &service, "audible_login_start", json!({"locale": "mars"})).is_err());
 
     let finish = |caller: &Caller| {
-        call_as(
-            caller,
-            &service,
-            "audible_login_finish",
-            json!({"id": id, "redirect": "nonsense"}),
-        )
+        call_as(caller, &service, "audible_login_finish", json!({"id": id, "redirect": "nonsense"}))
     };
     assert_eq!(finish(&bob), expired);
     assert_eq!(
@@ -2120,78 +2080,39 @@ fn a_discover_shelf_leaves_out_owned_and_hidden_books_and_shows_saved_ones() {
         found("ol:OL4W", "Persuasion", "Jane Austen"),
         found("ol:OL2W", "Dune Messiah", "Frank Herbert"),
     ];
-    crate::discover::seed(
-        &service.state,
-        "ol-trending",
-        &shelf,
-        Duration::from_secs(60),
-    );
+    crate::discover::seed(&service.state, "ol-trending", &shelf, Duration::from_secs(60));
     let ann = member(1);
     let ben = member(2);
     let load = |caller: &Caller| {
-        call_as(
-            caller,
-            &service,
-            "discover_shelf",
-            json!({"id": "trending", "country": "ch"}),
-        )
-        .unwrap()
+        call_as(caller, &service, "discover_shelf", json!({"id": "trending", "country": "ch"})).unwrap()
     };
 
     let fresh = load(&ann);
     assert_eq!(found_titles(&fresh), ["Dune Messiah", "Emma", "Persuasion"]);
     assert_eq!(fresh[0]["mark"], Value::Null);
-    assert_eq!(
-        fresh[0]["links"][0]["url"],
-        "https://openlibrary.org/works/OL2W"
-    );
+    assert_eq!(fresh[0]["links"][0]["url"], "https://openlibrary.org/works/OL2W");
     assert_eq!(fresh[0]["links"][1]["label"], "Audible");
-    assert!(
-        fresh[0]["links"][1]["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("https://www.audible.de/")
-    );
+    assert!(fresh[0]["links"][1]["url"].as_str().unwrap().starts_with("https://www.audible.de/"));
 
     let mark = |caller: &Caller, item: &Value, mark: Value| {
-        call_as(
-            caller,
-            &service,
-            "wishlist_set",
-            json!({"item": item, "mark": mark}),
-        )
+        call_as(caller, &service, "wishlist_set", json!({"item": item, "mark": mark}))
     };
     mark(&ann, &fresh[0], json!("want")).unwrap();
     mark(&ann, &fresh[1], json!("hidden")).unwrap();
     let marked = load(&ann);
     assert_eq!(found_titles(&marked), ["Dune Messiah", "Persuasion"]);
     assert_eq!(marked[0]["mark"], "want");
-    assert_eq!(
-        found_titles(&load(&ben)),
-        ["Dune Messiah", "Emma", "Persuasion"]
-    );
+    assert_eq!(found_titles(&load(&ben)), ["Dune Messiah", "Emma", "Persuasion"]);
 
     let list = call_as(&ann, &service, "wishlist", json!({"country": "us"})).unwrap();
     assert_eq!(found_titles(&list), ["Emma", "Dune Messiah"]);
-    assert_eq!(
-        (&list[0]["mark"], &list[1]["mark"]),
-        (&json!("hidden"), &json!("want"))
-    );
-    assert_eq!(
-        list[1]["links"][0]["url"],
-        "https://openlibrary.org/works/OL2W"
-    );
+    assert_eq!((&list[0]["mark"], &list[1]["mark"]), (&json!("hidden"), &json!("want")));
+    assert_eq!(list[1]["links"][0]["url"], "https://openlibrary.org/works/OL2W");
     assert_eq!(list[1]["owned"], Value::Null);
-    assert_eq!(
-        call_as(&ben, &service, "wishlist", json!({})).unwrap(),
-        json!([])
-    );
+    assert_eq!(call_as(&ben, &service, "wishlist", json!({})).unwrap(), json!([]));
 
     mark(&ann, &fresh[1], Value::Null).unwrap();
-    assert_eq!(
-        found_titles(&load(&ann)),
-        ["Dune Messiah", "Emma", "Persuasion"]
-    );
+    assert_eq!(found_titles(&load(&ann)), ["Dune Messiah", "Emma", "Persuasion"]);
     assert!(mark(&ann, &fresh[1], json!("someday")).is_err());
     assert!(
         call_as(&ann, &service, "wishlist_set", json!({"item": fresh[1]}))
@@ -2199,81 +2120,40 @@ fn a_discover_shelf_leaves_out_owned_and_hidden_books_and_shows_saved_ones() {
             .contains("missing required key mark")
     );
 
-    mark(
-        &ann,
-        &json!(found("ol:OL1W", "Dune", "Frank Herbert")),
-        json!("want"),
-    )
-    .unwrap();
+    mark(&ann, &json!(found("ol:OL1W", "Dune", "Frank Herbert")), json!("want")).unwrap();
     let list = call_as(&ann, &service, "wishlist", json!({})).unwrap();
     assert_eq!(list[0]["owned"], book);
 
-    let unknown = call_as(
-        &ann,
-        &service,
-        "discover_shelf",
-        json!({"id": "nope", "country": null}),
-    );
+    let unknown = call_as(&ann, &service, "discover_shelf", json!({"id": "nope", "country": null}));
     assert_eq!(unknown, Err("Unknown list: nope".to_string()));
 }
 
 #[test]
 fn discover_lists_and_countries_need_no_library_but_shelves_do() {
     let (_dir, service) = service();
-    let shelves = call(
-        &service,
-        "discover_shelves",
-        json!({"scope": "audiobooks", "country": "gb"}),
-    )
-    .unwrap();
+    let shelves = call(&service, "discover_shelves", json!({"scope": "audiobooks", "country": "gb"})).unwrap();
     assert_eq!(shelves[0]["id"], "audible-best");
     assert_eq!(shelves[0]["reason"], "Bestsellers on audible.co.uk");
     assert_eq!(shelves[0]["group"], "popular");
-    assert_eq!(
-        call(&service, "discover_shelves", json!({}))
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .len(),
-        6
-    );
+    assert_eq!(call(&service, "discover_shelves", json!({})).unwrap().as_array().unwrap().len(), 6);
     let countries = call(&service, "discover_countries", json!({})).unwrap();
-    assert!(
-        countries
-            .as_array()
-            .unwrap()
-            .contains(&json!({"code": "ch", "name": "Switzerland"}))
-    );
+    assert!(countries.as_array().unwrap().contains(&json!({"code": "ch", "name": "Switzerland"})));
 
     let no_library = Err("No library is open".to_string());
-    assert_eq!(
-        call(&service, "discover_shelf", json!({"id": "trending"})),
-        no_library
-    );
+    assert_eq!(call(&service, "discover_shelf", json!({"id": "trending"})), no_library);
     assert_eq!(call(&service, "wishlist", json!({})), no_library);
-    assert_eq!(
-        call(&service, "discover_description", json!({"key": "apple:1"})),
-        Ok(Value::Null)
-    );
-    assert_eq!(
-        call(&service, "discover_description", json!({"key": "ol:../x"})),
-        Ok(Value::Null)
-    );
+    assert_eq!(call(&service, "discover_description", json!({"key": "apple:1"})), Ok(Value::Null));
+    assert_eq!(call(&service, "discover_description", json!({"key": "ol:../x"})), Ok(Value::Null));
 }
 
 fn shelf_ids(caller: &Caller, service: &Service, scope: &str) -> Vec<String> {
-    call_as(
-        caller,
-        service,
-        "discover_shelves",
-        json!({"scope": scope, "country": "ch"}),
-    )
-    .unwrap()
-    .as_array()
-    .unwrap()
-    .iter()
-    .map(|s| s["id"].as_str().unwrap().to_string())
-    .collect()
+    call_as(caller, service, "discover_shelves", json!({"scope": scope, "country": "ch"}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect()
 }
 
 #[test]
@@ -2298,55 +2178,22 @@ fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
     );
     let ann = member(1);
     let ben = member(2);
-    call_as(
-        &ann,
-        &service,
-        "set_book_status",
-        json!({"id": one, "status": "read", "rating": 10}),
-    )
-    .unwrap();
+    call_as(&ann, &service, "set_book_status", json!({"id": one, "status": "read", "rating": 10})).unwrap();
 
     let liked = format!("liked:{one}");
     assert_eq!(
         shelf_ids(&ann, &service, "ebooks"),
         [
-            "series",
-            liked.as_str(),
-            "authors",
-            "new-releases",
-            "tag:Fantasy",
-            "tag:Thin",
-            "trending",
-            "apple-ebooks",
-            "awards",
-            "free-classics"
+            "series", liked.as_str(), "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks",
+            "awards", "free-classics"
         ]
     );
     assert_eq!(
         shelf_ids(&ben, &service, "ebooks"),
-        [
-            "series",
-            "authors",
-            "new-releases",
-            "tag:Fantasy",
-            "tag:Thin",
-            "trending",
-            "apple-ebooks",
-            "awards",
-            "free-classics"
-        ]
+        ["series", "authors", "new-releases", "tag:Fantasy", "tag:Thin", "trending", "apple-ebooks", "awards", "free-classics"]
     );
-    assert_eq!(
-        shelf_ids(&ann, &service, "audiobooks"),
-        ["audible-best", "apple-audiobooks"]
-    );
-    let shelves = call_as(
-        &ann,
-        &service,
-        "discover_shelves",
-        json!({"scope": "ebooks"}),
-    )
-    .unwrap();
+    assert_eq!(shelf_ids(&ann, &service, "audiobooks"), ["audible-best", "apple-audiobooks"]);
+    let shelves = call_as(&ann, &service, "discover_shelves", json!({"scope": "ebooks"})).unwrap();
     assert_eq!(shelves[1]["title"], "Because you liked Saga One");
     assert_eq!(shelves[1]["group"], "forYou");
     assert_eq!(shelves[2]["reason"], "Ann Author");
@@ -2364,86 +2211,38 @@ fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
     };
     let week = Duration::from_secs(60);
     let seed = crate::discover::seed::<Vec<DiscoverItem>>;
-    crate::discover::seed(
-        state,
-        "audible-find-de-saga two-ann author",
-        &Some("B00SAGA002"),
-        week,
-    );
+    crate::discover::seed(state, "audible-find-de-saga two-ann author", &Some("B00SAGA002"), week);
     seed(
         state,
         "audible-sims-de-B00SAGA002-next",
-        &vec![
-            heard("B00SAGA002", "Saga Two"),
-            heard("B00SAGA003", "Saga Three"),
-            heard("B00SAGA004", "Saga Four"),
-        ],
+        &vec![heard("B00SAGA002", "Saga Two"), heard("B00SAGA003", "Saga Three"), heard("B00SAGA004", "Saga Four")],
         week,
     );
-    crate::discover::seed(
-        state,
-        "audible-find-de-saga one-ann author",
-        &Some("B00SAGA001"),
-        week,
-    );
+    crate::discover::seed(state, "audible-find-de-saga one-ann author", &Some("B00SAGA001"), week);
     seed(
         state,
         "audible-sims-de-B00SAGA001-alike",
-        &vec![
-            heard("B00SAGA002", "Saga Two"),
-            heard("B00OTHER01", "Another Tale"),
-        ],
+        &vec![heard("B00SAGA002", "Saga Two"), heard("B00OTHER01", "Another Tale")],
         week,
     );
     let by_ann = r#"author:"Ann Author" language:(ger OR eng)"#;
     seed(
         state,
         &format!("ol-search-most-read-{by_ann}"),
-        &vec![
-            found("ol:OL1W", "Saga One", "Ann Author"),
-            found("ol:OL5W", "Standalone", "Ann Author"),
-        ],
+        &vec![found("ol:OL1W", "Saga One", "Ann Author"), found("ol:OL5W", "Standalone", "Ann Author")],
         week,
     );
-    let days = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        / 86_400;
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 86_400;
     let year = 1970 + (days as f64 / 365.2425) as i32;
     seed(
         state,
         "audible-new-de-ann author",
         &vec![
-            dated(
-                "B00NEW0001",
-                "Out Next Year",
-                year + 1,
-                "Ann Author",
-                "german",
-            ),
-            dated(
-                "B00NEW0002",
-                "Brand New",
-                year,
-                "Ann Author, Tom Translator",
-                "english",
-            ),
-            dated(
-                "B00NEW0003",
-                "Brand New (Dramatized)",
-                year,
-                "Ann Author",
-                "english",
-            ),
+            dated("B00NEW0001", "Out Next Year", year + 1, "Ann Author", "german"),
+            dated("B00NEW0002", "Brand New", year, "Ann Author, Tom Translator", "english"),
+            dated("B00NEW0003", "Brand New (Dramatized)", year, "Ann Author", "english"),
             dated("B00NEW0004", "Nueva", year, "Ann Author", "spanish"),
-            dated(
-                "B00NEW0005",
-                "By Someone Else",
-                year,
-                "Ann Other",
-                "english",
-            ),
+            dated("B00NEW0005", "By Someone Else", year, "Ann Other", "english"),
             dated("B00NEW0006", "Last Year", year - 1, "Ann Author", "english"),
             dated("B00NEW0007", "Long Ago", year - 2, "Ann Author", "english"),
         ],
@@ -2452,70 +2251,31 @@ fn personal_shelves_come_from_the_callers_books_and_leave_out_what_they_own() {
     let fantasy: Vec<DiscoverItem> = (20..26)
         .map(|n| found(&format!("ol:OL{n}W"), &format!("Fantasy {n}"), "Someone"))
         .collect();
-    seed(
-        state,
-        r#"ol-search-most-read-subject:"Fantasy" language:(ger OR eng)"#,
-        &fantasy,
-        week,
-    );
-    seed(
-        state,
-        r#"ol-search-most-read-subject:"Thin" language:(ger OR eng)"#,
-        &fantasy[..4].to_vec(),
-        week,
-    );
+    seed(state, r#"ol-search-most-read-subject:"Fantasy" language:(ger OR eng)"#, &fantasy, week);
+    seed(state, r#"ol-search-most-read-subject:"Thin" language:(ger OR eng)"#, &fantasy[..4].to_vec(), week);
 
     let load = |caller: &Caller, id: &str| {
-        call_as(
-            caller,
-            &service,
-            "discover_shelf",
-            json!({"id": id, "scope": "ebooks", "country": "ch"}),
-        )
+        call_as(caller, &service, "discover_shelf", json!({"id": id, "scope": "ebooks", "country": "ch"}))
     };
     let next = load(&ann, "series").unwrap();
     assert_eq!(found_titles(&next), ["Saga Three"]);
-    assert_eq!(
-        next[0]["links"][1]["url"],
-        "https://www.audible.de/pd/B00SAGA003"
-    );
+    assert_eq!(next[0]["links"][1]["url"], "https://www.audible.de/pd/B00SAGA003");
     assert_eq!(found_titles(&load(&ann, &liked).unwrap()), ["Another Tale"]);
-    assert_eq!(
-        found_titles(&load(&ann, "authors").unwrap()),
-        ["Standalone"]
-    );
+    assert_eq!(found_titles(&load(&ann, "authors").unwrap()), ["Standalone"]);
     assert_eq!(
         found_titles(&load(&ann, "new-releases").unwrap()),
         ["Out Next Year", "Brand New", "Last Year"]
     );
-    assert_eq!(
-        load(&ann, "tag:Fantasy").unwrap().as_array().unwrap().len(),
-        6
-    );
+    assert_eq!(load(&ann, "tag:Fantasy").unwrap().as_array().unwrap().len(), 6);
     assert_eq!(load(&ann, "tag:Thin").unwrap(), json!([]));
 
-    call_as(
-        &ann,
-        &service,
-        "wishlist_set",
-        json!({"item": next[0], "mark": "hidden"}),
-    )
-    .unwrap();
+    call_as(&ann, &service, "wishlist_set", json!({"item": next[0], "mark": "hidden"})).unwrap();
     assert_eq!(load(&ann, "series").unwrap(), json!([]));
     assert_eq!(found_titles(&load(&ben, "series").unwrap()), ["Saga Three"]);
 
-    assert_eq!(
-        load(&ann, "tag:Elsewhere"),
-        Err("Unknown list: tag:Elsewhere".to_string())
-    );
-    assert_eq!(
-        load(&ann, "liked:999"),
-        Err("Unknown list: liked:999".to_string())
-    );
-    assert_eq!(
-        load(&ann, "liked:x"),
-        Err("Unknown list: liked:x".to_string())
-    );
+    assert_eq!(load(&ann, "tag:Elsewhere"), Err("Unknown list: tag:Elsewhere".to_string()));
+    assert_eq!(load(&ann, "liked:999"), Err("Unknown list: liked:999".to_string()));
+    assert_eq!(load(&ann, "liked:x"), Err("Unknown list: liked:x".to_string()));
 }
 
 #[test]
@@ -2525,12 +2285,7 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
     let (_dir, service) = hosted();
     let state = &service.state;
     let book = add_book(&service, "Dune.epub");
-    call(
-        &service,
-        "update_book",
-        json!({"id": book, "patch": {"title": "Dune", "authors": ["Frank Herbert"]}}),
-    )
-    .unwrap();
+    call(&service, "update_book", json!({"id": book, "patch": {"title": "Dune", "authors": ["Frank Herbert"]}})).unwrap();
     let ann = member(1);
     let fresh = Duration::from_secs(60);
     let free = DiscoverItem {
@@ -2542,32 +2297,13 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
         asin: Some("B00DUNE001".into()),
         ..found("audible:B00DUNE001", "Dune", "Frank Herbert")
     };
-    let works = vec![
-        found("ol:OL1W", "Dune", "Frank Herbert"),
-        found("ol:OL2W", "Dune Messiah", "Frank Herbert"),
-    ];
+    let works = vec![found("ol:OL1W", "Dune", "Frank Herbert"), found("ol:OL2W", "Dune Messiah", "Frank Herbert")];
     crate::discover::seed(state, "ol-find-dune herbert", &works, fresh);
-    crate::discover::seed(
-        state,
-        "gutenberg-find-dune herbert",
-        &vec![free.clone()],
-        fresh,
-    );
-    crate::discover::seed(
-        state,
-        "audible-keywords-de-dune herbert",
-        &vec![heard],
-        fresh,
-    );
+    crate::discover::seed(state, "gutenberg-find-dune herbert", &vec![free.clone()], fresh);
+    crate::discover::seed(state, "audible-keywords-de-dune herbert", &vec![heard], fresh);
 
     let search = |scope: &str| {
-        call_as(
-            &ann,
-            &service,
-            "discover_search",
-            json!({"text": "  Dune   HERBERT ", "scope": scope, "country": "ch"}),
-        )
-        .unwrap()
+        call_as(&ann, &service, "discover_search", json!({"text": "  Dune   HERBERT ", "scope": scope, "country": "ch"})).unwrap()
     };
     let all = search("all");
     assert_eq!(found_titles(&all), ["Dune", "Emma", "Dune Messiah"]);
@@ -2575,46 +2311,20 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
     assert_eq!(all[0]["owned"], book);
     assert_eq!(all[2]["owned"], Value::Null);
     assert_eq!(all[1]["gutenbergId"], 158);
-    assert_eq!(
-        all[1]["links"][0]["url"],
-        "https://www.gutenberg.org/ebooks/158"
-    );
-    assert_eq!(
-        found_titles(&search("ebooks")),
-        ["Dune", "Emma", "Dune Messiah"]
-    );
+    assert_eq!(all[1]["links"][0]["url"], "https://www.gutenberg.org/ebooks/158");
+    assert_eq!(found_titles(&search("ebooks")), ["Dune", "Emma", "Dune Messiah"]);
     let audio = search("audiobooks");
     assert_eq!(found_titles(&audio), ["Dune"]);
     assert_eq!(audio[0]["owned"], Value::Null);
 
-    call_as(
-        &ann,
-        &service,
-        "wishlist_set",
-        json!({"item": all[2], "mark": "hidden"}),
-    )
-    .unwrap();
-    call_as(
-        &ann,
-        &service,
-        "wishlist_set",
-        json!({"item": all[1], "mark": "want"}),
-    )
-    .unwrap();
+    call_as(&ann, &service, "wishlist_set", json!({"item": all[2], "mark": "hidden"})).unwrap();
+    call_as(&ann, &service, "wishlist_set", json!({"item": all[1], "mark": "want"})).unwrap();
     let again = search("ebooks");
-    assert_eq!(
-        (&again[2]["mark"], &again[1]["mark"]),
-        (&json!("hidden"), &json!("want"))
-    );
+    assert_eq!((&again[2]["mark"], &again[1]["mark"]), (&json!("hidden"), &json!("want")));
     let saved = call_as(&ann, &service, "wishlist", json!({})).unwrap();
     assert_eq!(saved[0]["gutenbergId"], 158);
 
-    let short = call_as(
-        &ann,
-        &service,
-        "discover_search",
-        json!({"text": " d ", "scope": "all"}),
-    );
+    let short = call_as(&ann, &service, "discover_search", json!({"text": " d ", "scope": "all"}));
     assert_eq!(short, Ok(json!([])));
 
     let faust = DiscoverItem {
@@ -2624,18 +2334,9 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
     crate::discover::seed(state, "gutenberg-popular-de", &vec![faust], fresh);
     crate::discover::seed(state, "gutenberg-popular-en", &vec![free], fresh);
     let mut winners = vec![works[0].clone()];
-    winners
-        .extend((0..50).map(|n| found(&format!("ol:OL9{n}W"), &format!("Winner {n}"), "A Writer")));
+    winners.extend((0..50).map(|n| found(&format!("ol:OL9{n}W"), &format!("Winner {n}"), "A Writer")));
     crate::discover::seed(state, "wikidata-awards", &winners, fresh);
-    let shelf = |id: &str| {
-        call_as(
-            &ann,
-            &service,
-            "discover_shelf",
-            json!({"id": id, "country": "ch"}),
-        )
-        .unwrap()
-    };
+    let shelf = |id: &str| call_as(&ann, &service, "discover_shelf", json!({"id": id, "country": "ch"})).unwrap();
     assert_eq!(found_titles(&shelf("free-classics")), ["Faust", "Emma"]);
     let awards = shelf("awards");
     assert_eq!(awards.as_array().unwrap().len(), 40);
@@ -2643,14 +2344,7 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
 
     let refused = call_as(&ann, &service, "discover_add", json!({"gutenbergId": 1342}));
     assert_eq!(refused, Err(crate::policy::NEEDS_ADMIN.to_string()));
-    assert!(
-        call(
-            &service,
-            "discover_add",
-            json!({"gutenbergId": "https://example.org/x.epub"})
-        )
-        .is_err()
-    );
+    assert!(call(&service, "discover_add", json!({"gutenbergId": "https://example.org/x.epub"})).is_err());
     assert!(call(&service, "discover_add", json!({"gutenbergId": -1})).is_err());
     assert!(call(&service, "discover_add", json!({})).is_err());
 }

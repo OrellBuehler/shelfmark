@@ -258,11 +258,7 @@ impl Settings {
                 (Some(text), Some(Message::Text))
                     if text.chars().count() <= MAX_TEXT && !text.trim().is_empty() => {}
                 (None, message) if message != Some(Message::Text) => {}
-                _ => {
-                    return Err(
-                        "A fixed sleep screen message needs a text of up to 500 characters".into(),
-                    );
-                }
+                _ => return Err("A fixed sleep screen message needs a text of up to 500 characters".into()),
             }
         }
         if let Some(reading) = &self.reading {
@@ -313,11 +309,7 @@ impl Settings {
     }
 
     fn pictures<'a>(&self, wallpapers: &'a [Wallpaper]) -> Vec<&'a Wallpaper> {
-        match self
-            .sleep
-            .as_ref()
-            .and_then(|sleep| Some((sleep.show?, sleep.wallpaper)))
-        {
+        match self.sleep.as_ref().and_then(|sleep| Some((sleep.show?, sleep.wallpaper))) {
             Some((Show::Wallpaper, Some(id))) => wallpapers.iter().filter(|w| w.id == id).collect(),
             Some((Show::Wallpapers, _)) => wallpapers.iter().collect(),
             _ => Vec::new(),
@@ -450,10 +442,7 @@ fn wallpaper_json(wallpaper: &Wallpaper) -> Value {
     json!({"id": wallpaper.id, "name": wallpaper.name, "size": wallpaper.size})
 }
 
-pub(crate) async fn overview(
-    server: &Server,
-    user: i64,
-) -> Result<Value, shelfmark_accounts::Error> {
+pub(crate) async fn overview(server: &Server, user: i64) -> Result<Value, shelfmark_accounts::Error> {
     let accounts = server.users().clone();
     let (profiles, wallpapers, devices) = blocking(move || {
         Ok::<_, shelfmark_accounts::Error>((
@@ -623,10 +612,7 @@ async fn serve(server: Server, user: i64, id: i64) -> Reply {
         Some((wallpaper, data)) => (
             [
                 (CONTENT_TYPE, wallpaper.mime),
-                (
-                    CACHE_CONTROL,
-                    "private, max-age=31536000, immutable".to_owned(),
-                ),
+                (CACHE_CONTROL, "private, max-age=31536000, immutable".to_owned()),
             ],
             data,
         )

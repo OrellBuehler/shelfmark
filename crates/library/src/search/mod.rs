@@ -628,7 +628,10 @@ fn num_value(r: &Record, f: Field) -> Option<f64> {
         Field::Pages => r.pages.map(|p| p as f64),
         Field::SeriesIndex => Some(r.series_index),
         Field::Size => (!r.formats.is_empty() || r.is_audio_entry()).then_some(r.size as f64),
-        Field::Duration => r.audio.as_ref().map(|a| a.duration_ms as f64 / 3_600_000.0),
+        Field::Duration => r
+            .audio
+            .as_ref()
+            .map(|a| a.duration_ms as f64 / 3_600_000.0),
         _ => None,
     }
 }

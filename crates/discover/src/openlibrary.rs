@@ -28,18 +28,9 @@ pub async fn trending(
 fn phrase(text: &str) -> String {
     let plain: String = text
         .chars()
-        .map(|c| {
-            if c == '"' || c == '\\' || c.is_control() {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c == '"' || c == '\\' || c.is_control() { ' ' } else { c })
         .collect();
-    format!(
-        "\"{}\"",
-        plain.split_whitespace().collect::<Vec<_>>().join(" ")
-    )
+    format!("\"{}\"", plain.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 fn in_languages(query: String, languages: &[&str]) -> String {
@@ -327,14 +318,8 @@ mod tests {
             targets[0].starts_with("/search.json?q=subject%3A%22Fantasy%22&limit=100&fields="),
             "{targets:?}"
         );
-        assert!(
-            targets[0].ends_with("editions.cover_i&sort=readinglog"),
-            "{targets:?}"
-        );
-        assert!(
-            targets[1].starts_with("/search.json?q=dune&limit=5&"),
-            "{targets:?}"
-        );
+        assert!(targets[0].ends_with("editions.cover_i&sort=readinglog"), "{targets:?}");
+        assert!(targets[1].starts_with("/search.json?q=dune&limit=5&"), "{targets:?}");
         assert!(targets[1].ends_with("editions.cover_i"), "{targets:?}");
         assert_eq!(
             cover_of("OL5W"),

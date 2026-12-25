@@ -5,9 +5,9 @@ pub mod lang;
 pub mod openlibrary;
 mod owned;
 pub mod profile;
+pub mod wikidata;
 #[cfg(test)]
 mod testserver;
-pub mod wikidata;
 
 use reqwest::Url;
 use serde_json::Value;

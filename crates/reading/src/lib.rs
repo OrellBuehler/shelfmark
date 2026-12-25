@@ -284,12 +284,7 @@ impl ReadingStore {
         Ok(updated)
     }
 
-    pub fn device_position(
-        &self,
-        user: i64,
-        book: BookId,
-        updated: &str,
-    ) -> Result<Option<String>> {
+    pub fn device_position(&self, user: i64, book: BookId, updated: &str) -> Result<Option<String>> {
         let conn = self.conn()?;
         Ok(conn
             .query_row(
@@ -548,10 +543,9 @@ impl ReadingStore {
 
     pub fn statuses(&self, user: i64) -> Result<HashMap<BookId, BookStatus>> {
         let conn = self.conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT status, rating, book_id FROM book_status
-                          WHERE user_id = ?1 AND (status IS NOT NULL OR rating IS NOT NULL)",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT status, rating, book_id FROM book_status
+                          WHERE user_id = ?1 AND (status IS NOT NULL OR rating IS NOT NULL)")?;
         let rows = stmt.query_map([user], |r| {
             Ok((r.get::<_, BookId>(2)?, status_from_row(r)?))
         })?;
@@ -563,9 +557,7 @@ impl ReadingStore {
         let mut stmt = conn.prepare(
             "SELECT state, item FROM discover_mark WHERE user_id = ?1 ORDER BY added DESC, rowid DESC",
         )?;
-        let rows = stmt.query_map([user], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
+        let rows = stmt.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut out = Vec::new();
         for row in rows {
             let (state, json) = row?;
@@ -650,22 +642,25 @@ impl ReadingStore {
     pub fn forget_user(&self, user: i64) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in TABLES.into_iter().chain([
-            "discover_mark",
-            "send_target",
-            "send_queue",
-            "device_book",
-            "device_file",
-            "send_seen",
-            "reading_session",
-            "reading_goal",
-            "listen_state",
-            "listen_session",
-            "annotation_gone",
-            "reader",
-            "reading_span",
-            "word",
-        ]) {
+        for table in TABLES
+            .into_iter()
+            .chain([
+                "discover_mark",
+                "send_target",
+                "send_queue",
+                "device_book",
+                "device_file",
+                "send_seen",
+                "reading_session",
+                "reading_goal",
+                "listen_state",
+                "listen_session",
+                "annotation_gone",
+                "reader",
+                "reading_span",
+                "word",
+            ])
+        {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
         }
         tx.commit()?;
@@ -677,9 +672,8 @@ impl ReadingStore {
         let tx = conn.transaction()?;
         let mut gone = HashSet::new();
         for table in TABLES {
-            let mut stmt = tx.prepare(&format!(
-                "SELECT DISTINCT book_id FROM {table} WHERE book_id < 0"
-            ))?;
+            let mut stmt =
+                tx.prepare(&format!("SELECT DISTINCT book_id FROM {table} WHERE book_id < 0"))?;
             for id in stmt.query_map([], |r| r.get::<_, BookId>(0))? {
                 let id = id?;
                 if !alive.contains(&-id) {
@@ -699,10 +693,7 @@ impl ReadingStore {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(stmt);
             for id in ids.into_iter().filter(|id| !alive.contains(id)) {
-                tx.execute(
-                    &format!("DELETE FROM {table} WHERE audiobook_id = ?1"),
-                    [id],
-                )?;
+                tx.execute(&format!("DELETE FROM {table} WHERE audiobook_id = ?1"), [id])?;
             }
         }
         tx.commit()?;
@@ -742,11 +733,7 @@ impl ReadingStore {
     ) -> Result<bool> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        let progress = if progress.is_finite() {
-            progress.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
         let position = format!("{}", position_ms.max(0.0).round() as i64);
         let changed = tx.execute(
             &format!(
@@ -842,12 +829,7 @@ impl ReadingStore {
         Ok(())
     }
 
-    pub fn listen_sessions(
-        &self,
-        user: i64,
-        limit: i64,
-        offset: i64,
-    ) -> Result<(i64, Vec<ListenSession>)> {
+    pub fn listen_sessions(&self, user: i64, limit: i64, offset: i64) -> Result<(i64, Vec<ListenSession>)> {
         let conn = self.conn()?;
         let total = conn.query_row(
             "SELECT COUNT(*) FROM listen_session WHERE user_id = ?1 AND seconds > 0",
@@ -913,13 +895,7 @@ impl ReadingStore {
     pub fn remove_send_target(&self, user: i64, target: &str) -> Result<()> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
-        for table in [
-            "send_target",
-            "send_queue",
-            "device_book",
-            "device_file",
-            "send_seen",
-        ] {
+        for table in ["send_target", "send_queue", "device_book", "device_file", "send_seen"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE user_id = ?1 AND target = ?2"),
                 params![user, target],
@@ -999,24 +975,15 @@ impl ReadingStore {
 
     pub fn reading_targets(&self, user: i64) -> Result<Vec<String>> {
         let conn = self.conn()?;
-        let mut stmt =
-            conn.prepare("SELECT DISTINCT target FROM reading_session WHERE user_id = ?1")?;
+        let mut stmt = conn.prepare("SELECT DISTINCT target FROM reading_session WHERE user_id = ?1")?;
         let rows = stmt.query_map([user], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn device_read(
-        &self,
-        user: i64,
-        targets: &[String],
-        since: i64,
-        offset: i64,
-    ) -> Result<DeviceRead> {
+    pub fn device_read(&self, user: i64, targets: &[String], since: i64, offset: i64) -> Result<DeviceRead> {
         let marks = vec!["?"; targets.len()].join(", ");
         let values = [since, offset, user].map(Value::Integer);
-        let values = values
-            .into_iter()
-            .chain(targets.iter().cloned().map(Value::Text));
+        let values = values.into_iter().chain(targets.iter().cloned().map(Value::Text));
         Ok(self.conn()?.query_row(
             &format!(
                 "SELECT COALESCE(SUM(duration), 0),
@@ -1616,10 +1583,7 @@ pub fn is_network_path(path: &Path) -> bool {
             let mut root: Vec<u16> = prefix.as_os_str().encode_wide().collect();
             root.extend([b'\\' as u16, 0]);
             const DRIVE_REMOTE: u32 = 4;
-            unsafe {
-                windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr())
-                    == DRIVE_REMOTE
-            }
+            unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
         }
         _ => false,
     }
@@ -1667,12 +1631,7 @@ pub fn backup_before_upgrade(conn: &Connection, label: &str, from: i64) -> std::
     let mut kept: Vec<(i64, std::path::PathBuf)> = std::fs::read_dir(dir)?
         .filter_map(|entry| {
             let path = entry.ok()?.path();
-            let version = path
-                .file_name()?
-                .to_str()?
-                .strip_prefix(&prefix)?
-                .parse()
-                .ok()?;
+            let version = path.file_name()?.to_str()?.strip_prefix(&prefix)?.parse().ok()?;
             Some((version, path))
         })
         .collect();
@@ -1689,12 +1648,9 @@ pub fn set_journal_mode(conn: &Connection, library_dir: &Path) -> rusqlite::Resu
     } else {
         "WAL"
     };
-    let mode: String =
-        conn.query_row(&format!("PRAGMA journal_mode = {wanted}"), [], |r| r.get(0))?;
+    let mode: String = conn.query_row(&format!("PRAGMA journal_mode = {wanted}"), [], |r| r.get(0))?;
     if !mode.eq_ignore_ascii_case(wanted) && wanted == "WAL" {
-        conn.query_row("PRAGMA journal_mode = DELETE", [], |r| {
-            r.get::<_, String>(0)
-        })?;
+        conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0))?;
     }
     conn.pragma_update(None, "synchronous", "NORMAL")
 }
@@ -2025,12 +1981,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn insert_sessions(
-    conn: &Connection,
-    user: i64,
-    target: &str,
-    sessions: &[Session],
-) -> Result<usize> {
+fn insert_sessions(conn: &Connection, user: i64, target: &str, sessions: &[Session]) -> Result<usize> {
     let mut added = 0;
     for s in sessions {
         added += conn.execute(
@@ -2040,15 +1991,7 @@ fn insert_sessions(
              ON CONFLICT (user_id, target, book_id, page, start) DO UPDATE SET
                duration = excluded.duration
              WHERE excluded.duration > reading_session.duration",
-            params![
-                user,
-                target,
-                s.book_id,
-                s.page,
-                s.start,
-                s.duration,
-                s.total_pages
-            ],
+            params![user, target, s.book_id, s.page, s.start, s.duration, s.total_pages],
         )?;
     }
     Ok(added)
@@ -2185,16 +2128,11 @@ mod tests {
         let state = store.state(1, 7).unwrap().unwrap();
         assert!(later >= at);
         assert_eq!((state.format.as_str(), state.progress), ("KOREADER", 0.5));
-        assert_eq!(
-            store.device_position(1, 7, &later).unwrap().as_deref(),
-            Some("12")
-        );
+        assert_eq!(store.device_position(1, 7, &later).unwrap().as_deref(), Some("12"));
 
         assert_eq!(store.state(2, 7).unwrap(), None);
         assert_eq!(store.device_position(2, 7, &later).unwrap(), None);
-        store
-            .set_device_state(2, "device:2", &on_device(0.9, "/x", 0))
-            .unwrap();
+        store.set_device_state(2, "device:2", &on_device(0.9, "/x", 0)).unwrap();
         assert_eq!(store.state(1, 7).unwrap().unwrap().progress, 0.5);
         assert_eq!(store.state(2, 7).unwrap().unwrap().progress, 0.9);
     }
@@ -2207,9 +2145,7 @@ mod tests {
             assert_eq!(store.progress(1).unwrap()[&7], state.progress);
             (state.progress, state.position.unwrap())
         };
-        store
-            .set_device_state(1, "device:1", &on_device(0.2, "/a", 7200))
-            .unwrap();
+        store.set_device_state(1, "device:1", &on_device(0.2, "/a", 7200)).unwrap();
         assert_eq!(current(), (0.2, "/a".into()));
         let web = ReadingState {
             position: Some("epubcfi(/6/8)".into()),
@@ -2223,24 +2159,15 @@ mod tests {
         };
         let updated = store.set_device_state(1, "device:1", &late).unwrap();
         assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
-        assert_eq!(
-            store.device_position(1, 7, &updated).unwrap().as_deref(),
-            Some("/b")
-        );
+        assert_eq!(store.device_position(1, 7, &updated).unwrap().as_deref(), Some("/b"));
 
-        store
-            .set_device_state(1, "device:2", &on_device(0.9, "/c", 1800))
-            .unwrap();
+        store.set_device_state(1, "device:2", &on_device(0.9, "/c", 1800)).unwrap();
         assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
 
         std::thread::sleep(std::time::Duration::from_millis(5));
-        store
-            .set_device_state(1, "device:1", &on_device(0.3, "/d", 0))
-            .unwrap();
+        store.set_device_state(1, "device:1", &on_device(0.3, "/d", 0)).unwrap();
         assert_eq!(current(), (0.3, "/d".into()));
-        store
-            .set_device_state(1, "device:1", &on_device(0.35, "/e", 60))
-            .unwrap();
+        store.set_device_state(1, "device:1", &on_device(0.35, "/e", 60)).unwrap();
         assert_eq!(current(), (0.6, "epubcfi(/6/8)".into()));
     }
 
@@ -2277,62 +2204,35 @@ mod tests {
 
         assert!(s.set_read_at(1, &read_at("phone", 0.5, DAY + 5)).unwrap());
         assert!(!s.set_read_at(1, &read_at("phone", 0.4, DAY)).unwrap());
-        s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z"))
-            .unwrap();
-        s.save_annotation(2, &annotation("b", 7, "2026-01-01T00:00:00.000Z"))
-            .unwrap();
-        s.set_book_status(1, 7, Some(ReadStatus::Reading), Some(6))
-            .unwrap();
+        s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+        s.save_annotation(2, &annotation("b", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+        s.set_book_status(1, 7, Some(ReadStatus::Reading), Some(6)).unwrap();
         let first = s.changes(1, 0).unwrap();
         assert_eq!(first.positions, [read_at("phone", 0.5, DAY + 5)]);
         assert_eq!(first.notes.len(), 1);
-        assert_eq!(
-            first.notes[0].note.as_ref().unwrap().text.as_deref(),
-            Some("hello")
-        );
+        assert_eq!(first.notes[0].note.as_ref().unwrap().text.as_deref(), Some("hello"));
         assert_eq!(first.statuses[0].status, Some(ReadStatus::Reading));
         assert_eq!(first.statuses[0].rating, Some(6));
         assert!(!first.more);
 
         let same = s.changes(1, first.cursor).unwrap();
-        assert_eq!(
-            (same.positions.len(), same.notes.len(), same.statuses.len()),
-            (0, 0, 0)
-        );
+        assert_eq!((same.positions.len(), same.notes.len(), same.statuses.len()), (0, 0, 0));
         assert_eq!(same.cursor, first.cursor);
 
-        s.set_device_state(
-            1,
-            "device:1",
-            &DeviceState {
-                cfi: Some("epubcfi(/6/8)"),
-                ..on_device(0.6, "/a", 0)
-            },
-        )
-        .unwrap();
+        s.set_device_state(1, "device:1", &DeviceState { cfi: Some("epubcfi(/6/8)"), ..on_device(0.6, "/a", 0) })
+            .unwrap();
         s.delete_annotation(1, "a").unwrap();
         s.set_book_status(1, 7, None, None).unwrap();
         let next = s.changes(1, first.cursor).unwrap();
         assert_eq!(next.positions.len(), 1);
         assert_eq!(next.positions[0].device, "device:1");
         assert_eq!(next.positions[0].position.as_deref(), Some("epubcfi(/6/8)"));
-        assert_eq!(
-            (next.notes[0].id.as_str(), &next.notes[0].note),
-            ("a", &None)
-        );
-        assert_eq!(
-            (next.statuses[0].status, next.statuses[0].rating),
-            (None, None)
-        );
+        assert_eq!((next.notes[0].id.as_str(), &next.notes[0].note), ("a", &None));
+        assert_eq!((next.statuses[0].status, next.statuses[0].rating), (None, None));
         assert!(s.statuses(1).unwrap().is_empty());
         assert_eq!(s.changes(1, next.cursor + 50).unwrap().notes.len(), 1);
 
-        let devices: Vec<_> = s
-            .read_at(1, 7)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.device)
-            .collect();
+        let devices: Vec<_> = s.read_at(1, 7).unwrap().into_iter().map(|r| r.device).collect();
         assert_eq!(devices, ["device:1", "phone"]);
         s.delete_book(7).unwrap();
         assert!(s.changes(1, 0).unwrap().notes.is_empty());
@@ -2352,12 +2252,7 @@ mod tests {
             updated: at,
             gone: false,
         };
-        let learned = Word {
-            streak: 1,
-            due: DAY + 90,
-            updated: DAY + 9,
-            ..word("chimerical", DAY)
-        };
+        let learned = Word { streak: 1, due: DAY + 90, updated: DAY + 9, ..word("chimerical", DAY) };
         assert!(s.sync_word(1, &word("Chimerical", DAY)).unwrap());
         assert!(s.sync_word(1, &learned).unwrap());
         assert!(!s.sync_word(1, &word("chimerical", DAY + 5)).unwrap());
@@ -2368,17 +2263,8 @@ mod tests {
 
         s.delete_book(7).unwrap();
         let next = s.changes(1, first.cursor).unwrap();
-        assert_eq!(
-            next.words,
-            [Word {
-                book: None,
-                ..learned
-            }]
-        );
-        let gone = Word {
-            gone: true,
-            ..word("chimerical", DAY + 10)
-        };
+        assert_eq!(next.words, [Word { book: None, ..learned }]);
+        let gone = Word { gone: true, ..word("chimerical", DAY + 10) };
         assert!(s.sync_word(1, &gone).unwrap());
         assert!(s.changes(1, next.cursor).unwrap().words[0].gone);
         s.reassign(2, 3).unwrap();
@@ -2391,8 +2277,7 @@ mod tests {
     fn many_changes_arrive_in_parts() {
         let (_dir, s) = store();
         for n in 0..501 {
-            s.sync_annotation(1, &annotation(&format!("n{n}"), 7, ""), DAY + n)
-                .unwrap();
+            s.sync_annotation(1, &annotation(&format!("n{n}"), 7, ""), DAY + n).unwrap();
         }
         s.set_read_at(1, &read_at("phone", 0.5, DAY)).unwrap();
         let (mut cursor, mut seen, mut rounds, mut positions) = (0, Vec::new(), 0, 0);
@@ -2413,39 +2298,21 @@ mod tests {
     #[test]
     fn a_device_hears_of_the_highlights_in_its_books() {
         let (_dir, s) = store();
-        let mark = Annotation {
-            kind: AnnotationKind::Bookmark,
-            ..annotation("mark", 7, "")
-        };
+        let mark = Annotation { kind: AnnotationKind::Bookmark, ..annotation("mark", 7, "") };
         s.sync_annotation(1, &mark, DAY).unwrap();
         for n in 0..250 {
             let created = "2026-01-01T00:00:10.000Z";
-            s.sync_annotation(
-                1,
-                &annotation(&format!("n{n}"), 7 + n % 2, created),
-                DAY + n,
-            )
-            .unwrap();
+            s.sync_annotation(1, &annotation(&format!("n{n}"), 7 + n % 2, created), DAY + n).unwrap();
         }
-        s.sync_annotation(2, &annotation("theirs", 7, ""), DAY)
-            .unwrap();
+        s.sync_annotation(2, &annotation("theirs", 7, ""), DAY).unwrap();
         s.sync_deletion(1, "n0", DAY + 300).unwrap();
-        let ask = |books: &[(BookId, i64)]| {
-            s.highlights_since(1, &books.iter().copied().collect())
-                .unwrap()
-        };
+        let ask = |books: &[(BookId, i64)]| s.highlights_since(1, &books.iter().copied().collect()).unwrap();
 
         let one = ask(&[(7, 0)]);
         assert_eq!((one.notes.len(), one.more), (125, false));
-        assert_eq!(
-            (one.notes[0].id.as_str(), one.notes[0].created),
-            ("n2", 1_767_225_610)
-        );
+        assert_eq!((one.notes[0].id.as_str(), one.notes[0].created), ("n2", 1_767_225_610));
         let gone = one.notes.last().unwrap();
-        assert_eq!(
-            (gone.id.as_str(), gone.note.is_none(), gone.at),
-            ("n0", true, DAY + 300)
-        );
+        assert_eq!((gone.id.as_str(), gone.note.is_none(), gone.at), ("n0", true, DAY + 300));
         assert!(ask(&[(7, one.cursor)]).notes.is_empty());
         assert!(ask(&[]).notes.is_empty());
         assert_eq!(ask(&[(7, one.cursor), (8, 0)]).notes.len(), 125);
@@ -2454,10 +2321,7 @@ mod tests {
         let first = ask(&[(7, 0), (8, 0)]);
         assert_eq!((first.notes.len(), first.more), (200, true));
         let rest = ask(&[(7, first.cursor), (8, first.cursor)]);
-        assert_eq!(
-            (rest.notes.len(), rest.more, rest.cursor),
-            (50, false, one.cursor)
-        );
+        assert_eq!((rest.notes.len(), rest.more, rest.cursor), (50, false, one.cursor));
     }
 
     #[test]
@@ -2467,12 +2331,7 @@ mod tests {
             note: Some(text.into()),
             ..annotation("a", 7, "")
         };
-        let kept = || {
-            s.annotations(1, 7)
-                .unwrap()
-                .first()
-                .and_then(|a| a.note.clone())
-        };
+        let kept = || s.annotations(1, 7).unwrap().first().and_then(|a| a.note.clone());
         assert!(s.sync_annotation(1, &note("one"), DAY).unwrap());
         assert!(!s.sync_annotation(1, &note("again"), DAY).unwrap());
         assert!(!s.sync_deletion(1, "a", DAY - 1).unwrap());
@@ -2489,66 +2348,29 @@ mod tests {
         assert_eq!(kept().as_deref(), Some("back"));
         assert_eq!(s.changes(1, 0).unwrap().notes.len(), 1);
 
-        assert!(
-            s.sync_status(1, 7, Some(ReadStatus::Read), Some(4), DAY)
-                .unwrap()
-        );
-        assert!(
-            !s.sync_status(1, 7, Some(ReadStatus::Reading), Some(2), DAY - 1)
-                .unwrap()
-        );
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Read), Some(4), DAY).unwrap());
+        assert!(!s.sync_status(1, 7, Some(ReadStatus::Reading), Some(2), DAY - 1).unwrap());
         assert_eq!(s.book_status(1, 7).unwrap().status, Some(ReadStatus::Read));
         assert_eq!(s.book_status(1, 7).unwrap().rating, Some(4));
         assert_eq!(s.finished(1).unwrap(), [(7, "2026-09-21".to_string())]);
-        s.set_book_status(1, 7, Some(ReadStatus::Read), Some(8))
-            .unwrap();
+        s.set_book_status(1, 7, Some(ReadStatus::Read), Some(8)).unwrap();
         let later = s.changes(1, 0).unwrap().statuses[0].at + 1;
         assert!(s.sync_status(1, 7, None, None, later).unwrap());
-        assert_eq!(
-            s.book_status(1, 7).unwrap(),
-            BookStatus {
-                status: None,
-                rating: Some(8)
-            }
-        );
-        assert!(
-            s.sync_status(1, 7, Some(ReadStatus::Want), Some(0), later + 1)
-                .unwrap()
-        );
-        assert!(
-            s.sync_status(1, 8, Some(ReadStatus::Want), Some(0), later)
-                .unwrap()
-        );
+        assert_eq!(s.book_status(1, 7).unwrap(), BookStatus { status: None, rating: Some(8) });
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Want), Some(0), later + 1).unwrap());
+        assert!(s.sync_status(1, 8, Some(ReadStatus::Want), Some(0), later).unwrap());
         for book in [7, 8] {
-            assert_eq!(
-                s.book_status(1, book).unwrap(),
-                BookStatus {
-                    status: Some(ReadStatus::Want),
-                    rating: None
-                }
-            );
+            assert_eq!(s.book_status(1, book).unwrap(), BookStatus { status: Some(ReadStatus::Want), rating: None });
         }
     }
 
     #[test]
     fn a_span_counts_once() {
         let (_dir, s) = store();
-        let page = |page, total_pages| Session {
-            book_id: 7,
-            page,
-            start: 1000 + page,
-            duration: 60,
-            total_pages,
-        };
+        let page = |page, total_pages| Session { book_id: 7, page, start: 1000 + page, duration: 60, total_pages };
         assert_eq!(s.total_pages(1, 7).unwrap(), None);
-        assert!(
-            s.add_span(1, "reader:x", "one", &[page(1, 40), page(2, 40)])
-                .unwrap()
-        );
-        assert!(
-            !s.add_span(1, "reader:x", "one", &[page(3, 50), page(4, 50)])
-                .unwrap()
-        );
+        assert!(s.add_span(1, "reader:x", "one", &[page(1, 40), page(2, 40)]).unwrap());
+        assert!(!s.add_span(1, "reader:x", "one", &[page(3, 50), page(4, 50)]).unwrap());
         assert!(!s.add_span(1, "reader:x", "none", &[]).unwrap());
         assert_eq!(s.books_read(1, 5).unwrap(), [(7, 120, 2)]);
         assert_eq!(s.total_pages(1, 7).unwrap(), Some(40));
@@ -2570,10 +2392,8 @@ mod tests {
         {
             let s = ReadingStore::open(dir.path()).unwrap();
             s.set_read_at(1, &read_at("", 0.5, DAY)).unwrap();
-            s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z"))
-                .unwrap();
-            s.set_book_status(1, 7, Some(ReadStatus::Reading), None)
-                .unwrap();
+            s.save_annotation(1, &annotation("a", 7, "2026-01-01T00:00:00.000Z")).unwrap();
+            s.set_book_status(1, 7, Some(ReadStatus::Reading), None).unwrap();
             without_revisions(&s);
         }
         let s = ReadingStore::open(dir.path()).unwrap();
@@ -2618,13 +2438,9 @@ mod tests {
         let kept = s.device_position(1, 7, &latest.updated).unwrap();
         assert_eq!(kept.as_deref(), Some("/a"));
         assert_eq!(s.listening(1).unwrap()[0].position_ms, 60_000.0);
-        assert!(
-            s.listen(1, 9, 90_000.0, 0.75, 1_800_000_000_000, true)
-                .unwrap()
-        );
+        assert!(s.listen(1, 9, 90_000.0, 0.75, 1_800_000_000_000, true).unwrap());
         assert_eq!(s.listening(1).unwrap().len(), 1);
-        s.set_device_state(1, "device:1", &on_device(0.5, "/b", 0))
-            .unwrap();
+        s.set_device_state(1, "device:1", &on_device(0.5, "/b", 0)).unwrap();
         assert_eq!(s.state(1, 7).unwrap().unwrap().progress, 0.5);
         assert!(dir.path().join("shelfmark.db.backup-reading-v4").is_file());
     }
@@ -2635,27 +2451,16 @@ mod tests {
         store.enqueue(1, "device:1", &[5, 6]).unwrap();
         store.mark_sent(1, "device:1", 5).unwrap();
         store.mark_sent(1, "device:1", 6).unwrap();
-        assert!(
-            store
-                .set_inventory(1, "device:1", &[5, 6])
-                .unwrap()
-                .is_empty()
-        );
+        assert!(store.set_inventory(1, "device:1", &[5, 6]).unwrap().is_empty());
         assert!(store.set_inventory(2, "device:2", &[5]).unwrap().is_empty());
         assert!(!store.ask_removal(2, "device:1", 5, true).unwrap());
         assert!(!store.ask_removal(1, "device:1", 9, true).unwrap());
         assert!(store.ask_removal(1, "device:1", 5, true).unwrap());
         assert_eq!(
             store.on_devices(1).unwrap(),
-            [
-                ("device:1".to_string(), 5, true),
-                ("device:1".to_string(), 6, false)
-            ]
+            [("device:1".to_string(), 5, true), ("device:1".to_string(), 6, false)]
         );
-        assert_eq!(
-            store.on_devices(2).unwrap(),
-            [("device:2".to_string(), 5, false)]
-        );
+        assert_eq!(store.on_devices(2).unwrap(), [("device:2".to_string(), 5, false)]);
 
         assert_eq!(store.set_inventory(1, "device:1", &[5, 6]).unwrap(), [5]);
         assert!(store.set_inventory(1, "device:1", &[]).unwrap().is_empty());
@@ -2704,14 +2509,8 @@ mod tests {
         }
     }
 
-    fn report(
-        s: &ReadingStore,
-        user: i64,
-        target: &str,
-        files: Vec<OnDeviceFile>,
-    ) -> Vec<OnDeviceFile> {
-        s.report_files(user, target, files, false, 1_000, |_, _| {})
-            .unwrap()
+    fn report(s: &ReadingStore, user: i64, target: &str, files: Vec<OnDeviceFile>) -> Vec<OnDeviceFile> {
+        s.report_files(user, target, files, false, 1_000, |_, _| {}).unwrap()
     }
 
     fn paths(files: &[OnDeviceFile]) -> Vec<&str> {
@@ -2729,19 +2528,10 @@ mod tests {
             listed("d.epub", 4, None),
         ];
         report(&s, 1, "device:1", first.clone());
-        assert_eq!(
-            s.files_reported(1, "device:1").unwrap(),
-            Some((1_000, false))
-        );
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), Some((1_000, false)));
         let all: Vec<String> = first.iter().map(|f| f.path.clone()).collect();
-        assert_eq!(
-            s.ask_file_removal(1, "device:1", &all, true).unwrap(),
-            Some(4)
-        );
-        assert_eq!(
-            s.ask_file_removal(1, "device:1", &all, true).unwrap(),
-            Some(0)
-        );
+        assert_eq!(s.ask_file_removal(1, "device:1", &all, true).unwrap(), Some(4));
+        assert_eq!(s.ask_file_removal(1, "device:1", &all, true).unwrap(), Some(0));
         assert!(s.set_file_unlinked(1, "device:1", "b.epub", true).unwrap());
         assert!(!s.set_file_unlinked(1, "device:1", "x.epub", true).unwrap());
 
@@ -2751,11 +2541,7 @@ mod tests {
             .report_files(
                 1,
                 "device:1",
-                vec![
-                    listed("a.epub", 1, None),
-                    listed("b.epub", 20, Some(7)),
-                    touched,
-                ],
+                vec![listed("a.epub", 1, None), listed("b.epub", 20, Some(7)), touched],
                 true,
                 2_000,
                 |files, _| {
@@ -2768,15 +2554,10 @@ mod tests {
         assert_eq!(seen, s.device_files(1, "device:1").unwrap());
         assert_eq!(paths(&seen), ["a.epub", "b.epub", "c.epub"]);
         assert_eq!(
-            seen.iter()
-                .map(|f| (f.remove, f.unlinked))
-                .collect::<Vec<_>>(),
+            seen.iter().map(|f| (f.remove, f.unlinked)).collect::<Vec<_>>(),
             [(true, false), (false, true), (false, false)]
         );
-        assert_eq!(
-            s.files_reported(1, "device:1").unwrap(),
-            Some((2_000, true))
-        );
+        assert_eq!(s.files_reported(1, "device:1").unwrap(), Some((2_000, true)));
         assert_eq!(s.file_counts(1).unwrap()["device:1"], (3, 2_000));
 
         let back = report(&s, 1, "device:1", vec![listed("d.epub", 4, None)]);
@@ -2789,30 +2570,15 @@ mod tests {
     #[test]
     fn a_removal_is_asked_for_known_paths_only_and_can_be_taken_back() {
         let (_dir, s) = store();
-        report(
-            &s,
-            1,
-            "device:1",
-            vec![listed("a.epub", 1, None), listed("b.epub", 2, None)],
-        );
+        report(&s, 1, "device:1", vec![listed("a.epub", 1, None), listed("b.epub", 2, None)]);
         let ask = |paths: &[&str], remove: bool| {
             let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
             s.ask_file_removal(1, "device:1", &paths, remove).unwrap()
         };
         assert_eq!(ask(&["a.epub", "nothing.epub"], true), None);
-        assert!(
-            s.device_files(1, "device:1")
-                .unwrap()
-                .iter()
-                .all(|f| !f.remove)
-        );
+        assert!(s.device_files(1, "device:1").unwrap().iter().all(|f| !f.remove));
         assert_eq!(ask(&["a.epub", "a.epub"], true), Some(1));
-        assert!(
-            s.device_file(1, "device:1", "a.epub")
-                .unwrap()
-                .unwrap()
-                .remove
-        );
+        assert!(s.device_file(1, "device:1", "a.epub").unwrap().unwrap().remove);
         assert_eq!(ask(&["a.epub", "b.epub"], false), Some(1));
         assert_eq!(ask(&[], true), Some(0));
     }
@@ -2826,20 +2592,9 @@ mod tests {
         report(&s, 1, "device:2", vec![listed("two.epub", 1, None)]);
         report(&s, 2, "device:1", vec![linked]);
         let none = vec!["a.epub".to_string()];
-        assert_eq!(
-            s.ask_file_removal(2, "device:2", &none, true).unwrap(),
-            None
-        );
-        assert_eq!(
-            s.ask_file_removal(1, "device:1", &none, true).unwrap(),
-            Some(1)
-        );
-        assert!(
-            !s.device_file(2, "device:1", "a.epub")
-                .unwrap()
-                .unwrap()
-                .remove
-        );
+        assert_eq!(s.ask_file_removal(2, "device:2", &none, true).unwrap(), None);
+        assert_eq!(s.ask_file_removal(1, "device:1", &none, true).unwrap(), Some(1));
+        assert!(!s.device_file(2, "device:1", "a.epub").unwrap().unwrap().remove);
         assert_eq!(s.device_file(2, "device:2", "a.epub").unwrap(), None);
         assert!(!s.set_file_unlinked(2, "device:2", "a.epub", true).unwrap());
 
@@ -2848,12 +2603,7 @@ mod tests {
             let file = s.device_file(user, "device:1", "a.epub").unwrap().unwrap();
             assert_eq!((file.book_id, file.matched), (None, false));
         }
-        assert!(
-            s.device_file(1, "device:1", "a.epub")
-                .unwrap()
-                .unwrap()
-                .remove
-        );
+        assert!(s.device_file(1, "device:1", "a.epub").unwrap().unwrap().remove);
 
         s.remove_send_target(1, "device:2").unwrap();
         assert!(s.device_files(1, "device:2").unwrap().is_empty());
@@ -2861,10 +2611,7 @@ mod tests {
         s.reassign(1, 3).unwrap();
         assert!(s.device_files(1, "device:1").unwrap().is_empty());
         assert_eq!(s.device_files(3, "device:1").unwrap().len(), 1);
-        assert_eq!(
-            s.files_reported(3, "device:1").unwrap(),
-            Some((1_000, false))
-        );
+        assert_eq!(s.files_reported(3, "device:1").unwrap(), Some((1_000, false)));
         s.forget_user(2).unwrap();
         assert!(s.device_files(2, "device:1").unwrap().is_empty());
         assert!(s.file_counts(2).unwrap().is_empty());
@@ -2912,17 +2659,11 @@ mod tests {
         store.enqueue_new(1, "device:1", &[11, 12], 12).unwrap();
         store.enqueue_new(2, "email", &[12], 12).unwrap();
         store.delete_book(12).unwrap();
-        assert_eq!(
-            store.seen_books(1, "email").unwrap(),
-            HashSet::from([11, 13])
-        );
+        assert_eq!(store.seen_books(1, "email").unwrap(), HashSet::from([11, 13]));
         store.remove_send_target(1, "device:1").unwrap();
         assert!(store.seen_books(1, "device:1").unwrap().is_empty());
         store.reassign(1, 3).unwrap();
-        assert_eq!(
-            store.seen_books(3, "email").unwrap(),
-            HashSet::from([11, 13])
-        );
+        assert_eq!(store.seen_books(3, "email").unwrap(), HashSet::from([11, 13]));
         store.forget_user(3).unwrap();
         assert!(store.seen_books(3, "email").unwrap().is_empty());
     }
@@ -2967,29 +2708,17 @@ mod tests {
         assert_eq!(mine[0].created, "2027-01-15T08:00:00.000Z");
         assert_eq!(mine[0].updated, mine[0].created);
 
-        let raw = |id: &str| Annotation {
-            position: "koreader:/body".into(),
-            ..note(id, "raw")
-        };
-        let old = |position: &str| Annotation {
-            position: position.into(),
-            ..note("ko1-b", "raw")
-        };
+        let raw = |id: &str| Annotation { position: "koreader:/body".into(), ..note(id, "raw") };
+        let old = |position: &str| Annotation { position: position.into(), ..note("ko1-b", "raw") };
         let position = |id: &str| {
             let all = store.annotations(1, 4).unwrap();
             all.iter().find(|a| a.id == id).unwrap().position.clone()
         };
-        store
-            .import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_000)])
-            .unwrap();
+        store.import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_000)]).unwrap();
         assert_eq!(position("ko1-b"), "koreader:/body");
-        store
-            .import_annotations(1, &[(old("epubcfi(/6/4)"), 1_700_000_000, 1_700_000_000)])
-            .unwrap();
+        store.import_annotations(1, &[(old("epubcfi(/6/4)"), 1_700_000_000, 1_700_000_000)]).unwrap();
         assert_eq!(position("ko1-b"), "epubcfi(/6/4)");
-        store
-            .import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_001)])
-            .unwrap();
+        store.import_annotations(1, &[(raw("ko1-b"), 1_700_000_000, 1_700_000_001)]).unwrap();
         assert_eq!(position("ko1-b"), "epubcfi(/6/4)");
         store.delete_annotation(1, "ko1-b").unwrap();
 
@@ -3024,39 +2753,19 @@ mod tests {
     #[test]
     fn reading_is_told_apart_by_device() {
         let (_dir, store) = store();
-        let at = |page, start| Session {
-            book_id: 4,
-            page,
-            start,
-            duration: 30,
-            total_pages: 300,
-        };
+        let at = |page, start| Session { book_id: 4, page, start, duration: 30, total_pages: 300 };
         let day = 1_800_000_000 / 86400 * 86400;
-        store
-            .add_sessions(1, "device:1", &[at(1, day), at(2, day + 30)])
-            .unwrap();
-        store
-            .add_sessions(1, "reader:a", &[at(2, day + 86400)])
-            .unwrap();
+        store.add_sessions(1, "device:1", &[at(1, day), at(2, day + 30)]).unwrap();
+        store.add_sessions(1, "reader:a", &[at(2, day + 86400)]).unwrap();
         store.add_sessions(2, "device:2", &[at(9, day)]).unwrap();
         let mut targets = store.reading_targets(1).unwrap();
         targets.sort();
         assert_eq!(targets, ["device:1", "reader:a"]);
         let read = |targets: &[String]| store.device_read(1, targets, day + 60, 0).unwrap();
         let date = |date: &str| Some(date.to_string());
-        let kindle = DeviceRead {
-            seconds: 60,
-            pages: 2,
-            recent: 0,
-            last: date("2027-01-15"),
-        };
+        let kindle = DeviceRead { seconds: 60, pages: 2, recent: 0, last: date("2027-01-15") };
         assert_eq!(read(&targets[..1]), kindle);
-        let both = DeviceRead {
-            seconds: 90,
-            pages: 3,
-            recent: 30,
-            last: date("2027-01-16"),
-        };
+        let both = DeviceRead { seconds: 90, pages: 3, recent: 30, last: date("2027-01-16") };
         assert_eq!(read(&targets), both);
         assert_eq!(read(&["device:2".into()]).last, None);
     }
@@ -3072,25 +2781,11 @@ mod tests {
             total_pages: 300,
         };
         let day = 1_800_000_000 / 86400 * 86400;
-        let first = [
-            at(4, 1, day + 60, 30),
-            at(4, 2, day + 90, 40),
-            at(5, 1, day + 86400, 20),
-        ];
+        let first = [at(4, 1, day + 60, 30), at(4, 2, day + 90, 40), at(5, 1, day + 86400, 20)];
         assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 3);
         assert_eq!(store.add_sessions(1, "device:1", &first).unwrap(), 0);
-        assert_eq!(
-            store
-                .add_sessions(1, "device:1", &[at(4, 2, day + 90, 45)])
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            store
-                .add_sessions(2, "device:2", &[at(4, 1, day + 60, 500)])
-                .unwrap(),
-            1
-        );
+        assert_eq!(store.add_sessions(1, "device:1", &[at(4, 2, day + 90, 45)]).unwrap(), 1);
+        assert_eq!(store.add_sessions(2, "device:2", &[at(4, 1, day + 60, 500)]).unwrap(), 1);
 
         let days = store.days_read(1, 0).unwrap();
         assert_eq!(days.len(), 2);
@@ -3145,19 +2840,15 @@ mod tests {
     fn finishing_a_book_keeps_its_first_date_and_goals_keep_their_history() {
         let dir = tempdir::Dir::new();
         let s = ReadingStore::open(dir.path()).unwrap();
-        s.set_book_status(1, 5, Some(ReadStatus::Reading), None)
-            .unwrap();
+        s.set_book_status(1, 5, Some(ReadStatus::Reading), None).unwrap();
         assert!(s.finished(1).unwrap().is_empty());
         assert!(s.finish(1, 5, "2026-03-04").unwrap());
         assert!(!s.finish(1, 5, "2026-05-06").unwrap());
-        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8))
-            .unwrap();
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8)).unwrap();
         assert_eq!(s.finished(1).unwrap(), [(5, "2026-03-04".to_string())]);
-        s.set_book_status(1, 5, Some(ReadStatus::Want), Some(8))
-            .unwrap();
+        s.set_book_status(1, 5, Some(ReadStatus::Want), Some(8)).unwrap();
         assert!(s.finished(1).unwrap().is_empty());
-        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8))
-            .unwrap();
+        s.set_book_status(1, 5, Some(ReadStatus::Read), Some(8)).unwrap();
         let again = s.finished(1).unwrap();
         assert_eq!(again.len(), 1);
         assert_ne!(again[0].1, "2026-03-04");
@@ -3168,12 +2859,7 @@ mod tests {
         assert!(s.set_goal(1, "seconds_day", 3600, 300).unwrap());
         assert!(s.set_goal(2, "seconds_day", 60, 300).unwrap());
         assert!(s.set_goal(1, "seconds_day", -1, 400).is_err());
-        let history: Vec<(i64, i64)> = s
-            .goals(1)
-            .unwrap()
-            .iter()
-            .map(|g| (g.value, g.since))
-            .collect();
+        let history: Vec<(i64, i64)> = s.goals(1).unwrap().iter().map(|g| (g.value, g.since)).collect();
         assert_eq!(history, [(1800, 100), (3600, 300)]);
         s.reassign(2, 3).unwrap();
         assert_eq!(s.goals(3).unwrap().len(), 1);
@@ -3186,36 +2872,20 @@ mod tests {
         let dir = tempdir::Dir::new();
         let s = ReadingStore::open(dir.path()).unwrap();
         assert!(s.rate(1, 5, 8, true).unwrap());
-        assert_eq!(
-            s.book_status(1, 5).unwrap(),
-            BookStatus {
-                status: None,
-                rating: Some(8)
-            }
-        );
+        assert_eq!(s.book_status(1, 5).unwrap(), BookStatus { status: None, rating: Some(8) });
         assert!(!s.rate(1, 5, 4, true).unwrap());
         assert!(!s.rate(1, 5, 8, false).unwrap());
         assert!(s.finish(1, 5, "2026-03-04").unwrap());
         assert!(s.rate(1, 5, 4, false).unwrap());
         let status = s.book_status(1, 5).unwrap();
-        assert_eq!(
-            status,
-            BookStatus {
-                status: Some(ReadStatus::Read),
-                rating: Some(4)
-            }
-        );
+        assert_eq!(status, BookStatus { status: Some(ReadStatus::Read), rating: Some(4) });
         assert_eq!(s.finished(1).unwrap(), [(5, "2026-03-04".to_string())]);
         assert_eq!(s.book_status(2, 5).unwrap(), BookStatus::default());
         assert!(s.rate(1, 5, 0, false).is_err());
         assert!(s.rate(1, 5, 11, false).is_err());
-        s.set_book_status(1, 6, Some(ReadStatus::Reading), None)
-            .unwrap();
+        s.set_book_status(1, 6, Some(ReadStatus::Reading), None).unwrap();
         assert!(s.rate(1, 6, 10, true).unwrap());
-        assert_eq!(
-            s.book_status(1, 6).unwrap().status,
-            Some(ReadStatus::Reading)
-        );
+        assert_eq!(s.book_status(1, 6).unwrap().status, Some(ReadStatus::Reading));
     }
 
     #[test]
@@ -3223,10 +2893,8 @@ mod tests {
         let dir = tempdir::Dir::new();
         {
             let s = ReadingStore::open(dir.path()).unwrap();
-            s.set_book_status(1, 5, Some(ReadStatus::Read), None)
-                .unwrap();
-            s.set_book_status(1, 6, Some(ReadStatus::Reading), None)
-                .unwrap();
+            s.set_book_status(1, 5, Some(ReadStatus::Read), None).unwrap();
+            s.set_book_status(1, 6, Some(ReadStatus::Reading), None).unwrap();
             without_revisions(&s);
             s.conn()
                 .unwrap()
@@ -3246,9 +2914,7 @@ mod tests {
         assert!(s.listen(1, 9, 60_000.0, 0.5, 1_000, false).unwrap());
         assert_eq!(s.listening(1).unwrap().len(), 1);
         let old = Connection::open(dir.path().join("shelfmark.db.backup-reading-v2")).unwrap();
-        let version: i64 = old
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
+        let version: i64 = old.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, 2);
     }
 
@@ -3258,8 +2924,7 @@ mod tests {
         let db = dir.path().join("shelfmark.db");
         let conn = Connection::open(&db).unwrap();
         set_journal_mode(&conn, dir.path()).unwrap();
-        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);")
-            .unwrap();
+        conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);").unwrap();
         backup_before_upgrade(&conn, "reading-v", 1).unwrap();
         conn.execute_batch("INSERT INTO t VALUES (2);").unwrap();
         backup_before_upgrade(&conn, "reading-v", 1).unwrap();
@@ -3515,10 +3180,8 @@ mod tests {
     #[test]
     fn progress_is_the_newest_per_book() {
         let (_d, s) = store();
-        s.set_state(0, &state(1, "EPUB", 0.7, "2026-01-01T00:00:00Z"))
-            .unwrap();
-        s.set_state(0, &state(1, "PDF", 0.2, "2026-01-02T00:00:00Z"))
-            .unwrap();
+        s.set_state(0, &state(1, "EPUB", 0.7, "2026-01-01T00:00:00Z")).unwrap();
+        s.set_state(0, &state(1, "PDF", 0.2, "2026-01-02T00:00:00Z")).unwrap();
         s.set_state(0, &state(2, "EPUB", 1.0, "")).unwrap();
         s.listen(0, 5, 60_000.0, 0.5, 1_000, false).unwrap();
         s.set_state(3, &state(4, "EPUB", 0.4, "")).unwrap();
@@ -3528,10 +3191,7 @@ mod tests {
         let recent = s.recent(0).unwrap();
         let ids: Vec<_> = recent.iter().map(|r| r.id).collect();
         assert_eq!(ids, [2, 1, -5]);
-        assert_eq!(
-            (recent[1].progress, recent[1].updated.as_str()),
-            (0.2, "2026-01-02T00:00:00Z")
-        );
+        assert_eq!((recent[1].progress, recent[1].updated.as_str()), (0.2, "2026-01-02T00:00:00Z"));
         assert_eq!(p[&2], 1.0);
     }
 
@@ -3814,18 +3474,12 @@ mod tests {
     fn discover_marks_are_kept_per_user_newest_first() {
         let (_d, s) = store();
         let (want, hidden) = (Some(DiscoverMark::Want), Some(DiscoverMark::Hidden));
-        s.set_discover_mark(1, &found("ol:OL1W", "One"), want)
-            .unwrap();
-        s.set_discover_mark(1, &found("ol:OL2W", "Two"), hidden)
-            .unwrap();
-        s.set_discover_mark(2, &found("ol:OL1W", "One"), hidden)
-            .unwrap();
+        s.set_discover_mark(1, &found("ol:OL1W", "One"), want).unwrap();
+        s.set_discover_mark(1, &found("ol:OL2W", "Two"), hidden).unwrap();
+        s.set_discover_mark(2, &found("ol:OL1W", "One"), hidden).unwrap();
         assert_eq!(
             marks(&s, 1),
-            [
-                ("ol:OL2W".to_string(), hidden),
-                ("ol:OL1W".to_string(), want)
-            ]
+            [("ol:OL2W".to_string(), hidden), ("ol:OL1W".to_string(), want)]
         );
         assert_eq!(marks(&s, 2), [("ol:OL1W".to_string(), hidden)]);
 
@@ -3835,17 +3489,14 @@ mod tests {
         assert!(stored.links.is_empty());
         assert_eq!(stored.owned, None);
 
-        s.set_discover_mark(1, &found("ol:OL1W", "One, renamed"), hidden)
-            .unwrap();
+        s.set_discover_mark(1, &found("ol:OL1W", "One, renamed"), hidden).unwrap();
         let again = s.discover_marks(1).unwrap();
         assert_eq!(again.len(), 2);
         let one = again.iter().find(|i| i.key == "ol:OL1W").unwrap();
         assert_eq!((one.title.as_str(), one.mark), ("One, renamed", hidden));
 
-        s.set_discover_mark(1, &found("ol:OL1W", "One"), None)
-            .unwrap();
-        s.set_discover_mark(1, &found("ol:OL9W", "Never marked"), None)
-            .unwrap();
+        s.set_discover_mark(1, &found("ol:OL1W", "One"), None).unwrap();
+        s.set_discover_mark(1, &found("ol:OL9W", "Never marked"), None).unwrap();
         assert_eq!(marks(&s, 1), [("ol:OL2W".to_string(), hidden)]);
         assert_eq!(marks(&s, 2).len(), 1);
     }
@@ -3878,8 +3529,7 @@ mod tests {
         assert!(full.unwrap_err().to_string().contains("full"));
         s.set_discover_mark(1, &found("k1", "Already there"), Some(DiscoverMark::Hidden))
             .unwrap();
-        s.set_discover_mark(2, &found("ol:OL1W", "Someone else"), want)
-            .unwrap();
+        s.set_discover_mark(2, &found("ol:OL1W", "Someone else"), want).unwrap();
     }
 
     #[test]

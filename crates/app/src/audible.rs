@@ -545,11 +545,7 @@ pub fn audible_download_target(state: &AppState) -> R<download::DownloadTarget> 
 pub fn audible_set_download_target(state: &AppState, root_id: i64) -> R<download::DownloadTarget> {
     let open = state.current()?;
     usable(state, &open.audio, &open.audio.root(root_id).map_err(e)?)?;
-    checked(
-        state,
-        &open.audio,
-        download::set_target(&open.audio, root_id)?,
-    )
+    checked(state, &open.audio, download::set_target(&open.audio, root_id)?)
 }
 
 fn checked(

@@ -274,11 +274,7 @@ impl AudioStore {
 
     pub fn root(&self, id: i64) -> Result<AudioRoot> {
         self.conn()?
-            .query_row(
-                &format!("{ROOT_SELECT} WHERE r.id = ?1"),
-                [id],
-                root_from_row,
-            )
+            .query_row(&format!("{ROOT_SELECT} WHERE r.id = ?1"), [id], root_from_row)
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("audiobook location {id}")))
     }
@@ -298,7 +294,9 @@ impl AudioStore {
                 )
                 .optional()?;
             if existing.is_some() {
-                return Err(Error::Invalid(format!("location already added: {path}")));
+                return Err(Error::Invalid(format!(
+                    "location already added: {path}"
+                )));
             }
             conn.execute(
                 "INSERT INTO audio_root (path, in_library, managed, layout, label)
@@ -1145,9 +1143,8 @@ impl AudioStore {
 
     pub fn all_links(&self) -> Result<Vec<AudioLink>> {
         let conn = self.conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT audiobook_id, book_id, book_uuid, state FROM audio_link ORDER BY rowid",
-        )?;
+        let mut stmt = conn
+            .prepare("SELECT audiobook_id, book_id, book_uuid, state FROM audio_link ORDER BY rowid")?;
         let rows = stmt.query_map([], |r| {
             Ok(AudioLink {
                 audiobook_id: r.get(0)?,
@@ -1198,10 +1195,8 @@ impl AudioStore {
     }
 
     pub fn clear_links_for_audiobook(&self, audiobook: AudiobookId) -> Result<()> {
-        self.conn()?.execute(
-            "DELETE FROM audio_link WHERE audiobook_id = ?1",
-            [audiobook],
-        )?;
+        self.conn()?
+            .execute("DELETE FROM audio_link WHERE audiobook_id = ?1", [audiobook])?;
         self.bump();
         Ok(())
     }

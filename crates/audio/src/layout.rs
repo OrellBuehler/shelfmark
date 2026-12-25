@@ -29,12 +29,7 @@ pub fn sanitize(s: &str, max_chars: usize, fallback: &str) -> String {
     out
 }
 
-pub fn book_dir(
-    layout: AudioLayout,
-    title: &str,
-    authors: &[String],
-    asin: Option<&str>,
-) -> String {
+pub fn book_dir(layout: AudioLayout, title: &str, authors: &[String], asin: Option<&str>) -> String {
     let suffix = asin.map(|a| format!(" [{a}]")).unwrap_or_default();
     match layout {
         AudioLayout::Libation => {
@@ -60,27 +55,14 @@ mod tests {
     fn layouts() {
         let authors = vec!["Frank Herbert".to_string(), "Other".to_string()];
         assert_eq!(
-            book_dir(
-                AudioLayout::AuthorTitle,
-                "Dune: Book One",
-                &authors,
-                Some("B002V1A0WE")
-            ),
+            book_dir(AudioLayout::AuthorTitle, "Dune: Book One", &authors, Some("B002V1A0WE")),
             "Frank Herbert/Dune_ Book One [B002V1A0WE]"
         );
         assert_eq!(
-            book_dir(
-                AudioLayout::Libation,
-                "Dune: Book One",
-                &authors,
-                Some("B002V1A0WE")
-            ),
+            book_dir(AudioLayout::Libation, "Dune: Book One", &authors, Some("B002V1A0WE")),
             "Dune [B002V1A0WE]"
         );
-        assert_eq!(
-            book_dir(AudioLayout::AuthorTitle, " ", &[], None),
-            "Unknown/Untitled"
-        );
+        assert_eq!(book_dir(AudioLayout::AuthorTitle, " ", &[], None), "Unknown/Untitled");
     }
 
     #[test]

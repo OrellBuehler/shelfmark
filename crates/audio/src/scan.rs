@@ -120,17 +120,8 @@ fn fill(base: &mut FileTags, extra: &FileTags) {
         )*};
     }
     opt!(
-        title,
-        album,
-        subtitle,
-        series,
-        series_index,
-        publisher,
-        language,
-        description,
-        asin,
-        isbn,
-        date
+        title, album, subtitle, series, series_index, publisher, language, description, asin,
+        isbn, date
     );
     list!(authors, narrators, genres);
 }
@@ -155,10 +146,7 @@ fn should_split(g: &Group, tags: &[Option<FileTags>]) -> bool {
                 .is_some_and(|v| seen.insert(v.to_lowercase()))
         })
     };
-    if tags
-        .iter()
-        .all(|t| t.as_ref().is_some_and(|t| t.album.is_some()))
-    {
+    if tags.iter().all(|t| t.as_ref().is_some_and(|t| t.album.is_some())) {
         return distinct(&|t| t.album.clone());
     }
     let long = tags
@@ -296,11 +284,7 @@ fn assemble(root: &Path, g: &Group, all_tags: Vec<Option<FileTags>>) -> Built {
         tags.asin = g.asin.clone();
     }
 
-    let book_dir = if g.multi {
-        g.key.as_str()
-    } else {
-        parent(&g.key)
-    };
+    let book_dir = if g.multi { g.key.as_str() } else { parent(&g.key) };
     let title = if g.multi {
         tags.album.clone().or_else(|| {
             let name = file_name(book_dir);
@@ -416,10 +400,8 @@ pub fn scan_including(
     let groups = group_with(&entries, &store.picks(root_id)?);
     let indexed_files = store.indexed_files(root_id)?;
     let indexed_books = store.indexed_books(root_id)?;
-    let key_of: HashMap<AudiobookId, &str> = indexed_books
-        .iter()
-        .map(|b| (b.id, b.key.as_str()))
-        .collect();
+    let key_of: HashMap<AudiobookId, &str> =
+        indexed_books.iter().map(|b| (b.id, b.key.as_str())).collect();
     let mut counts: HashMap<AudiobookId, usize> = HashMap::new();
     for f in indexed_files.values() {
         *counts.entry(f.audiobook_id).or_default() += 1;
@@ -458,11 +440,7 @@ pub fn scan_including(
         };
         if same && covered == n && keyed {
             summary.audiobooks += ids.len() as u32 - 1;
-            settled.extend(
-                g.entries()
-                    .chain(g.duplicates.iter())
-                    .map(|e| e.rel.as_str()),
-            );
+            settled.extend(g.entries().chain(g.duplicates.iter()).map(|e| e.rel.as_str()));
             unchanged.append(&mut ids);
         } else {
             changed.push(g);
@@ -495,8 +473,8 @@ pub fn scan_including(
         .collect();
     let mut pending: Vec<Built> = Vec::new();
     let flush = |pending: &mut Vec<Built>,
-                 movable: &mut HashMap<&str, Vec<AudiobookId>>,
-                 summary: &mut ScanSummary|
+                     movable: &mut HashMap<&str, Vec<AudiobookId>>,
+                     summary: &mut ScanSummary|
      -> Result<()> {
         if pending.is_empty() {
             return Ok(());

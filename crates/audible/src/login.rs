@@ -23,8 +23,7 @@ const DEVICE_MODEL: &str = "sdk_gphone64_x86_64";
 const OS_VERSION: &str = r"google\/raven\/raven:14\/UPB5.230623.003\/10615560:user\/release-keys";
 const OS_VERSION_NUMBER: &str = "34";
 const FRC_DEVICE_NAME: &str = r"ranchu\/Google\/sdk_gphone64_x86_64";
-const DEVICE_NAME: &str =
-    "%FIRST_NAME%%FIRST_NAME_POSSESSIVE_STRING%%DUPE_STRATEGY_1ST%Audible for Android";
+const DEVICE_NAME: &str = "%FIRST_NAME%%FIRST_NAME_POSSESSIVE_STRING%%DUPE_STRATEGY_1ST%Audible for Android";
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(30);
 const PROFILE_TIMEOUT: Duration = Duration::from_secs(10);
 const NO_CODE: &str = "That address doesn't contain a sign-in code. Copy the whole address of the page Amazon showed after signing in.";
@@ -39,83 +38,17 @@ struct Marketplace {
 }
 
 const MARKETPLACES: [Marketplace; 11] = [
-    Marketplace {
-        name: "us",
-        country: "us",
-        domain: "com",
-        id: "AF2M0KC94RCEA",
-        language: "en-US",
-    },
-    Marketplace {
-        name: "uk",
-        country: "uk",
-        domain: "co.uk",
-        id: "A2I9A3Q2GNFNGQ",
-        language: "en-GB",
-    },
-    Marketplace {
-        name: "germany",
-        country: "de",
-        domain: "de",
-        id: "AN7V1F1VY261K",
-        language: "de-DE",
-    },
-    Marketplace {
-        name: "france",
-        country: "fr",
-        domain: "fr",
-        id: "A2728XDNODOQ8T",
-        language: "fr-FR",
-    },
-    Marketplace {
-        name: "canada",
-        country: "ca",
-        domain: "ca",
-        id: "A2CQZ5RBY40XE",
-        language: "en-CA",
-    },
-    Marketplace {
-        name: "australia",
-        country: "au",
-        domain: "com.au",
-        id: "AN7EY7DTAW63G",
-        language: "en-AU",
-    },
-    Marketplace {
-        name: "italy",
-        country: "it",
-        domain: "it",
-        id: "A2N7FU2W2BU2ZC",
-        language: "it-IT",
-    },
-    Marketplace {
-        name: "spain",
-        country: "es",
-        domain: "es",
-        id: "ALMIKO4SZCSAR",
-        language: "es-ES",
-    },
-    Marketplace {
-        name: "india",
-        country: "in",
-        domain: "in",
-        id: "AJO3FBRUE6J4S",
-        language: "en-IN",
-    },
-    Marketplace {
-        name: "japan",
-        country: "jp",
-        domain: "co.jp",
-        id: "A1QAP3MOU4173J",
-        language: "ja-JP",
-    },
-    Marketplace {
-        name: "brazil",
-        country: "br",
-        domain: "com.br",
-        id: "A10J1VAYUDTYRN",
-        language: "pt-BR",
-    },
+    Marketplace { name: "us", country: "us", domain: "com", id: "AF2M0KC94RCEA", language: "en-US" },
+    Marketplace { name: "uk", country: "uk", domain: "co.uk", id: "A2I9A3Q2GNFNGQ", language: "en-GB" },
+    Marketplace { name: "germany", country: "de", domain: "de", id: "AN7V1F1VY261K", language: "de-DE" },
+    Marketplace { name: "france", country: "fr", domain: "fr", id: "A2728XDNODOQ8T", language: "fr-FR" },
+    Marketplace { name: "canada", country: "ca", domain: "ca", id: "A2CQZ5RBY40XE", language: "en-CA" },
+    Marketplace { name: "australia", country: "au", domain: "com.au", id: "AN7EY7DTAW63G", language: "en-AU" },
+    Marketplace { name: "italy", country: "it", domain: "it", id: "A2N7FU2W2BU2ZC", language: "it-IT" },
+    Marketplace { name: "spain", country: "es", domain: "es", id: "ALMIKO4SZCSAR", language: "es-ES" },
+    Marketplace { name: "india", country: "in", domain: "in", id: "AJO3FBRUE6J4S", language: "en-IN" },
+    Marketplace { name: "japan", country: "jp", domain: "co.jp", id: "A1QAP3MOU4173J", language: "ja-JP" },
+    Marketplace { name: "brazil", country: "br", domain: "com.br", id: "A10J1VAYUDTYRN", language: "pt-BR" },
 ];
 
 #[derive(Clone)]
@@ -192,42 +125,21 @@ impl Pending {
         let m = self.market;
         let params = [
             ("openid.pape.max_auth_age", "0".to_string()),
-            (
-                "openid.identity",
-                "http://specs.openid.net/auth/2.0/identifier_select".into(),
-            ),
+            ("openid.identity", "http://specs.openid.net/auth/2.0/identifier_select".into()),
             ("accountStatusPolicy", "P1".into()),
             ("marketPlaceId", m.id.into()),
-            (
-                "pageId",
-                format!("amzn_audible_android_aui_v2_dark_{}", m.country),
-            ),
+            ("pageId", format!("amzn_audible_android_aui_v2_dark_{}", m.country)),
             ("openid.return_to", self.landing()),
-            (
-                "openid.assoc_handle",
-                format!("amzn_audible_android_aui_{}", m.country),
-            ),
+            ("openid.assoc_handle", format!("amzn_audible_android_aui_{}", m.country)),
             ("openid.oa2.response_type", "code".into()),
             ("openid.mode", "checkid_setup".into()),
-            (
-                "openid.ns.pape",
-                "http://specs.openid.net/extensions/pape/1.0".into(),
-            ),
+            ("openid.ns.pape", "http://specs.openid.net/extensions/pape/1.0".into()),
             ("openid.oa2.code_challenge_method", "S256".into()),
-            (
-                "openid.ns.oa2",
-                "http://www.amazon.com/ap/ext/oauth/2".into(),
-            ),
+            ("openid.ns.oa2", "http://www.amazon.com/ap/ext/oauth/2".into()),
             ("openid.oa2.code_challenge", challenge(&self.verifier)),
             ("openid.oa2.scope", "device_auth_access".into()),
-            (
-                "openid.claimed_id",
-                "http://specs.openid.net/auth/2.0/identifier_select".into(),
-            ),
-            (
-                "openid.oa2.client_id",
-                format!("device:{}", self.client_id()),
-            ),
+            ("openid.claimed_id", "http://specs.openid.net/auth/2.0/identifier_select".into()),
+            ("openid.oa2.client_id", format!("device:{}", self.client_id())),
             ("openid.ns", "http://specs.openid.net/auth/2.0".into()),
             ("disableLoginPrepopulate", "1".into()),
         ];
@@ -238,9 +150,7 @@ impl Pending {
     }
 
     pub fn authorization_code(&self, redirect: &str) -> Result<String> {
-        let text = redirect
-            .trim()
-            .trim_matches(|c| matches!(c, '"' | '\'' | '<' | '>'));
+        let text = redirect.trim().trim_matches(|c| matches!(c, '"' | '\'' | '<' | '>'));
         if text.is_empty() {
             return Err(Error::Account(NO_CODE.into()));
         }
@@ -347,18 +257,14 @@ fn encode_frc(serial: &str, json: &[u8], iv: [u8; 16]) -> Result<String> {
     let compressed = gzip.finish().map_err(Error::Io)?;
     let mut data = compressed.clone();
     data.resize(compressed.len() + 16, 0);
-    let sealed =
-        cbc::Encryptor::<Aes128>::new_from_slices(&derive(serial, b"AES/CBC/PKCS7Padding"), &iv)
-            .map_err(|_| fail())?
-            .encrypt_padded::<Pkcs7>(&mut data, compressed.len())
-            .map_err(|_| fail())?
-            .to_vec();
+    let sealed = cbc::Encryptor::<Aes128>::new_from_slices(&derive(serial, b"AES/CBC/PKCS7Padding"), &iv)
+        .map_err(|_| fail())?
+        .encrypt_padded::<Pkcs7>(&mut data, compressed.len())
+        .map_err(|_| fail())?
+        .to_vec();
     let mut signed = iv.to_vec();
     signed.extend_from_slice(&sealed);
-    let mac = hmac::sign(
-        &hmac::Key::new(hmac::HMAC_SHA256, &derive(serial, b"HmacSHA256")),
-        &signed,
-    );
+    let mac = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &derive(serial, b"HmacSHA256")), &signed);
     let mut out = vec![0u8];
     out.extend_from_slice(&mac.as_ref()[..8]);
     out.extend_from_slice(&signed);
@@ -375,11 +281,7 @@ fn field<'a>(node: &'a Value, path: &str) -> Result<&'a str> {
         .ok_or_else(|| Error::BadResponse(format!("the answer has no {path}")))
 }
 
-pub fn parse_registration(
-    pending: &Pending,
-    body: &Value,
-    now: DateTime<Utc>,
-) -> Result<Registration> {
+pub fn parse_registration(pending: &Pending, body: &Value, now: DateTime<Utc>) -> Result<Registration> {
     let done = &body["response"]["success"];
     if !done.is_object() {
         return Err(Error::BadResponse("the answer has no success".into()));
@@ -398,8 +300,7 @@ pub fn parse_registration(
     }
     .unwrap_or(3600)
     .clamp(0, 31_536_000);
-    let expires =
-        (now + chrono::Duration::seconds(lifetime)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let expires = (now + chrono::Duration::seconds(lifetime)).to_rfc3339_opts(SecondsFormat::Secs, true);
     let cookies: Vec<Value> = tokens["website_cookies"]
         .as_array()
         .map(|list| {
@@ -411,11 +312,7 @@ pub fn parse_registration(
         })
         .unwrap_or_default();
     let device = |name: &str, fallback: &str| {
-        info[name]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(fallback)
-            .to_string()
+        info[name].as_str().filter(|s| !s.is_empty()).unwrap_or(fallback).to_string()
     };
     let name = ["name", "given_name"]
         .iter()
@@ -471,9 +368,7 @@ pub async fn register_at(base: &str, pending: &Pending, code: &str) -> Result<Re
         .redirect(reqwest::redirect::Policy::none())
         .timeout(REGISTER_TIMEOUT)
         .build()?;
-    let unreachable = |_| {
-        Error::Unavailable("Could not reach Amazon. Check the connection and try again.".into())
-    };
+    let unreachable = |_| Error::Unavailable("Could not reach Amazon. Check the connection and try again.".into());
     let response = client
         .post(format!("{base}/auth/register"))
         .json(&pending.body(code)?)
@@ -571,14 +466,11 @@ pub fn merge_accounts(existing: &str, entry: &Value) -> Result<String> {
         .or_insert_with(|| Value::Array(Vec::new()))
         .as_array_mut()
         .ok_or_else(|| Error::Account("the file has no accounts".into()))?;
-    let amazon = entry["IdentityTokens"]["AmazonAccountId"]
-        .as_str()
-        .filter(|s| !s.is_empty());
+    let amazon = entry["IdentityTokens"]["AmazonAccountId"].as_str().filter(|s| !s.is_empty());
     let same = |a: &Value| {
         a["IdentityTokens"]["LocaleName"] == entry["IdentityTokens"]["LocaleName"]
             && (a["AccountId"] == entry["AccountId"]
-                || amazon
-                    .is_some_and(|id| a["IdentityTokens"]["AmazonAccountId"].as_str() == Some(id)))
+                || amazon.is_some_and(|id| a["IdentityTokens"]["AmazonAccountId"].as_str() == Some(id)))
     };
     match list.iter().position(same) {
         Some(at) => list[at] = entry.clone(),
@@ -611,11 +503,7 @@ mod tests {
     }
 
     fn get<'a>(pairs: &'a [(String, String)], key: &str) -> &'a str {
-        pairs
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-            .unwrap()
+        pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).unwrap()
     }
 
     fn success() -> Value {
@@ -635,9 +523,7 @@ mod tests {
     }
 
     fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
-            .unwrap()
-            .with_timezone(&Utc)
+        DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z").unwrap().with_timezone(&Utc)
     }
 
     #[test]
@@ -648,40 +534,20 @@ mod tests {
         let url = p.url();
         assert!(url.starts_with("https://www.amazon.de/ap/signin?"), "{url}");
         let q = query(&url);
-        assert_eq!(
-            get(&q, "openid.oa2.code_challenge"),
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-        );
+        assert_eq!(get(&q, "openid.oa2.code_challenge"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
         assert_eq!(get(&q, "openid.oa2.code_challenge_method"), "S256");
         assert_eq!(get(&q, "openid.oa2.response_type"), "code");
         assert_eq!(get(&q, "openid.oa2.scope"), "device_auth_access");
         assert_eq!(get(&q, "openid.mode"), "checkid_setup");
-        assert_eq!(
-            get(&q, "openid.return_to"),
-            "https://www.audible.de/ap/maplanding"
-        );
-        assert_eq!(
-            get(&q, "openid.assoc_handle"),
-            "amzn_audible_android_aui_de"
-        );
+        assert_eq!(get(&q, "openid.return_to"), "https://www.audible.de/ap/maplanding");
+        assert_eq!(get(&q, "openid.assoc_handle"), "amzn_audible_android_aui_de");
         assert_eq!(get(&q, "pageId"), "amzn_audible_android_aui_v2_dark_de");
         assert_eq!(get(&q, "marketPlaceId"), "AN7V1F1VY261K");
         assert_eq!(get(&q, "openid.ns"), "http://specs.openid.net/auth/2.0");
-        assert_eq!(
-            get(&q, "openid.ns.oa2"),
-            "http://www.amazon.com/ap/ext/oauth/2"
-        );
-        assert_eq!(
-            get(&q, "openid.claimed_id"),
-            "http://specs.openid.net/auth/2.0/identifier_select"
-        );
-        assert_eq!(
-            get(&q, "openid.identity"),
-            "http://specs.openid.net/auth/2.0/identifier_select"
-        );
-        let client = get(&q, "openid.oa2.client_id")
-            .strip_prefix("device:")
-            .unwrap();
+        assert_eq!(get(&q, "openid.ns.oa2"), "http://www.amazon.com/ap/ext/oauth/2");
+        assert_eq!(get(&q, "openid.claimed_id"), "http://specs.openid.net/auth/2.0/identifier_select");
+        assert_eq!(get(&q, "openid.identity"), "http://specs.openid.net/auth/2.0/identifier_select");
+        let client = get(&q, "openid.oa2.client_id").strip_prefix("device:").unwrap();
         assert_eq!(client, hex(b"0123456789abcdef0123#A10KISP2GWF0E4"));
         assert_eq!(p.landing(), "https://www.audible.de/ap/maplanding");
     }
@@ -689,12 +555,7 @@ mod tests {
     #[test]
     fn every_marketplace_is_known_to_the_account_reader() {
         for m in &MARKETPLACES {
-            assert_eq!(
-                crate::identity::domain_for(m.name),
-                Some(m.domain),
-                "{}",
-                m.name
-            );
+            assert_eq!(crate::identity::domain_for(m.name), Some(m.domain), "{}", m.name);
             let p = pending(m.name);
             assert!(p.url().contains(&format!("amazon.{}/ap/signin", m.domain)));
             assert_eq!(p.register_url(), format!("https://api.amazon.{}", m.domain));
@@ -708,11 +569,7 @@ mod tests {
     fn a_fresh_login_has_a_valid_verifier_and_serial() {
         let p = pending("us");
         assert_eq!(p.verifier.len(), 43);
-        assert!(
-            p.verifier
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        );
+        assert!(p.verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
         assert_eq!(p.serial.len(), 20);
         assert!(p.serial.bytes().all(|b| b.is_ascii_hexdigit()));
         let other = pending("us");
@@ -726,19 +583,10 @@ mod tests {
         let p = pending("us");
         let good = "https://www.audible.com/ap/maplanding?openid.assoc_handle=x&openid.oa2.authorization_code=ABC123xyz&openid.mode=id_res";
         assert_eq!(p.authorization_code(good).unwrap(), "ABC123xyz");
+        assert_eq!(p.authorization_code(&format!("  \n{good}\t ")).unwrap(), "ABC123xyz");
+        assert_eq!(p.authorization_code(&format!("\"{good}\"")).unwrap(), "ABC123xyz");
         assert_eq!(
-            p.authorization_code(&format!("  \n{good}\t ")).unwrap(),
-            "ABC123xyz"
-        );
-        assert_eq!(
-            p.authorization_code(&format!("\"{good}\"")).unwrap(),
-            "ABC123xyz"
-        );
-        assert_eq!(
-            p.authorization_code(
-                "www.audible.com/ap/maplanding?openid.oa2.authorization_code=a%2Bb"
-            )
-            .unwrap(),
+            p.authorization_code("www.audible.com/ap/maplanding?openid.oa2.authorization_code=a%2Bb").unwrap(),
             "a+b"
         );
     }
@@ -747,15 +595,9 @@ mod tests {
     fn refuses_addresses_that_are_not_the_landing_page() {
         let p = pending("us");
         let no_code = |text: &str| matches!(p.authorization_code(text), Err(Error::Account(m)) if m.contains("doesn't contain a sign-in code"));
-        assert!(no_code(
-            "https://www.audible.com/ap/maplanding?openid.mode=id_res"
-        ));
-        assert!(no_code(
-            "https://www.audible.com/ap/maplanding?openid.oa2.authorization_code="
-        ));
-        assert!(no_code(
-            "https://www.audible.com/ap/maplanding?openid.oa2.authorization_code=%20"
-        ));
+        assert!(no_code("https://www.audible.com/ap/maplanding?openid.mode=id_res"));
+        assert!(no_code("https://www.audible.com/ap/maplanding?openid.oa2.authorization_code="));
+        assert!(no_code("https://www.audible.com/ap/maplanding?openid.oa2.authorization_code=%20"));
         assert!(no_code(""));
         assert!(no_code("   "));
         assert!(no_code("not a web address at all"));
@@ -763,26 +605,14 @@ mod tests {
         assert!(no_code("ABC123"));
         let wrong = |text: &str| matches!(p.authorization_code(text), Err(Error::Account(m)) if m.contains("not the page Amazon shows"));
         let code = "openid.oa2.authorization_code=ABC";
-        assert!(wrong(&format!(
-            "https://www.amazon.com/ap/maplanding?{code}"
-        )));
+        assert!(wrong(&format!("https://www.amazon.com/ap/maplanding?{code}")));
         assert!(wrong(&format!("https://evil.example/ap/maplanding?{code}")));
-        assert!(wrong(&format!(
-            "https://www.audible.com.evil.example/ap/maplanding?{code}"
-        )));
-        assert!(wrong(&format!(
-            "https://www.audible.de/ap/maplanding?{code}"
-        )));
-        assert!(wrong(&format!(
-            "http://www.audible.com/ap/maplanding?{code}"
-        )));
+        assert!(wrong(&format!("https://www.audible.com.evil.example/ap/maplanding?{code}")));
+        assert!(wrong(&format!("https://www.audible.de/ap/maplanding?{code}")));
+        assert!(wrong(&format!("http://www.audible.com/ap/maplanding?{code}")));
         assert!(wrong(&format!("https://www.audible.com/ap/signin?{code}")));
-        assert!(wrong(&format!(
-            "https://www.audible.com:8443/ap/maplanding?{code}"
-        )));
-        assert!(wrong(&format!(
-            "https://www.audible.com@evil.example/ap/maplanding?{code}"
-        )));
+        assert!(wrong(&format!("https://www.audible.com:8443/ap/maplanding?{code}")));
+        assert!(wrong(&format!("https://www.audible.com@evil.example/ap/maplanding?{code}")));
     }
 
     #[test]
@@ -791,41 +621,20 @@ mod tests {
         let registration = parse_registration(&p, &success(), now()).unwrap();
         assert_eq!(registration.name, "Test Reader");
         let tokens = &registration.entry["IdentityTokens"];
-        assert_eq!(
-            tokens["ExistingAccessToken"]["Expires"],
-            "2026-01-02T04:04:05Z"
-        );
+        assert_eq!(tokens["ExistingAccessToken"]["Expires"], "2026-01-02T04:04:05Z");
         assert_eq!(tokens["RefreshToken"]["Value"], "Atnr|TESTREFRESH");
         assert_eq!(tokens["StoreAuthenticationCookie"], "TESTSTORECOOKIE");
-        assert_eq!(
-            tokens["Cookies"][0],
-            json!({"Key": "session-id", "Value": "123-456"})
-        );
-        assert_eq!(
-            registration.entry["AccountId"],
-            "amzn1.account.TESTCUSTOMER"
-        );
+        assert_eq!(tokens["Cookies"][0], json!({"Key": "session-id", "Value": "123-456"}));
+        assert_eq!(registration.entry["AccountId"], "amzn1.account.TESTCUSTOMER");
 
         let text = merge_accounts("", &registration.entry).unwrap();
         let accounts = parse_libation(&text).unwrap();
         assert_eq!(accounts.len(), 1);
         let a = &accounts[0];
-        assert_eq!(
-            (
-                a.name.as_str(),
-                a.locale.as_str(),
-                a.domain,
-                a.problem.as_ref()
-            ),
-            ("Test Reader", "us", Some("com"), None)
-        );
+        assert_eq!((a.name.as_str(), a.locale.as_str(), a.domain, a.problem.as_ref()), ("Test Reader", "us", Some("com"), None));
         assert_eq!(
             a.device().unwrap(),
-            [
-                "A10KISP2GWF0E4",
-                "0123456789abcdef0123",
-                "amzn1.account.TESTCUSTOMER"
-            ]
+            ["A10KISP2GWF0E4", "0123456789abcdef0123", "amzn1.account.TESTCUSTOMER"]
         );
         assert!(!a.obsolete_registration());
         assert!(!format!("{a:?}").contains("TESTKEY"));
@@ -846,16 +655,9 @@ mod tests {
         ] {
             let mut body = success();
             let (parent, last) = path.rsplit_once('/').unwrap();
-            body.pointer_mut(parent)
-                .unwrap()
-                .as_object_mut()
-                .unwrap()
-                .remove(last);
+            body.pointer_mut(parent).unwrap().as_object_mut().unwrap().remove(last);
             let result = parse_registration(&p, &body, now());
-            assert!(
-                matches!(result, Err(Error::BadResponse(_))),
-                "{path}: {result:?}"
-            );
+            assert!(matches!(result, Err(Error::BadResponse(_))), "{path}: {result:?}");
         }
         assert!(parse_registration(&p, &json!({}), now()).is_err());
     }
@@ -864,16 +666,11 @@ mod tests {
     fn a_name_free_answer_still_registers() {
         let p = pending("us");
         let mut body = success();
-        let customer = body
-            .pointer_mut("/response/success/extensions/customer_info")
-            .unwrap();
+        let customer = body.pointer_mut("/response/success/extensions/customer_info").unwrap();
         customer.as_object_mut().unwrap().remove("name");
         customer.as_object_mut().unwrap().remove("given_name");
         body["response"]["success"]["extensions"]["device_info"] = json!({});
-        body["response"]["success"]["tokens"]
-            .as_object_mut()
-            .unwrap()
-            .remove("website_cookies");
+        body["response"]["success"]["tokens"].as_object_mut().unwrap().remove("website_cookies");
         let r = parse_registration(&p, &body, now()).unwrap();
         assert_eq!(r.name, "Audible");
         assert_eq!(r.entry["IdentityTokens"]["DeviceSerialNumber"], p.serial);
@@ -891,44 +688,22 @@ mod tests {
             _ => reply_json(stream, "200 OK", &json!({"email": "reader@example.com"})),
         });
         let mut registered = parse_registration(&pending("us"), &success(), now()).unwrap();
-        let read = |entry: &Value| {
-            parse_libation(&merge_accounts("", entry).unwrap())
-                .unwrap()
-                .remove(0)
-        };
+        let read = |entry: &Value| parse_libation(&merge_accounts("", entry).unwrap()).unwrap().remove(0);
         let account = read(&registered.entry);
         assert_eq!(account.email, None);
-        assert_eq!(
-            fetch_email_at(&server.base, &account).await.as_deref(),
-            Some("reader@example.com")
-        );
-        assert_eq!(
-            server.requests()[1].header("authorization"),
-            Some("Bearer Atna|FRESH")
-        );
+        assert_eq!(fetch_email_at(&server.base, &account).await.as_deref(), Some("reader@example.com"));
+        assert_eq!(server.requests()[1].header("authorization"), Some("Bearer Atna|FRESH"));
 
         registered.add_email(&server.base).await;
         let named = read(&registered.entry);
         assert_eq!(named.email.as_deref(), Some("reader@example.com"));
-        assert_eq!(
-            (named.key.as_str(), named.name.as_str()),
-            (account.key.as_str(), "Test Reader")
-        );
+        assert_eq!((named.key.as_str(), named.name.as_str()), (account.key.as_str(), "Test Reader"));
         assert!(!format!("{named:?}").contains("reader@"));
 
-        let text = merge_accounts(
-            "",
-            &json!({"AccountId": "a", "AccountName": "A", "IdentityTokens": {"LocaleName": "us"}}),
-        )
-        .unwrap();
+        let text = merge_accounts("", &json!({"AccountId": "a", "AccountName": "A", "IdentityTokens": {"LocaleName": "us"}})).unwrap();
         let key = parse_libation(&text).unwrap()[0].key.clone();
-        let saved = crate::set_email(&text, &key, "reader@example.com")
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            parse_libation(&saved).unwrap()[0].email.as_deref(),
-            Some("reader@example.com")
-        );
+        let saved = crate::set_email(&text, &key, "reader@example.com").unwrap().unwrap();
+        assert_eq!(parse_libation(&saved).unwrap()[0].email.as_deref(), Some("reader@example.com"));
     }
 
     #[test]
@@ -936,69 +711,40 @@ mod tests {
         let existing = json!({"Accounts": [entry("a", "us", "old"), entry("a", "uk", "other market"), entry("b", "us", "other person")], "Extra": 7}).to_string();
         let merged = merge_accounts(&existing, &entry("a", "us", "new")).unwrap();
         let root: Value = serde_json::from_str(&merged).unwrap();
-        let names: Vec<&str> = root["Accounts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a["AccountName"].as_str().unwrap())
-            .collect();
+        let names: Vec<&str> = root["Accounts"].as_array().unwrap().iter().map(|a| a["AccountName"].as_str().unwrap()).collect();
         assert_eq!(names, ["new", "other market", "other person"]);
         assert_eq!(root["Extra"], 7);
 
         let added = merge_accounts(&merged, &entry("c", "us", "third")).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&added).unwrap()["Accounts"]
-                .as_array()
-                .unwrap()
-                .len(),
-            4
-        );
+        assert_eq!(serde_json::from_str::<Value>(&added).unwrap()["Accounts"].as_array().unwrap().len(), 4);
     }
 
     #[test]
     fn merging_matches_an_imported_account_by_its_amazon_id() {
-        let imported = |id: &str, locale: &str, marker: &str| json!({"AccountId": id, "AccountName": marker, "IdentityTokens": {"LocaleName": locale, "AmazonAccountId": "amzn1.account.X"}});
+        let imported = |id: &str, locale: &str, marker: &str| {
+            json!({"AccountId": id, "AccountName": marker, "IdentityTokens": {"LocaleName": locale, "AmazonAccountId": "amzn1.account.X"}})
+        };
         let existing = json!({"Accounts": [imported("me@example.com", "us", "old"), imported("me@example.com", "uk", "other market")]}).to_string();
         let merged = merge_accounts(&existing, &imported("amzn1.account.X", "us", "new")).unwrap();
         let root: Value = serde_json::from_str(&merged).unwrap();
-        let names: Vec<&str> = root["Accounts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| a["AccountName"].as_str().unwrap())
-            .collect();
+        let names: Vec<&str> = root["Accounts"].as_array().unwrap().iter().map(|a| a["AccountName"].as_str().unwrap()).collect();
         assert_eq!(names, ["new", "other market"]);
 
         let blank = json!({"AccountId": "x", "IdentityTokens": {"LocaleName": "us", "AmazonAccountId": ""}});
         let existing = json!({"Accounts": [{"AccountId": "y", "IdentityTokens": {"LocaleName": "us", "AmazonAccountId": ""}}]}).to_string();
         let merged = merge_accounts(&existing, &blank).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&merged).unwrap()["Accounts"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
+        assert_eq!(serde_json::from_str::<Value>(&merged).unwrap()["Accounts"].as_array().unwrap().len(), 2);
     }
 
     #[test]
     fn merging_starts_a_file_and_refuses_to_clobber_a_broken_one() {
         let fresh = merge_accounts("", &entry("a", "us", "x")).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&fresh).unwrap()["Accounts"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(serde_json::from_str::<Value>(&fresh).unwrap()["Accounts"].as_array().unwrap().len(), 1);
         let bom = format!("\u{feff}{}", json!({"Accounts": []}));
         assert!(merge_accounts(&bom, &entry("a", "us", "x")).is_ok());
         assert!(merge_accounts("{}", &entry("a", "us", "x")).is_ok());
         for bad in ["not json", "[]", r#"{"Accounts": 3}"#] {
-            assert!(
-                merge_accounts(bad, &entry("a", "us", "x")).is_err(),
-                "{bad}"
-            );
+            assert!(merge_accounts(bad, &entry("a", "us", "x")).is_err(), "{bad}");
         }
     }
 
@@ -1008,21 +754,15 @@ mod tests {
         let (sig, iv, data) = (&bytes[1..9], &bytes[9..25], &bytes[25..]);
         let mut signed = iv.to_vec();
         signed.extend_from_slice(data);
-        let mac = hmac::sign(
-            &hmac::Key::new(hmac::HMAC_SHA256, &derive(serial, b"HmacSHA256")),
-            &signed,
-        );
+        let mac = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, &derive(serial, b"HmacSHA256")), &signed);
         assert_eq!(&mac.as_ref()[..8], sig);
         let mut buf = data.to_vec();
-        let plain =
-            cbc::Decryptor::<Aes128>::new_from_slices(&derive(serial, b"AES/CBC/PKCS7Padding"), iv)
-                .unwrap()
-                .decrypt_padded::<Pkcs7>(&mut buf)
-                .unwrap();
-        let mut text = String::new();
-        flate2::read::GzDecoder::new(plain)
-            .read_to_string(&mut text)
+        let plain = cbc::Decryptor::<Aes128>::new_from_slices(&derive(serial, b"AES/CBC/PKCS7Padding"), iv)
+            .unwrap()
+            .decrypt_padded::<Pkcs7>(&mut buf)
             .unwrap();
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(plain).read_to_string(&mut text).unwrap();
         text
     }
 
@@ -1045,16 +785,8 @@ mod tests {
         assert_eq!(r.name, "Test Reader");
         let seen = server.requests();
         assert_eq!(seen.len(), 1);
-        assert_eq!(
-            (seen[0].method.as_str(), seen[0].target.as_str()),
-            ("POST", "/auth/register")
-        );
-        assert!(
-            seen[0]
-                .header("content-type")
-                .unwrap()
-                .starts_with("application/json")
-        );
+        assert_eq!((seen[0].method.as_str(), seen[0].target.as_str()), ("POST", "/auth/register"));
+        assert!(seen[0].header("content-type").unwrap().starts_with("application/json"));
         let body: Value = serde_json::from_str(&seen[0].body).unwrap();
         let auth = &body["auth_data"];
         assert_eq!(auth["authorization_code"], "CODE-1");
@@ -1064,19 +796,8 @@ mod tests {
         let data = &body["registration_data"];
         assert_eq!(data["device_type"], "A10KISP2GWF0E4");
         assert_eq!(data["device_serial"], p.serial);
-        assert_eq!(
-            body["requested_token_type"],
-            json!([
-                "bearer",
-                "mac_dms",
-                "store_authentication_cookie",
-                "website_cookies"
-            ])
-        );
-        assert_eq!(
-            body["requested_extensions"],
-            json!(["device_info", "customer_info"])
-        );
+        assert_eq!(body["requested_token_type"], json!(["bearer", "mac_dms", "store_authentication_cookie", "website_cookies"]));
+        assert_eq!(body["requested_extensions"], json!(["device_info", "customer_info"]));
         assert_eq!(body["device_metadata"]["device_serial"], p.serial);
         open_frc(&p.serial, body["user_context_map"]["frc"].as_str().unwrap());
     }
@@ -1088,35 +809,13 @@ mod tests {
             let body = json!({"response": {"error": {"code": "InvalidInput", "message": "Authorization code is invalid"}}});
             reply_json(stream, "400 Bad Request", &body);
         });
-        let message = register_at(&server.base, &p, "x")
-            .await
-            .unwrap_err()
-            .to_string();
-        assert_eq!(
-            message,
-            "Amazon refused the sign-in: Authorization code is invalid"
-        );
-        let server = serve(|_, _, stream| {
-            reply(
-                stream,
-                "500 Internal Server Error",
-                &[],
-                b"<html>oops</html>",
-            )
-        });
-        let message = register_at(&server.base, &p, "x")
-            .await
-            .unwrap_err()
-            .to_string();
-        assert_eq!(
-            message,
-            "Amazon refused the sign-in (status 500). Start again."
-        );
+        let message = register_at(&server.base, &p, "x").await.unwrap_err().to_string();
+        assert_eq!(message, "Amazon refused the sign-in: Authorization code is invalid");
+        let server = serve(|_, _, stream| reply(stream, "500 Internal Server Error", &[], b"<html>oops</html>"));
+        let message = register_at(&server.base, &p, "x").await.unwrap_err().to_string();
+        assert_eq!(message, "Amazon refused the sign-in (status 500). Start again.");
         let server = serve(|_, _, stream| reply(stream, "200 OK", &[], b"not json"));
-        assert!(matches!(
-            register_at(&server.base, &p, "x").await,
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(register_at(&server.base, &p, "x").await, Err(Error::BadResponse(_))));
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", closed.local_addr().unwrap());
         drop(closed);
@@ -1128,19 +827,8 @@ mod tests {
     async fn a_redirect_from_the_registration_host_is_not_followed() {
         let elsewhere = serve(|_, _, stream| reply(stream, "200 OK", &[], b"credentials welcome"));
         let target = format!("{}/steal", elsewhere.base);
-        let server = serve(move |_, _, stream| {
-            reply(
-                stream,
-                "302 Found",
-                &[("Location", target.clone())],
-                b"moved",
-            )
-        });
-        assert!(
-            register_at(&server.base, &pending("us"), "x")
-                .await
-                .is_err()
-        );
+        let server = serve(move |_, _, stream| reply(stream, "302 Found", &[("Location", target.clone())], b"moved"));
+        assert!(register_at(&server.base, &pending("us"), "x").await.is_err());
         assert!(elsewhere.requests().is_empty());
     }
 }

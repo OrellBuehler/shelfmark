@@ -16,7 +16,8 @@ use crate::{Error, Result};
 
 const NO_AUDIO: &str = "Audible did not provide a downloadable audio file for this title. A pre-order looks like this, and so does an older title that Audible only delivers in its legacy AAX format, which Shelfmark does not support.";
 const WIDEVINE_ONLY: &str = "Audible only offers this title in a protected streaming format (Widevine) that Shelfmark cannot download.";
-const SIGN_IN_REJECTED: &str = "Audible did not accept the saved sign-in. Sign in again in Libation, then import the account again.";
+const SIGN_IN_REJECTED: &str =
+    "Audible did not accept the saved sign-in. Sign in again in Libation, then import the account again.";
 const WRONG_DEVICE: &str = "Shelfmark could not unlock the download key. The device details saved by Libation do not match this sign-in. Sign in again in Libation, then import the account again.";
 const OLD_REGISTRATION: &str = " This Libation sign-in uses an older device registration that Audible may refuse for downloads. Remove the account in Libation and add it again to register a new device.";
 
@@ -144,10 +145,7 @@ fn hex16(s: Option<&str>) -> Option<[u8; 16]> {
 
 fn voucher_secret(account: &Account, asin: &str) -> Result<([u8; 16], [u8; 16])> {
     let [device_type, serial, customer] = account.device()?;
-    let hash = digest(
-        &SHA256,
-        format!("{device_type}{serial}{customer}{asin}").as_bytes(),
-    );
+    let hash = digest(&SHA256, format!("{device_type}{serial}{customer}{asin}").as_bytes());
     let (key, iv) = hash.as_ref().split_at(16);
     Ok((key.try_into().unwrap(), iv.try_into().unwrap()))
 }
@@ -165,10 +163,7 @@ fn unlock(account: &Account, asin: &str, sealed: &str) -> Result<Drm> {
     let end = plain.iter().position(|b| *b == 0).unwrap_or(plain.len());
     let voucher: Value =
         serde_json::from_slice(&plain[..end]).map_err(|_| Error::Account(WRONG_DEVICE.into()))?;
-    match (
-        hex16(voucher["key"].as_str()),
-        hex16(voucher["iv"].as_str()),
-    ) {
+    match (hex16(voucher["key"].as_str()), hex16(voucher["iv"].as_str())) {
         (Some(key), Some(iv)) => Ok(Drm::Adrm { key, iv }),
         _ => Err(Error::BadResponse(
             "the download key has a format Shelfmark does not support".into(),
@@ -182,20 +177,13 @@ fn read_drm(account: &Account, asin: &str, license: &Value) -> Result<Drm> {
         .map(str::to_ascii_lowercase)
         .as_deref()
     {
-        None | Some("adrm") => match license["license_response"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-        {
+        None | Some("adrm") => match license["license_response"].as_str().filter(|s| !s.is_empty()) {
             Some(sealed) => unlock(account, asin, sealed),
-            None => Err(Error::BadResponse(
-                "the licence carries no download key".into(),
-            )),
+            None => Err(Error::BadResponse("the licence carries no download key".into())),
         },
         Some("mpeg") => Ok(Drm::None),
         Some("widevine") => Err(Error::Unavailable(WIDEVINE_ONLY.into())),
-        Some(other) => Err(Error::BadResponse(format!(
-            "unknown protection type {other}"
-        ))),
+        Some(other) => Err(Error::BadResponse(format!("unknown protection type {other}"))),
     }
 }
 
@@ -232,9 +220,7 @@ fn denial(account: &Account, license: &Value) -> Error {
     let reason = ["Ownership", "AYCL", "Membership", "Client"]
         .iter()
         .find_map(|kind| {
-            let reason = reasons
-                .iter()
-                .find(|r| r["validationType"].as_str() == Some(kind))?;
+            let reason = reasons.iter().find(|r| r["validationType"].as_str() == Some(kind))?;
             let message = text(reason, "message")?;
             Some(format!("{kind}: {}", redact_ids(&message)))
         });
@@ -249,30 +235,18 @@ pub fn parse_license(account: &Account, asin: &str, body: &Value) -> Result<Lice
     if !license.is_object() {
         return Err(Error::BadResponse("the answer holds no licence".into()));
     }
-    match license["status_code"]
-        .as_str()
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
+    match license["status_code"].as_str().map(str::to_ascii_lowercase).as_deref() {
         Some("granted") => {}
         Some("denied") => return Err(denial(account, license)),
-        Some(other) => {
-            return Err(Error::BadResponse(format!(
-                "unknown licence status {other}"
-            )));
-        }
+        Some(other) => return Err(Error::BadResponse(format!("unknown licence status {other}"))),
         None => return Err(Error::BadResponse("the licence has no status".into())),
     }
     let mut metadata = license["content_metadata"].clone();
     let Some(url) = text(&metadata["content_url"], "offline_url") else {
-        return Err(Error::BadResponse(
-            "the licence has no download link".into(),
-        ));
+        return Err(Error::BadResponse("the licence has no download link".into()));
     };
     if !secure(&url) {
-        return Err(Error::BadResponse(
-            "the download link is not a secure address".into(),
-        ));
+        return Err(Error::BadResponse("the download link is not a secure address".into()));
     }
     let licensed_asin = text(license, "asin").unwrap_or_else(|| asin.to_string());
     let drm = read_drm(account, &licensed_asin, license)?;
@@ -299,11 +273,7 @@ pub fn parse_license(account: &Account, asin: &str, body: &Value) -> Result<Lice
 fn api_error(account: &Account, status: u16, body: &str) -> Error {
     let json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let message = text(&json, "message").unwrap_or_default();
-    if status == 401
-        || message
-            .to_lowercase()
-            .contains("could not be authenticated")
-    {
+    if status == 401 || message.to_lowercase().contains("could not be authenticated") {
         return Error::Account(SIGN_IN_REJECTED.into());
     }
     if message.contains("acr:null") {
@@ -311,10 +281,7 @@ fn api_error(account: &Account, status: u16, body: &str) -> Error {
         return Error::Unavailable(if widevine { WIDEVINE_ONLY } else { NO_AUDIO }.into());
     }
     match status {
-        403 => denied(
-            account,
-            Some(echo(&message)).filter(|reason| !reason.is_empty()),
-        ),
+        403 => denied(account, Some(echo(&message)).filter(|reason| !reason.is_empty())),
         429 => throttled(account),
         _ => Error::Api {
             status,
@@ -348,9 +315,7 @@ fn reference_key(reference: &Value) -> Vec<String> {
 fn apply_metadata(license: &mut License, body: &Value) {
     let fresh = &body["content_metadata"];
     let reference = &license.metadata["content_reference"];
-    if !reference.is_object()
-        || reference_key(&fresh["content_reference"]) != reference_key(reference)
-    {
+    if !reference.is_object() || reference_key(&fresh["content_reference"]) != reference_key(reference) {
         return;
     }
     let (chapters, runtime_ms) = read_chapters(&fresh["chapter_info"]);
@@ -362,22 +327,14 @@ fn apply_metadata(license: &mut License, body: &Value) {
     license.metadata["chapter_info"] = fresh["chapter_info"].clone();
 }
 
-async fn fetch_metadata(
-    client: &reqwest::Client,
-    base: &str,
-    asin: &str,
-    license: &License,
-) -> Option<Value> {
+async fn fetch_metadata(client: &reqwest::Client, base: &str, asin: &str, license: &License) -> Option<Value> {
     let reference = &license.metadata["content_reference"];
     let drm = match license.drm {
         Drm::Adrm { .. } => "Adrm",
         Drm::None => "Mpeg",
     };
     let mut query = vec![
-        (
-            "response_groups",
-            "chapter_info,content_reference".to_string(),
-        ),
+        ("response_groups", "chapter_info,content_reference".to_string()),
         ("chapter_titles_type", "Tree".to_string()),
         ("acr", text(reference, "acr")?),
         ("drm_type", drm.to_string()),
@@ -386,10 +343,7 @@ async fn fetch_metadata(
         query.push(("file_version", version.to_string()));
     }
     let response = client
-        .get(format!(
-            "{base}/1.0/content/{}/metadata",
-            asin.to_uppercase()
-        ))
+        .get(format!("{base}/1.0/content/{}/metadata", asin.to_uppercase()))
         .header("Accept", "application/json")
         .query(&query)
         .send()
@@ -409,9 +363,7 @@ async fn request_at(
     quality: Quality,
 ) -> Result<License> {
     if asin.is_empty() || !asin.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Err(Error::Unavailable(format!(
-            "{asin:?} is not an Audible title id"
-        )));
+        return Err(Error::Unavailable(format!("{asin:?} is not an Audible title id")));
     }
     let path = format!("/1.0/content/{asin}/licenserequest");
     let body = request_body(quality);
@@ -440,14 +392,7 @@ async fn request_at(
 
 pub async fn request_license(account: &Account, asin: &str, quality: Quality) -> Result<License> {
     let (domain, signer) = account.session()?;
-    request_at(
-        &format!("https://api.audible.{domain}"),
-        &signer,
-        account,
-        asin,
-        quality,
-    )
-    .await
+    request_at(&format!("https://api.audible.{domain}"), &signer, account, asin, quality).await
 }
 
 #[cfg(test)]
@@ -466,12 +411,10 @@ mod tests {
     const CUSTOMER: &str = "A1TESTCUSTOMER0001";
     const OPENSSL_SEALED: &str = "5fwARtvZ6H5uQH90G3KBlh6m0UVFeqWvPHfcm8UUU6K7MxcNt231F5c4H9qgS0CI5Qqwr3B7JsEfI+wIyrUj5XG5lkBMOvFmSIjRD6uAN4IWb6PDek6svSq64nsKozHQw8KiR6ZEcb7clUxzJoXL3fR7+Ai9gK1EoS68InugZIkNXJOTl5M51ppbRiJ7OPe5/LazPJN7RXOAuC08aJYRN5nsu8w/fJH6F/3Q9C52I0TVmUrcwu3wB9GM4xMj+mKPjugiqeHwj0s/h+PYy7mUyQGazdZbAo6PMpjYh1WZeVCRH9ANahOoNAYGOLDCh8Et8In305DYTkSFF6drXHO9BBxtTSI8y7hR1lOC/mbvlRCX0kTxEowLMwoDfKLqKLgG";
     const KEY: [u8; 16] = [
-        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
-        0xff,
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
     ];
     const IV: [u8; 16] = [
-        0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,
-        0x00,
+        0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00,
     ];
 
     fn pem() -> String {
@@ -609,10 +552,7 @@ mod tests {
         assert_eq!(license.drm, Drm::Adrm { key: KEY, iv: IV });
         let wrapped = format!("  {}\n{} ", &OPENSSL_SEALED[..100], &OPENSSL_SEALED[100..]);
         let body = granted("Adrm", Some(wrapped));
-        assert_eq!(
-            parse_license(&account, ASIN, &body).unwrap().drm,
-            Drm::Adrm { key: KEY, iv: IV }
-        );
+        assert_eq!(parse_license(&account, ASIN, &body).unwrap().drm, Drm::Adrm { key: KEY, iv: IV });
     }
 
     #[test]
@@ -624,25 +564,13 @@ mod tests {
         }));
         let body = granted("Adrm", Some(OPENSSL_SEALED.into()));
         let error = parse_license(&other, ASIN, &body).unwrap_err();
-        assert!(
-            matches!(&error, Error::Account(m) if m.contains("Sign in again in Libation")),
-            "{error}"
-        );
+        assert!(matches!(&error, Error::Account(m) if m.contains("Sign in again in Libation")), "{error}");
         let body = granted("Adrm", Some("%%%not base64%%%".into()));
-        assert!(matches!(
-            parse_license(&account(), ASIN, &body),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account(), ASIN, &body), Err(Error::BadResponse(_))));
         let body = granted("Adrm", Some(STANDARD.encode([1u8; 20])));
-        assert!(matches!(
-            parse_license(&account(), ASIN, &body),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account(), ASIN, &body), Err(Error::BadResponse(_))));
         let body = granted("Adrm", None);
-        assert!(matches!(
-            parse_license(&account(), ASIN, &body),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account(), ASIN, &body), Err(Error::BadResponse(_))));
     }
 
     #[test]
@@ -654,13 +582,7 @@ mod tests {
             r#"{"key":"zz112233445566778899aabbccddeeff","iv":"ffeeddccbbaa99887766554433221100"}"#,
         ] {
             let body = granted("Adrm", Some(seal(&account, ASIN, plain.as_bytes())));
-            assert!(
-                matches!(
-                    parse_license(&account, ASIN, &body),
-                    Err(Error::BadResponse(_))
-                ),
-                "{plain}"
-            );
+            assert!(matches!(parse_license(&account, ASIN, &body), Err(Error::BadResponse(_))), "{plain}");
         }
     }
 
@@ -670,10 +592,7 @@ mod tests {
         assert!(bare.problem.is_none());
         let body = granted("Adrm", Some(OPENSSL_SEALED.into()));
         let error = parse_license(&bare, ASIN, &body).unwrap_err();
-        assert!(
-            matches!(&error, Error::Account(m) if m.contains("device serial number")),
-            "{error}"
-        );
+        assert!(matches!(&error, Error::Account(m) if m.contains("device serial number")), "{error}");
         assert!(parse_license(&bare, ASIN, &granted("Mpeg", None)).is_ok());
     }
 
@@ -682,56 +601,25 @@ mod tests {
         let body = granted("Adrm", Some(OPENSSL_SEALED.into()));
         let license = parse_license(&account(), ASIN, &body).unwrap();
         assert_eq!(license.asin, ASIN);
-        assert_eq!(
-            license.url,
-            "https://cds.example.test/download/B01GSIZ5AC.aaxc?token=secret"
-        );
+        assert_eq!(license.url, "https://cds.example.test/download/B01GSIZ5AC.aaxc?token=secret");
         assert_eq!(license.runtime_ms, 220_000);
         assert_eq!(license.size, Some(172_046_560));
         assert_eq!(license.format.as_deref(), Some("AAX_44_128"));
-        assert_eq!(
-            license.pdf_url.as_deref(),
-            Some("https://cds.example.test/pdf/B01GSIZ5AC.pdf")
-        );
+        assert_eq!(license.pdf_url.as_deref(), Some("https://cds.example.test/pdf/B01GSIZ5AC.pdf"));
         let titles: Vec<&str> = license.chapters.iter().map(|c| c.title.as_str()).collect();
         assert_eq!(
             titles,
-            [
-                "Opening Credits",
-                "Book 1",
-                "Part 1",
-                "Chapter 1",
-                "Chapter 2",
-                "End Credits"
-            ]
+            ["Opening Credits", "Book 1", "Part 1", "Chapter 1", "Chapter 2", "End Credits"]
         );
         assert_eq!(
             license.chapters[3],
-            Chapter {
-                title: "Chapter 1".into(),
-                start_ms: 14_000,
-                length_ms: 86_000
-            }
+            Chapter { title: "Chapter 1".into(), start_ms: 14_000, length_ms: 86_000 }
         );
-        assert!(
-            license
-                .chapters
-                .windows(2)
-                .all(|w| w[0].start_ms <= w[1].start_ms)
-        );
-        assert_eq!(
-            license.metadata["content_reference"]["acr"],
-            "CR!ABCDEF123456"
-        );
-        assert_eq!(
-            license.metadata["chapter_info"]["brandIntroDurationMs"],
-            2043
-        );
+        assert!(license.chapters.windows(2).all(|w| w[0].start_ms <= w[1].start_ms));
+        assert_eq!(license.metadata["content_reference"]["acr"], "CR!ABCDEF123456");
+        assert_eq!(license.metadata["chapter_info"]["brandIntroDurationMs"], 2043);
         assert!(license.metadata["content_url"].is_null());
-        assert_eq!(
-            license.metadata["last_position_heard"]["status"],
-            "DoesNotExist"
-        );
+        assert_eq!(license.metadata["last_position_heard"]["status"], "DoesNotExist");
     }
 
     #[test]
@@ -746,10 +634,7 @@ mod tests {
             "runtime_length_sec": 10
         });
         meta["content_reference"] = json!({"codec": "mp3", "content_size_in_bytes": 0});
-        body["content_license"]
-            .as_object_mut()
-            .unwrap()
-            .remove("pdf_url");
+        body["content_license"].as_object_mut().unwrap().remove("pdf_url");
         let license = parse_license(&account(), ASIN, &body).unwrap();
         assert_eq!(license.drm, Drm::None);
         assert_eq!(license.runtime_ms, 10_000);
@@ -759,16 +644,8 @@ mod tests {
         assert_eq!(
             license.chapters,
             [
-                Chapter {
-                    title: "One".into(),
-                    start_ms: 0,
-                    length_ms: 5000
-                },
-                Chapter {
-                    title: "Two".into(),
-                    start_ms: 5000,
-                    length_ms: 5000
-                },
+                Chapter { title: "One".into(), start_ms: 0, length_ms: 5000 },
+                Chapter { title: "Two".into(), start_ms: 5000, length_ms: 5000 },
             ]
         );
         let mut bare = granted("Mpeg", None);
@@ -784,42 +661,20 @@ mod tests {
     fn refuses_licences_it_cannot_use() {
         let account = account();
         let widevine = granted("Widevine", Some("https://example.test/manifest.mpd".into()));
-        assert!(
-            matches!(parse_license(&account, ASIN, &widevine), Err(Error::Unavailable(m)) if m.contains("Widevine"))
-        );
+        assert!(matches!(parse_license(&account, ASIN, &widevine), Err(Error::Unavailable(m)) if m.contains("Widevine")));
         let odd = granted("Magic", None);
-        assert!(matches!(
-            parse_license(&account, ASIN, &odd),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account, ASIN, &odd), Err(Error::BadResponse(_))));
         let mut no_url = granted("Mpeg", None);
         no_url["content_license"]["content_metadata"]["content_url"] = json!({});
-        assert!(matches!(
-            parse_license(&account, ASIN, &no_url),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account, ASIN, &no_url), Err(Error::BadResponse(_))));
         let mut status = granted("Mpeg", None);
         status["content_license"]["status_code"] = "Pending".into();
-        assert!(matches!(
-            parse_license(&account, ASIN, &status),
-            Err(Error::BadResponse(_))
-        ));
-        status["content_license"]
-            .as_object_mut()
-            .unwrap()
-            .remove("status_code");
-        assert!(matches!(
-            parse_license(&account, ASIN, &status),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account, ASIN, &status), Err(Error::BadResponse(_))));
+        status["content_license"].as_object_mut().unwrap().remove("status_code");
+        assert!(matches!(parse_license(&account, ASIN, &status), Err(Error::BadResponse(_))));
         let message = json!({"message": "Something went wrong", "content_license": null});
-        assert!(
-            matches!(parse_license(&account, ASIN, &message), Err(Error::BadResponse(m)) if m.contains("went wrong"))
-        );
-        assert!(matches!(
-            parse_license(&account, ASIN, &json!({})),
-            Err(Error::BadResponse(_))
-        ));
+        assert!(matches!(parse_license(&account, ASIN, &message), Err(Error::BadResponse(m)) if m.contains("went wrong")));
+        assert!(matches!(parse_license(&account, ASIN, &json!({})), Err(Error::BadResponse(_))));
     }
 
     #[test]
@@ -831,9 +686,7 @@ mod tests {
              "message": "Ownership: No Ownership information returned for customer [A2ABCDEFGHIJKL] and for asin [B002V5B8OY]."},
         ]));
         let error = parse_license(&account, ASIN, &ownership).unwrap_err();
-        let Error::Denied(message) = &error else {
-            panic!("{error:?}")
-        };
+        let Error::Denied(message) = &error else { panic!("{error:?}") };
         assert!(message.starts_with("Audible refused the download for this title."));
         assert!(message.contains("Ownership: Ownership: No Ownership information"));
         assert!(message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"));
@@ -841,26 +694,14 @@ mod tests {
         assert!(!message.contains("older device registration"));
 
         let nothing = denied_body(json!(null));
-        assert!(
-            matches!(parse_license(&account, ASIN, &nothing), Err(Error::Denied(m)) if !m.contains("Audible says"))
-        );
+        assert!(matches!(parse_license(&account, ASIN, &nothing), Err(Error::Denied(m)) if !m.contains("Audible says")));
 
-        let throttled = denied_body(
-            json!([{"validationType": "Client", "rejectionReason": "CustomerThrottled", "message": "x"}]),
-        );
-        assert!(
-            matches!(parse_license(&account, ASIN, &throttled), Err(Error::Throttled(m)) if m.contains("limiting downloads"))
-        );
+        let throttled = denied_body(json!([{"validationType": "Client", "rejectionReason": "CustomerThrottled", "message": "x"}]));
+        assert!(matches!(parse_license(&account, ASIN, &throttled), Err(Error::Throttled(m)) if m.contains("limiting downloads")));
 
-        let old = account_with(
-            json!({"DeviceType": "A2CZJZGLK2JJVM", "DeviceSerialNumber": SERIAL, "AmazonAccountId": CUSTOMER}),
-        );
-        assert!(
-            matches!(parse_license(&old, ASIN, &throttled), Err(Error::Throttled(m)) if m.contains("older device registration"))
-        );
-        assert!(
-            matches!(parse_license(&old, ASIN, &ownership), Err(Error::Denied(m)) if m.contains("older device registration"))
-        );
+        let old = account_with(json!({"DeviceType": "A2CZJZGLK2JJVM", "DeviceSerialNumber": SERIAL, "AmazonAccountId": CUSTOMER}));
+        assert!(matches!(parse_license(&old, ASIN, &throttled), Err(Error::Throttled(m)) if m.contains("older device registration")));
+        assert!(matches!(parse_license(&old, ASIN, &ownership), Err(Error::Denied(m)) if m.contains("older device registration")));
     }
 
     #[test]
@@ -868,36 +709,17 @@ mod tests {
         let account = account();
         let preorder = r#"{"message":"Unable to retrieve asset details from Sable(ACRInfos), for marketplaceId:AF2M0KC94RCEA, asin:B0H956N76W, acr:null, skuLite:OR_ORIG_003592, version:LATEST"}"#;
         let widevine = r#"{"error_code":"000307","message":"Unable to retrieve asset details from Sable(AssetInfos), for marketplaceId:AF2M0KC94RCEA, asin:B08XDZCH78, acr:null, skuLite:BK_ACX0_239890, version:LATEST"}"#;
-        assert!(
-            matches!(api_error(&account, 404, preorder), Error::Unavailable(m) if m.contains("legacy AAX"))
-        );
-        assert!(
-            matches!(api_error(&account, 404, widevine), Error::Unavailable(m) if m.contains("Widevine"))
-        );
-        assert!(
-            matches!(api_error(&account, 403, "{}"), Error::Denied(m) if m.contains("refused the download"))
-        );
+        assert!(matches!(api_error(&account, 404, preorder), Error::Unavailable(m) if m.contains("legacy AAX")));
+        assert!(matches!(api_error(&account, 404, widevine), Error::Unavailable(m) if m.contains("Widevine")));
+        assert!(matches!(api_error(&account, 403, "{}"), Error::Denied(m) if m.contains("refused the download")));
         assert!(matches!(api_error(&account, 403, ""), Error::Denied(_)));
-        assert!(matches!(
-            api_error(&account, 429, "{}"),
-            Error::Throttled(_)
-        ));
-        assert!(
-            matches!(api_error(&account, 401, "{}"), Error::Account(m) if m.contains("Sign in again"))
-        );
+        assert!(matches!(api_error(&account, 429, "{}"), Error::Throttled(_)));
+        assert!(matches!(api_error(&account, 401, "{}"), Error::Account(m) if m.contains("Sign in again")));
         let unauthenticated = r#"{"message":"Request could not be authenticated"}"#;
-        assert!(matches!(
-            api_error(&account, 403, unauthenticated),
-            Error::Account(_)
-        ));
+        assert!(matches!(api_error(&account, 403, unauthenticated), Error::Account(_)));
         let whoops = r#"{"message":"Whoops! Looks like something went wrong."}"#;
-        assert!(
-            matches!(api_error(&account, 500, whoops), Error::Api { status: 500, message } if message.starts_with("Whoops"))
-        );
-        assert!(matches!(
-            api_error(&account, 502, "<html>bad gateway</html>"),
-            Error::Api { status: 502, .. }
-        ));
+        assert!(matches!(api_error(&account, 500, whoops), Error::Api { status: 500, message } if message.starts_with("Whoops")));
+        assert!(matches!(api_error(&account, 502, "<html>bad gateway</html>"), Error::Api { status: 502, .. }));
     }
 
     #[test]
@@ -908,15 +730,9 @@ mod tests {
             panic!("expected a refusal")
         };
         assert!(shown.starts_with("Audible refused the download for this title."));
-        assert!(shown.contains(
-            "Audible says: No access for customer [##############] to asin [B002V5B8OY]"
-        ));
+        assert!(shown.contains("Audible says: No access for customer [##############] to asin [B002V5B8OY]"));
         assert!(!shown.contains("A2ABCDEFGHIJKL"));
-        let Error::Api {
-            status: 500,
-            message,
-        } = api_error(&account, 500, body)
-        else {
+        let Error::Api { status: 500, message } = api_error(&account, 500, body) else {
             panic!("expected an api error")
         };
         assert!(message.contains("[##############]") && !message.contains("A2ABCDEFGHIJKL"));
@@ -929,19 +745,12 @@ mod tests {
         let Error::Api { message, .. } = api_error(&account, 500, &edge) else {
             panic!("expected an api error")
         };
-        assert!(
-            message.chars().count() <= 200 && !message.contains("A2AB"),
-            "{message}"
-        );
+        assert!(message.chars().count() <= 200 && !message.contains("A2AB"), "{message}");
         let Error::Denied(long) = api_error(&account, 403, &edge) else {
             panic!("expected a refusal")
         };
-        assert!(
-            !long.contains("A2AB") && long.chars().count() < 400,
-            "{long}"
-        );
-        let page =
-            json!({"message": "Something broke for [A2ABCDEFGHIJKL]", "content_license": null});
+        assert!(!long.contains("A2AB") && long.chars().count() < 400, "{long}");
+        let page = json!({"message": "Something broke for [A2ABCDEFGHIJKL]", "content_license": null});
         let Err(Error::BadResponse(message)) = parse_license(&account, ASIN, &page) else {
             panic!("expected a bad response")
         };
@@ -979,12 +788,7 @@ mod tests {
         let elsewhere = serve(|_, _, stream| reply(stream, "200 OK", &[], b"{}"));
         let target = format!("{}/steal", elsewhere.base);
         let server = serve(move |_, _, stream| {
-            reply(
-                stream,
-                "307 Temporary Redirect",
-                &[("Location", target.clone())],
-                b"moved",
-            )
+            reply(stream, "307 Temporary Redirect", &[("Location", target.clone())], b"moved")
         });
         let (_, signer) = account.session().unwrap();
         let error = request_at(&server.base, &signer, &account, ASIN, Quality::High)
@@ -997,18 +801,9 @@ mod tests {
 
     #[test]
     fn hides_customer_ids_in_messages() {
-        assert_eq!(
-            redact_ids("for customer [A2ABCDEFGHIJKL] ok"),
-            "for customer [##############] ok"
-        );
-        assert_eq!(
-            redact_ids("asin [B002V5B8OY] and [A12] and [Ashort]"),
-            "asin [B002V5B8OY] and [A12] and [Ashort]"
-        );
-        assert_eq!(
-            redact_ids("[A2ABCDEFGHIJKL][A3ZYXWVUTSRQPO]"),
-            "[##############][##############]"
-        );
+        assert_eq!(redact_ids("for customer [A2ABCDEFGHIJKL] ok"), "for customer [##############] ok");
+        assert_eq!(redact_ids("asin [B002V5B8OY] and [A12] and [Ashort]"), "asin [B002V5B8OY] and [A12] and [Ashort]");
+        assert_eq!(redact_ids("[A2ABCDEFGHIJKL][A3ZYXWVUTSRQPO]"), "[##############][##############]");
         assert_eq!(redact_ids("a [A tail"), "a [A tail");
     }
 
@@ -1018,13 +813,7 @@ mod tests {
         let license = parse_license(&account(), ASIN, &body).unwrap();
         let shown = format!("{license:?} {:?}", license.drm);
         assert!(!shown.contains("token=secret"));
-        for pattern in [
-            "[0, 17, 34",
-            "[255, 238, 221",
-            "00112233",
-            "ffeeddcc",
-            "FFEEDDCC",
-        ] {
+        for pattern in ["[0, 17, 34", "[255, 238, 221", "00112233", "ffeeddcc", "FFEEDDCC"] {
             assert!(!shown.contains(pattern), "{shown}");
         }
         assert!(shown.contains("hidden"));
@@ -1072,39 +861,19 @@ mod tests {
         assert_eq!(license.chapters.len(), 6);
         let mut numeric = fresh.clone();
         numeric["content_metadata"]["content_reference"]["file_version"] = 9876.into();
-        numeric["content_metadata"]["content_reference"]["content_size_in_bytes"] =
-            "172046560".into();
+        numeric["content_metadata"]["content_reference"]["content_size_in_bytes"] = "172046560".into();
         apply_metadata(&mut license, &numeric);
-        assert_eq!(
-            license.chapters,
-            [Chapter {
-                title: "Fixed".into(),
-                start_ms: 0,
-                length_ms: 7000
-            }]
-        );
+        assert_eq!(license.chapters, [Chapter { title: "Fixed".into(), start_ms: 0, length_ms: 7000 }]);
         assert_eq!(license.runtime_ms, 7000);
-        assert_eq!(
-            license.metadata["chapter_info"]["chapters"][0]["title"],
-            "Fixed"
-        );
+        assert_eq!(license.metadata["chapter_info"]["chapters"][0]["title"], "Fixed");
     }
 
     fn verify_signature(request: &crate::testserver::Request) {
-        let der = STANDARD
-            .decode(
-                include_str!("../tests/test_key.txt")
-                    .split_whitespace()
-                    .collect::<String>(),
-            )
-            .unwrap();
+        let der = STANDARD.decode(include_str!("../tests/test_key.txt").split_whitespace().collect::<String>()).unwrap();
         let key = RsaKeyPair::from_der(&der).unwrap();
         let signature = request.header("x-adp-signature").unwrap();
         let (sig, timestamp) = signature.split_once(':').unwrap();
-        let message = format!(
-            "POST\n{}\n{timestamp}\n{}\n{{enc:token}}",
-            request.target, request.body
-        );
+        let message = format!("POST\n{}\n{timestamp}\n{}\n{{enc:token}}", request.target, request.body);
         UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key.public().as_ref())
             .verify(message.as_bytes(), &STANDARD.decode(sig).unwrap())
             .expect("signature must cover method, path, timestamp, body and token");
@@ -1128,9 +897,7 @@ mod tests {
             }
         });
         let (_, signer) = account.session().unwrap();
-        let license = request_at(&server.base, &signer, &account, ASIN, Quality::Normal)
-            .await
-            .unwrap();
+        let license = request_at(&server.base, &signer, &account, ASIN, Quality::Normal).await.unwrap();
         assert_eq!(license.drm, Drm::Adrm { key: KEY, iv: IV });
         assert_eq!(license.chapters.len(), 1);
         assert_eq!(license.chapters[0].title, "Whole book");
@@ -1138,35 +905,17 @@ mod tests {
         let seen = server.requests();
         assert_eq!(seen.len(), 2);
         let post = &seen[0];
-        assert_eq!(
-            (post.method.as_str(), post.target.as_str()),
-            ("POST", "/1.0/content/B01GSIZ5AC/licenserequest")
-        );
-        assert_eq!(
-            post.header("content-type"),
-            Some("application/json; charset=utf-8")
-        );
+        assert_eq!((post.method.as_str(), post.target.as_str()), ("POST", "/1.0/content/B01GSIZ5AC/licenserequest"));
+        assert_eq!(post.header("content-type"), Some("application/json; charset=utf-8"));
         let sent: Value = serde_json::from_str(&post.body).unwrap();
         assert_eq!(sent["quality"], "Normal");
-        assert_eq!(
-            sent["supported_media_features"]["drm_types"],
-            json!(["Adrm", "Mpeg"])
-        );
+        assert_eq!(sent["supported_media_features"]["drm_types"], json!(["Adrm", "Mpeg"]));
         verify_signature(post);
 
         let get = &seen[1];
         assert_eq!(get.method, "GET");
-        assert!(
-            get.target.starts_with("/1.0/content/B01GSIZ5AC/metadata?"),
-            "{}",
-            get.target
-        );
-        for part in [
-            "chapter_titles_type=Tree",
-            "drm_type=Adrm",
-            "file_version=9876",
-            "acr=CR%21ABCDEF123456",
-        ] {
+        assert!(get.target.starts_with("/1.0/content/B01GSIZ5AC/metadata?"), "{}", get.target);
+        for part in ["chapter_titles_type=Tree", "drm_type=Adrm", "file_version=9876", "acr=CR%21ABCDEF123456"] {
             assert!(get.target.contains(part), "{} lacks {part}", get.target);
         }
         assert!(get.header("x-adp-signature").is_none());
@@ -1184,9 +933,7 @@ mod tests {
             }
         });
         let (_, signer) = account.session().unwrap();
-        let license = request_at(&server.base, &signer, &account, ASIN, Quality::High)
-            .await
-            .unwrap();
+        let license = request_at(&server.base, &signer, &account, ASIN, Quality::High).await.unwrap();
         assert_eq!(license.drm, Drm::None);
         assert_eq!(license.chapters.len(), 6);
         assert_eq!(server.requests().len(), 2);
@@ -1201,11 +948,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             match n {
                 0 => reply_json(stream, "403 Forbidden", &json!({})),
-                1 => reply_json(
-                    stream,
-                    "404 Not Found",
-                    &json!({"message": "Unable to retrieve asset details, acr:null"}),
-                ),
+                1 => reply_json(stream, "404 Not Found", &json!({"message": "Unable to retrieve asset details, acr:null"})),
                 _ => reply(stream, "200 OK", &[], b"<html>login</html>"),
             }
         });
@@ -1216,9 +959,7 @@ mod tests {
         assert!(matches!(go().await, Err(Error::BadResponse(_))));
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         for bad in ["", "B0/../x", "B0 1", "B0?x=1"] {
-            let error = request_at(&server.base, &signer, &account, bad, Quality::High)
-                .await
-                .unwrap_err();
+            let error = request_at(&server.base, &signer, &account, bad, Quality::High).await.unwrap_err();
             assert!(matches!(error, Error::Unavailable(_)), "{bad}");
         }
         assert_eq!(calls.load(Ordering::SeqCst), 3);
@@ -1228,9 +969,7 @@ mod tests {
     async fn refuses_unusable_accounts_before_any_request() {
         let mut account = account();
         account.problem = Some("Libation stores this sign-in encrypted".into());
-        let error = request_license(&account, ASIN, Quality::High)
-            .await
-            .unwrap_err();
+        let error = request_license(&account, ASIN, Quality::High).await.unwrap_err();
         assert!(matches!(error, Error::Account(m) if m.contains("encrypted")));
     }
 }

@@ -11,8 +11,7 @@ use crate::xml;
 
 fn image_names(zip: &ZipArchive<File>) -> Vec<String> {
     let mut names: Vec<String> = zip
-        .file_names()
-        .flatten()
+        .file_names().flatten()
         .filter(|n| {
             !n.ends_with('/')
                 && !n.starts_with("__MACOSX")
@@ -27,8 +26,7 @@ fn image_names(zip: &ZipArchive<File>) -> Vec<String> {
 
 fn comic_info(zip: &mut ZipArchive<File>) -> Option<xml::Document> {
     let name = zip
-        .file_names()
-        .flatten()
+        .file_names().flatten()
         .find(|n| {
             n.rsplit('/')
                 .next()

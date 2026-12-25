@@ -50,10 +50,8 @@ pub fn parse_winners(json: &Value) -> Vec<DiscoverItem> {
     };
     let mut out: Vec<DiscoverItem> = Vec::new();
     for row in json["results"]["bindings"].as_array().into_iter().flatten() {
-        let (Some(id), Some(title)) = (
-            value(row, "ol").filter(|id| work_id(id)),
-            value(row, "title"),
-        ) else {
+        let (Some(id), Some(title)) = (value(row, "ol").filter(|id| work_id(id)), value(row, "title"))
+        else {
             continue;
         };
         let award = value(row, "award").and_then(|uri| {
@@ -66,24 +64,18 @@ pub fn parse_winners(json: &Value) -> Vec<DiscoverItem> {
             _ => None,
         };
         let key = format!("ol:{id}");
-        let at = out
-            .iter()
-            .position(|item| item.key == key)
-            .unwrap_or_else(|| {
-                out.push(DiscoverItem {
-                    key,
-                    kind: EntryKind::Ebook,
-                    title,
-                    cover_url: Some(cover_of(&id)),
-                    ..Default::default()
-                });
-                out.len() - 1
+        let at = out.iter().position(|item| item.key == key).unwrap_or_else(|| {
+            out.push(DiscoverItem {
+                key,
+                kind: EntryKind::Ebook,
+                title,
+                cover_url: Some(cover_of(&id)),
+                ..Default::default()
             });
+            out.len() - 1
+        });
         let item = &mut out[at];
-        for (list, entry) in [
-            (&mut item.authors, value(row, "name")),
-            (&mut item.subjects, prize),
-        ] {
+        for (list, entry) in [(&mut item.authors, value(row, "name")), (&mut item.subjects, prize)] {
             if let Some(entry) = entry
                 && !list.contains(&entry)
             {
@@ -133,10 +125,7 @@ mod tests {
         assert_eq!(got[1].authors, ["Terry Pratchett", "Neil Gaiman"]);
         assert_eq!(
             got[1].subjects,
-            [
-                "Hugo Award for Best Novel 2001",
-                "Nebula Award for Best Novel 2002"
-            ]
+            ["Hugo Award for Best Novel 2001", "Nebula Award for Best Novel 2002"]
         );
         assert!(got[2].subjects.is_empty());
         assert!(parse_winners(&json!({})).is_empty());
@@ -148,10 +137,7 @@ mod tests {
         let client = crate::client().unwrap();
         assert!(block(winners(&client, &server.base)).unwrap().is_empty());
         let target = &server.targets()[0];
-        assert!(
-            target.starts_with("/sparql?format=json&query=SELECT"),
-            "{target}"
-        );
+        assert!(target.starts_with("/sparql?format=json&query=SELECT"), "{target}");
         for (id, _) in AWARDS {
             assert!(target.contains(&format!("wd%3A{id}")), "{id}");
         }

@@ -106,10 +106,7 @@ const SIGN_IN_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) Apple
 fn site_url(raw: &str, site: &str) -> R<(Url, String)> {
     let url = Url::parse(raw).map_err(|_| "That is not a valid sign-in address".to_string())?;
     let host = url.host_str().unwrap_or_default();
-    let tld = host
-        .strip_prefix(&format!("www.{site}."))
-        .unwrap_or_default()
-        .to_string();
+    let tld = host.strip_prefix(&format!("www.{site}.")).unwrap_or_default().to_string();
     if url.scheme() != "https" || !MARKET_TLDS.contains(&tld.as_str()) || url.port().is_some() {
         return Err("The sign-in address is not an Amazon address".into());
     }
@@ -171,10 +168,9 @@ pub async fn audible_sign_in_window(
     if let Some(main) = app.get_webview_window("main") {
         builder = builder.parent(&main).map_err(e)?;
     }
-    let window = builder.build().map_err(|_| {
-        "The sign-in window could not be opened. Close any open sign-in window and try again."
-            .to_string()
-    })?;
+    let window = builder
+        .build()
+        .map_err(|_| "The sign-in window could not be opened. Close any open sign-in window and try again.".to_string())?;
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
             finish(None);

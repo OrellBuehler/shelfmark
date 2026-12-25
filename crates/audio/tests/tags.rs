@@ -82,11 +82,7 @@ fn reads_mp3_frames_and_user_text() {
     assert_eq!(t.asin.as_deref(), Some("B002V1A0WE"));
     assert_eq!(t.series.as_deref(), Some("Dune Chronicles"));
     assert_eq!(t.series_index, Some(1.0));
-    assert!(
-        (19_000..=21_500).contains(&t.duration_ms),
-        "{}",
-        t.duration_ms
-    );
+    assert!((19_000..=21_500).contains(&t.duration_ms), "{}", t.duration_ms);
 }
 
 const CHAPTERS: [&str; 3] = ["Opening Credits", "Kapitel 1", "Epilogue"];
