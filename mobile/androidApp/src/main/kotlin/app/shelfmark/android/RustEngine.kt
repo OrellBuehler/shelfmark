@@ -1,0 +1,165 @@
+package app.shelfmark.android
+
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import app.shelfmark.epub.EpubReader
+import app.shelfmark.epub.Hit
+import app.shelfmark.epub.Locator
+import app.shelfmark.epub.PagesView
+import app.shelfmark.epub.Style
+import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.Look
+import app.shelfmark.reader.Palette
+import app.shelfmark.reader.Paper
+import app.shelfmark.reader.Place
+import app.shelfmark.reader.ReaderEngine
+
+private const val FONT_SIZE = 16
+
+class RustEngine(
+    private val reader: EpubReader,
+    private val view: PagesView,
+    private var look: Look,
+    private var edges: PaddingValues,
+    private val onPlace: (Place) -> Unit,
+) : ReaderEngine {
+    override val chapters =
+        reader.contents().mapNotNull { entry -> entry.href?.let { Chapter(entry.title, it, entry.level.toInt()) } }
+    override var place: Place? = null
+        private set
+
+    init {
+        view.slide = look.slide
+        view.onPage = { _, locator ->
+            locator.toPlace()?.let {
+                place = it
+                onPlace(it)
+            }
+        }
+    }
+
+    fun open(place: Place?) = view.open(reader, look.toStyle(edges), place?.toLocator())
+
+    override fun turn(forward: Boolean) = view.turn(forward)
+
+    override fun goTo(place: Place) = view.goTo(place.toLocator())
+
+    override fun goTo(chapter: Chapter) = view.goTo(chapter.href)
+
+    override fun apply(look: Look) {
+        this.look = look
+        view.slide = look.slide
+        view.restyle(look.toStyle(edges))
+    }
+
+    fun apply(edges: PaddingValues) {
+        if (edges == this.edges) return
+        this.edges = edges
+        apply(look)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RustPages(
+    reader: EpubReader,
+    place: Place?,
+    look: Look,
+    onEngine: (ReaderEngine) -> Unit,
+    onPlace: (Place) -> Unit,
+    onMiddleTap: () -> Unit,
+) {
+    val edges = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
+    var engine by remember { mutableStateOf<RustEngine?>(null) }
+    var hit by remember { mutableStateOf<Hit?>(null) }
+
+    AndroidView(
+        factory = { context ->
+            val view = PagesView(context)
+            view.onTap = onMiddleTap
+            view.onHit = { hit = it }
+            RustEngine(reader, view, look, edges, onPlace).also {
+                it.open(place)
+                engine = it
+                onEngine(it)
+            }
+            view
+        },
+        modifier = Modifier.fillMaxSize(),
+        onRelease = {
+            it.close()
+            reader.close()
+        },
+        update = { engine?.apply(edges) },
+    )
+    when (val found = hit) {
+        is Hit.Note -> HitDialog(found.text, onDismiss = { hit = null })
+        is Hit.Web -> HitDialog(found.url, found.url, onDismiss = { hit = null })
+        else -> {}
+    }
+}
+
+@Composable
+private fun HitDialog(
+    text: String,
+    link: String? = null,
+    onDismiss: () -> Unit,
+) {
+    val browser = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
+        dismissButton = {
+            if (link != null) {
+                TextButton({
+                    runCatching { browser.openUri(link) }
+                    onDismiss()
+                }) { Text(stringResource(R.string.open_link)) }
+            }
+        },
+        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+    )
+}
+
+fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
+    val sides = maxOf(edges.calculateLeftPadding(LayoutDirection.Ltr), edges.calculateRightPadding(LayoutDirection.Ltr)) + 24.dp
+    return Style(
+        fontSize = (FONT_SIZE * size).toFloat(),
+        fontFamily = if (serif) "serif" else "sans-serif",
+        marginTop = (edges.calculateTopPadding() + 16.dp).value,
+        marginRight = sides.value,
+        marginBottom = (edges.calculateBottomPadding() + 16.dp).value,
+        marginLeft = sides.value,
+        background = paper.background.toUInt(),
+        ink = paper.ink.toUInt(),
+        link = (if (paper == Paper.Dark) Palette.Dark else Palette.Light).accent.toUInt(),
+        bookColors = paper == Paper.Light,
+    )
+}
+
+private fun Locator.toPlace() = href?.let { Place(Uri.encode(it, "/"), progress ?: 0.0, totalProgress ?: 0.0) }
+
+private fun Place.toLocator() = Locator(href, progress = progression, totalProgress = totalProgression)

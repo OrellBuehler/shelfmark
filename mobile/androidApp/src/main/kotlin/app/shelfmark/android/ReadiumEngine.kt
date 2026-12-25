@@ -1,5 +1,16 @@
 package app.shelfmark.android
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
@@ -12,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.input.InputListener
@@ -110,14 +122,43 @@ class ReadiumEngine(
     }
 }
 
-fun Publication.locator(place: Place): Locator? =
+@OptIn(ExperimentalReadiumApi::class)
+@Composable
+fun ReadiumPages(
+    activity: FragmentActivity,
+    publication: Publication,
+    place: Place?,
+    look: Look,
+    onEngine: (ReaderEngine) -> Unit,
+    onPlace: (Place) -> Unit,
+    onMiddleTap: () -> Unit,
+) {
+    var engine by remember { mutableStateOf<ReadiumEngine?>(null) }
+    DisposableEffect(publication) {
+        activity.supportFragmentManager.fragmentFactory =
+            EpubNavigatorFactory(publication).createFragmentFactory(
+                initialLocator = place?.let { publication.locator(it) },
+                initialPreferences = look.toPreferences(),
+            )
+        onDispose { publication.close() }
+    }
+    LaunchedEffect(engine) { engine?.places?.collect(onPlace) }
+    AndroidFragment<EpubNavigatorFragment>(Modifier.fillMaxSize()) {
+        ReadiumEngine(publication, it, look.slide, onMiddleTap).let { opened ->
+            engine = opened
+            onEngine(opened)
+        }
+    }
+}
+
+private fun Publication.locator(place: Place): Locator? =
     Url(place.href)
         ?.let { linkWithHref(it) }
         ?.let { locatorFromLink(it) }
         ?.copyWithLocations(progression = place.progression, totalProgression = place.totalProgression)
 
 @OptIn(ExperimentalReadiumApi::class)
-fun Look.toPreferences() =
+private fun Look.toPreferences() =
     EpubPreferences(
         backgroundColor = Color(paper.background.toInt()),
         textColor = Color(paper.ink.toInt()),

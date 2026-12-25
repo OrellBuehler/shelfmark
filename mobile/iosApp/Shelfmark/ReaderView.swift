@@ -3,29 +3,32 @@ import SwiftUI
 
 private let saving = DispatchQueue(label: "app.shelfmark.saving", qos: .utility)
 
-struct ReaderView: View {
+struct ReaderView<Pages: ReaderPages>: View {
     let shelf: Shelf
     let book: Book
-    @ObservedObject var engine: ReadiumEngine
+    let onReopen: () -> Void
+    @ObservedObject var engine: Pages
     @Environment(\.dismiss) private var dismiss
     @StateObject private var clock = FrameClock()
     @State private var look: Look
     @State private var controls = false
     @State private var showsContents = false
     @State private var showsLook = false
+    @State private var switched = false
     @State private var testing = false
     @State private var showsReport = false
     @State private var report: PageTurnReport?
 
-    init(shelf: Shelf, book: Book, engine: ReadiumEngine) {
+    init(shelf: Shelf, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
         self.shelf = shelf
         self.book = book
+        self.onReopen = onReopen
         self.engine = engine
         _look = State(initialValue: shelf.look())
     }
 
     var body: some View {
-        Page(controller: engine.navigator)
+        Page(controller: engine.controller)
             .ignoresSafeArea()
             .background(Color(argb: look.paper.background).ignoresSafeArea())
             .overlay(alignment: .top) { if controls, !testing { top } }
@@ -39,7 +42,9 @@ struct ReaderView: View {
                 if let place, !testing { save(place) }
             }
             .sheet(isPresented: $showsContents) { contents }
-            .sheet(isPresented: $showsLook) { lookSettings.presentationDetents([.medium]) }
+            .sheet(isPresented: $showsLook, onDismiss: { if switched { onReopen() } }) {
+                lookSettings.presentationDetents([.medium])
+            }
             .alert("Test page turns", isPresented: $showsReport) {
                 Button("Close") {}
             } message: {
@@ -102,6 +107,11 @@ struct ReaderView: View {
             .pickerStyle(.segmented)
             Toggle("Serif font", isOn: binding(\.serif) { look, serif in look.with(serif: serif) })
             Toggle("Slide pages", isOn: binding(\.slide) { look, slide in look.with(slide: slide) })
+            Picker("Reader", selection: binding(\.engine) { look, engine in look.with(engine: engine) }) {
+                Text("Readium").tag(Engine.readium)
+                Text("Rust").tag(Engine.rust)
+            }
+            .pickerStyle(.segmented)
         }
     }
 
@@ -110,9 +120,14 @@ struct ReaderView: View {
     }
 
     private func change(_ next: Look) {
+        switched = next.engine != look.engine
         look = next
-        engine.apply(look: next)
         shelf.saveLook(look: next)
+        if switched {
+            showsLook = false
+        } else {
+            engine.apply(look: next)
+        }
     }
 
     private func save(_ place: Place) {
@@ -163,8 +178,14 @@ private final class FrameClock: NSObject, ObservableObject {
 }
 
 private extension Look {
-    func with(paper: Paper? = nil, serif: Bool? = nil, slide: Bool? = nil) -> Look {
-        doCopy(size: size, paper: paper ?? self.paper, serif: serif ?? self.serif, slide: slide ?? self.slide)
+    func with(paper: Paper? = nil, serif: Bool? = nil, slide: Bool? = nil, engine: Engine? = nil) -> Look {
+        doCopy(
+            size: size,
+            paper: paper ?? self.paper,
+            serif: serif ?? self.serif,
+            slide: slide ?? self.slide,
+            engine: engine ?? self.engine
+        )
     }
 }
 

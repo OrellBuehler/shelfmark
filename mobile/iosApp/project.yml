@@ -8,6 +8,8 @@ packages:
   Readium:
     url: https://github.com/readium/swift-toolkit.git
     exactVersion: 3.11.1
+  ShelfmarkReader:
+    path: ../../reader/ios
 
 settings:
   base:
@@ -31,6 +33,7 @@ targets:
         product: ReadiumStreamer
       - package: Readium
         product: ReadiumNavigator
+      - package: ShelfmarkReader
     preBuildScripts:
       - name: Build the shared Kotlin code
         script: cd "$SRCROOT/.." && ./gradlew :shared:embedAndSignAppleFrameworkForXcode
@@ -78,5 +81,7 @@ schemes:
         Shelfmark: all
         ShelfmarkUITests: [test]
     test:
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
       targets:
         - ShelfmarkUITests

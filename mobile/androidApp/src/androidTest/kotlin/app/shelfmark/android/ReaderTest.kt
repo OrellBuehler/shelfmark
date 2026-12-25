@@ -18,39 +18,55 @@ class ReaderTest {
     private val device = UiDevice.getInstance(instrumentation)
 
     @Test
-    fun aBookOpensAndTurnsItsPages() {
+    fun readiumTurnsPages() = readWith("Readium")
+
+    @Test
+    fun rustTurnsPages() = readWith("Rust")
+
+    private fun readWith(engine: String) {
         val app = instrumentation.targetContext
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val start = Intent(app, MainActivity::class.java)
+        app.startActivity(start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         val book = find(By.text("Alice's Adventures in Wonderland"))
-        shot("1-shelf")
+        shot("$engine-1-shelf")
         book.click()
-        find(By.clazz("android.webkit.WebView"))
+        choose(engine)
+        if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
-        shot("2-controls")
+        shot("$engine-2-controls")
         find(By.desc("Look")).click()
         find(By.text("Sepia")).click()
-        shot("3-look")
+        shot("$engine-3-look")
         device.pressBack()
         find(By.desc("Test page turns")).click()
         Thread.sleep(40_000)
         find(By.text("Pages turned"), 120_000)
-        shot("4-report")
+        shot("$engine-4-report")
         val report = device.findObjects(By.textContains("")).map { it.text }
-        Log.i("ReaderTest", "$report")
+        Log.i("ReaderTest", "$engine $report")
         assertTrue("$report", "20" in report)
         find(By.text("Close")).click()
         find(By.desc("Contents")).click()
         find(By.textStartsWith("CHAPTER II.")).click()
         device.wait(Until.gone(By.textStartsWith("CHAPTER III.")), 10_000)
-        shot("5-chapter")
+        shot("$engine-5-chapter")
         showControls()
         find(By.desc("Back to books")).click()
         find(By.text("Add book"))
-        shot("6-progress")
+        shot("$engine-6-progress")
+    }
+
+    private fun choose(engine: String) {
+        showControls()
+        find(By.desc("Look")).click()
+        find(By.text(engine)).click()
+        if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
+        device.wait(Until.gone(By.desc("Contents")), 5_000)
     }
 
     private fun showControls() {
         repeat(10) {
+            if (device.hasObject(By.desc("Contents"))) return
             device.click(device.displayWidth / 2, device.displayHeight / 2)
             if (device.wait(Until.hasObject(By.desc("Contents")), 3_000)) return
         }

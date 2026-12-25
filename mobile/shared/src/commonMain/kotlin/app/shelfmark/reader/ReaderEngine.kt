@@ -28,12 +28,15 @@ enum class Paper(
     Dark(0xFF111916, 0xFFEBF2EF),
 }
 
+enum class Engine { Readium, Rust }
+
 @Serializable
 data class Look(
     val size: Double = 1.0,
     val paper: Paper = Paper.Light,
     val serif: Boolean = true,
     val slide: Boolean = true,
+    val engine: Engine = Engine.Readium,
 ) {
     fun larger() = copy(size = (size + STEP).coerceAtMost(MAX))
 
