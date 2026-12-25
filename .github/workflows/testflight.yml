@@ -105,12 +105,12 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild archive -project Shelfmark.xcodeproj -scheme Shelfmark -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/build" -archivePath "$RUNNER_TEMP/Shelfmark.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
-      - name: ${{ github.event_name == 'pull_request' && 'Sign the app' || 'Send the app to TestFlight' }}
+      - name: ${{ github.event_name == 'pull_request' && 'Let Apple check the app' || 'Send the app to TestFlight' }}
         env:
-          DESTINATION: ${{ github.event_name == 'pull_request' && 'export' || 'upload' }}
+          METHOD: ${{ github.event_name == 'pull_request' && 'validation' || 'app-store-connect' }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
-          plutil -insert destination -string "$DESTINATION" testflight/export.plist
+          plutil -insert method -string "$METHOD" testflight/export.plist
           plutil -insert teamID -string "$TEAM_ID" testflight/export.plist
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Shelfmark.xcarchive" -exportOptionsPlist testflight/export.plist -exportPath "$RUNNER_TEMP/export" -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"

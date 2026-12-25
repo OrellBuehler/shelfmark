@@ -28,7 +28,7 @@ Needs Xcode, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `bre
 
 ### TestFlight
 
-The `testflight` workflow builds, signs and uploads the app after each merge that changes it. A pull request that changes the signing only builds and signs. The build number is the number of the workflow run, the version is in `iosApp/project.yml`.
+The `testflight` workflow builds, signs and uploads the app after each merge that changes it. For a pull request that changes `iosApp/project.yml` or the signing, Apple only checks the app. The build number is the number of the workflow run, the version is in `iosApp/project.yml`.
 
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
 - `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
