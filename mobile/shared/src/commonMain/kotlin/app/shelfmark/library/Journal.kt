@@ -272,7 +272,7 @@ internal class Journal(
         table.transaction {
             sent.positions?.forEach { table.placeSent(it.book, OWN, it.at) }
             sent.spans?.forEach { table.removeSpan(it.id) }
-            sent.annotations?.forEach { table.markSent(it.id, it.updated) }
+            sent.annotations?.filter { it.book > 0 || news.listened != null }?.forEach { table.markSent(it.id, it.updated) }
             table.removeGoneMarks()
             sent.statuses?.forEach { table.statusSent(it.book, it.at) }
             news.statuses.forEach { found ->
@@ -288,7 +288,7 @@ internal class Journal(
                 val device = found.device ?: "another device"
                 table.setPlace(found.book, found.source, device, href, at?.locations?.progression ?: 0.0, found.fraction, found.at, 0)
             }
-            news.books.forEach { found ->
+            news.books?.forEach { found ->
                 val pace =
                     measured.value[found.book]?.takeIf { it.seconds > found.seconds } ?: Pace(found.seconds.toDouble(), found.fraction)
                 val pages = measured.value[found.book]?.pages?.takeIf { sheet(found.book) != null }

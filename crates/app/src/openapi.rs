@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use schemars::generate::SchemaSettings;
-use schemars::{JsonSchema, SchemaGenerator};
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -39,6 +39,15 @@ impl Body {
             self.required.push(key.to_string());
         }
         self
+    }
+}
+
+pub(crate) fn later<const N: usize>(names: [&'static str; N]) -> impl Fn(&mut Schema) {
+    move |schema| {
+        let required = schema.get_mut("required").and_then(Value::as_array_mut);
+        if let Some(required) = required {
+            required.retain(|name| !names.iter().any(|later| name == later));
+        }
     }
 }
 

@@ -67,6 +67,8 @@ import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.UserAgent
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.HttpRequestBuilder
@@ -83,6 +85,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
 import io.ktor.http.setCookie
 import io.ktor.serialization.ContentConvertException
@@ -103,6 +106,8 @@ import kotlin.uuid.Uuid
 import app.shelfmark.api.infrastructure.HttpResponse as Answer
 
 internal const val COOKIE = "shelfmark_session"
+private const val VERSIONED = "/api/v1/"
+private const val UNVERSIONED = "/api/"
 private const val CHUNK = 64L * 1024
 private const val PATIENCE = 180_000L
 
@@ -151,8 +156,28 @@ internal class Server(
     val address: String,
     val token: String? = null,
 ) {
+    private var base: String? = null
+
+    private val versions =
+        createClientPlugin("Versions") {
+            on(Send) { request ->
+                val known = base
+                val path = request.url.encodedPath
+                request.url.encodedPath = path.replace(VERSIONED, known ?: VERSIONED)
+                val call = proceed(request)
+                val status = call.response.status
+                if (known != null || VERSIONED !in path) return@on call
+                if (status.isSuccess()) base = VERSIONED
+                val old = status == HttpStatusCode.NotFound || status == HttpStatusCode.Unauthorized && path.endsWith("/session")
+                if (!old) return@on call
+                request.url.encodedPath = path.replace(VERSIONED, UNVERSIONED)
+                proceed(request).also { if (it.response.status.isSuccess()) base = UNVERSIONED }
+            }
+        }
+
     private val quick =
         http.config {
+            install(versions)
             install(ContentNegotiation) {
                 json(json)
                 removeIgnoredType<String>()
@@ -179,7 +204,7 @@ internal class Server(
                 }
             found.response.request.url
                 .toString()
-                .removeSuffix("/api/session") to session
+                .substringBeforeLast("/api/") to session
         }
 
     suspend fun login(
@@ -187,6 +212,7 @@ internal class Server(
         password: String,
     ): String =
         reach {
+            if (base == null) session()
             val response = api.login(Credentials(name, password)).response
             when {
                 response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.WrongLogin)
@@ -408,7 +434,7 @@ internal class Server(
         onProgress: (Float) -> Unit = {},
     ): String {
         val size = SystemFileSystem.metadataOrNull(file)?.size ?: throw Refused(Problem.Failed, "The file can't be read.")
-        return stream(patient, HttpMethod.Post, "/api/uploads?name=${name.encodeURLParameter()}", {
+        return stream(patient, HttpMethod.Post, "/api/v1/uploads?name=${name.encodeURLParameter()}", {
             setBody(Sending(file, size, onProgress))
         }) { it.body<Uploaded>().token }
     }

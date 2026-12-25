@@ -29,7 +29,7 @@ class SettingsTest {
             mock { request ->
                 val op =
                     request.url.fullPath
-                        .removePrefix("/api/")
+                        .removePrefix("/api/v1/")
                         .removePrefix("rpc/")
                 if (op == "jobs/7") {
                     val step = steps.receive() ?: throw IOException("offline")

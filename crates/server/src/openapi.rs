@@ -13,66 +13,66 @@ fn bytes() -> Value {
 }
 
 fn rest(spec: &mut Spec) {
-    spec.route("get", "/api/session", "session")
+    spec.route("get", "/api/v1/session", "session")
         .gives::<Session>(200);
-    spec.route("post", "/api/setup", "setup")
+    spec.route("post", "/api/v1/setup", "setup")
         .takes::<Setup>()
         .nothing(204);
-    spec.route("post", "/api/login", "login")
+    spec.route("post", "/api/v1/login", "login")
         .takes::<Credentials>()
         .nothing(204);
-    spec.route("post", "/api/logout", "logout").nothing(204);
-    spec.route("post", "/api/account/password", "changePassword")
+    spec.route("post", "/api/v1/logout", "logout").nothing(204);
+    spec.route("post", "/api/v1/account/password", "changePassword")
         .takes::<Change>()
         .nothing(204);
-    spec.route("get", "/api/account/sessions", "sessions")
+    spec.route("get", "/api/v1/account/sessions", "sessions")
         .gives::<Vec<SignIn>>(200);
-    spec.route("delete", "/api/account/sessions/{id}", "endSession")
+    spec.route("delete", "/api/v1/account/sessions/{id}", "endSession")
         .at::<String>("id")
         .nothing(204);
-    spec.route("get", "/api/users", "users")
+    spec.route("get", "/api/v1/users", "users")
         .admin()
         .gives::<Vec<Account>>(200);
-    spec.route("post", "/api/users", "createUser")
+    spec.route("post", "/api/v1/users", "createUser")
         .admin()
         .takes::<NewUser>()
         .gives::<Account>(201);
-    spec.route("patch", "/api/users/{id}", "updateUser")
+    spec.route("patch", "/api/v1/users/{id}", "updateUser")
         .admin()
         .at::<i64>("id")
         .takes::<Edit>()
         .gives::<Account>(200);
-    spec.route("delete", "/api/users/{id}", "deleteUser")
+    spec.route("delete", "/api/v1/users/{id}", "deleteUser")
         .admin()
         .at::<i64>("id")
         .nothing(204);
-    spec.route("post", "/api/uploads", "upload")
+    spec.route("post", "/api/v1/uploads", "upload")
         .query::<String>("name", true)
         .body(FILE, bytes())
         .gives::<Uploaded>(200);
-    spec.route("get", "/api/covers/{id}", "bookCover")
+    spec.route("get", "/api/v1/covers/{id}", "bookCover")
         .at::<i64>("id")
         .query::<u32>("w", false)
         .sends(200, "image/*", bytes());
-    spec.route("get", "/api/covers/a/{id}", "audiobookCover")
+    spec.route("get", "/api/v1/covers/a/{id}", "audiobookCover")
         .at::<i64>("id")
         .query::<u32>("w", false)
         .sends(200, "image/*", bytes());
-    spec.route("get", "/api/books/{id}/{format}", "bookFile")
+    spec.route("get", "/api/v1/books/{id}/{format}", "bookFile")
         .at::<i64>("id")
         .at::<String>("format")
         .header("Range")
         .sends(200, FILE, bytes())
         .sends(206, FILE, bytes());
-    spec.route("get", "/api/audiobooks/{id}/files/{n}", "audiobookFile")
+    spec.route("get", "/api/v1/audiobooks/{id}/files/{n}", "audiobookFile")
         .at::<i64>("id")
         .at::<u32>("n")
         .header("Range")
         .sends(200, FILE, bytes())
         .sends(206, FILE, bytes());
-    spec.route("get", "/api/jobs", "jobs")
+    spec.route("get", "/api/v1/jobs", "jobs")
         .gives::<Vec<JobSnapshot>>(200);
-    spec.route("get", "/api/jobs/{id}", "job")
+    spec.route("get", "/api/v1/jobs/{id}", "job")
         .at::<u64>("id")
         .gives::<JobSnapshot>(200);
 }
@@ -133,7 +133,8 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn operation(method: &str, path: &str) -> Option<String> {
-        let path = path.split('?').next()?;
+        let path = path.split('?').next()?.replacen("/api/v1/", "/api/", 1);
+        let path = path.replacen("/api/", "/api/v1/", 1);
         let asked: Vec<&str> = path.split('/').collect();
         let fits = |path: &&String| {
             let known: Vec<&str> = path.split('/').collect();

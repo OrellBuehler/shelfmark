@@ -184,7 +184,7 @@ fn request(name: &str) -> String {
 }
 
 fn rpc<'a>(name: &str, spec: &'a mut Spec) -> Route<'a> {
-    spec.route("post", &format!("/api/rpc/{name}"), &camel(name))
+    spec.route("post", &format!("/api/v1/rpc/{name}"), &camel(name))
 }
 
 fn answers<T: JsonSchema + 'static>(name: &str, mut route: Route) {
@@ -280,7 +280,7 @@ fn job<const N: usize, P: Params<N>, T: Serialize + JsonSchema + 'static>(
         describe: Box::new(move |spec| {
             let body = P::describe(keys, spec);
             let id = format!("start_{name}");
-            let route = spec.route("post", &format!("/api/jobs/{name}"), &camel(&id));
+            let route = spec.route("post", &format!("/api/v1/jobs/{name}"), &camel(&id));
             let mut route = route.asks(&request(&id), body);
             if policy::needs_admin(name) {
                 route = route.admin();

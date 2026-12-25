@@ -5,7 +5,7 @@
     "version": "1"
   },
   "paths": {
-    "/api/session": {
+    "/api/v1/session": {
       "get": {
         "operationId": "session",
         "tags": [
@@ -35,7 +35,7 @@
         }
       }
     },
-    "/api/setup": {
+    "/api/v1/setup": {
       "post": {
         "operationId": "setup",
         "tags": [
@@ -68,7 +68,7 @@
         }
       }
     },
-    "/api/login": {
+    "/api/v1/login": {
       "post": {
         "operationId": "login",
         "tags": [
@@ -101,7 +101,7 @@
         }
       }
     },
-    "/api/logout": {
+    "/api/v1/logout": {
       "post": {
         "operationId": "logout",
         "tags": [
@@ -124,7 +124,7 @@
         }
       }
     },
-    "/api/account/password": {
+    "/api/v1/account/password": {
       "post": {
         "operationId": "changePassword",
         "tags": [
@@ -157,7 +157,7 @@
         }
       }
     },
-    "/api/account/sessions": {
+    "/api/v1/account/sessions": {
       "get": {
         "operationId": "sessions",
         "tags": [
@@ -190,7 +190,7 @@
         }
       }
     },
-    "/api/account/sessions/{id}": {
+    "/api/v1/account/sessions/{id}": {
       "delete": {
         "operationId": "endSession",
         "tags": [
@@ -223,7 +223,7 @@
         }
       }
     },
-    "/api/users": {
+    "/api/v1/users": {
       "get": {
         "operationId": "users",
         "tags": [
@@ -296,7 +296,7 @@
         }
       }
     },
-    "/api/users/{id}": {
+    "/api/v1/users/{id}": {
       "patch": {
         "operationId": "updateUser",
         "tags": [
@@ -381,7 +381,7 @@
         }
       }
     },
-    "/api/uploads": {
+    "/api/v1/uploads": {
       "post": {
         "operationId": "upload",
         "tags": [
@@ -432,7 +432,7 @@
         }
       }
     },
-    "/api/covers/{id}": {
+    "/api/v1/covers/{id}": {
       "get": {
         "operationId": "bookCover",
         "tags": [
@@ -484,7 +484,7 @@
         }
       }
     },
-    "/api/covers/a/{id}": {
+    "/api/v1/covers/a/{id}": {
       "get": {
         "operationId": "audiobookCover",
         "tags": [
@@ -536,7 +536,7 @@
         }
       }
     },
-    "/api/books/{id}/{format}": {
+    "/api/v1/books/{id}/{format}": {
       "get": {
         "operationId": "bookFile",
         "tags": [
@@ -605,7 +605,7 @@
         }
       }
     },
-    "/api/audiobooks/{id}/files/{n}": {
+    "/api/v1/audiobooks/{id}/files/{n}": {
       "get": {
         "operationId": "audiobookFile",
         "tags": [
@@ -676,7 +676,7 @@
         }
       }
     },
-    "/api/jobs": {
+    "/api/v1/jobs": {
       "get": {
         "operationId": "jobs",
         "tags": [
@@ -709,7 +709,7 @@
         }
       }
     },
-    "/api/jobs/{id}": {
+    "/api/v1/jobs/{id}": {
       "get": {
         "operationId": "job",
         "tags": [
@@ -751,7 +751,7 @@
         }
       }
     },
-    "/api/rpc/add_books": {
+    "/api/v1/rpc/add_books": {
       "post": {
         "operationId": "addBooks",
         "tags": [
@@ -808,7 +808,7 @@
         }
       }
     },
-    "/api/rpc/add_format": {
+    "/api/v1/rpc/add_format": {
       "post": {
         "operationId": "addFormat",
         "tags": [
@@ -862,7 +862,7 @@
         }
       }
     },
-    "/api/rpc/annotations": {
+    "/api/v1/rpc/annotations": {
       "post": {
         "operationId": "annotations",
         "tags": [
@@ -918,7 +918,7 @@
         }
       }
     },
-    "/api/rpc/ask_claude": {
+    "/api/v1/rpc/ask_claude": {
       "post": {
         "operationId": "askClaude",
         "tags": [
@@ -972,7 +972,7 @@
         }
       }
     },
-    "/api/rpc/audible_connect": {
+    "/api/v1/rpc/audible_connect": {
       "post": {
         "operationId": "audibleConnect",
         "tags": [
@@ -1025,7 +1025,7 @@
         }
       }
     },
-    "/api/rpc/audible_disconnect": {
+    "/api/v1/rpc/audible_disconnect": {
       "post": {
         "operationId": "audibleDisconnect",
         "tags": [
@@ -1068,7 +1068,7 @@
         }
       }
     },
-    "/api/jobs/audible_download": {
+    "/api/v1/jobs/audible_download": {
       "post": {
         "operationId": "startAudibleDownload",
         "tags": [
@@ -1108,7 +1108,7 @@
         }
       }
     },
-    "/api/rpc/audible_download_target": {
+    "/api/v1/rpc/audible_download_target": {
       "post": {
         "operationId": "audibleDownloadTarget",
         "tags": [
@@ -1151,7 +1151,7 @@
         }
       }
     },
-    "/api/rpc/audible_login_cancel": {
+    "/api/v1/rpc/audible_login_cancel": {
       "post": {
         "operationId": "audibleLoginCancel",
         "tags": [
@@ -1197,7 +1197,7 @@
         }
       }
     },
-    "/api/rpc/audible_login_finish": {
+    "/api/v1/rpc/audible_login_finish": {
       "post": {
         "operationId": "audibleLoginFinish",
         "tags": [
@@ -1250,7 +1250,7 @@
         }
       }
     },
-    "/api/rpc/audible_login_start": {
+    "/api/v1/rpc/audible_login_start": {
       "post": {
         "operationId": "audibleLoginStart",
         "tags": [
@@ -1303,7 +1303,7 @@
         }
       }
     },
-    "/api/rpc/audible_remove_account": {
+    "/api/v1/rpc/audible_remove_account": {
       "post": {
         "operationId": "audibleRemoveAccount",
         "tags": [
@@ -1356,7 +1356,7 @@
         }
       }
     },
-    "/api/rpc/audible_set_download_target": {
+    "/api/v1/rpc/audible_set_download_target": {
       "post": {
         "operationId": "audibleSetDownloadTarget",
         "tags": [
@@ -1410,7 +1410,7 @@
         }
       }
     },
-    "/api/rpc/audible_status": {
+    "/api/v1/rpc/audible_status": {
       "post": {
         "operationId": "audibleStatus",
         "tags": [
@@ -1453,7 +1453,7 @@
         }
       }
     },
-    "/api/jobs/audible_sync": {
+    "/api/v1/jobs/audible_sync": {
       "post": {
         "operationId": "startAudibleSync",
         "tags": [
@@ -1483,7 +1483,7 @@
         }
       }
     },
-    "/api/rpc/audio_add_root": {
+    "/api/v1/rpc/audio_add_root": {
       "post": {
         "operationId": "audioAddRoot",
         "tags": [
@@ -1537,7 +1537,7 @@
         }
       }
     },
-    "/api/rpc/audio_forget_missing": {
+    "/api/v1/rpc/audio_forget_missing": {
       "post": {
         "operationId": "audioForgetMissing",
         "tags": [
@@ -1593,7 +1593,7 @@
         }
       }
     },
-    "/api/rpc/audio_issue_copies": {
+    "/api/v1/rpc/audio_issue_copies": {
       "post": {
         "operationId": "audioIssueCopies",
         "tags": [
@@ -1650,7 +1650,7 @@
         }
       }
     },
-    "/api/rpc/audio_issue_delete": {
+    "/api/v1/rpc/audio_issue_delete": {
       "post": {
         "operationId": "audioIssueDelete",
         "tags": [
@@ -1697,7 +1697,7 @@
         }
       }
     },
-    "/api/rpc/audio_issue_ignore": {
+    "/api/v1/rpc/audio_issue_ignore": {
       "post": {
         "operationId": "audioIssueIgnore",
         "tags": [
@@ -1744,7 +1744,7 @@
         }
       }
     },
-    "/api/rpc/audio_issue_pick": {
+    "/api/v1/rpc/audio_issue_pick": {
       "post": {
         "operationId": "audioIssuePick",
         "tags": [
@@ -1791,7 +1791,7 @@
         }
       }
     },
-    "/api/rpc/audio_link": {
+    "/api/v1/rpc/audio_link": {
       "post": {
         "operationId": "audioLink",
         "tags": [
@@ -1838,7 +1838,7 @@
         }
       }
     },
-    "/api/rpc/audio_locate_root": {
+    "/api/v1/rpc/audio_locate_root": {
       "post": {
         "operationId": "audioLocateRoot",
         "tags": [
@@ -1885,7 +1885,7 @@
         }
       }
     },
-    "/api/rpc/audio_remove_root": {
+    "/api/v1/rpc/audio_remove_root": {
       "post": {
         "operationId": "audioRemoveRoot",
         "tags": [
@@ -1932,7 +1932,7 @@
         }
       }
     },
-    "/api/rpc/audio_reset_link": {
+    "/api/v1/rpc/audio_reset_link": {
       "post": {
         "operationId": "audioResetLink",
         "tags": [
@@ -1979,7 +1979,7 @@
         }
       }
     },
-    "/api/jobs/audio_scan": {
+    "/api/v1/jobs/audio_scan": {
       "post": {
         "operationId": "startAudioScan",
         "tags": [
@@ -2020,7 +2020,7 @@
         }
       }
     },
-    "/api/rpc/audio_status": {
+    "/api/v1/rpc/audio_status": {
       "post": {
         "operationId": "audioStatus",
         "tags": [
@@ -2063,7 +2063,7 @@
         }
       }
     },
-    "/api/jobs/audio_transfer": {
+    "/api/v1/jobs/audio_transfer": {
       "post": {
         "operationId": "startAudioTransfer",
         "tags": [
@@ -2104,7 +2104,7 @@
         }
       }
     },
-    "/api/rpc/audio_transfer_plan": {
+    "/api/v1/rpc/audio_transfer_plan": {
       "post": {
         "operationId": "audioTransferPlan",
         "tags": [
@@ -2158,7 +2158,7 @@
         }
       }
     },
-    "/api/rpc/audio_unlink": {
+    "/api/v1/rpc/audio_unlink": {
       "post": {
         "operationId": "audioUnlink",
         "tags": [
@@ -2205,7 +2205,7 @@
         }
       }
     },
-    "/api/rpc/audio_update_root": {
+    "/api/v1/rpc/audio_update_root": {
       "post": {
         "operationId": "audioUpdateRoot",
         "tags": [
@@ -2259,7 +2259,7 @@
         }
       }
     },
-    "/api/rpc/audiobook": {
+    "/api/v1/rpc/audiobook": {
       "post": {
         "operationId": "audiobook",
         "tags": [
@@ -2312,7 +2312,7 @@
         }
       }
     },
-    "/api/rpc/best_metadata": {
+    "/api/v1/rpc/best_metadata": {
       "post": {
         "operationId": "bestMetadata",
         "tags": [
@@ -2373,7 +2373,7 @@
         }
       }
     },
-    "/api/rpc/book_status": {
+    "/api/v1/rpc/book_status": {
       "post": {
         "operationId": "bookStatus",
         "tags": [
@@ -2426,7 +2426,7 @@
         }
       }
     },
-    "/api/rpc/browse_dirs": {
+    "/api/v1/rpc/browse_dirs": {
       "post": {
         "operationId": "browseDirs",
         "tags": [
@@ -2480,7 +2480,7 @@
         }
       }
     },
-    "/api/rpc/bulk_update": {
+    "/api/v1/rpc/bulk_update": {
       "post": {
         "operationId": "bulkUpdate",
         "tags": [
@@ -2527,7 +2527,7 @@
         }
       }
     },
-    "/api/rpc/claude_ready": {
+    "/api/v1/rpc/claude_ready": {
       "post": {
         "operationId": "claudeReady",
         "tags": [
@@ -2571,7 +2571,7 @@
         }
       }
     },
-    "/api/rpc/claude_set_key": {
+    "/api/v1/rpc/claude_set_key": {
       "post": {
         "operationId": "claudeSetKey",
         "tags": [
@@ -2618,7 +2618,7 @@
         }
       }
     },
-    "/api/rpc/completions": {
+    "/api/v1/rpc/completions": {
       "post": {
         "operationId": "completions",
         "tags": [
@@ -2674,7 +2674,7 @@
         }
       }
     },
-    "/api/rpc/converter_status": {
+    "/api/v1/rpc/converter_status": {
       "post": {
         "operationId": "converterStatus",
         "tags": [
@@ -2718,7 +2718,7 @@
         }
       }
     },
-    "/api/rpc/current_library": {
+    "/api/v1/rpc/current_library": {
       "post": {
         "operationId": "currentLibrary",
         "tags": [
@@ -2768,7 +2768,7 @@
         }
       }
     },
-    "/api/rpc/delete_annotation": {
+    "/api/v1/rpc/delete_annotation": {
       "post": {
         "operationId": "deleteAnnotation",
         "tags": [
@@ -2814,7 +2814,7 @@
         }
       }
     },
-    "/api/rpc/delete_books": {
+    "/api/v1/rpc/delete_books": {
       "post": {
         "operationId": "deleteBooks",
         "tags": [
@@ -2861,7 +2861,7 @@
         }
       }
     },
-    "/api/rpc/discover_add": {
+    "/api/v1/rpc/discover_add": {
       "post": {
         "operationId": "discoverAdd",
         "tags": [
@@ -2916,7 +2916,7 @@
         }
       }
     },
-    "/api/rpc/discover_countries": {
+    "/api/v1/rpc/discover_countries": {
       "post": {
         "operationId": "discoverCountries",
         "tags": [
@@ -2962,7 +2962,7 @@
         }
       }
     },
-    "/api/rpc/discover_description": {
+    "/api/v1/rpc/discover_description": {
       "post": {
         "operationId": "discoverDescription",
         "tags": [
@@ -3018,7 +3018,7 @@
         }
       }
     },
-    "/api/rpc/discover_search": {
+    "/api/v1/rpc/discover_search": {
       "post": {
         "operationId": "discoverSearch",
         "tags": [
@@ -3074,7 +3074,7 @@
         }
       }
     },
-    "/api/rpc/discover_shelf": {
+    "/api/v1/rpc/discover_shelf": {
       "post": {
         "operationId": "discoverShelf",
         "tags": [
@@ -3130,7 +3130,7 @@
         }
       }
     },
-    "/api/rpc/discover_shelves": {
+    "/api/v1/rpc/discover_shelves": {
       "post": {
         "operationId": "discoverShelves",
         "tags": [
@@ -3186,7 +3186,7 @@
         }
       }
     },
-    "/api/rpc/embed_metadata": {
+    "/api/v1/rpc/embed_metadata": {
       "post": {
         "operationId": "embedMetadata",
         "tags": [
@@ -3242,7 +3242,7 @@
         }
       }
     },
-    "/api/rpc/get_book": {
+    "/api/v1/rpc/get_book": {
       "post": {
         "operationId": "getBook",
         "tags": [
@@ -3295,7 +3295,7 @@
         }
       }
     },
-    "/api/rpc/get_categories": {
+    "/api/v1/rpc/get_categories": {
       "post": {
         "operationId": "getCategories",
         "tags": [
@@ -3351,7 +3351,7 @@
         }
       }
     },
-    "/api/rpc/get_prefs": {
+    "/api/v1/rpc/get_prefs": {
       "post": {
         "operationId": "getPrefs",
         "tags": [
@@ -3392,7 +3392,7 @@
         }
       }
     },
-    "/api/rpc/identify": {
+    "/api/v1/rpc/identify": {
       "post": {
         "operationId": "identify",
         "tags": [
@@ -3449,7 +3449,7 @@
         }
       }
     },
-    "/api/rpc/job_cancel": {
+    "/api/v1/rpc/job_cancel": {
       "post": {
         "operationId": "jobCancel",
         "tags": [
@@ -3495,7 +3495,7 @@
         }
       }
     },
-    "/api/rpc/kindle_device_files": {
+    "/api/v1/rpc/kindle_device_files": {
       "post": {
         "operationId": "kindleDeviceFiles",
         "tags": [
@@ -3548,7 +3548,7 @@
         }
       }
     },
-    "/api/rpc/kindle_link_file": {
+    "/api/v1/rpc/kindle_link_file": {
       "post": {
         "operationId": "kindleLinkFile",
         "tags": [
@@ -3594,7 +3594,7 @@
         }
       }
     },
-    "/api/rpc/kindle_remove": {
+    "/api/v1/rpc/kindle_remove": {
       "post": {
         "operationId": "kindleRemove",
         "tags": [
@@ -3640,7 +3640,7 @@
         }
       }
     },
-    "/api/rpc/kindle_remove_files": {
+    "/api/v1/rpc/kindle_remove_files": {
       "post": {
         "operationId": "kindleRemoveFiles",
         "tags": [
@@ -3695,7 +3695,7 @@
         }
       }
     },
-    "/api/rpc/kindle_remove_from_device": {
+    "/api/v1/rpc/kindle_remove_from_device": {
       "post": {
         "operationId": "kindleRemoveFromDevice",
         "tags": [
@@ -3741,7 +3741,7 @@
         }
       }
     },
-    "/api/rpc/kindle_send": {
+    "/api/v1/rpc/kindle_send": {
       "post": {
         "operationId": "kindleSend",
         "tags": [
@@ -3796,7 +3796,7 @@
         }
       }
     },
-    "/api/rpc/kindle_set_auto": {
+    "/api/v1/rpc/kindle_set_auto": {
       "post": {
         "operationId": "kindleSetAuto",
         "tags": [
@@ -3842,7 +3842,7 @@
         }
       }
     },
-    "/api/rpc/kindle_set_email": {
+    "/api/v1/rpc/kindle_set_email": {
       "post": {
         "operationId": "kindleSetEmail",
         "tags": [
@@ -3888,7 +3888,7 @@
         }
       }
     },
-    "/api/rpc/kindle_set_remove_finished": {
+    "/api/v1/rpc/kindle_set_remove_finished": {
       "post": {
         "operationId": "kindleSetRemoveFinished",
         "tags": [
@@ -3934,7 +3934,7 @@
         }
       }
     },
-    "/api/rpc/kindle_set_rules": {
+    "/api/v1/rpc/kindle_set_rules": {
       "post": {
         "operationId": "kindleSetRules",
         "tags": [
@@ -3980,7 +3980,7 @@
         }
       }
     },
-    "/api/rpc/kindle_status": {
+    "/api/v1/rpc/kindle_status": {
       "post": {
         "operationId": "kindleStatus",
         "tags": [
@@ -4023,7 +4023,7 @@
         }
       }
     },
-    "/api/rpc/kindle_test_email": {
+    "/api/v1/rpc/kindle_test_email": {
       "post": {
         "operationId": "kindleTestEmail",
         "tags": [
@@ -4059,7 +4059,7 @@
         }
       }
     },
-    "/api/rpc/list_books": {
+    "/api/v1/rpc/list_books": {
       "post": {
         "operationId": "listBooks",
         "tags": [
@@ -4115,7 +4115,7 @@
         }
       }
     },
-    "/api/jobs/pdf_to_epub": {
+    "/api/v1/jobs/pdf_to_epub": {
       "post": {
         "operationId": "startPdfToEpub",
         "tags": [
@@ -4156,7 +4156,7 @@
         }
       }
     },
-    "/api/rpc/reading_position": {
+    "/api/v1/rpc/reading_position": {
       "post": {
         "operationId": "readingPosition",
         "tags": [
@@ -4212,7 +4212,7 @@
         }
       }
     },
-    "/api/rpc/reading_progress": {
+    "/api/v1/rpc/reading_progress": {
       "post": {
         "operationId": "readingProgress",
         "tags": [
@@ -4259,7 +4259,7 @@
         }
       }
     },
-    "/api/rpc/reading_recent": {
+    "/api/v1/rpc/reading_recent": {
       "post": {
         "operationId": "readingRecent",
         "tags": [
@@ -4305,7 +4305,7 @@
         }
       }
     },
-    "/api/rpc/reading_state": {
+    "/api/v1/rpc/reading_state": {
       "post": {
         "operationId": "readingState",
         "tags": [
@@ -4365,7 +4365,7 @@
         }
       }
     },
-    "/api/rpc/reading_stats": {
+    "/api/v1/rpc/reading_stats": {
       "post": {
         "operationId": "readingStats",
         "tags": [
@@ -4418,7 +4418,7 @@
         }
       }
     },
-    "/api/rpc/recent_libraries": {
+    "/api/v1/rpc/recent_libraries": {
       "post": {
         "operationId": "recentLibraries",
         "tags": [
@@ -4464,7 +4464,7 @@
         }
       }
     },
-    "/api/rpc/remove_cover": {
+    "/api/v1/rpc/remove_cover": {
       "post": {
         "operationId": "removeCover",
         "tags": [
@@ -4511,7 +4511,7 @@
         }
       }
     },
-    "/api/rpc/remove_format": {
+    "/api/v1/rpc/remove_format": {
       "post": {
         "operationId": "removeFormat",
         "tags": [
@@ -4565,7 +4565,7 @@
         }
       }
     },
-    "/api/rpc/review": {
+    "/api/v1/rpc/review": {
       "post": {
         "operationId": "review",
         "tags": [
@@ -4619,7 +4619,7 @@
         }
       }
     },
-    "/api/rpc/review_spots": {
+    "/api/v1/rpc/review_spots": {
       "post": {
         "operationId": "reviewSpots",
         "tags": [
@@ -4678,7 +4678,7 @@
         }
       }
     },
-    "/api/rpc/save_annotation": {
+    "/api/v1/rpc/save_annotation": {
       "post": {
         "operationId": "saveAnnotation",
         "tags": [
@@ -4724,7 +4724,7 @@
         }
       }
     },
-    "/api/rpc/save_review": {
+    "/api/v1/rpc/save_review": {
       "post": {
         "operationId": "saveReview",
         "tags": [
@@ -4778,7 +4778,7 @@
         }
       }
     },
-    "/api/rpc/saved_searches": {
+    "/api/v1/rpc/saved_searches": {
       "post": {
         "operationId": "savedSearches",
         "tags": [
@@ -4824,7 +4824,7 @@
         }
       }
     },
-    "/api/rpc/set_book_status": {
+    "/api/v1/rpc/set_book_status": {
       "post": {
         "operationId": "setBookStatus",
         "tags": [
@@ -4877,7 +4877,7 @@
         }
       }
     },
-    "/api/rpc/set_cover_from_file": {
+    "/api/v1/rpc/set_cover_from_file": {
       "post": {
         "operationId": "setCoverFromFile",
         "tags": [
@@ -4924,7 +4924,7 @@
         }
       }
     },
-    "/api/rpc/set_cover_from_url": {
+    "/api/v1/rpc/set_cover_from_url": {
       "post": {
         "operationId": "setCoverFromUrl",
         "tags": [
@@ -4971,7 +4971,7 @@
         }
       }
     },
-    "/api/rpc/set_prefs": {
+    "/api/v1/rpc/set_prefs": {
       "post": {
         "operationId": "setPrefs",
         "tags": [
@@ -5017,7 +5017,7 @@
         }
       }
     },
-    "/api/rpc/set_reading_goals": {
+    "/api/v1/rpc/set_reading_goals": {
       "post": {
         "operationId": "setReadingGoals",
         "tags": [
@@ -5074,7 +5074,7 @@
         }
       }
     },
-    "/api/rpc/set_reading_state": {
+    "/api/v1/rpc/set_reading_state": {
       "post": {
         "operationId": "setReadingState",
         "tags": [
@@ -5120,7 +5120,7 @@
         }
       }
     },
-    "/api/rpc/set_saved_searches": {
+    "/api/v1/rpc/set_saved_searches": {
       "post": {
         "operationId": "setSavedSearches",
         "tags": [
@@ -5167,7 +5167,7 @@
         }
       }
     },
-    "/api/rpc/sync": {
+    "/api/v1/rpc/sync": {
       "post": {
         "operationId": "sync",
         "tags": [
@@ -5220,7 +5220,7 @@
         }
       }
     },
-    "/api/rpc/update_book": {
+    "/api/v1/rpc/update_book": {
       "post": {
         "operationId": "updateBook",
         "tags": [
@@ -5274,7 +5274,7 @@
         }
       }
     },
-    "/api/rpc/wishlist": {
+    "/api/v1/rpc/wishlist": {
       "post": {
         "operationId": "wishlist",
         "tags": [
@@ -5330,7 +5330,7 @@
         }
       }
     },
-    "/api/rpc/wishlist_set": {
+    "/api/v1/rpc/wishlist_set": {
       "post": {
         "operationId": "wishlistSet",
         "tags": [
@@ -8759,7 +8759,6 @@
         "required": [
           "seconds",
           "pages",
-          "listened",
           "streak",
           "longestStreak",
           "goalStreak",
@@ -8771,8 +8770,7 @@
           "devices",
           "years",
           "finished",
-          "books",
-          "audiobooks"
+          "books"
         ]
       },
       "DayStats": {
@@ -8809,7 +8807,6 @@
           "date",
           "seconds",
           "pages",
-          "listened",
           "met"
         ]
       },
@@ -8896,7 +8893,6 @@
           "month",
           "seconds",
           "pages",
-          "listened",
           "days"
         ]
       },
@@ -8968,7 +8964,6 @@
           "year",
           "seconds",
           "pages",
-          "listened",
           "days",
           "books"
         ]
@@ -9477,9 +9472,6 @@
           "positions",
           "annotations",
           "statuses",
-          "words",
-          "listened",
-          "books",
           "refused"
         ]
       },

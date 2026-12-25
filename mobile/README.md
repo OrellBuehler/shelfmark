@@ -43,7 +43,14 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 
 `docs/openapi.json` describes the server's API. It is written from the server's code, and the server's tests fail when it is out of date or when an answer does not match it. After a change, run `cargo run -p shelfmark-server openapi > docs/openapi.json` in the main folder.
 
-The build generates the Kotlin client in `shared` from this file, so the app does not compile when the two do not fit. The `api` workflow fails a pull request that would break apps already installed. If that is intended, give the pull request the label `api-breaking-change`.
+The build generates the Kotlin client in `shared` from this file, so the app does not compile when the two do not fit.
+
+The API has a version in its paths, `/api/v1/…`. Paths without a version are version 1 too, for apps installed before there were versions. A version never changes in a way that an installed app does not understand, however old the app is. The `api` workflow compares the file with the one in `main` and fails when a pull request does that, without a way around it.
+
+- A new operation, a new optional field in a request, and a new field in an answer are fine. Name the new field in `#[schemars(transform = later([…]))]`, which marks it as optional, because the app also has to work with servers that do not send it yet.
+- Anything else, such as another type, a missing field or a new value in a list of fixed values, needs a new operation under `/api/v2/…`. The old one stays.
+
+The app asks for `/api/v1/…` first. A server up to 1.13.0 does not know these paths, so the app then uses the ones without a version.
 
 ## Page turn test
 

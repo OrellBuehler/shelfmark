@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
@@ -58,6 +59,7 @@ class CatalogTest {
     private var clock = 1_798_000_000_000
     private var online = true
     private var slow = false
+    private var old = false
     private var token = "a".repeat(64)
     private var session = answer("session")
     private var books = answer("books")
@@ -70,15 +72,19 @@ class CatalogTest {
         mock { request ->
             if (!online) throw IOException("offline")
             if (slow) delay(300)
-            val path = request.url.fullPath
             val signedIn = request.headers[HttpHeaders.Cookie] == "shelfmark_session=$token"
-            requests += path
+            requests += request.url.fullPath
+            if (old && request.url.fullPath.startsWith("/api/v1/")) {
+                val status = if (signedIn) HttpStatusCode.NotFound else HttpStatusCode.Unauthorized
+                return@mock respond("""{"error":"not found"}""", status)
+            }
+            val path = if (old) request.url.fullPath.replaceFirst("/api/", "/api/v1/") else request.url.fullPath
             when {
-                path == "/api/session" -> {
+                path == "/api/v1/session" -> {
                     respond(session, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 }
 
-                path == "/api/login" -> {
+                path == "/api/v1/login" -> {
                     assertEquals("1", request.headers["X-Shelfmark"])
                     if ("correct horse" in request.body.toByteArray().decodeToString()) {
                         respond(
@@ -98,24 +104,25 @@ class CatalogTest {
                     respond("""{"error":"unauthorized"}""", HttpStatusCode.Unauthorized)
                 }
 
-                path == "/api/logout" -> {
+                path == "/api/v1/logout" -> {
                     respond("", HttpStatusCode.NoContent)
                 }
 
-                path == "/api/rpc/sync" -> {
+                path == "/api/v1/rpc/sync" -> {
                     sent += json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
-                    respond(if (sent.last()["cursor"] == null) answer("news") else NOTHING_NEW)
+                    val news = if (sent.last()["cursor"] == null) answer("news") else NOTHING_NEW
+                    respond(if (old) news.without("words", "listened", "books") else news)
                 }
 
-                path == "/api/rpc/saved_searches" -> {
+                path == "/api/v1/rpc/saved_searches" -> {
                     respond(searches)
                 }
 
-                path == "/api/rpc/list_books" && "Coast Road" in request.body.toByteArray().decodeToString() -> {
+                path == "/api/v1/rpc/list_books" && "Coast Road" in request.body.toByteArray().decodeToString() -> {
                     respond(answer("found"))
                 }
 
-                path == "/api/rpc/list_books" -> {
+                path == "/api/v1/rpc/list_books" -> {
                     val tag = "W/\"${books.hashCode()}\""
                     if (request.headers[HttpHeaders.IfNoneMatch] == tag) {
                         respond("", HttpStatusCode.NotModified)
@@ -124,42 +131,42 @@ class CatalogTest {
                     }
                 }
 
-                path == "/api/rpc/get_book" -> {
+                path == "/api/v1/rpc/get_book" -> {
                     respond(answer("book"))
                 }
 
-                path == "/api/rpc/reading_stats" -> {
+                path == "/api/v1/rpc/reading_stats" -> {
                     assertEquals("""{"offset":60}""", request.body.toByteArray().decodeToString())
-                    respond(answer("stats"))
+                    respond(if (old) answer("stats").without("listened", "audiobooks") else answer("stats"))
                 }
 
-                path == "/api/rpc/set_reading_goals" -> {
+                path == "/api/v1/rpc/set_reading_goals" -> {
                     assertEquals("""{"goals":{"secondsDay":2100}}""", request.body.toByteArray().decodeToString())
                     respond("{}")
                 }
 
-                path == "/api/rpc/discover_shelves" -> {
+                path == "/api/v1/rpc/discover_shelves" -> {
                     assertEquals("""{"scope":"ebooks","country":"ch"}""", request.body.toByteArray().decodeToString())
                     respond(answer("ideas"))
                 }
 
-                path == "/api/rpc/discover_countries" -> {
+                path == "/api/v1/rpc/discover_countries" -> {
                     respond(answer("countries"))
                 }
 
-                path == "/api/rpc/discover_shelf" && "awards" in request.body.toByteArray().decodeToString() -> {
+                path == "/api/v1/rpc/discover_shelf" && "awards" in request.body.toByteArray().decodeToString() -> {
                     respond("{}", HttpStatusCode.BadGateway)
                 }
 
-                path == "/api/rpc/discover_shelf" || path == "/api/rpc/discover_search" -> {
+                path == "/api/v1/rpc/discover_shelf" || path == "/api/v1/rpc/discover_search" -> {
                     respond(answer("wishes").replace("\"want\"", "null"))
                 }
 
-                path == "/api/rpc/wishlist" -> {
+                path == "/api/v1/rpc/wishlist" -> {
                     respond(wishes)
                 }
 
-                path == "/api/rpc/wishlist_set" -> {
+                path == "/api/v1/rpc/wishlist_set" -> {
                     val wish = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                     val tips = json.parseToJsonElement(answer("wishes")).jsonArray.map { it.jsonObject }
                     val tip = tips.first { it["key"] == wish.getValue("item").jsonObject["key"] }
@@ -167,36 +174,36 @@ class CatalogTest {
                     respond("null")
                 }
 
-                path == "/api/rpc/discover_description" -> {
+                path == "/api/v1/rpc/discover_description" -> {
                     respond("\"A harbour\\r\\nof glass.\"")
                 }
 
-                path == "/api/rpc/discover_add" -> {
+                path == "/api/v1/rpc/discover_add" -> {
                     assertEquals("""{"gutenbergId":1}""", request.body.toByteArray().decodeToString())
                     respond("7")
                 }
 
-                path == "/api/rpc/kindle_status" -> {
+                path == "/api/v1/rpc/kindle_status" -> {
                     respond(devices)
                 }
 
-                path == "/api/rpc/kindle_device_files" -> {
+                path == "/api/v1/rpc/kindle_device_files" -> {
                     respond(answer("files").replace("\"removing\": false", "\"removing\": $removing"))
                 }
 
-                path == "/api/rpc/kindle_remove_files" -> {
+                path == "/api/v1/rpc/kindle_remove_files" -> {
                     val asked = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                     assertEquals("""["manuals/washing-machine.pdf"]""", asked["paths"].toString())
                     removing = asked["remove"].toString()
                     respond("1")
                 }
 
-                path.startsWith("/api/rpc/kindle_") -> {
+                path.startsWith("/api/v1/rpc/kindle_") -> {
                     changes += path.substringAfterLast('/') + request.body.toByteArray().decodeToString()
                     respond("null")
                 }
 
-                path == "/api/rpc/audiobook" -> {
+                path == "/api/v1/rpc/audiobook" -> {
                     val id = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject["id"].toString()
                     respond(
                         json
@@ -215,15 +222,15 @@ class CatalogTest {
                     respond(song.drop(start).toByteArray(), if (start == 0) HttpStatusCode.OK else HttpStatusCode.PartialContent)
                 }
 
-                path == "/api/books/6/PDF" -> {
+                path == "/api/v1/books/6/PDF" -> {
                     respond(byteArrayOf(4, 5))
                 }
 
-                path == "/api/books/1/EPUB" -> {
+                path == "/api/v1/books/1/EPUB" -> {
                     respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                 }
 
-                path.startsWith("/api/covers/1?w=") -> {
+                path.startsWith("/api/v1/covers/1?w=") -> {
                     respond(byteArrayOf(1, 2, 3))
                 }
 
@@ -241,6 +248,16 @@ class CatalogTest {
     private val continued = mutableListOf<Int>()
 
     private fun answer(name: String) = File(sample, "$name.json").readText()
+
+    private fun String.without(vararg names: String): String {
+        fun JsonElement.less(): JsonElement =
+            when (this) {
+                is JsonObject -> JsonObject((this - names.toSet()).mapValues { it.value.less() })
+                is JsonArray -> JsonArray(map { it.less() })
+                else -> this
+            }
+        return json.parseToJsonElement(this).less().toString()
+    }
 
     private fun open(): Catalog {
         val fresh = !File(folder, "library.db").exists()
@@ -309,7 +326,7 @@ class CatalogTest {
             val signingOut = launch(Dispatchers.IO) { catalog.signOut() }
             catalog.account.first { it == null }
             signingOut.cancel()
-            withTimeout(10_000) { while ("/api/logout" !in requests) delay(10) }
+            withTimeout(10_000) { while ("/api/v1/logout" !in requests) delay(10) }
         }
 
     @Test
@@ -640,6 +657,36 @@ class CatalogTest {
         }
 
     @Test
+    fun aServerWithoutVersionsStillWorksAndGetsTheRestOnceItIsUpdated() =
+        runBlocking<Unit> {
+            old = true
+            assertNull(signIn())
+            shown { it.size == 8 }
+            assertEquals("https://books.example.com", catalog.account.value?.address)
+            assertEquals(Problem.WrongLogin, catalog.signIn("https://books.example.com", "admin", "wrong"))
+            assertNull(catalog.refreshStats())
+            assertTrue(assertNotNull(catalog.stats.value).totals.none { it.name == "Time listened" })
+            assertTrue(catalog.words.value.isEmpty())
+
+            requests.clear()
+            catalog.lookedUp(2, Quote(Place("a.xhtml", 0.5, 0.5), "One ", "Arrakis.", " The spice", "One"))
+            catalog.words.first { it.size == 1 }
+            catalog.sync()
+            assertTrue(requests.none { it.startsWith("/api/v1/") })
+            assertTrue("Arrakis" in sent.last()["words"].toString())
+
+            old = false
+            catalog = open()
+            catalog.account.filterNotNull().first()
+            shown()
+            catalog.sync()
+            assertTrue("Arrakis" in sent.last()["words"].toString())
+            assertTrue("/api/v1/rpc/sync" in requests)
+            catalog.sync()
+            assertEquals("[]", sent.last()["words"].toString())
+        }
+
+    @Test
     fun suggestionsBecomeWishes() =
         runBlocking<Unit> {
             signIn()
@@ -771,7 +818,7 @@ class CatalogTest {
             assertNull(catalog.refresh())
             assertEquals(0, shown { it.isEmpty() }.size)
             assertNull(catalog.refresh())
-            assertEquals(3, requests.count { it == "/api/rpc/list_books" })
+            assertEquals(3, requests.count { it == "/api/v1/rpc/list_books" })
         }
 
     @Test
@@ -847,7 +894,7 @@ class CatalogTest {
             assertNull(catalog.account.value)
             assertNull(vault.text)
             assertEquals(emptyList(), files("books") + files("covers"))
-            assertTrue("/api/logout" in requests)
+            assertTrue("/api/v1/logout" in requests)
             withTimeout(10_000) { catalog.shown.first { it == null } }
             assertEquals(emptyList(), saved.entries().executeAsList())
             assertEquals(emptyList(), catalog.words.value)

@@ -400,12 +400,12 @@ class Catalog internal constructor(
             changing.withLock {
                 if (current.value != account) return
                 journal.keep(sent, news)
-                vocabulary.keep(words, news.words)
-                listenings.keep(listened, news.listened)
+                news.words?.let { vocabulary.keep(words, it) }
+                news.listened?.let { listenings.keep(listened, it) }
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
-        } while (news.more || spans.size == 500 || listOf(annotations, words, listened).any { it.size == 200 })
+        } while (news.more || spans.size == 500 || news.listened != null && listOf(annotations, words, listened).any { it.size == 200 })
     }
 
     suspend fun refreshStats(): Problem? {
@@ -454,7 +454,7 @@ class Catalog internal constructor(
             if (!SystemFileSystem.exists(file)) {
                 val account = current.value?.takeIf { it.signedIn && entry.pictured } ?: return@withContext null
                 try {
-                    server(account).save("/api/covers/${entry.cover}?w=$width", file)
+                    server(account).save("/api/v1/covers/${entry.cover}?w=$width", file)
                 } catch (_: Refused) {
                     return@withContext null
                 }
@@ -637,7 +637,7 @@ class Catalog internal constructor(
         val format = entry.format ?: return
         val name = "${entry.id}.${format.lowercase()}"
         var shown = 0f
-        server(account).save("/api/books/${entry.id}/$format", Path(books, name)) { progress ->
+        server(account).save("/api/v1/books/${entry.id}/$format", Path(books, name)) { progress ->
             if (progress - shown >= STEP) {
                 shown = progress
                 running.update { it + (entry.id to progress) }

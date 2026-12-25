@@ -13,7 +13,7 @@ use axum::http::header::{
     ETAG, IF_NONE_MATCH, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch, post, put};
@@ -36,7 +36,8 @@ use shelfmark_app::{
     NEEDS_ADMIN, Role, Service,
 };
 use tokio::io::AsyncWriteExt;
-use tower::ServiceExt;
+use tower::util::MapRequestLayer;
+use tower::{Layer, ServiceExt};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -408,7 +409,7 @@ pub fn router(server: Server) -> Router {
         .route("/api/jobs/{key}", get(job).post(start_job))
         .fallback(static_files)
         .layer(CompressionLayer::new());
-    Router::new()
+    let app = Router::new()
         .route("/api/session", get(session))
         .route(
             "/api/setup",
@@ -624,7 +625,23 @@ pub fn router(server: Server) -> Router {
         }))
         .layer(RequestBodyTimeoutLayer::new(BODY_IDLE))
         .layer(middleware::from_fn_with_state(server.clone(), headers))
-        .with_state(server)
+        .with_state(server);
+    Router::new().fallback_service(MapRequestLayer::new(first_version).layer(app))
+}
+
+fn first_version(mut request: Request) -> Request {
+    let mut parts = request.uri().clone().into_parts();
+    let rest = parts
+        .path_and_query
+        .as_ref()
+        .and_then(|path| path.as_str().strip_prefix("/api/v1/"));
+    if let Some(rest) = rest {
+        parts.path_and_query = format!("/api/{rest}").parse().ok();
+        if let Ok(uri) = Uri::from_parts(parts) {
+            *request.uri_mut() = uri;
+        }
+    }
+    request
 }
 
 impl Server {

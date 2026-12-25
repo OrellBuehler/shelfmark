@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 use shelfmark_model::*;
 use shelfmark_reading::{DayRead, Goal, Word};
 
+use crate::openapi::later;
 use crate::state::{AppState, OpenLibrary};
 use crate::sync::{around, is_word};
 use crate::{R, e};
@@ -33,6 +34,7 @@ pub struct SentGoals(#[schemars(with = "BTreeMap<String, i64>")] Map<String, Val
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = later(["listened", "audiobooks"]))]
 pub struct ReadingStats {
     seconds: i64,
     pages: i64,
@@ -53,6 +55,7 @@ pub struct ReadingStats {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(transform = later(["listened"]))]
 struct DayStats {
     day: i64,
     date: String,
@@ -82,6 +85,7 @@ struct Achieved {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(transform = later(["listened"]))]
 struct MonthStats {
     month: String,
     seconds: i64,
@@ -100,6 +104,7 @@ struct DeviceStats {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(transform = later(["listened"]))]
 struct YearStats {
     year: i64,
     seconds: i64,

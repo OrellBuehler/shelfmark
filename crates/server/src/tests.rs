@@ -610,6 +610,51 @@ async fn an_unchanged_answer_is_not_sent_again() {
 }
 
 #[tokio::test]
+async fn version_one_is_the_api_without_a_version() {
+    let f = fixture(password, 1 << 20);
+    for path in ["/api/v1/rpc/list_books", "/api/v1/uploads?name=a.epub"] {
+        let reply = send(&f.app, post(path, None, "{}")).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let body = json!({ "name": ADMIN, "password": PASSWORD }).to_string();
+    let mut unmarked = post("/api/v1/login", None, body.clone());
+    unmarked.headers_mut().remove("x-shelfmark");
+    let refused = send(&f.app, unmarked).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let login = send(&f.app, post("/api/v1/login", None, body)).await;
+    assert_eq!(login.status, StatusCode::NO_CONTENT);
+    let cookie = login.header(header::SET_COOKIE).split(';').next().unwrap();
+
+    let name = "/api/v1/uploads?name=Dune.epub";
+    let staged = send(&f.app, post(name, Some(cookie), epub())).await;
+    let paths = json!({ "paths": [staged.json()["token"]] }).to_string();
+    let added = send(&f.app, post("/api/v1/rpc/add_books", Some(cookie), paths)).await;
+    let id = added.json()[0]["bookId"].as_i64().unwrap();
+
+    for path in [
+        "session".to_string(),
+        "users".to_string(),
+        "jobs".to_string(),
+        format!("books/{id}/EPUB"),
+        format!("books/{id}/EPUB?download"),
+        "covers/999".to_string(),
+        "nothing/here".to_string(),
+    ] {
+        let first = send(&f.app, get(&format!("/api/v1/{path}"), Some(cookie))).await;
+        let plain = send(&f.app, get(&format!("/api/{path}"), Some(cookie))).await;
+        assert_eq!(first.status, plain.status, "{path}");
+        assert_eq!(first.body, plain.body, "{path}");
+        assert_eq!(first.headers, plain.headers, "{path}");
+    }
+    let session = send(&f.app, get("/api/v1/session", Some(cookie))).await;
+    assert_eq!(session.json()["user"]["name"], ADMIN);
+    for path in ["/api/v2/session", "/api/v1", "/api/v1/v1/session"] {
+        let reply = send(&f.app, get(path, Some(cookie))).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn an_uploaded_book_is_added_and_served_with_ranges() {
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;

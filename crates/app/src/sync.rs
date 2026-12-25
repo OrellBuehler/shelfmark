@@ -9,6 +9,7 @@ use shelfmark_reading::{Changes, ListenSession, ReadAt, Session, Word};
 
 use crate::kindle;
 use crate::library::status_id;
+use crate::openapi::later;
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
@@ -182,6 +183,7 @@ struct SentListening {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(transform = later(["words", "listened", "books"]))]
 pub struct Synced {
     cursor: String,
     more: bool,

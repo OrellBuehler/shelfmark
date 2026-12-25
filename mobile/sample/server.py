@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def respond(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        path = self.path.split("?")[0]
+        path = self.path.split("?")[0].replace("/api/v1/", "/api/", 1)
         if path in ("/offline", "/online"):
             Handler.online = path == "/online"
             return self.answer(204)

@@ -25,13 +25,15 @@ private fun JsonElement.parameters() =
         .filter { it["in"] == JsonPrimitive("query") }
         .map { it["name"] }
 
-private fun HttpRequestData.isKnown() =
-    spec.getValue("paths").jsonObject.any { (path, operations) ->
+private fun HttpRequestData.isKnown(): Boolean {
+    val asked = url.encodedPath.replace("/api/v1/", "/api/").replace("/api/", "/api/v1/")
+    return spec.getValue("paths").jsonObject.any { (path, operations) ->
         val operation = operations.jsonObject[method.value.lowercase()]
         operation != null &&
-            Regex(path.replace(variable, "[^/]+")).matches(url.encodedPath) &&
+            Regex(path.replace(variable, "[^/]+")).matches(asked) &&
             url.parameters.names().all { JsonPrimitive(it) in operation.parameters() }
     }
+}
 
 internal fun mock(answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
     HttpClient(
