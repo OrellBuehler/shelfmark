@@ -722,7 +722,7 @@ private fun <T> Choice(
 }
 
 @Composable
-private fun TimeButton(
+fun TimeButton(
     label: Int,
     minute: Int,
     onChange: (Int) -> Unit,

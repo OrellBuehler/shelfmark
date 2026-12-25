@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -98,6 +100,11 @@ class Catalog internal constructor(
             table.setting(APPEARANCE).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Appearance>(it) }.getOrNull() }
                 ?: Appearance(),
         )
+    private val reminding =
+        MutableStateFlow(
+            table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
+                ?: DailyReminder(),
+        )
     private var pace = 1f
     private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -122,6 +129,7 @@ class Catalog internal constructor(
         combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
     val appearance: StateFlow<Appearance> = look.asStateFlow()
+    val reminder: StateFlow<DailyReminder> = reminding.asStateFlow()
     val offline: StateFlow<Offline> = ready.asStateFlow()
     val saved: StateFlow<List<Saved>> =
         entries.map { saved(it.orEmpty()) }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -481,6 +489,24 @@ class Catalog internal constructor(
             }
             file.toString()
         }
+
+    fun setReminder(reminder: DailyReminder) {
+        reminding.value = reminder
+        scope.launch(writing) { changing.withLock { keep(REMINDER, json.encodeToString(reminder)) } }
+    }
+
+    fun hasReadToday(): Boolean {
+        val last = (spots.value.values.map { it.at } + heard.value.values.map { it.at }).maxOrNull() ?: return false
+        return day(last, offset()) == day(now(), offset())
+    }
+
+    fun nudge(): String = started(entries.value.orEmpty(), spots.value, heard.value).firstOrNull()?.label ?: "Open a book for a few minutes"
+
+    suspend fun missed(): String? {
+        entries.filterNotNull().first()
+        settle()
+        return if (hasReadToday()) null else nudge()
+    }
 
     fun setAppearance(appearance: Appearance) {
         look.value = appearance.copy(waiting = true)
@@ -875,6 +901,7 @@ class Catalog internal constructor(
         skipped.value = emptyMap()
         ready.value = Offline()
         look.value = Appearance()
+        reminding.value = DailyReminder()
         discover.clear()
         devices.clear()
         imports.clear()
@@ -904,6 +931,7 @@ class Catalog internal constructor(
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SKIPPED = "skipped"
+        const val REMINDER = "reminder"
         const val PATIENCE = 3_000L
         const val SPEED = "speed"
         const val STATS = "stats"

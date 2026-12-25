@@ -11,6 +11,7 @@ struct ShelfmarkApp: App {
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Task { await model.refresh() } }
+            if phase == .background { Task { await model.schedule() } }
         }
     }
 }

@@ -602,7 +602,7 @@ extension Int32 {
     static var minuteOfDay: Int32 { Date.now.minuteOfDay }
 }
 
-private extension Date {
+extension Date {
     var minuteOfDay: Int32 {
         let time = Calendar.current.dateComponents([.hour, .minute], from: self)
         return Int32((time.hour ?? 0) * 60 + (time.minute ?? 0))

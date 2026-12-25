@@ -28,6 +28,7 @@ final class Model: ObservableObject {
     @Published private(set) var started: [Started] = []
     @Published private(set) var appearance: Appearance
     @Published private(set) var offline: Offline
+    @Published private(set) var reminder: DailyReminder
     @Published private(set) var saved: [Saved] = []
     @Published private(set) var hasAudio = false
     @Published private(set) var imports: [Import] = []
@@ -64,6 +65,7 @@ final class Model: ObservableObject {
         filter = catalog.filter.value
         appearance = catalog.appearance.value
         offline = catalog.offline.value
+        reminder = catalog.reminder.value
         account = catalog.account.value
         covers.countLimit = 200
         Task { for await account in catalog.account { self.account = account } }
@@ -87,6 +89,12 @@ final class Model: ObservableObject {
         Task { for await heard in catalog.heard { self.heard = heard } }
         Task { for await started in catalog.started { self.started = started } }
         Task { for await appearance in catalog.appearance { self.appearance = appearance } }
+        Task {
+            for await reminder in catalog.reminder {
+                self.reminder = reminder
+                await schedule()
+            }
+        }
         Task { for await offline in catalog.offline { self.offline = offline } }
         Task { for await saved in catalog.saved { self.saved = saved } }
         Task { for await imports in catalog.imports.all { self.imports = imports } }

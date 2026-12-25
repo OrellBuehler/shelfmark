@@ -12,6 +12,8 @@ Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the
 
 *Appearance* in the settings has the color themes of the web, light or dark. The choice is shared with your account, unless you keep it for the phone only.
 
+*Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open.
+
 The settings, behind the person icon in the library, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.

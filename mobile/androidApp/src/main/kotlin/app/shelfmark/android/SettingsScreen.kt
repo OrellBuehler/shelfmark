@@ -135,6 +135,7 @@ private fun AllSettings(
             Block {
                 Way(stringResource(R.string.appearance), stringResource(R.string.appearance_hint)) { onTopic(Area.Appearance) }
                 Way(stringResource(R.string.downloads), stringResource(R.string.downloads_hint)) { onTopic(Area.Downloads) }
+                ReminderSetting(catalog, snackbar)
             }
         }
         item {

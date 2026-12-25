@@ -439,6 +439,28 @@ class CatalogTest {
         }
 
     @Test
+    fun aDayWithoutReadingIsNoticed() =
+        runBlocking<Unit> {
+            signIn()
+            assertTrue(catalog.hasReadToday())
+            assertNull(catalog.missed())
+            catalog.setReminder(DailyReminder(on = true, minute = 1_200))
+            withTimeout(10_000) { while (saved.setting("reminder").executeAsOneOrNull() == null) delay(10) }
+            clock += 86_400_000
+            online = false
+            catalog = open()
+            assertEquals(DailyReminder(on = true, minute = 1_200), catalog.reminder.value)
+            assertEquals("Continue Songs of the Estuary, 1 min left", catalog.missed())
+            catalog.reading(2).apply {
+                reached(Place("c1.xhtml", 0.0, 0.0))
+                reached(Place("c1.xhtml", 0.02, 0.01))
+            }
+            withTimeout(10_000) { while (!catalog.hasReadToday()) delay(10) }
+            catalog.signOut()
+            assertEquals(DailyReminder(), catalog.reminder.value)
+        }
+
+    @Test
     fun aSavedSearchIsAnsweredByTheServerAndKept() =
         runBlocking<Unit> {
             val coast = Pick(Kind.Saved, "By the coast")

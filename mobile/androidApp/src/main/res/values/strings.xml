@@ -324,6 +324,11 @@
     <string name="remove_all">Remove all downloads</string>
     <string name="remove_all_hint">Your books stay in your library, and your place in them is kept.</string>
     <string name="remove_download_of">Remove download of %1$s</string>
+    <string name="reminder">Remind me to read</string>
+    <string name="reminder_hint">Once a day, if you have not read or listened yet</string>
+    <string name="reminder_at">At %1$s</string>
+    <string name="reminder_refused">Allow notifications for Shelfmark in your phone\'s settings first.</string>
+    <string name="time_to_read">Time to read</string>
     <string name="audible_hint">Bring your audiobooks into the library</string>
     <string name="audible_intro">Sign in with your Amazon account. Then Shelfmark lists your Audible library and can add the audiobooks you own.</string>
     <string name="titles_to_add">Add audiobooks (%1$d)</string>

@@ -9,12 +9,19 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.crossfade
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 class ShelfmarkApp :
     Application(),
     SingletonImageLoader.Factory {
     val catalog by lazy { openCatalog(this, PhoneVault(this)) }
     val library by lazy { Library(this, catalog) }
+
+    override fun onCreate() {
+        super.onCreate()
+        MainScope().launch { catalog.reminder.collect { schedule(it) } }
+    }
 
     override fun newImageLoader(context: PlatformContext) =
         ImageLoader

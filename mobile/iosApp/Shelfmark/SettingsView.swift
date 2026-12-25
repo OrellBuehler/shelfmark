@@ -34,6 +34,7 @@ struct SettingsView: View {
                     NavigationLink { DownloadsView() } label: {
                         label("Downloads", "Books on this phone for reading without a connection")
                     }
+                    ReminderSetting()
                 }
                 Section {
                     NavigationLink { AudibleView() } label: { label("Audible", "Bring your audiobooks into the library") }
