@@ -49,7 +49,7 @@ fun PagePreview(
 ) {
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current.density
-    val style = look.toStyle(pageEdges())
+    val style = look.toStyle(pageEdges()).copy(scroll = false)
     val screen = Screen((window.width / PART).toUInt(), (window.height / PART).toUInt(), density / PART)
     val wanted by rememberUpdatedState(progress)
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }

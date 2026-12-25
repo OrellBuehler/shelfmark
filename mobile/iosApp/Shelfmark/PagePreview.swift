@@ -45,7 +45,7 @@ private final class Painter: ObservableObject {
         guard !paints else { return }
         paints = true
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        let style = look.style(edges: window?.safeAreaInsets ?? .zero)
+        let style = look.style(edges: window?.safeAreaInsets ?? .zero, scroll: false)
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale / part)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         Task {

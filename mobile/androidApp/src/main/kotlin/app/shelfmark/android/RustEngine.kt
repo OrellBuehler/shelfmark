@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.shelfmark.epub.ContentsEntry
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.Hit
 import app.shelfmark.epub.Locator
@@ -39,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 
 private const val FONT_SIZE = 16
 
@@ -49,8 +52,8 @@ class RustEngine(
     private var edges: PaddingValues,
     private val onPlace: (Place) -> Unit,
 ) : Pages {
-    override val chapters =
-        reader.contents().mapNotNull { entry -> entry.href?.let { Chapter(entry.title, it, entry.level.toInt()) } }
+    override var chapters by mutableStateOf(reader.contents().mapNotNull { it.toChapter() })
+        private set
     override var place: Place? = null
         private set
 
@@ -65,6 +68,10 @@ class RustEngine(
     }
 
     fun open(place: Place?) = view.open(reader, look.toStyle(edges), place?.toLocator())
+
+    suspend fun measure() {
+        ask { reader.measureContents() }?.let { found -> chapters = found.mapNotNull { it.toChapter() } }
+    }
 
     override fun turn(forward: Boolean) = view.turn(forward)
 
@@ -96,6 +103,17 @@ class RustEngine(
         if (view.marks.isNotEmpty()) view.marks = emptyList()
     }
 
+    private suspend fun <T : Any> ask(question: () -> T?): T? =
+        withContext(Dispatchers.Default) {
+            try {
+                question()
+            } catch (_: ReaderException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+        }
+
     override fun apply(look: Look) {
         this.look = look
         view.slide = look.slide
@@ -122,6 +140,7 @@ fun RustPages(
     var engine by remember { mutableStateOf<RustEngine?>(null) }
     var hit by remember { mutableStateOf<Hit?>(null) }
 
+    LaunchedEffect(engine) { engine?.measure() }
     AndroidView(
         factory = { context ->
             val view = PagesView(context)
@@ -201,6 +220,8 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
         bookColors = paper == Paper.Light,
     )
 }
+
+private fun ContentsEntry.toChapter() = href?.let { Chapter(title, it, level.toInt(), progress) }
 
 private fun Locator.toPlace() = href?.let { Place(Uri.encode(it, "/"), progress ?: 0.0, totalProgress ?: 0.0) }
 

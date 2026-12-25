@@ -8,7 +8,7 @@ private let fontSize = 16.0
 @MainActor
 final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
-    let chapters: [Chapter]
+    @Published private(set) var chapters: [Chapter]
     var controller: UIViewController { host }
     var onMiddleTap: () -> Void {
         get { host.pages.onTap }
@@ -24,9 +24,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
-        chapters = reader.contents().compactMap { entry in
-            entry.href.map { Chapter(title: entry.title, href: $0, level: Int32(entry.level), start: nil) }
-        }
+        chapters = reader.contents().compactMap(\.chapter)
         self.place = place
         self.look = look
         super.init()
@@ -34,6 +32,15 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         host.pages.onPage = { [weak self] _, locator in self?.place = locator.place }
         host.pages.onHit = { [weak self] hit in self?.show(hit) }
         host.onLayout = { [weak self] edges in self?.fit(edges) }
+        measure()
+    }
+
+    private func measure() {
+        let reader = reader
+        Task { [weak self] in
+            let found = await Task.detached { reader.measureContents() }.value
+            self?.chapters = found.compactMap(\.chapter)
+        }
     }
 
     func turn(forward: Bool) {
@@ -135,6 +142,12 @@ private struct Spot {
     let place: Locator
 }
 
+private extension ContentsEntry {
+    var chapter: Chapter? {
+        href.map { Chapter(title: title, href: $0, level: Int32(level), start: progress.map { KotlinDouble(value: $0) }) }
+    }
+}
+
 private extension EpubReader {
     func found(_ match: Match) -> Found? {
         guard let place = try? locator(range: match.range) else { return nil }
@@ -150,7 +163,7 @@ private extension EpubReader {
 }
 
 extension Look {
-    func style(edges: UIEdgeInsets) -> Style {
+    func style(edges: UIEdgeInsets, scroll: Bool? = nil) -> Style {
         let sides = Float(max(edges.left, edges.right)) + Float(margins.points)
         return Style(
             fontSize: Float(fontSize * size),
@@ -164,7 +177,8 @@ extension Look {
             background: UInt32(truncatingIfNeeded: paper.background),
             ink: UInt32(truncatingIfNeeded: paper.ink),
             link: UInt32(truncatingIfNeeded: (paper == .dark ? Palette.dark : Palette.light).accent),
-            bookColors: paper == .light
+            bookColors: paper == .light,
+            scroll: scroll
         )
     }
 }
