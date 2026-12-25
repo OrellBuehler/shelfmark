@@ -1,6 +1,7 @@
 import { toast } from "svelte-sonner";
-import { api, audiobookFileUrl, coverUrl, type AudiobookInfo, type BookSummary } from "#lib/api";
+import { api, audiobookFileUrl, coverUrl, type Annotation, type AudiobookInfo, type BookSummary } from "#lib/api";
 import { baseName } from "#lib/format";
+import { addAnnotation, addListening, annotations, heard, newId, send } from "#lib/reader/sync";
 import { lib } from "#lib/stores/library.svelte";
 
 export interface Chapter {
@@ -20,6 +21,8 @@ export const BACK_MS = 15_000;
 export const FORWARD_MS = 30_000;
 const SAVE_EVERY = 15_000;
 const RESTART_WITHIN = 30_000;
+const LONGEST_TICK = 5000;
+const LONG_PAUSE = 600_000;
 const RATE_KEY = "shelfmark.player.rate";
 
 function storedRate() {
@@ -44,12 +47,15 @@ function chaptersOf(info: AudiobookInfo, tracks: Track[], duration: number): Cha
 		.map((m, i, all) => ({ ...m, end: all[i + 1]?.start ?? duration }));
 }
 
+const byPosition = (a: Annotation, b: Annotation) => Number(a.position) - Number(b.position);
+
 class Player {
 	entry = $state<BookSummary | null>(null);
 	audiobookId = $state<number | null>(null);
 	title = $state("");
 	authors = $state<string[]>([]);
 	chapters = $state.raw<Chapter[]>([]);
+	bookmarks = $state.raw<Annotation[]>([]);
 	duration = $state(0);
 	position = $state(0);
 	playing = $state(false);
@@ -81,6 +87,8 @@ class Player {
 	private pendingSeek: number | null = null;
 	private savedAt = 0;
 	private session = 0;
+	private listening = { id: "", start: 0, ms: 0 };
+	private tickedAt = 0;
 	private clock: ReturnType<typeof setInterval> | null = null;
 
 	private element() {
@@ -94,10 +102,16 @@ class Player {
 			}
 		});
 		a.addEventListener("timeupdate", () => this.tick());
-		a.addEventListener("play", () => (this.playing = true));
+		a.addEventListener("play", () => {
+			const now = Date.now();
+			if (!this.listening.id || now - this.tickedAt > LONG_PAUSE) this.listening = { id: newId(), start: now, ms: 0 };
+			this.tickedAt = now;
+			this.playing = true;
+		});
 		a.addEventListener("pause", () => {
+			this.count();
 			this.playing = false;
-			this.save();
+			this.save(true);
 		});
 		a.addEventListener("waiting", () => (this.loading = true));
 		a.addEventListener("playing", () => (this.loading = false));
@@ -129,9 +143,9 @@ class Player {
 		let info: AudiobookInfo;
 		let resume = 0;
 		try {
-			const [i, st] = await Promise.all([api.audiobook(id), api.readingState(-id).catch(() => null)]);
+			const [i, at] = await Promise.all([api.audiobook(id), startMs === undefined ? heard(id).catch(() => 0) : 0]);
 			info = i;
-			resume = Number(st?.position) || 0;
+			resume = at;
 		} catch (e) {
 			if (mine === this.session) this.loading = false;
 			return lib.fail("Could not open audiobook", e);
@@ -158,10 +172,19 @@ class Player {
 		this.track = -1;
 		this.position = 0;
 		this.savedAt = Date.now();
+		this.listening = { id: "", start: 0, ms: 0 };
+		this.bookmarks = [];
+		void annotations(-id).then(
+			(all) => {
+				if (mine === this.session) this.bookmarks = all.filter((a) => a.kind === "bookmark").sort(byPosition);
+			},
+			() => {}
+		);
 		if (startMs === undefined) startMs = this.duration && resume > this.duration - RESTART_WITHIN ? 0 : resume;
 		this.updateMetadata();
 		this.seek(startMs);
 		this.play();
+		if (!entry.status || entry.status === "want") void lib.setBookStatus(entry.id, { status: "reading" });
 	}
 
 	play() {
@@ -250,6 +273,30 @@ class Player {
 		return this.sleepAt !== null || this.sleepChapter !== null;
 	}
 
+	bookmark() {
+		if (this.audiobookId === null) return;
+		const now = new Date().toISOString();
+		const mark: Annotation = {
+			id: newId(),
+			bookId: -this.audiobookId,
+			kind: "bookmark",
+			position: String(Math.round(this.position) / 1000),
+			text: null,
+			note: null,
+			color: null,
+			chapter: this.chapter?.title ?? null,
+			created: now,
+			updated: now
+		};
+		addAnnotation(mark);
+		this.bookmarks = [...this.bookmarks, mark].sort(byPosition);
+	}
+
+	removeBookmark(mark: Annotation) {
+		addAnnotation(mark, true);
+		this.bookmarks = this.bookmarks.filter((b) => b.id !== mark.id);
+	}
+
 	close() {
 		this.save(true);
 		this.session++;
@@ -263,6 +310,7 @@ class Player {
 		this.audiobookId = null;
 		this.tracks = [];
 		this.chapters = [];
+		this.bookmarks = [];
 		this.track = -1;
 		this.playing = false;
 		this.loading = false;
@@ -275,21 +323,27 @@ class Player {
 
 	save(force = false) {
 		const id = this.audiobookId;
-		if (id === null || !this.duration) return;
+		if (id === null || !this.duration || !this.listening.id) return;
 		const now = Date.now();
 		if (!force && now - this.savedAt < SAVE_EVERY) return;
 		this.savedAt = now;
 		const position = Math.round(this.position);
 		const progress = Math.min(1, position / this.duration);
-		api
-			.setReadingState({ bookId: -id, format: "AUDIO", position: String(position), progress, updated: "" })
-			.then(() => lib.setProgress(-id, progress))
-			.catch(() => {});
+		const { start, ms } = this.listening;
+		addListening({ id: this.listening.id, audiobook: id, start, at: now, seconds: Math.round(ms / 1000), position, fraction: progress });
+		lib.setProgress(-id, progress);
+	}
+
+	private count() {
+		const now = Date.now();
+		if (this.playing && !this.loading) this.listening.ms += Math.min(LONGEST_TICK, now - this.tickedAt);
+		this.tickedAt = now;
 	}
 
 	private tick() {
 		const a = this.audio;
 		if (!a || this.track < 0 || this.pendingSeek !== null) return;
+		this.count();
 		this.position = this.tracks[this.track].start + a.currentTime * 1000;
 		if (this.sleepChapter !== null) {
 			const c = this.chapters[this.sleepChapter];
@@ -311,6 +365,7 @@ class Player {
 		this.playing = false;
 		this.sleepIn(null);
 		this.save(true);
+		if (this.entry) void lib.setBookStatus(this.entry.id, { status: "read" });
 	}
 
 	private runClock() {
@@ -375,7 +430,11 @@ class Player {
 export const player = new Player();
 
 if (typeof window !== "undefined") {
-	window.addEventListener("pagehide", () => player.save(true));
+	window.addEventListener("pagehide", () => {
+		if (player.audiobookId === null) return;
+		player.save(true);
+		void send(true);
+	});
 	$effect.root(() => {
 		$effect(() => {
 			if ("mediaSession" in navigator) navigator.mediaSession.playbackState = player.playing ? "playing" : player.audiobookId === null ? "none" : "paused";

@@ -4,6 +4,7 @@ import {
 	type BookId,
 	type ReadAt,
 	type ReadStatus,
+	type SyncListening,
 	type SyncPosition,
 	type SyncQueue,
 	type SyncSpan
@@ -16,11 +17,11 @@ const SEND_DELAY_MS = 1000;
 const RETRY_MS = 30_000;
 const KEEPALIVE_BYTES = 60_000;
 const MAX_SPANS = 5000;
-const LIMITS = { positions: 100, spans: 500, annotations: 50, statuses: 100 };
+const LIMITS = { positions: 100, spans: 500, annotations: 50, statuses: 100, listened: 100 };
 
 export type Span = Pick<SyncSpan, "start" | "seconds" | "from" | "to">;
 
-const KINDS = ["positions", "spans", "annotations", "statuses"] as const;
+const KINDS = ["positions", "spans", "annotations", "statuses", "listened"] as const;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let sending: Promise<boolean> | null = null;
@@ -73,7 +74,7 @@ function device() {
 export const isOwn = (read: ReadAt) => read.source === `reader:${device().id}`;
 
 function read(): SyncQueue {
-	const empty: SyncQueue = { positions: [], spans: [], annotations: [], statuses: [] };
+	const empty: SyncQueue = { positions: [], spans: [], annotations: [], statuses: [], listened: [] };
 	if (memory) return memory;
 	try {
 		return { ...empty, ...JSON.parse(localStorage.getItem(cacheKey(QUEUE)) ?? "{}") };
@@ -126,6 +127,13 @@ export function addStatus(book: BookId, status: ReadStatus, rating: number | nul
 	});
 }
 
+export function addListening(listening: SyncListening) {
+	change((q) => {
+		q.listened = q.listened.filter((l) => l.id !== listening.id);
+		q.listened.push(listening);
+	});
+}
+
 export function addAnnotation(a: Annotation, deleted = false) {
 	change((q) => {
 		q.annotations = q.annotations.filter((x) => x.id !== a.id);
@@ -134,6 +142,7 @@ export function addAnnotation(a: Annotation, deleted = false) {
 			book: a.bookId,
 			kind: a.kind,
 			cfi: a.position.startsWith("epubcfi(") ? a.position : null,
+			position: a.bookId < 0 ? Math.round(Number(a.position) * 1000) : null,
 			text: a.text,
 			note: a.note,
 			color: a.color,
@@ -160,7 +169,8 @@ async function deliver(leaving: boolean): Promise<boolean> {
 			positions: queue.positions.slice(0, LIMITS.positions),
 			spans: queue.spans.slice(0, LIMITS.spans),
 			annotations: queue.annotations.slice(0, LIMITS.annotations),
-			statuses: queue.statuses.slice(0, LIMITS.statuses)
+			statuses: queue.statuses.slice(0, LIMITS.statuses),
+			listened: queue.listened.slice(0, LIMITS.listened)
 		};
 		const size = JSON.stringify(batch).length;
 		try {
@@ -180,7 +190,8 @@ async function deliver(leaving: boolean): Promise<boolean> {
 			positions: left(now.positions),
 			spans: left(now.spans),
 			annotations: left(now.annotations),
-			statuses: left(now.statuses)
+			statuses: left(now.statuses),
+			listened: left(now.listened)
 		});
 		if (leaving) return true;
 	}
@@ -193,6 +204,13 @@ export async function positions(book: BookId): Promise<ReadAt[]> {
 	return [{ ...waiting, source: `reader:${device().id}`, device: null, page: null }];
 }
 
+export async function heard(audiobook: number): Promise<number> {
+	const sent = await send();
+	const waiting = read().listened.findLast((l) => l.audiobook === audiobook);
+	if (!sent && waiting) return waiting.position;
+	return Number((await api.readingState(-audiobook))?.position) || 0;
+}
+
 export async function annotations(book: BookId): Promise<Annotation[]> {
 	const found = new Map((await api.annotations(book)).map((a) => [a.id, a]));
 	for (const a of read().annotations.filter((a) => a.book === book)) {
@@ -203,7 +221,7 @@ export async function annotations(book: BookId): Promise<Annotation[]> {
 				id: a.id,
 				bookId: a.book,
 				kind: a.kind,
-				position: a.cfi ?? old?.position ?? "",
+				position: a.cfi ?? (a.position === null ? old?.position : String(a.position / 1000)) ?? "",
 				text: a.text,
 				note: a.note,
 				color: a.color,

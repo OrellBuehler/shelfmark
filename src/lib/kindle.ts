@@ -143,11 +143,12 @@ export type GoalKind = "booksYear" | "secondsMonth" | "secondsDay" | "pagesDay" 
 export interface ReadingStats {
 	seconds: number;
 	pages: number;
+	listened: number;
 	streak: number;
 	longestStreak: number;
 	goalStreak: number;
 	today: number;
-	days: (DayRead & { met: boolean | null })[];
+	days: (DayRead & { listened: number; met: boolean | null })[];
 	goals: Record<GoalKind, number>;
 	progress: {
 		today: { seconds: number; pages: number };
@@ -155,11 +156,12 @@ export interface ReadingStats {
 		month: { seconds: number };
 		year: { seconds: number; books: number };
 	};
-	months: { month: string; seconds: number; pages: number; days: number }[];
+	months: { month: string; seconds: number; pages: number; listened: number; days: number }[];
 	devices: { device: string | null; seconds: number; pages: number; recent: number; last: string }[];
-	years: { year: number; seconds: number; pages: number; days: number; books: number }[];
+	years: { year: number; seconds: number; pages: number; listened: number; days: number; books: number }[];
 	finished: { bookId: BookId; title: string | null; authors: string[] | null; date: string }[];
 	books: { bookId: BookId; title: string; seconds: number; pages: number }[];
+	audiobooks: { audiobookId: number; title: string; listened: number }[];
 }
 
 export interface NewDevice {

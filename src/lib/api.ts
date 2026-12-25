@@ -325,6 +325,7 @@ export interface SyncAnnotation {
 	book: BookId;
 	kind: AnnotationKind;
 	cfi: string | null;
+	position: number | null;
 	text: string | null;
 	note: string | null;
 	color: string | null;
@@ -341,11 +342,22 @@ export interface SyncStatus {
 	at: number;
 }
 
+export interface SyncListening {
+	id: string;
+	audiobook: number;
+	start: number;
+	at: number;
+	seconds: number;
+	position: number;
+	fraction: number;
+}
+
 export interface SyncQueue {
 	positions: SyncPosition[];
 	spans: SyncSpan[];
 	annotations: SyncAnnotation[];
 	statuses: SyncStatus[];
+	listened: SyncListening[];
 }
 
 export interface SyncRequest extends SyncQueue {

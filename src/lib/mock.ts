@@ -1712,14 +1712,19 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 				b.status = status;
 				b.myRating = rating || b.myRating;
 			}
-			for (const { book, cfi, updated, deleted, ...rest } of sent.annotations) {
+			for (const l of sent.listened) {
+				const position = String(l.position);
+				s.reading.set(-l.audiobook, { bookId: -l.audiobook, format: "AUDIO", position, progress: l.fraction, updated: new Date(l.at).toISOString() });
+				s.progress[-l.audiobook] = l.fraction;
+			}
+			for (const { book, cfi, position, updated, deleted, ...rest } of sent.annotations) {
 				const old = s.annotations.find((x) => x.id === rest.id);
 				s.annotations = s.annotations.filter((x) => x.id !== rest.id);
 				if (!deleted)
 					s.annotations.push({
 						...rest,
 						bookId: book,
-						position: cfi ?? old?.position ?? "",
+						position: cfi ?? (position === null ? old?.position : String(position / 1000)) ?? "",
 						updated: new Date(updated).toISOString()
 					});
 			}
