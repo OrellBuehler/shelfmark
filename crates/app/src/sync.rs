@@ -554,7 +554,11 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             continue;
         };
         let cfi = Some(&a.position).filter(|p| is_cfi(p));
-        let spot = cfi.and_then(|cfi| books.places(a.book_id)?.find_cfi(cfi));
+        let spot = cfi.and_then(|cfi| {
+            let places = books.places(a.book_id)?;
+            let spot = places.find_cfi(cfi)?;
+            Some((places.fraction(&spot), spot))
+        });
         annotations.push(json!({
             "id": change.id,
             "book": change.book,
@@ -562,7 +566,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             "deleted": false,
             "kind": a.kind,
             "cfi": cfi,
-            "locator": spot.map(|s| locator(&s, None, a.text.as_deref().unwrap_or(&s.after))),
+            "locator": spot.map(|(at, s)| locator(&s, at, a.text.as_deref().unwrap_or(&s.after))),
             "text": a.text,
             "note": a.note,
             "color": a.color,

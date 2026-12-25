@@ -8332,7 +8332,7 @@ fn settle(value: &mut Value) {
                     "timestamp" | "lastModified" => *value = json!("2026-12-24T18:00:00+00:00"),
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
-                    "at" => *value = json!(1_798_000_000_000i64),
+                    "at" | "updated" => *value = json!(1_798_000_000_000i64),
                     _ => settle(value),
                 }
             }
@@ -8382,6 +8382,22 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
             },
         }],
         "spans": [{"id": "s1", "book": id, "start": 1_000, "seconds": 600, "from": 0.35, "to": 0.4, "pages": 200}],
+        "annotations": [
+            {
+                "id": "a1", "book": id, "updated": 1_000, "color": "green", "note": "Mind the baby.",
+                "chapter": "CHAPTER VI. Pig and Pepper", "text": "the poor little thing",
+                "created": "2026-12-20T08:00:00.000Z",
+                "locator": {
+                    "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
+                    "locations": {"progression": 0.5}, "text": {"highlight": "the poor little thing"},
+                },
+            },
+            {
+                "id": "b1", "book": id, "updated": 1_000, "kind": "bookmark",
+                "chapter": "CHAPTER II. The Pool of Tears", "created": "2026-12-21T08:00:00.000Z",
+                "locator": {"href": "OEBPS/8620333367427747180_11-h-2.htm.xhtml", "locations": {"progression": 0.1}},
+            },
+        ],
     });
     assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
     let sent = std::fs::read(sample.join("sent.json")).unwrap();
