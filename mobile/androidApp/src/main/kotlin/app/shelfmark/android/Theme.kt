@@ -18,6 +18,7 @@ fun ShelfmarkTheme(content: @Composable () -> Unit) {
             base.copy(
                 primary = Color(palette.accent),
                 onPrimary = Color(palette.onAccent),
+                secondary = Color(palette.accent),
                 secondaryContainer = Color(palette.soft),
                 onSecondaryContainer = Color(palette.softInk),
                 background = Color(palette.background),

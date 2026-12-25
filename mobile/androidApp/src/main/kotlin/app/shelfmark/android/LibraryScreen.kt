@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,12 +76,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun LibraryScreen(
     catalog: Catalog,
-    grid: LazyGridState,
     onChoose: (Long) -> Unit,
-    onPage: (Page) -> Unit,
+    onBrowse: () -> Unit,
     onSignIn: () -> Unit,
+    bar: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
     val shown by catalog.shown.collectAsState()
     val filter by catalog.filter.collectAsState()
     val downloads by catalog.downloads.collectAsState()
@@ -106,9 +110,6 @@ fun LibraryScreen(
                     SearchField(filter.search, hint) { catalog.show(filter.copy(search = it)) }
                 },
                 actions = {
-                    IconButton({ onPage(Page.Stats) }) {
-                        Icon(painterResource(R.drawable.ic_stats), stringResource(R.string.stats))
-                    }
                     IconButton({ showsAccount = true }) {
                         Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
                     }
@@ -120,6 +121,7 @@ fun LibraryScreen(
                     ),
             )
         },
+        bottomBar = bar,
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -142,15 +144,7 @@ fun LibraryScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Controls(filter, catalog::show, onBrowse = {
-                            if (filter.pick ==
-                                null
-                            ) {
-                                onPage(Page.Browse)
-                            } else {
-                                catalog.browse(null)
-                            }
-                        })
+                        Controls(filter, catalog::show, onBrowse = { if (filter.pick == null) onBrowse() else catalog.browse(null) })
                         Notice(problem, account, onSignIn)
                     }
                 }
@@ -194,6 +188,7 @@ fun Loading() {
 fun SearchField(
     search: String,
     hint: String,
+    onSearch: (() -> Unit)? = null,
     onChange: (String) -> Unit,
 ) {
     TextField(
@@ -208,6 +203,8 @@ fun SearchField(
                 IconButton({ onChange("") }) { Icon(painterResource(R.drawable.ic_clear), stringResource(R.string.clear)) }
             }
         },
+        keyboardOptions = KeyboardOptions(imeAction = if (onSearch == null) ImeAction.Done else ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
         singleLine = true,
         shape = CircleShape,
         colors =

@@ -55,7 +55,7 @@ data class Tip(
     val isFree get() = gutenbergId != null && owned == null
     val wish get() = Wish.entries.find { it.sent == mark }
     val place get() = series?.let { name -> seriesIndex?.let { "$name #${it.toString().removeSuffix(".0")}" } ?: name }
-    val paint get() = paint(key.hashCode().toLong())
+    val paint get() = paint(title.hashCode().toLong())
     val hasMoreText get() = description == null && key.startsWith("ol:")
     val text get() = description?.withoutTags().orEmpty()
 }
@@ -91,6 +91,7 @@ class Discover internal constructor(
     private val place = MutableStateFlow("us")
     private val texts = mutableMapOf<String, String>()
     private val loading = mutableSetOf<String>()
+    private var last: Tip? = null
 
     val ideas: StateFlow<List<Idea>?> = shelves.asStateFlow()
     val wishes: StateFlow<List<Tip>> = marked.asStateFlow()
@@ -110,6 +111,7 @@ class Discover internal constructor(
         shelves.value = null
         marked.value = emptyList()
         hits.value = null
+        last = null
         texts.clear()
     }
 
@@ -135,8 +137,12 @@ class Discover internal constructor(
         if (idea.found != null || !loading.add(idea.id)) return
         val before = place.value
         var tips: List<Tip>? = null
-        val problem = reach { tips = it.tips(idea.id, before) }
-        loading.remove(idea.id)
+        val problem =
+            try {
+                reach { tips = it.tips(idea.id, before) }
+            } finally {
+                loading.remove(idea.id)
+            }
         if (place.value != before) return
         shelves.update { all -> all?.map { if (it.id == idea.id) it.copy(found = tips, problem = problem) else it } }
     }
@@ -178,7 +184,8 @@ class Discover internal constructor(
     }
 
     fun tip(key: String): Tip? =
-        (hits.value?.tips.orEmpty() + shelves.value.orEmpty().flatMap { it.found.orEmpty() } + marked.value).find { it.key == key }
+        (hits.value?.tips.orEmpty() + shelves.value.orEmpty().flatMap { it.found.orEmpty() } + marked.value + listOfNotNull(last))
+            .find { it.key == key }
 
     private fun keep(answer: String) {
         val found = json.decodeFromString<List<Tip>>(answer)
@@ -188,6 +195,7 @@ class Discover internal constructor(
 
     private fun show(tip: Tip) {
         fun List<Tip>.with() = map { if (it.key == tip.key) tip else it }
+        last = tip
         shelves.update { all -> all?.map { it.copy(found = it.found?.with()) } }
         hits.update { it?.copy(tips = it.tips?.with()) }
         marked.update { all -> (if (all.any { it.key == tip.key }) all.with() else listOf(tip) + all).filter { it.mark != null } }

@@ -22,9 +22,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,12 +86,12 @@ import java.util.Locale
 @Composable
 fun StatsScreen(
     catalog: Catalog,
-    grid: LazyGridState,
     onChoose: (Long) -> Unit,
     onSignIn: () -> Unit,
-    onBack: () -> Unit,
+    bar: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
     val stats by catalog.stats.collectAsState()
     val problem by catalog.problem.collectAsState()
     val account by catalog.account.collectAsState()
@@ -105,13 +105,11 @@ fun StatsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.stats)) },
-                navigationIcon = {
-                    IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
-                },
                 actions = { if (stats != null) TextButton({ editing = true }) { Text(stringResource(R.string.edit_goals)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
             )
         },
+        bottomBar = bar,
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,

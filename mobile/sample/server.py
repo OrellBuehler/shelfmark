@@ -8,7 +8,8 @@ from pathlib import Path
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in ("session", "books", "book", "searches", "found", "news", "stats")}
+NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes")
+ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
 BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
     COVER = book.read(next(name for name in book.namelist() if name.endswith("cover.jpg")))
@@ -57,11 +58,27 @@ def stats(goals):
     }
 
 
+def tips():
+    found = {tip["key"]: tip for tip in ANSWERS["wishes"]}
+    looking_glass = {
+        **found["gutenberg:1"],
+        **{"key": "gutenberg:12", "gutenbergId": 12, "title": "Through the Looking-Glass", "authors": ["Lewis Carroll"], "year": 1871},
+        **{"mark": None, "coverUrl": "/cover.jpg"},
+    }
+    return {looking_glass["key"]: looking_glass, **found}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     online = True
     read = False
     goals = ANSWERS["stats"]["goals"]
+    tips = tips()
+
+    def send_tips(self, wanted):
+        host = self.headers["Host"]
+        found = [{**tip, "coverUrl": f"http://{host}{tip['coverUrl']}" if tip["coverUrl"] else None} for tip in Handler.tips.values() if wanted(tip)]
+        self.answer(200, json.dumps(found).encode())
 
     def answer(self, status, body=b"", kind="application/json", **headers):
         self.send_response(status)
@@ -81,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/read":
             Handler.read = True
             return self.answer(204)
+        if path == "/cover.jpg":
+            return self.answer(200, COVER, "image/jpeg")
         if not Handler.online:
             self.close_connection = True
             return
@@ -124,6 +143,27 @@ class Handler(BaseHTTPRequestHandler):
             wanted = json.loads(body)["id"]
             found = next(book for book in [ANSWERS["book"], *ANSWERS["books"]] if book["id"] == wanted)
             return self.answer(200, json.dumps(found).encode())
+        if path == "/api/rpc/discover_shelves":
+            return self.answer(200, json.dumps(ANSWERS["ideas"]).encode())
+        if path == "/api/rpc/discover_countries":
+            return self.answer(200, json.dumps(ANSWERS["countries"]).encode())
+        if path == "/api/rpc/discover_shelf":
+            return self.send_tips(lambda tip: tip["kind"] == "ebook")
+        if path == "/api/rpc/discover_search":
+            text = json.loads(body)["text"].lower()
+            return self.send_tips(lambda tip: text in f"{tip['title']} {tip['authors']}".lower())
+        if path == "/api/rpc/wishlist":
+            return self.send_tips(lambda tip: tip["mark"])
+        if path == "/api/rpc/wishlist_set":
+            asked = json.loads(body)
+            Handler.tips[asked["item"]["key"]]["mark"] = asked["mark"]
+            return self.answer(200, b"null")
+        if path == "/api/rpc/discover_description":
+            return self.answer(200, b'"A lighthouse keeper finds letters that were never sent."')
+        if path == "/api/rpc/discover_add":
+            wanted = json.loads(body)["gutenbergId"]
+            next(tip for tip in Handler.tips.values() if tip["gutenbergId"] == wanted)["owned"] = 1
+            return self.answer(200, b"1")
         if path == "/api/covers/1":
             return self.answer(200, COVER, "image/jpeg")
         if path.startswith("/api/books/") and path.endswith("/EPUB"):

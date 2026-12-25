@@ -6,7 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,7 +19,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -46,9 +53,9 @@ class MainActivity : FragmentActivity() {
     ) {
         val account by catalog.account.collectAsState()
         val scope = rememberCoroutineScope()
-        val grid = rememberLazyGridState()
-        val stats = rememberLazyGridState()
+        val pages = rememberSaveableStateHolder()
         var chosen by remember { mutableStateOf<Long?>(null) }
+        var browses by remember { mutableStateOf(false) }
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
@@ -80,27 +87,59 @@ class MainActivity : FragmentActivity() {
                 val pick = { pick: Pick ->
                     catalog.browse(pick)
                     page = Page.Library
+                    browses = false
                     chosen = null
                 }
-                Crossfade(page to chosen) { (shown, id) ->
+                val choose = { id: Long -> chosen = id }
+                val signIn = { signsIn = true }
+                val back = {
                     when {
-                        id != null -> BookScreen(catalog, library, id, onOpen = { open = it }, pick, onBack = { chosen = null })
-                        shown == Page.Browse -> BrowseScreen(catalog, pick, onBack = { page = Page.Library })
-                        shown == Page.Stats ->
-                            StatsScreen(catalog, stats, { chosen = it }, onSignIn = { signsIn = true }, onBack = {
-                                page =
-                                    Page.Library
-                            })
-                        else -> LibraryScreen(catalog, grid, { chosen = it }, { page = it }, onSignIn = { signsIn = true })
+                        chosen != null -> chosen = null
+                        browses -> browses = false
+                        else -> page = Page.Library
                     }
                 }
-                BackHandler(chosen != null || page != Page.Library) {
-                    if (chosen == null) page = Page.Library
-                    chosen = null
+                BackHandler(chosen != null || browses || page != Page.Library, back)
+                Crossfade(chosen ?: if (browses) BROWSE else page) { shown ->
+                    pages.SaveableStateProvider(shown) {
+                        when (shown) {
+                            is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back)
+                            BROWSE -> BrowseScreen(catalog, pick, back)
+                            Page.Discover -> DiscoverScreen(catalog, choose, signIn) { Bar(page) { page = it } }
+                            Page.Stats -> StatsScreen(catalog, choose, signIn) { Bar(page) { page = it } }
+                            else -> LibraryScreen(catalog, choose, { browses = true }, signIn) { Bar(page) { page = it } }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-enum class Page { Library, Browse, Stats }
+private const val BROWSE = "browse"
+
+private enum class Page(
+    val icon: Int,
+    val label: Int,
+) {
+    Library(R.drawable.ic_library, R.string.library),
+    Discover(R.drawable.ic_discover, R.string.discover),
+    Stats(R.drawable.ic_stats, R.string.stats),
+}
+
+@Composable
+private fun Bar(
+    page: Page,
+    onPage: (Page) -> Unit,
+) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        Page.entries.forEach {
+            NavigationBarItem(
+                it == page,
+                { onPage(it) },
+                { Icon(painterResource(it.icon), null) },
+                label = { Text(stringResource(it.label)) },
+            )
+        }
+    }
+}
