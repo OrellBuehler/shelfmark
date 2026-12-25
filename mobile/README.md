@@ -6,6 +6,8 @@ It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare:
 
 Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward and a sleep timer. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place is shared like the place in a book.
 
+Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
+
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
 - `iosApp`: SwiftUI
