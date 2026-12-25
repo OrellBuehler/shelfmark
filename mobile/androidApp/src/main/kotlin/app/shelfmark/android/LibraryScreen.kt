@@ -319,6 +319,7 @@ fun Notice(
         when {
             signedOut -> R.string.signed_out
             problem == Problem.Unreachable -> R.string.offline
+            problem == Problem.Outdated -> R.string.outdated
             else -> R.string.failed
         }
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {

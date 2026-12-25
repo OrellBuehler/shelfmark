@@ -108,6 +108,8 @@ struct ConnectionNotice: View {
                     ? "Your sign-in has ended."
                     : problem == .unreachable
                     ? "No connection to your server. Downloaded books still open."
+                    : problem == .outdated
+                    ? "Your server is too old for this app. Update the server."
                     : "The server reported an error.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)

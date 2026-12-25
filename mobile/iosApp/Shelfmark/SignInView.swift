@@ -99,6 +99,7 @@ private extension Problem {
         case .notSetUp: "This server has no account yet. Open it in a browser to set it up."
         case .wrongLogin: "Wrong name or password."
         case .tooManyTries: "Too many tries. Wait a moment and try again."
+        case .outdated: "Your server is too old for this app. Update the server."
         case .signedOut: "Your sign-in has ended."
         case .failed: "The server reported an error."
         }

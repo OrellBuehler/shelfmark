@@ -13,6 +13,7 @@
     <string name="not_set_up">This server has no account yet. Open it in a browser to set it up.</string>
     <string name="wrong_login">Wrong name or password.</string>
     <string name="too_many_tries">Too many tries. Wait a moment and try again.</string>
+    <string name="outdated">Your server is too old for this app. Update the server.</string>
     <string name="failed">The server reported an error.</string>
     <string name="offline">No connection to your server. Downloaded books still open.</string>
     <string name="signed_out">Your sign-in has ended.</string>
