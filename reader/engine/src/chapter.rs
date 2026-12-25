@@ -819,7 +819,8 @@ impl Chapter {
             }
         }
         areas.retain(|area| area.width > 0.5);
-        close_gaps(&mut areas);
+        let top = self.top(page);
+        close_gaps(&mut areas, top, top + (page.bottom - page.top) * self.scale);
         areas
     }
 
@@ -1520,12 +1521,16 @@ fn join(areas: &mut Vec<Area>, area: Area) {
     }
 }
 
-fn close_gaps(areas: &mut [Area]) {
+fn close_gaps(areas: &mut [Area], top: f32, bottom: f32) {
+    for area in areas.iter_mut().filter(|area| (area.y - top).abs() < ROUNDED) {
+        area.height += area.y - top;
+        area.y = top;
+    }
     for index in 0..areas.len() {
         let Area { y, height, .. } = areas[index];
-        let mut below = areas[index + 1..].iter().map(|area| area.y);
-        if let Some(top) = below.find(|top| (top - y - height).abs() < ROUNDED) {
-            areas[index].height = top - y;
+        let mut below = areas[index + 1..].iter().map(|area| area.y).chain([bottom]);
+        if let Some(end) = below.find(|end| (end - y - height).abs() < ROUNDED) {
+            areas[index].height = end - y;
         }
     }
 }
