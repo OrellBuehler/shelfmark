@@ -867,6 +867,18 @@ pub const CASES: &[Case] = &[
             assert!(close(two.y, 70.0, 1.0));
         }
     }),
+    ("css/vertical-shadows", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let css = format!(
+                "html{{writing-mode:{mode}}}div{{margin:30px;width:60px;height:100px;background:#0f0;box-shadow:20px 10px 0 red}}"
+            );
+            let shot = view(&css, "<div></div>").first();
+            let (box_, shadow) = (shot.seen(|c| c == [0, 255, 0, 255]), shot.seen(red));
+            assert!(close(shadow.right() - box_.right(), 20.0, 1.0));
+            assert!(close(shadow.bottom() - box_.bottom(), 10.0, 1.0));
+            assert!(shadow.x > box_.x && shadow.y > box_.y);
+        }
+    }),
     ("css/vertical-places", |_| {
         for mode in ["vertical-rl", "vertical-lr"] {
             let paragraphs: String = (0..40).map(|n| format!("<p>row{n} 山川 more words</p>")).collect();

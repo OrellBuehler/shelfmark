@@ -515,7 +515,7 @@ Spec: <https://www.w3.org/TR/CSS/>
 | ✅ | Width of tabs | `css/tabs` |
 | ✅ | Text from right to left | `css/direction` |
 | ✅ | Reversed text | `css/direction-override` |
-| ✅ | Vertical text | `css/vertical-writing`, `css/vertical-boxes`, `css/vertical-places` |
+| ✅ | Vertical text | `css/vertical-writing`, `css/vertical-boxes`, `css/vertical-shadows`, `css/vertical-places` |
 | ❌ | Vertical and horizontal text in the same chapter | `css/vertical-mixed` |
 | ✅ | Pictures in vertical text | `css/vertical-pictures` |
 | ✅ | Position of ruby | `css/ruby` |

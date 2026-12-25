@@ -152,12 +152,32 @@ impl Turn {
             "margin" | "padding" | "border-width" | "border-style" | "border-color" | "inset" => {
                 Some((name.to_string(), self.shorthand(value, Self::sides)?))
             }
+            "box-shadow" | "text-shadow" => {
+                let layers: Vec<_> = split(value, |c| c == ',').map(|layer| self.shadow(layer)).collect();
+                Some((name.to_string(), layers.join(",")))
+            }
             "border-radius" => Some((name.to_string(), self.shorthand(value, Self::corners)?)),
             _ if matches!(base, "margin" | "padding" | "border") || SIDES.contains(&name) => {
                 Some((places(SIDES, self.sides(SIDES))?, swap_units(value)))
             }
             _ => None,
         }
+    }
+
+    fn shadow(self, layer: &str) -> String {
+        let mut parts: Vec<_> = words(layer).into_iter().map(str::to_string).collect();
+        let is_length = |part: &String| part.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c));
+        let Some(at) = parts.iter().position(is_length).filter(|at| at + 1 < parts.len()) else {
+            return layer.to_string();
+        };
+        parts.swap(at, at + 1);
+        if self == Turn::RightToLeft {
+            let across = parts[at + 1].trim_start_matches('+');
+            parts[at + 1] = across
+                .strip_prefix('-')
+                .map_or_else(|| format!("-{across}"), str::to_string);
+        }
+        parts.join(" ")
     }
 
     fn shorthand(self, value: &str, order: impl Fn(Self, [String; 4]) -> [String; 4]) -> Option<String> {
@@ -179,17 +199,20 @@ impl Turn {
     }
 }
 
-pub fn words(value: &str) -> Vec<&str> {
+fn split(value: &str, ends: impl Fn(char) -> bool) -> impl Iterator<Item = &str> {
     let mut depth = 0;
-    value
-        .split(|c: char| {
-            depth += match c {
-                '(' => 1,
-                ')' => -1,
-                _ => 0,
-            };
-            depth == 0 && c.is_ascii_whitespace()
-        })
+    value.split(move |c: char| {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        depth == 0 && ends(c)
+    })
+}
+
+pub fn words(value: &str) -> Vec<&str> {
+    split(value, |c| c.is_ascii_whitespace())
         .filter(|word| !word.is_empty())
         .collect()
 }
@@ -377,6 +400,12 @@ mod tests {
                 "border-bottom-left-radius:3px",
             ),
             ("left", "0", "bottom:0", "top:0"),
+            (
+                "text-shadow",
+                "1px 2px 3px rgb(0, 0, 0), red -1px 0",
+                "text-shadow:2px -1px 3px rgb(0, 0, 0),red 0 1px",
+                "text-shadow:2px 1px 3px rgb(0, 0, 0),red 0 -1px",
+            ),
         ] {
             assert_eq!(turned(Turn::RightToLeft, name, value).as_deref(), Some(right_to_left));
             assert_eq!(turned(Turn::LeftToRight, name, value).as_deref(), Some(left_to_right));
