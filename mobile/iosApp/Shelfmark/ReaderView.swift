@@ -10,6 +10,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.theme) private var theme
     @StateObject private var clock = FrameClock()
     @StateObject private var finder = Finder()
     @State private var chosen: Look
@@ -88,7 +89,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 isPresented: Binding { translation != nil } set: { if !$0 { translation = nil } },
                 text: translation ?? ""
             )
-            .tint(Color(argb: (colors ?? scheme).palette.accent))
+            .tint(Color(argb: ((colors ?? scheme) == .dark ? theme.dark : theme.light).accent))
     }
 
     private var turning: some View {

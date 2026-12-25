@@ -5,7 +5,7 @@ struct MiniPlayer: View {
     let onOpen: () -> Void
     @EnvironmentObject private var model: Model
     @EnvironmentObject private var speaker: PhoneSpeaker
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let player = model.catalog.player
@@ -56,8 +56,8 @@ struct MiniPlayer: View {
             .padding(.leading, 12)
             .padding(.trailing, 6)
             .padding(.vertical, 8)
-            .foregroundStyle(Color(argb: scheme.palette.softInk))
-            .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 14))
+            .foregroundStyle(Color(argb: palette.softInk))
+            .background(Color(argb: palette.soft), in: .rect(cornerRadius: 14))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     }
 }
@@ -78,13 +78,12 @@ private struct PlayButton: View {
 struct PlayerView: View {
     @EnvironmentObject private var model: Model
     @EnvironmentObject private var speaker: PhoneSpeaker
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var chooses = false
     @State private var returns = false
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             Group {
                 if let now = speaker.playing {
@@ -129,7 +128,6 @@ struct PlayerView: View {
     }
 
     private func controls(_ now: Playing) -> some View {
-        let palette = scheme.palette
         let player = model.catalog.player
         return VStack(spacing: 16) {
             CoverView(entry: now.entry, width: 800)
@@ -177,7 +175,7 @@ struct PlayerView: View {
 private struct PlaceBar: View {
     let player: Player
     let now: Playing
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var dragged: Double?
 
     var body: some View {
@@ -202,7 +200,7 @@ private struct PlaceBar: View {
                 Text("\(StatsKt.duration(seconds: now.left / 1000)) left · \(now.fraction, format: .percent.precision(.fractionLength(0)))")
             }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(Color(argb: scheme.palette.muted))
+            .foregroundStyle(Color(argb: palette.muted))
         }
     }
 }

@@ -5,11 +5,12 @@ struct OpenBookView: View {
     let model: Model
     @State var open: OpenBook
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         open.engine.view(model: model, book: open.book, onReopen: reopen)
             .id(ObjectIdentifier(open.engine))
-            .tint(Color(argb: scheme.palette.accent))
+            .tint(Color(argb: palette.accent))
     }
 
     private func reopen() {

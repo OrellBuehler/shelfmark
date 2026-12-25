@@ -309,6 +309,12 @@
     <string name="set_password">Set password</string>
     <string name="set_password_hint">%1$s is signed out everywhere.</string>
     <string name="audible" translatable="false">Audible</string>
+    <string name="appearance">Appearance</string>
+    <string name="appearance_hint">Colors, light or dark</string>
+    <string name="theme">Theme</string>
+    <string name="brightness">Light or dark</string>
+    <string name="share_theme">Use this theme on all my devices</string>
+    <string name="share_theme_hint">Saved with your account. Turn it off to choose one for this phone only.</string>
     <string name="downloads">Downloads</string>
     <string name="downloads_hint">Books on this phone for reading without a connection</string>
     <string name="downloads_size">%1$s on this phone</string>

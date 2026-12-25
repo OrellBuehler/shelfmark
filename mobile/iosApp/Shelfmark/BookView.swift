@@ -6,6 +6,7 @@ struct BookView: View {
     let onBrowse: (Pick) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var entry: Entry?
     @State private var about = ""
@@ -15,7 +16,6 @@ struct BookView: View {
     @State private var edits = false
 
     var body: some View {
-        let palette = scheme.palette
         ScrollView {
             if let entry {
                 VStack(spacing: 16) {
@@ -59,12 +59,12 @@ struct BookView: View {
         return VStack(spacing: 6) {
             Text(entry.title)
                 .font(.title2.bold())
-                .foregroundStyle(Color(argb: scheme.palette.ink))
+                .foregroundStyle(Color(argb: palette.ink))
             ForEach(entry.authors, id: \.self) { author in Button(author) { onBrowse(Pick(kind: .authors, name: author)) } }
             if let series = entry.series, let place = entry.place { Button(place) { onBrowse(Pick(kind: .series, name: series)) } }
             Text(facts.compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote)
-                .foregroundStyle(Color(argb: scheme.palette.muted))
+                .foregroundStyle(Color(argb: palette.muted))
         }
         .multilineTextAlignment(.center)
     }
@@ -74,7 +74,7 @@ struct BookView: View {
         VStack(spacing: 12) {
             if !entry.readable, entry.file == nil {
                 Text("The app reads EPUB, PDF and CBZ. This book exists as \(entry.formats.joined(separator: ", ")).")
-                    .foregroundStyle(Color(argb: scheme.palette.muted))
+                    .foregroundStyle(Color(argb: palette.muted))
                     .multilineTextAlignment(.center)
             } else if let progress = model.progress(of: id) {
                 ProgressView(value: progress).padding(.vertical, 20)
@@ -89,7 +89,7 @@ struct BookView: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                    .foregroundStyle(Color(argb: palette.onAccent))
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -98,7 +98,7 @@ struct BookView: View {
                 if let device = spot?.device {
                     Text("Last read on \(device)")
                         .font(.footnote)
-                        .foregroundStyle(Color(argb: scheme.palette.muted))
+                        .foregroundStyle(Color(argb: palette.muted))
                 }
                 if entry.file == nil {
                     Button("Download") { Task { _ = try? await model.catalog.download(entry: entry) } }
@@ -121,7 +121,7 @@ struct BookView: View {
                 Button { listen(entry) } label: {
                     Text(label)
                         .fontWeight(.semibold)
-                        .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                        .foregroundStyle(Color(argb: palette.onAccent))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -133,7 +133,7 @@ struct BookView: View {
             }
             Text(facts.compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote)
-                .foregroundStyle(Color(argb: scheme.palette.muted))
+                .foregroundStyle(Color(argb: palette.muted))
                 .multilineTextAlignment(.center)
             if let progress = model.progress(of: entry.audioKey) {
                 ProgressView(value: progress).padding(.vertical, 8)
@@ -161,10 +161,10 @@ struct BookView: View {
                     Button { model.catalog.setStatus(entry: entry, status: chosen ? nil : status) } label: {
                         Text(status.label)
                             .font(.subheadline)
-                            .foregroundStyle(Color(argb: chosen ? scheme.palette.onAccent : scheme.palette.ink))
+                            .foregroundStyle(Color(argb: chosen ? palette.onAccent : palette.ink))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(Color(argb: chosen ? scheme.palette.accent : scheme.palette.surface), in: .capsule)
+                            .background(Color(argb: chosen ? palette.accent : palette.surface), in: .capsule)
                     }
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
@@ -195,7 +195,7 @@ struct BookView: View {
             }
             .padding(16)
             .frame(maxWidth: 480)
-            .background(Color(argb: scheme.palette.surface), in: .rect(cornerRadius: 16))
+            .background(Color(argb: palette.surface), in: .rect(cornerRadius: 16))
         }
     }
 

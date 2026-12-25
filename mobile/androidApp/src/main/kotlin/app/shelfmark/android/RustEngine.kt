@@ -40,9 +40,9 @@ import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
-import app.shelfmark.reader.Palette
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.Theme
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -279,7 +279,11 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
         marginLeft = sides.value,
         background = paper.background.toUInt(),
         ink = paper.ink.toUInt(),
-        link = (if (paper == Paper.Dark) Palette.Dark else Palette.Light).accent.toUInt(),
+        link =
+            Theme.Spruce
+                .let { if (paper == Paper.Dark) it.dark else it.light }
+                .accent
+                .toUInt(),
         bookColors = paper == Paper.Light,
     )
 }

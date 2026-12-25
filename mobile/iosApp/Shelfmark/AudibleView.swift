@@ -173,7 +173,7 @@ private struct AudibleSignInView: View {
     let page: SignIn
     let onDone: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var site = ""
 
     var body: some View {
@@ -186,7 +186,7 @@ private struct AudibleSignInView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 }
         }
-        .tint(Color(argb: scheme.palette.accent))
+        .tint(Color(argb: palette.accent))
         .interactiveDismissDisabled()
     }
 }

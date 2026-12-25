@@ -5,6 +5,7 @@ struct ContinueRow: View {
     @Binding var open: OpenBook?
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var opens = false
 
     var body: some View {
@@ -12,7 +13,7 @@ struct ContinueRow: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Continue")
                     .font(.headline)
-                    .foregroundStyle(Color(argb: scheme.palette.ink))
+                    .foregroundStyle(Color(argb: palette.ink))
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 12) {
@@ -48,10 +49,9 @@ struct ContinueRow: View {
 private struct ContinueCard: View {
     let book: Started
     let download: Double?
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         HStack(spacing: 12) {
             CoverView(entry: book.entry, titled: false).frame(width: 52)
             VStack(alignment: .leading, spacing: 0) {

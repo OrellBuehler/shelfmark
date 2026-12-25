@@ -26,6 +26,7 @@ final class Model: ObservableObject {
     @Published private(set) var folder: Folder?
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
     @Published private(set) var started: [Started] = []
+    @Published private(set) var appearance: Appearance
     @Published private(set) var offline: Offline
     @Published private(set) var saved: [Saved] = []
     @Published private(set) var hasAudio = false
@@ -61,6 +62,7 @@ final class Model: ObservableObject {
         speaker = PhoneSpeaker(player: catalog.player)
         server = ServerModel(catalog: catalog)
         filter = catalog.filter.value
+        appearance = catalog.appearance.value
         offline = catalog.offline.value
         account = catalog.account.value
         covers.countLimit = 200
@@ -84,6 +86,7 @@ final class Model: ObservableObject {
         Task { for await folder in catalog.devices.folder { self.folder = folder } }
         Task { for await heard in catalog.heard { self.heard = heard } }
         Task { for await started in catalog.started { self.started = started } }
+        Task { for await appearance in catalog.appearance { self.appearance = appearance } }
         Task { for await offline in catalog.offline { self.offline = offline } }
         Task { for await saved in catalog.saved { self.saved = saved } }
         Task { for await imports in catalog.imports.all { self.imports = imports } }

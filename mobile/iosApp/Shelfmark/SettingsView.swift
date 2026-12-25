@@ -4,14 +4,13 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var signsIn = false
     @State private var changes = false
     @State private var isChanged = false
     @State private var leaves: Fact?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             SettingsList(title: "Settings") {
                 if model.account?.signedIn == false {
@@ -31,6 +30,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    NavigationLink { AppearanceView() } label: { label("Appearance", "Colors, light or dark") }
                     NavigationLink { DownloadsView() } label: {
                         label("Downloads", "Books on this phone for reading without a connection")
                     }
@@ -78,11 +78,10 @@ struct SettingsList<Content: View>: View {
     var isReady = true
     var load: () async throws -> String? = { nil }
     @ViewBuilder let content: () -> Content
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var problem: String?
 
     var body: some View {
-        let palette = scheme.palette
         List {
             Group {
                 if let problem {
@@ -112,12 +111,12 @@ struct SettingsList<Content: View>: View {
 
 struct Small: View {
     let text: String
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.footnote).foregroundStyle(Color(argb: scheme.palette.muted))
+        Text(text).font(.footnote).foregroundStyle(Color(argb: palette.muted))
     }
 }
 
@@ -147,12 +146,11 @@ struct FormSheet<Fields: View>: View {
     let onSave: () async throws -> String?
     @ViewBuilder let fields: () -> Fields
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var saves = false
     @State private var problem: String?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             Form {
                 Section {

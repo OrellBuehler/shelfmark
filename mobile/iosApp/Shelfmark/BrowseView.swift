@@ -4,14 +4,13 @@ import SwiftUI
 struct BrowseView: View {
     let onPick: (Pick) -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var kind = Kind.authors
     @State private var search = ""
     @State private var found: [Choice] = []
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             List(found, id: \.pick) { choice in
                 Button {

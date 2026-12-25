@@ -55,7 +55,10 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(null)
-        setContent { ShelfmarkTheme { Screens(app.catalog, app.library) } }
+        setContent {
+            val appearance by app.catalog.appearance.collectAsState()
+            ShelfmarkTheme(appearance) { Screens(app.catalog, app.library) }
+        }
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     }
 

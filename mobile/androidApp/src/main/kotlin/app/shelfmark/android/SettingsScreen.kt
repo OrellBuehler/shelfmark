@@ -75,7 +75,7 @@ import app.shelfmark.library.People
 import app.shelfmark.library.passwordProblem
 import kotlinx.coroutines.launch
 
-private enum class Area { All, Downloads, Logins, Audible, Titles, Folders, Users }
+private enum class Area { All, Appearance, Downloads, Logins, Audible, Titles, Folders, Users }
 
 @Composable
 fun SettingsScreen(
@@ -95,6 +95,7 @@ fun SettingsScreen(
     Crossfade(topic) { shown ->
         when (shown) {
             Area.All -> AllSettings(catalog, { topic = it }, onSignIn, back)
+            Area.Appearance -> AppearanceScreen(catalog, back)
             Area.Downloads -> DownloadsScreen(catalog, back)
             Area.Logins -> LoginsScreen(catalog.people, back)
             Area.Audible -> AudibleScreen(catalog, { topic = Area.Titles }, { topic = Area.Folders }, back)
@@ -131,7 +132,10 @@ private fun AllSettings(
             }
         }
         item {
-            Block { Way(stringResource(R.string.downloads), stringResource(R.string.downloads_hint)) { onTopic(Area.Downloads) } }
+            Block {
+                Way(stringResource(R.string.appearance), stringResource(R.string.appearance_hint)) { onTopic(Area.Appearance) }
+                Way(stringResource(R.string.downloads), stringResource(R.string.downloads_hint)) { onTopic(Area.Downloads) }
+            }
         }
         item {
             Block {

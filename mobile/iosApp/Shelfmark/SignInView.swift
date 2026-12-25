@@ -4,7 +4,7 @@ import SwiftUI
 struct SignInView: View {
     var onDone: () -> Void = {}
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var address = ""
     @State private var name = ""
     @State private var password = ""
@@ -19,7 +19,6 @@ struct SignInView: View {
     }
 
     var body: some View {
-        let palette = scheme.palette
         Form {
             VStack(spacing: 12) {
                 Image("Bookmark")

@@ -260,7 +260,7 @@ extension Look {
             marginLeft: sides,
             background: UInt32(truncatingIfNeeded: paper.background),
             ink: UInt32(truncatingIfNeeded: paper.ink),
-            link: UInt32(truncatingIfNeeded: (paper == .dark ? Palette.dark : Palette.light).accent),
+            link: UInt32(truncatingIfNeeded: (paper == .dark ? Theme.spruce.dark : Theme.spruce.light).accent),
             bookColors: paper == .light,
             scroll: scroll
         )

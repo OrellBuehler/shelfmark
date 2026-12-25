@@ -100,7 +100,7 @@ private struct DirectoryView: View {
     @EnvironmentObject private var model: Model
     @EnvironmentObject private var server: ServerModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var problem: String?
 
     var body: some View {
@@ -122,7 +122,7 @@ private struct DirectoryView: View {
             }
             .tells($problem)
         }
-        .tint(Color(argb: scheme.palette.accent))
+        .tint(Color(argb: palette.accent))
     }
 
     private func row(_ name: String, _ icon: String, _ path: String) -> some View {

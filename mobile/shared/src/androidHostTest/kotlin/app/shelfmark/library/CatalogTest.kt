@@ -5,6 +5,7 @@ import app.shelfmark.api.models.SentListening
 import app.shelfmark.library.db.Database
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.Theme
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
@@ -66,6 +67,7 @@ class CatalogTest {
     private var books = answer("books")
     private var searches = answer("searches")
     private var wishes = "[]"
+    private var prefs = """{"reader":{"paper":"sepia"},"appearance":{"theme":"cobalt","mode":"dark","pages":true}}"""
     private val requests = mutableListOf<String>()
     private val sent = mutableListOf<JsonObject>()
 
@@ -113,6 +115,17 @@ class CatalogTest {
                     sent += json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                     val news = if (sent.last()["cursor"] == null) answer("news") else NOTHING_NEW
                     respond(if (old) news.without("words", "listened", "books") else news)
+                }
+
+                path == "/api/v1/rpc/get_prefs" -> {
+                    respond(prefs)
+                }
+
+                path == "/api/v1/rpc/set_prefs" -> {
+                    val asked = json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                    assertEquals(JsonPrimitive("appearance"), asked["key"])
+                    prefs = JsonObject(mapOf("appearance" to asked.getValue("value"))).toString()
+                    respond("null")
                 }
 
                 path == "/api/v1/rpc/saved_searches" -> {
@@ -395,6 +408,34 @@ class CatalogTest {
             catalog.refresh()
             delay(200)
             assertEquals(2, requests.count { it.startsWith("/api/v1/books/") })
+        }
+
+    @Test
+    fun theThemeIsSharedWithTheWeb() =
+        runBlocking<Unit> {
+            suspend fun sent(theme: String) = withTimeout(10_000) { while (""""theme":"$theme"""" !in prefs) delay(10) }
+            assertEquals(Appearance(), catalog.appearance.value)
+            signIn()
+            assertEquals(Appearance(Theme.Cobalt, Brightness.Dark), catalog.appearance.value)
+            catalog.setAppearance(Appearance(Theme.Paper, Brightness.Dark))
+            sent("paper")
+            assertEquals("""{"appearance":{"theme":"paper","mode":"dark","pages":true}}""", prefs)
+
+            online = false
+            catalog.setAppearance(Appearance(Theme.Eink))
+            withTimeout(10_000) { while ("Eink" !in saved.setting("appearance").executeAsOneOrNull().orEmpty()) delay(10) }
+            catalog = open()
+            assertEquals(Theme.Eink, catalog.appearance.value.theme)
+            online = true
+            catalog.refresh()
+            sent("eink")
+
+            catalog.setAppearance(Appearance(Theme.Amber, shared = false))
+            catalog.refresh()
+            assertEquals(Theme.Amber, catalog.appearance.value.theme)
+            assertTrue("eink" in prefs)
+            catalog.signOut()
+            assertEquals(Appearance(), catalog.appearance.value)
         }
 
     @Test

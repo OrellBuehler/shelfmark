@@ -20,6 +20,7 @@ private struct RootView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let theme = model.appearance.theme
         Group {
             if model.account == nil {
                 SignInView()
@@ -27,6 +28,11 @@ private struct RootView: View {
                 PagesView()
             }
         }
-        .tint(Color(argb: scheme.palette.accent))
+        .tint(Color(argb: (scheme == .dark ? theme.dark : theme.light).accent))
+        .environment(\.theme, theme)
+        .task(id: model.appearance.brightness) {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            scenes.flatMap(\.windows).forEach { $0.overrideUserInterfaceStyle = model.appearance.brightness.style }
+        }
     }
 }

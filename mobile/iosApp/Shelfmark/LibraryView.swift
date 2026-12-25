@@ -7,14 +7,13 @@ struct LibraryView: View {
     let onSignIn: () -> Void
     let onImports: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var browses = false
     @State private var settles = false
     @State private var adds = false
     @State private var open: OpenBook?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack(path: $opened) {
             ScrollView {
                 VStack(spacing: 16) {
@@ -101,7 +100,7 @@ struct ConnectionNotice: View {
     let problem: Problem?
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let signedOut = model.account?.signedIn == false
@@ -120,8 +119,8 @@ struct ConnectionNotice: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .foregroundStyle(Color(argb: scheme.palette.softInk))
-            .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 12))
+            .foregroundStyle(Color(argb: palette.softInk))
+            .background(Color(argb: palette.soft), in: .rect(cornerRadius: 12))
         }
     }
 }
@@ -142,10 +141,9 @@ struct Loading: View {
 private struct BookCell: View {
     let entry: Entry
     let progress: Double?
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         VStack(alignment: .leading, spacing: 2) {
             CoverView(entry: entry)
                 .overlay(alignment: .bottomTrailing) { badges.padding(6) }
@@ -181,18 +179,18 @@ private struct BookCell: View {
                 if let progress {
                     Circle()
                         .trim(from: 0, to: max(progress, 0.05))
-                        .stroke(Color(argb: scheme.palette.onAccent), lineWidth: 2)
+                        .stroke(Color(argb: palette.onAccent), lineWidth: 2)
                         .rotationEffect(.degrees(-90))
                         .padding(5)
                 } else {
                     Image(systemName: "checkmark")
                         .font(.caption2.bold())
-                        .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                        .foregroundStyle(Color(argb: palette.onAccent))
                         .accessibilityLabel("Downloaded")
                 }
             }
             .frame(width: 24, height: 24)
-            .background(Color(argb: scheme.palette.accent), in: .circle)
+            .background(Color(argb: palette.accent), in: .circle)
         }
     }
 }

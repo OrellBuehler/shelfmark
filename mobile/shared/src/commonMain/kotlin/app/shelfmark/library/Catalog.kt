@@ -79,6 +79,7 @@ class Catalog internal constructor(
     private val listenings = Listenings(table)
     private val changing = Mutex()
     private val syncing = Mutex()
+    private val dressing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
     private var later: Job? = null
     private val jobs = mutableMapOf<Long, Job>()
@@ -92,6 +93,11 @@ class Catalog internal constructor(
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
     private val ready = MutableStateFlow(Offline())
+    private val look =
+        MutableStateFlow(
+            table.setting(APPEARANCE).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Appearance>(it) }.getOrNull() }
+                ?: Appearance(),
+        )
     private var pace = 1f
     private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -115,6 +121,7 @@ class Catalog internal constructor(
     val started: StateFlow<List<Started>> =
         combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val appearance: StateFlow<Appearance> = look.asStateFlow()
     val offline: StateFlow<Offline> = ready.asStateFlow()
     val saved: StateFlow<List<Saved>> =
         entries.map { saved(it.orEmpty()) }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -224,6 +231,7 @@ class Catalog internal constructor(
                 refresh(next)
             }.also {
                 sync()
+                dress()
                 prepare()
                 devices.refresh()
             }
@@ -246,6 +254,7 @@ class Catalog internal constructor(
     suspend fun refresh(): Problem? =
         attempt { refresh(signedIn()) }.also {
             sync()
+            dress()
             prepare()
             devices.refresh()
         }
@@ -471,6 +480,28 @@ class Catalog internal constructor(
                 }
             }
             file.toString()
+        }
+
+    fun setAppearance(appearance: Appearance) {
+        look.value = appearance.copy(waiting = true)
+        scope.launch(writing) { changing.withLock { keep(APPEARANCE, json.encodeToString(look.value)) } }
+        scope.launch { dress() }
+    }
+
+    private suspend fun dress() =
+        dressing.withLock {
+            run {
+                val account = signedIn()
+                val own = look.value
+                if (!own.shared) return@run
+                val answer = server(account).appearance()
+                if (own.waiting) server(account).setAppearance(own.sent(answer))
+                changing.withLock {
+                    if (current.value != account || look.value != own) return@run
+                    look.value = if (own.waiting) own.copy(waiting = false) else own.following(answer ?: return@run)
+                    keep(APPEARANCE, json.encodeToString(look.value))
+                }
+            }
         }
 
     fun setOffline(on: Boolean) {
@@ -843,6 +874,7 @@ class Catalog internal constructor(
         figures.value = null
         skipped.value = emptyMap()
         ready.value = Offline()
+        look.value = Appearance()
         discover.clear()
         devices.clear()
         imports.clear()

@@ -50,6 +50,7 @@ import app.shelfmark.api.models.Scope
 import app.shelfmark.api.models.Session
 import app.shelfmark.api.models.SetCoverFromFileRequest
 import app.shelfmark.api.models.SetCoverFromUrlRequest
+import app.shelfmark.api.models.SetPrefsRequest
 import app.shelfmark.api.models.SetReadingGoalsRequest
 import app.shelfmark.api.models.StartAudibleDownloadRequest
 import app.shelfmark.api.models.StartAudioScanRequest
@@ -100,12 +101,14 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import app.shelfmark.api.infrastructure.HttpResponse as Answer
 
 internal const val COOKIE = "shelfmark_session"
+internal const val APPEARANCE = "appearance"
 private const val VERSIONED = "/api/v1/"
 private const val UNVERSIONED = "/api/"
 private const val CHUNK = 64L * 1024
@@ -357,6 +360,10 @@ internal class Server(
         }
 
     suspend fun stop(job: Long) = tell { api.jobCancel(JobCancelRequest(job)) }
+
+    suspend fun appearance(): JsonObject? = (ask { api.getPrefs() } as? JsonObject)?.get(APPEARANCE) as? JsonObject
+
+    suspend fun setAppearance(value: JsonObject) = tell { api.setPrefs(SetPrefsRequest(APPEARANCE, value)) }
 
     suspend fun audible(): AudibleStatus = ask { slow.audibleStatus() }.status()
 

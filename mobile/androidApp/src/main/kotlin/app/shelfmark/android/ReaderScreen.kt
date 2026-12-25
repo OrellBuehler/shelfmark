@@ -8,7 +8,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,7 +142,7 @@ fun ReaderScreen(
             value = minuteOfDay()
         }
     }
-    val look = chosen.shown(isSystemInDarkTheme(), minute)
+    val look = chosen.shown(LocalDark.current, minute)
     val opened = remember { catalog.spots.value[book.id] }
     val reading = remember { catalog.reading(book.id).also { if (open is SheetBook) it.count(open.sheets.count) } }
     val messages = remember { SnackbarHostState() }

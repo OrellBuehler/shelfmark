@@ -13,7 +13,7 @@ struct DiscoverView: View {
     let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var opened: [Int64] = []
     @State private var part = Part.forYou
     @State private var search = ""
@@ -21,7 +21,7 @@ struct DiscoverView: View {
     @State private var problem: Problem?
 
     var body: some View {
-        let background = Color(argb: scheme.palette.background)
+        let background = Color(argb: palette.background)
         NavigationStack(path: $opened) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
@@ -68,7 +68,7 @@ struct DiscoverView: View {
                 self.chosen = nil
                 opened = [book]
             }
-            .tint(Color(argb: scheme.palette.accent))
+            .tint(Color(argb: palette.accent))
         }
     }
 
@@ -149,11 +149,11 @@ struct DiscoverView: View {
 
 private struct Hint: View {
     let text: String
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         Text(text)
-            .foregroundStyle(Color(argb: scheme.palette.muted))
+            .foregroundStyle(Color(argb: palette.muted))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
@@ -164,18 +164,18 @@ private struct Hint: View {
 private struct Heading: View {
     let title: String
     let hint: String?
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.headline)
-                .foregroundStyle(Color(argb: scheme.palette.ink))
+                .foregroundStyle(Color(argb: palette.ink))
                 .accessibilityAddTraits(.isHeader)
             if let hint {
                 Text(hint)
                     .font(.footnote)
-                    .foregroundStyle(Color(argb: scheme.palette.muted))
+                    .foregroundStyle(Color(argb: palette.muted))
             }
         }
         .padding(.horizontal)
@@ -185,7 +185,7 @@ private struct Heading: View {
 private struct Failed: View {
     let text: String
     let onRetry: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         HStack {
@@ -194,8 +194,8 @@ private struct Failed: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .foregroundStyle(Color(argb: scheme.palette.softInk))
-        .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 12))
+        .foregroundStyle(Color(argb: palette.softInk))
+        .background(Color(argb: palette.soft), in: .rect(cornerRadius: 12))
         .padding(.horizontal)
     }
 }
@@ -204,7 +204,7 @@ private struct IdeaRow: View {
     let idea: Idea
     let onChoose: (Tip) -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let tips = idea.tips
@@ -215,7 +215,7 @@ private struct IdeaRow: View {
             } else if tips?.isEmpty == true {
                 Text("Nothing new here. Everything on this list is already in your library or hidden.")
                     .font(.subheadline)
-                    .foregroundStyle(Color(argb: scheme.palette.muted))
+                    .foregroundStyle(Color(argb: palette.muted))
                     .padding(.horizontal)
             } else {
                 ScrollView(.horizontal) {
@@ -244,7 +244,7 @@ private struct IdeaRow: View {
             RoundedRectangle(cornerRadius: 8).frame(width: 112, height: 168)
             Capsule().frame(width: 90, height: 12)
         }
-        .foregroundStyle(Color(argb: scheme.palette.line))
+        .foregroundStyle(Color(argb: palette.line))
         .accessibilityHidden(true)
     }
 
@@ -256,10 +256,9 @@ private struct IdeaRow: View {
 private struct TipCell: View {
     let tip: Tip
     let onChoose: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         Button(action: onChoose) {
             VStack(alignment: .leading, spacing: 2) {
                 TipCover(tip: tip)
@@ -289,9 +288,9 @@ private struct TipCell: View {
     private func mark(_ image: String, _ label: String) -> some View {
         Image(systemName: image)
             .font(.caption2.bold())
-            .foregroundStyle(Color(argb: scheme.palette.onAccent))
+            .foregroundStyle(Color(argb: palette.onAccent))
             .frame(width: 24, height: 24)
-            .background(Color(argb: scheme.palette.accent), in: .circle)
+            .background(Color(argb: palette.accent), in: .circle)
             .padding(6)
             .accessibilityLabel(label)
     }
@@ -299,10 +298,10 @@ private struct TipCell: View {
     private func badge(_ text: String) -> some View {
         Text(text)
             .font(.caption2.weight(.medium))
-            .foregroundStyle(Color(argb: scheme.palette.onAccent))
+            .foregroundStyle(Color(argb: palette.onAccent))
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .background(Color(argb: scheme.palette.accent), in: .capsule)
+            .background(Color(argb: palette.accent), in: .capsule)
             .padding(6)
     }
 }
@@ -311,7 +310,7 @@ private struct TipView: View {
     let id: String
     let onOpen: (Int64) -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var adds = false
@@ -331,7 +330,7 @@ private struct TipView: View {
                         subjects(tip.subjects)
                         Text(text)
                             .textSelection(.enabled)
-                            .foregroundStyle(Color(argb: scheme.palette.ink))
+                            .foregroundStyle(Color(argb: palette.ink))
                             .frame(maxWidth: 640, alignment: .leading)
                         shops(tip.links)
                     }
@@ -340,7 +339,7 @@ private struct TipView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .background(Color(argb: scheme.palette.background))
+            .background(Color(argb: palette.background))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -353,7 +352,7 @@ private struct TipView: View {
     }
 
     private func heading(_ tip: Tip) -> some View {
-        let muted = Color(argb: scheme.palette.muted)
+        let muted = Color(argb: palette.muted)
         let facts: [String?] = [
             tip.year.map { "\($0)" },
             tip.isAudiobook ? "Audiobook" : "Ebook",
@@ -362,8 +361,8 @@ private struct TipView: View {
         return VStack(spacing: 6) {
             Text(tip.title)
                 .font(.title2.bold())
-                .foregroundStyle(Color(argb: scheme.palette.ink))
-            Text(tip.byline).foregroundStyle(Color(argb: scheme.palette.ink))
+                .foregroundStyle(Color(argb: palette.ink))
+            Text(tip.byline).foregroundStyle(Color(argb: palette.ink))
             if !tip.narrators.isEmpty { Text("Narrated by \(tip.narrators.joined(separator: ", "))").foregroundStyle(muted) }
             if let place = tip.place { Text(place).foregroundStyle(muted) }
             Text(facts.compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(muted)
@@ -387,7 +386,7 @@ private struct TipView: View {
                 .disabled(adds)
                 Text("A free EPUB from Project Gutenberg. It is in the public domain in the USA.")
                     .font(.footnote)
-                    .foregroundStyle(Color(argb: scheme.palette.muted))
+                    .foregroundStyle(Color(argb: palette.muted))
                     .multilineTextAlignment(.center)
             }
             if tip.wish == .hidden {
@@ -399,7 +398,7 @@ private struct TipView: View {
                     Button { mark(tip, .wanted) } label: {
                         Text("Want to read")
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                            .foregroundStyle(Color(argb: palette.onAccent))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -429,10 +428,10 @@ private struct TipView: View {
                 ForEach(subjects, id: \.self) { subject in
                     Text(subject)
                         .font(.footnote)
-                        .foregroundStyle(Color(argb: scheme.palette.softInk))
+                        .foregroundStyle(Color(argb: palette.softInk))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Color(argb: scheme.palette.soft), in: .capsule)
+                        .background(Color(argb: palette.soft), in: .capsule)
                 }
             }
         }
@@ -446,7 +445,7 @@ private struct TipView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Find it")
                     .font(.headline)
-                    .foregroundStyle(Color(argb: scheme.palette.ink))
+                    .foregroundStyle(Color(argb: palette.ink))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 6)
                 ForEach(shops, id: \.url) { shop in

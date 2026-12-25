@@ -5,7 +5,7 @@ struct StatsView: View {
     let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var edits = false
 
     var body: some View {
@@ -22,7 +22,7 @@ struct StatsView: View {
             .overlay {
                 if model.stats == nil, model.problem == nil { Loading() }
             }
-            .background(Color(argb: scheme.palette.background))
+            .background(Color(argb: palette.background))
             .navigationTitle("Statistics")
             .toolbar {
                 Button("Edit goals") { edits = true }.disabled(model.stats == nil)
@@ -52,7 +52,7 @@ struct StatsView: View {
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(argb: scheme.palette.muted))
+                        .foregroundStyle(Color(argb: palette.muted))
                 }
             }
         }
@@ -63,7 +63,7 @@ struct StatsView: View {
         GoalsPanel(goals: stats.aims.filter { $0.isSet })
         if stats.days.isEmpty {
             Text("No reading time yet. It appears once you have read in a book.")
-                .foregroundStyle(Color(argb: scheme.palette.muted))
+                .foregroundStyle(Color(argb: palette.muted))
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 24)
         } else {
@@ -105,7 +105,7 @@ struct StatsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Finished books")
                 .font(.headline)
-                .foregroundStyle(Color(argb: scheme.palette.ink))
+                .foregroundStyle(Color(argb: palette.ink))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 6)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
@@ -116,7 +116,7 @@ struct StatsView: View {
                             CoverView(entry: entry ?? book.entry).padding(.bottom, 4)
                             Text(book.name)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color(argb: scheme.palette.ink))
+                                .foregroundStyle(Color(argb: palette.ink))
                             Muted(text: book.day.date(.dateTime.day().month(.abbreviated).year()))
                         }
                         .lineLimit(1)
@@ -132,26 +132,26 @@ struct StatsView: View {
 
 private struct Panel<Content: View>: View {
     @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .foregroundStyle(Color(argb: scheme.palette.ink))
+            .foregroundStyle(Color(argb: palette.ink))
             .frame(maxWidth: 520, alignment: .leading)
             .padding(16)
             .frame(maxWidth: .infinity)
-            .background(Color(argb: scheme.palette.surface), in: .rect(cornerRadius: 16))
+            .background(Color(argb: palette.surface), in: .rect(cornerRadius: 16))
     }
 }
 
 private struct Muted: View {
     let text: String
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         Text(text)
             .font(.footnote)
-            .foregroundStyle(Color(argb: scheme.palette.muted))
+            .foregroundStyle(Color(argb: palette.muted))
     }
 }
 
@@ -198,22 +198,22 @@ private struct GoalsPanel: View {
 
 private struct GoalRing: View {
     let goal: Goal
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Circle().stroke(Color(argb: scheme.palette.line), lineWidth: 7)
+                Circle().stroke(Color(argb: palette.line), lineWidth: 7)
                 if goal.part > 0 {
                     Circle()
                         .trim(from: 0, to: CGFloat(goal.part))
-                        .stroke(Color(argb: scheme.palette.accent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(Color(argb: palette.accent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
                 if goal.isReached {
                     Image(systemName: "checkmark")
                         .font(.title3.bold())
-                        .foregroundStyle(Color(argb: scheme.palette.accent))
+                        .foregroundStyle(Color(argb: palette.accent))
                         .accessibilityLabel("Goal reached")
                 }
             }
@@ -232,7 +232,7 @@ private struct GoalRing: View {
 
 private struct MonthPanel: View {
     let stats: Stats
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var back: Int32 = 0
     @State private var chosen: Int64?
 
@@ -296,7 +296,7 @@ private struct MonthPanel: View {
     }
 
     private func legend(_ sheet: Sheet) -> some View {
-        let accent = Color(argb: scheme.palette.accent)
+        let accent = Color(argb: palette.accent)
         return HStack(spacing: 16) {
             if stats.hasDailyGoal { sign("Goal reached", accent) }
             sign("Read", stats.hasDailyGoal ? accent.opacity(0.45) : accent)
@@ -323,10 +323,9 @@ private struct DayCell: View {
     let hasGoal: Bool
     let isChosen: Bool
     let onChoose: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         let isStrong = cell.read != nil && (!hasGoal || cell.read?.met?.boolValue == true)
         let ink = Color(argb: isStrong ? palette.onAccent : cell.isAhead ? palette.line : palette.ink)
         Button(action: onChoose) {
@@ -353,7 +352,7 @@ private struct DayCell: View {
 
 private struct MonthsPanel: View {
     let months: [MonthRead]
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var chosen: Int64?
 
     var body: some View {
@@ -367,7 +366,7 @@ private struct MonthsPanel: View {
                 }
                 .frame(height: 112)
                 .padding(.top, 16)
-                Rectangle().fill(Color(argb: scheme.palette.line)).frame(height: 1)
+                Rectangle().fill(Color(argb: palette.line)).frame(height: 1)
                 HStack(spacing: 0) {
                     ForEach(months, id: \.first) { month in
                         Muted(text: month.first.date(.dateTime.month(.narrow))).frame(maxWidth: .infinity)
@@ -377,8 +376,8 @@ private struct MonthsPanel: View {
                 .accessibilityHidden(true)
                 if months.contains(where: { $0.listened > 0 }) {
                     HStack(spacing: 16) {
-                        sign("Read") { Color(argb: scheme.palette.accent) }
-                        sign("Listened") { Stripes(color: Color(argb: scheme.palette.accent)) }
+                        sign("Read") { Color(argb: palette.accent) }
+                        sign("Listened") { Stripes(color: Color(argb: palette.accent)) }
                     }
                     .padding(.top, 10)
                     .accessibilityHidden(true)
@@ -398,7 +397,7 @@ private struct MonthsPanel: View {
         let isFaded = chosen != nil && chosen != month.first
         return Button { chosen = chosen == month.first ? nil : month.first } label: {
             let height = part > 0 ? max(4, 112 * part) : 0
-            let color = Color(argb: scheme.palette.accent)
+            let color = Color(argb: palette.accent)
             VStack(spacing: 2) {
                 if month.listened > 0 {
                     Stripes(color: color).frame(height: month.seconds > 0 ? max(2, height * Double(month.listened) / Double(month.total)) : height)
