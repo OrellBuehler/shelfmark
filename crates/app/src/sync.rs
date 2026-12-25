@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use shelfmark_convert::{Places, Spot};
 use shelfmark_model::*;
-use shelfmark_reading::{Changes, ReadAt, Session};
+use shelfmark_reading::{Changes, ReadAt, Session, Word};
 
 use crate::kindle;
 use crate::state::{AppState, OpenLibrary};
@@ -22,6 +22,9 @@ const PAGE_CHARACTERS: usize = 1500;
 const PAGE_SECONDS: i64 = 5;
 const PAGE_EDGE: f64 = 1e-6;
 const MAX_RATING: u8 = 10;
+const MAX_WORD: usize = 100;
+const MAX_AROUND: usize = 500;
+const MAX_STREAK: i64 = 1000;
 pub(crate) const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
 const MAX_PAGES: i64 = 100_000;
 
@@ -42,6 +45,8 @@ pub struct Sync {
     annotations: Vec<SentAnnotation>,
     #[serde(default)]
     statuses: Vec<SentStatus>,
+    #[serde(default)]
+    words: Vec<SentWord>,
     #[serde(default)]
     books: Vec<BookId>,
 }
@@ -133,6 +138,39 @@ struct SentStatus {
     #[serde(default)]
     rating: Option<u8>,
     at: i64,
+}
+
+#[derive(Deserialize)]
+struct SentWord {
+    word: String,
+    #[serde(default)]
+    book: Option<BookId>,
+    #[serde(default)]
+    before: String,
+    #[serde(default)]
+    after: String,
+    #[serde(default)]
+    looked: i64,
+    #[serde(default)]
+    streak: i64,
+    #[serde(default)]
+    due: i64,
+    updated: i64,
+    #[serde(default)]
+    deleted: bool,
+}
+
+pub(crate) fn is_word(word: &str) -> bool {
+    !word.trim().is_empty() && word.chars().count() <= MAX_WORD
+}
+
+pub(crate) fn around(text: &str, before: bool) -> String {
+    let skip = text.chars().count().saturating_sub(MAX_AROUND);
+    if before {
+        text.chars().skip(skip).collect()
+    } else {
+        text.chars().take(MAX_AROUND).collect()
+    }
 }
 
 fn yes() -> bool {
@@ -371,6 +409,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         sent.spans.len(),
         sent.annotations.len(),
         sent.statuses.len(),
+        sent.words.len(),
         sent.books.len(),
     ];
     if counts.iter().any(|count| *count > MAX_ENTRIES) {
@@ -514,6 +553,33 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         }
     }
 
+    let mut kept = HashSet::new();
+    for w in sent.words {
+        if !is_word(&w.word) {
+            refused.push(json!({ "kind": "word", "word": w.word, "reason": "the word is not valid" }));
+            continue;
+        }
+        let updated = on_time(w.updated);
+        let book = match w.book {
+            Some(book) if books.known(book)? => Some(book),
+            _ => None,
+        };
+        let word = Word {
+            word: w.word.trim().to_string(),
+            book,
+            before: around(&w.before, true),
+            after: around(&w.after, false),
+            looked: on_time(w.looked).min(updated),
+            streak: w.streak.clamp(0, MAX_STREAK),
+            due: w.due.saturating_sub(w.updated).clamp(0, MAX_AGE) + updated,
+            updated,
+            gone: w.deleted,
+        };
+        if reading.sync_word(user, &word).map_err(e)? {
+            kept.insert(word.word);
+        }
+    }
+
     let found = if sent.pull {
         reading.changes(user, since).map_err(e)?
     } else {
@@ -584,12 +650,24 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             })
         })
         .collect();
+    let words: Vec<Value> = found
+        .words
+        .iter()
+        .filter(|word| !kept.contains(&word.word))
+        .map(|w| {
+            json!({
+                "word": w.word, "book": w.book, "before": w.before, "after": w.after, "looked": w.looked,
+                "streak": w.streak, "due": w.due, "updated": w.updated, "deleted": w.gone,
+            })
+        })
+        .collect();
     Ok(json!({
         "cursor": found.cursor.to_string(),
         "more": found.more,
         "positions": positions,
         "annotations": annotations,
         "statuses": statuses,
+        "words": words,
         "books": reads,
         "refused": refused,
     }))

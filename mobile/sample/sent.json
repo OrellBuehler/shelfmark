@@ -63,5 +63,17 @@
       "chapter": "One",
       "created": "2026-12-23T04:27:40Z"
     }
+  ],
+  "words": [
+    {
+      "word": "Arrakis",
+      "book": 2,
+      "before": "One ",
+      "after": ". The spice",
+      "looked": 1798000060000,
+      "streak": 1,
+      "due": 1798086460000,
+      "updated": 1798000060001
+    }
   ]
 }

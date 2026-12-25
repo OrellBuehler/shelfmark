@@ -1,5 +1,5 @@
 {
-  "cursor": "7",
+  "cursor": "9",
   "more": false,
   "positions": [
     {
@@ -83,6 +83,19 @@
       "status": "reading",
       "rating": 5,
       "at": 1798000000000
+    }
+  ],
+  "words": [
+    {
+      "word": "hookah",
+      "book": 1,
+      "before": "quietly smoking a long",
+      "after": ", and taking not the smallest notice of her",
+      "looked": 1798000000000,
+      "streak": 0,
+      "due": 1798000000000,
+      "updated": 1798000000000,
+      "deleted": false
     }
   ],
   "books": [

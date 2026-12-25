@@ -4,9 +4,10 @@ use std::time::SystemTime;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use shelfmark_model::*;
-use shelfmark_reading::{DayRead, Goal};
+use shelfmark_reading::{DayRead, Goal, Word};
 
 use crate::state::{AppState, OpenLibrary};
+use crate::sync::{around, is_word};
 use crate::{R, e};
 
 const MAX_OFFSET: i64 = 14 * 60;
@@ -107,6 +108,19 @@ pub struct DeviceReading {
     finished: Vec<DeviceFinished>,
     #[serde(default)]
     ratings: Vec<DeviceRating>,
+    #[serde(default)]
+    words: Vec<DeviceWord>,
+}
+
+#[derive(Deserialize)]
+struct DeviceWord {
+    book: f64,
+    word: String,
+    at: f64,
+    #[serde(default)]
+    before: String,
+    #[serde(default)]
+    after: String,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +152,9 @@ pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Opt
     }
     if sent.ratings.len() > MAX_FINISHED {
         return Err(format!("At most {MAX_FINISHED} ratings at a time"));
+    }
+    if sent.words.len() > MAX_FINISHED {
+        return Err(format!("At most {MAX_FINISHED} words at a time"));
     }
     let open = state.current()?;
     if let Some(goals) = &sent.goals
@@ -171,8 +188,30 @@ pub fn device_reading(state: &AppState, user: i64, sent: DeviceReading) -> R<Opt
             rated += 1;
         }
     }
+    let mut words = 0;
+    for looked in sent.words {
+        let id = looked.book as BookId;
+        if !is_word(&looked.word) || id <= 0 || !open.library.has_book(id).map_err(e)? {
+            continue;
+        }
+        let at = (looked.at.clamp(0.0, now() as f64) as i64) * 1000;
+        let word = Word {
+            word: looked.word.trim().to_string(),
+            book: Some(id),
+            before: around(&looked.before, true),
+            after: around(&looked.after, false),
+            looked: at,
+            streak: 0,
+            due: at,
+            updated: at,
+            gone: false,
+        };
+        if open.reading.sync_word(user, &word).map_err(e)? {
+            words += 1;
+        }
+    }
     let goals = current(&open.reading.goals(user).map_err(e)?);
-    Ok(Some(json!({ "goals": goals, "finished": marked, "rated": rated })))
+    Ok(Some(json!({ "goals": goals, "finished": marked, "rated": rated, "words": words })))
 }
 
 fn met(history: &[Goal], day: &DayRead, offset: i64) -> Option<bool> {

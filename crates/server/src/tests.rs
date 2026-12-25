@@ -4419,6 +4419,56 @@ async fn readers_sync_what_they_did_while_offline() {
 }
 
 #[tokio::test]
+async fn words_looked_up_on_one_device_can_be_practised_on_another() {
+    let f = fixture(password, 1 << 20);
+    let book = add_book(&f, "Dune.epub").await;
+    let ann = sign_in(&f.app).await;
+    let (_, kindle) = link_device(&f, &ann, "Kindle", "koreader").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let sync = async |device: &str, cursor: &Value, words: Value| {
+        let body = json!({"device": {"id": device, "name": device}, "sentAt": now, "cursor": cursor, "words": words});
+        let reply = rpc(&f.app, &ann, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let day = 86_400_000;
+    let looked = json!([
+        {"book": book, "word": " melange ", "before": "The spice ", "after": " extends life", "at": now / 1000 - 600},
+        {"book": 999, "word": "unknown", "at": now / 1000},
+        {"book": book, "word": "  ", "at": now / 1000},
+        {"book": book, "word": "x".repeat(101), "at": now / 1000},
+    ]);
+    let answer = send(&f.app, device("POST", "/api/device/reading", &kindle, json!({"words": looked}))).await;
+    assert_eq!(answer.json()["words"], 1);
+
+    let phone = sync("phone", &Value::Null, json!([])).await;
+    let word = &phone["words"][0];
+    assert_eq!((&word["word"], &word["book"], &word["streak"]), (&json!("melange"), &json!(book), &json!(0)));
+    assert_eq!((&word["before"], &word["after"]), (&json!("The spice "), &json!(" extends life")));
+    assert_eq!(word["due"], word["looked"]);
+
+    let known = json!([
+        {"word": "Melange", "book": 999, "looked": now - 600_000, "streak": 1, "due": now + day, "updated": now},
+        {"word": "", "updated": now},
+    ]);
+    let answer = sync("phone", &phone["cursor"], known).await;
+    assert_eq!(answer["words"], json!([]));
+    assert_eq!(answer["refused"][0]["kind"], "word");
+    let tablet = sync("tablet", &Value::Null, json!([])).await;
+    let word = &tablet["words"][0];
+    assert_eq!((&word["word"], &word["book"], &word["streak"]), (&json!("Melange"), &Value::Null, &json!(1)));
+    let wait = word["due"].as_i64().unwrap() - word["updated"].as_i64().unwrap();
+    assert_eq!(wait, day);
+
+    sync("tablet", &tablet["cursor"], json!([{"word": "melange", "updated": now + 1000, "deleted": true}])).await;
+    let phone = sync("phone", &answer["cursor"], json!([])).await;
+    assert_eq!(phone["words"][0]["deleted"], true);
+}
+
+#[tokio::test]
 async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     let f = fixture(password, 1 << 20);
     let book = add_book(&f, "Dune.epub").await;
@@ -8333,7 +8383,9 @@ fn settle(value: &mut Value) {
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
                     "queued" if value.is_string() => *value = json!("2026-12-24T18:00:00.000Z"),
-                    "at" | "updated" | "lastSeen" | "stateAt" | "filesAt" | "reported" => *value = json!(1_798_000_000_000i64),
+                    "at" | "updated" | "looked" | "due" | "lastSeen" | "stateAt" | "filesAt" | "reported" => {
+                        *value = json!(1_798_000_000_000i64)
+                    }
                     "today" | "day" if value.is_i64() => *value = json!(20_811),
                     "year" if value.as_i64().is_some_and(|year| year > 2025) => *value = json!(2026),
                     "month" if value.is_string() => *value = json!("2026-12"),
@@ -8403,6 +8455,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "locator": {"href": "OEBPS/8620333367427747180_11-h-2.htm.xhtml", "locations": {"progression": 0.1}},
             },
         ],
+        "words": [{
+            "word": "hookah", "book": id, "before": "quietly smoking a long", "after": ", and taking not the smallest notice of her",
+            "looked": 1_000, "due": 1_000, "updated": 1_000,
+        }],
     });
     assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
     let sent = std::fs::read(sample.join("sent.json")).unwrap();
