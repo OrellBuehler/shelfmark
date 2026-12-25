@@ -36,6 +36,7 @@ struct ContentsView<Pages: ReaderPages>: View {
                 prompt: "Search in this book"
             )
             .autocorrectionDisabled()
+            .onChange(of: showsMarks) { finder.text = "" }
             .task(id: finder.text) { await finder.find(in: engine) }
         }
     }

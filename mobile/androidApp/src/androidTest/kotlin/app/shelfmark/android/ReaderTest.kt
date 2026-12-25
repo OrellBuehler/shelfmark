@@ -153,6 +153,7 @@ class ReaderTest {
         find(By.desc("Bookmark")).click()
         find(By.desc("Remove bookmark"))
         find(By.desc("Contents")).click()
+        find(By.desc("Clear search")).click()
         find(By.text("Highlights")).click()
         find(By.text("Ask the Gryphon"))
         find(By.text("Mind the baby."))
