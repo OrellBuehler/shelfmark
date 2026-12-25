@@ -1,5 +1,5 @@
 {
-  "cursor": "9",
+  "cursor": "11",
   "more": false,
   "positions": [
     {
@@ -23,6 +23,17 @@
         }
       },
       "page": null
+    },
+    {
+      "book": 6,
+      "source": "reader:firefox",
+      "device": "Firefox on Linux",
+      "format": "PDF",
+      "at": 1798000000000,
+      "fraction": 0.25,
+      "cfi": "epubcfi(/6/6)",
+      "locator": null,
+      "page": 3
     }
   ],
   "annotations": [
@@ -75,6 +86,20 @@
       "color": null,
       "chapter": "CHAPTER II. The Pool of Tears",
       "created": "2026-12-21T08:00:00.000Z"
+    },
+    {
+      "id": "b2",
+      "book": 6,
+      "updated": 1798000000000,
+      "deleted": false,
+      "kind": "bookmark",
+      "cfi": "epubcfi(/6/12)",
+      "locator": null,
+      "text": null,
+      "note": null,
+      "color": null,
+      "chapter": "Along the Breakwater",
+      "created": "2026-12-22T08:00:00.000Z"
     }
   ],
   "statuses": [
@@ -110,6 +135,12 @@
       "pages": 1,
       "seconds": 60,
       "fraction": 1.0
+    },
+    {
+      "book": 6,
+      "pages": 1,
+      "seconds": 0,
+      "fraction": 0.0
     }
   ],
   "refused": []

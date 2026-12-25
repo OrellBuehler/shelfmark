@@ -56,6 +56,7 @@ class Reading internal constructor(
     private val onRead: (Read) -> Unit,
     skipped: Set<String> = emptySet(),
     private val onSkip: (Set<String>) -> Unit = {},
+    private val onCount: (Int) -> Unit = {},
 ) {
     private var opened = now()
     private var jumped = opened
@@ -66,6 +67,7 @@ class Reading internal constructor(
         private set
     var skipped = skipped
         private set
+    private var sheets: Int? = null
 
     fun reached(next: Place) {
         val before = place?.takeIf { since != null }
@@ -81,6 +83,11 @@ class Reading internal constructor(
         onPlace(next, now())
     }
 
+    fun count(sheets: Int) {
+        this.sheets = sheets
+        onCount(sheets)
+    }
+
     fun leave() {
         back = place
         jumped = now()
@@ -92,7 +99,7 @@ class Reading internal constructor(
     ): Outlook {
         val chapter = chapters.lastOrNull { it.start != null && it.start <= at + CLOSE }
         val page = page(at)
-        val all = pace().pages
+        val all = sheets ?: pace().pages
         val counted = all?.let { ceil((chapters.countedEnd() - CLOSE) * it).toInt().coerceIn(1, it) }
         return Outlook(
             chapter = chapter,
@@ -132,6 +139,7 @@ class Reading internal constructor(
     }
 
     fun page(at: Double): Int? {
+        sheets?.let { return (at * it).roundToInt().coerceIn(1, it) }
         val pages = pace().pages ?: return null
         return ((at + CLOSE) * pages).toInt().coerceIn(0, pages - 1) + 1
     }
@@ -212,11 +220,12 @@ class Reading internal constructor(
         if (next.href == before.href) next.progression <= before.progression else next.totalProgression <= before.totalProgression
 
     private fun finish(next: Place? = null) {
-        val from = place?.totalProgression ?: return
+        val here = place?.totalProgression ?: return
         val start = since ?: return
         val seconds = ((now() - start) / 1000).coerceAtMost(LONGEST)
-        val to = next?.totalProgression?.takeIf { it - from in 0.0..NEAR } ?: from
         if (seconds < SHORTEST) return
+        val from = sheets?.let { (here - 1.0 / it).coerceAtLeast(0.0) } ?: here
+        val to = if (sheets != null) here else next?.totalProgression?.takeIf { it - from in 0.0..NEAR } ?: from
         onRead(Read(start, seconds, from, to))
     }
 }

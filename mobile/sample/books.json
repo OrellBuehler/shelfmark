@@ -96,6 +96,66 @@
     "myRating": null
   },
   {
+    "id": 6,
+    "title": "Harbour Walks",
+    "sort": "Harbour Walks",
+    "authors": [
+      "Nora Feld"
+    ],
+    "authorSort": "Feld, Nora",
+    "series": null,
+    "seriesIndex": 1.0,
+    "tags": [],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "PDF"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 22357,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": 7,
+    "title": "The Lighthouse Cat",
+    "sort": "Lighthouse Cat, The",
+    "authors": [
+      "Nora Feld"
+    ],
+    "authorSort": "Feld, Nora",
+    "series": null,
+    "seriesIndex": 1.0,
+    "tags": [],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "CBZ"
+    ],
+    "identifiers": {},
+    "hasCover": true,
+    "size": 51862,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
     "id": 2,
     "title": "The Quiet Orchard",
     "sort": "Quiet Orchard, The",

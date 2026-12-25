@@ -8429,6 +8429,12 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     }
     let scan = add_file(&f, "Scan.fb2", fb2()).await;
     edit(scan, json!({"title": "A Distant Almanac", "authors": ["Marek Lund", "Ada Birk"]})).await;
+    let walks = std::fs::read(sample.join("Harbour Walks.pdf")).unwrap();
+    let walks = add_file(&f, "Harbour Walks.pdf", walks).await;
+    edit(walks, json!({"title": "Harbour Walks", "authors": ["Nora Feld"]})).await;
+    let cat = std::fs::read(sample.join("The Lighthouse Cat.cbz")).unwrap();
+    let cat = add_file(&f, "The Lighthouse Cat.cbz", cat).await;
+    edit(cat, json!({"title": "The Lighthouse Cat", "authors": ["Nora Feld"]})).await;
     let status = json!({"id": id, "status": "reading", "rating": 5});
     assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
 
@@ -8439,7 +8445,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
                 "locations": {"progression": 0.5},
             },
-        }],
+        }, {"book": walks, "format": "PDF", "at": 1_000, "fraction": 0.25, "page": 3}],
         "spans": [{"id": "s1", "book": id, "start": 1_000, "seconds": 600, "from": 0.35, "to": 0.4, "pages": 200}],
         "annotations": [
             {
@@ -8455,6 +8461,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "id": "b1", "book": id, "updated": 1_000, "kind": "bookmark",
                 "chapter": "CHAPTER II. The Pool of Tears", "created": "2026-12-21T08:00:00.000Z",
                 "locator": {"href": "OEBPS/8620333367427747180_11-h-2.htm.xhtml", "locations": {"progression": 0.1}},
+            },
+            {
+                "id": "b2", "book": walks, "updated": 1_000, "kind": "bookmark", "chapter": "Along the Breakwater",
+                "created": "2026-12-22T08:00:00.000Z", "cfi": "epubcfi(/6/12)",
             },
         ],
         "words": [{

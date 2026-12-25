@@ -64,7 +64,7 @@ class Catalog internal constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val table = Database(driver).libraryQueries
-    private val journal = Journal(table)
+    private val journal = Journal(table) { id -> find(id)?.format?.takeIf { it != EPUB } }
     private val vocabulary = Vocabulary(table)
     private val changing = Mutex()
     private val syncing = Mutex()
@@ -216,6 +216,7 @@ class Catalog internal constructor(
                 skipped.update { it + (id to chapters) }
                 scope.launch(writing) { changing.withLock { keep(SKIPPED, json.encodeToString(skipped.value)) } }
             },
+            onCount = { pages -> write { journal.measure(id, pages) } },
         )
 
     fun setStatus(
@@ -406,8 +407,9 @@ class Catalog internal constructor(
     suspend fun removeDownload(id: Long) =
         withContext(Dispatchers.IO) {
             changing.withLock {
+                val file = find(id)?.file
                 table.removeDownload(id)
-                SystemFileSystem.delete(Path(books, fileName(id)), mustExist = false)
+                if (file != null) SystemFileSystem.delete(Path(file), mustExist = false)
                 load()
             }
         }
@@ -431,9 +433,10 @@ class Catalog internal constructor(
         entry: Entry,
         account: Account,
     ) {
-        val name = fileName(entry.id)
+        val format = entry.format ?: return
+        val name = "${entry.id}.${format.lowercase()}"
         var shown = 0f
-        server(account).save("/api/books/${entry.id}/$EPUB", Path(books, name)) { progress ->
+        server(account).save("/api/books/${entry.id}/$format", Path(books, name)) { progress ->
             if (progress - shown >= STEP) {
                 shown = progress
                 running.update { it + (entry.id to progress) }
@@ -569,8 +572,6 @@ class Catalog internal constructor(
     }
 
     private fun Entry.coverName(width: Int) = "$id-${lastModified.filter { it.isLetterOrDigit() }}-$width"
-
-    private fun fileName(id: Long) = "$id.epub"
 
     private companion object {
         const val ORDER = "order"

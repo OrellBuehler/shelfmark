@@ -39,6 +39,19 @@ class ReadingTest {
     }
 
     @Test
+    fun eachPageOfAPdfCountsForItself() {
+        val reading = reading()
+        reading.count(4)
+        reading.reached(Place("1", 0.0, 0.25))
+        clock += 30_000
+        reading.reached(Place("2", 0.0, 0.5))
+        clock += 40_000
+        reading.reached(Place("4", 0.0, 1.0))
+        assertEquals(listOf(Read(0, 30, 0.0, 0.25), Read(30_000, 40, 0.25, 0.5)), reads)
+        assertEquals(listOf(1, 1, 2, 4), listOf(0.0, 0.25, 0.5, 1.0).map(reading::page))
+    }
+
+    @Test
     fun openingABookIsNotReading() {
         val reading = reading(place(0.55))
         clock += 1_000

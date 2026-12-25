@@ -29,7 +29,8 @@ data class Entry(
     val byline get() = authors.joinToString(" & ")
     val place get() = series?.let { "$it #${seriesIndex.toString().removeSuffix(".0")}" }
     val year get() = pubdate?.take(4)
-    val readable get() = EPUB in formats
+    val format get() = file?.substringAfterLast('.')?.uppercase() ?: READABLE.find { it in formats }
+    val readable get() = format != null
     val authorSorts get() = authorSort.split(" & ").takeIf { it.size == authors.size } ?: authors
     val state get() = Status.entries.find { it.sent == status }
     val paint get() = paint(id)
@@ -51,3 +52,5 @@ enum class Status(
 }
 
 internal const val EPUB = "EPUB"
+internal const val PDF = "PDF"
+private val READABLE = listOf(EPUB, PDF, "CBZ")

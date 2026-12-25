@@ -196,6 +196,10 @@ class CatalogTest {
                         respond("null")
                     }
 
+                    path == "/api/books/6/PDF" -> {
+                        respond(byteArrayOf(4, 5))
+                    }
+
                     path == "/api/books/1/EPUB" -> {
                         respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                     }
@@ -245,7 +249,7 @@ class CatalogTest {
     private suspend fun signIn() = catalog.signIn("https://books.example.com/", " admin ", "correct horse")
 
     private suspend fun downloadAlice() {
-        assertNotNull(catalog.download(shown { it.size == 5 }.first { it.id == 1L }))
+        assertNotNull(catalog.download(shown { it.size == 7 }.first { it.id == 1L }))
         shown { all -> all.any { it.file != null } }
     }
 
@@ -264,7 +268,7 @@ class CatalogTest {
             assertEquals("admin", account.name)
             assertTrue(account.signedIn)
             catalog.show(Filter(order = Order.Title))
-            val alice = shown { it.size == 5 && it.first().id == 1L }.first()
+            val alice = shown { it.size == 7 && it.first().id == 1L }.first()
             assertEquals("Lewis Carroll", alice.byline)
             assertEquals("Alice #1", alice.place)
             assertEquals("1865", alice.year)
@@ -280,7 +284,7 @@ class CatalogTest {
             catalog.account.filterNotNull().first()
             signingIn.cancel()
             assertNull(catalog.shown.value)
-            shown { it.size == 5 }
+            shown { it.size == 7 }
             val signingOut = launch(Dispatchers.IO) { catalog.signOut() }
             catalog.account.first { it == null }
             signingOut.cancel()
@@ -312,12 +316,12 @@ class CatalogTest {
             withTimeout(10_000) { while (saved.setting("order").executeAsOneOrNull() != "Author") delay(10) }
             online = false
             catalog = open()
-            val books = shown { it.size == 5 }
+            val books = shown { it.size == 7 }
             val file = books.first { it.id == 1L }.file
             assertContentEquals(alice, File(assertNotNull(file)).readBytes())
             assertEquals(Problem.Unreachable, catalog.refresh())
             assertEquals(Problem.Unreachable, catalog.problem.value)
-            assertEquals(5, shown().size)
+            assertEquals(7, shown().size)
             assertEquals(1, catalog.about(1).toList().size)
             assertEquals(Order.Author, catalog.filter.value.order)
         }
@@ -333,7 +337,7 @@ class CatalogTest {
             assertEquals(setOf(2L, 3L), shown { it.size == 2 }.map { it.id }.toSet())
             online = false
             catalog = open()
-            shown { it.size == 5 }
+            shown { it.size == 7 }
             catalog.browse(coast)
             assertEquals(2, shown { it.size == 2 }.size)
             online = true
@@ -384,9 +388,9 @@ class CatalogTest {
             assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
             assertEquals(Spot(here, clock), catalog.spots.value[2])
             catalog = open()
-            shown { it.size == 5 }
-            assertEquals(setOf(1L, 2L), catalog.marks.value.keys)
-            assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
+            shown { it.size == 7 }
+            assertEquals(setOf(1L, 2L, 6L), catalog.marks.value.keys)
+            assertEquals(setOf(1L, 2L, 6L), catalog.spots.value.keys)
             assertEquals(setOf("c2.xhtml Two"), catalog.reading(2).skipped)
             assertEquals(listOf("hookah"), catalog.due().map { it.word })
 
@@ -419,7 +423,7 @@ class CatalogTest {
             assertEquals(first["device"], sent.last()["device"])
             catalog.remove(mark)
             catalog.sync()
-            assertEquals(setOf(1L), catalog.marks.value.keys)
+            assertEquals(setOf(1L, 6L), catalog.marks.value.keys)
             val removal =
                 sent
                     .last()
@@ -475,6 +479,50 @@ class CatalogTest {
             catalog.sync()
             assertEquals(110, alice.outlook(emptyList(), 0.4).bookMinutes)
             assertEquals(JsonArray(listOf(JsonPrimitive(1))), sent.last()["books"])
+        }
+
+    @Test
+    fun aPdfIsReadPageByPage() =
+        runBlocking<Unit> {
+            signIn()
+            val walks = shown { it.size == 7 }.first { it.id == 6L }
+            assertEquals("PDF" to "CBZ", walks.format to catalog.find(7)?.format)
+            assertEquals(Place("3", 0.0, 0.25), catalog.spots.value[6]?.place)
+            assertEquals(
+                "6",
+                catalog.marks.value
+                    .getValue(6)
+                    .single()
+                    .place
+                    ?.href,
+            )
+            val file = assertNotNull(catalog.download(walks))
+            assertTrue(file.endsWith("6.pdf"))
+
+            val reading = catalog.reading(6)
+            reading.count(12)
+            reading.resume()
+            clock += 60_000
+            reading.reached(Place("4", 0.0, 4 / 12.0))
+            catalog.mark(6, Quote(Place("4", 0.0, 4 / 12.0), "", "", "", null), null)
+            catalog.sync()
+
+            fun part(name: String) =
+                sent
+                    .last()
+                    .getValue(name)
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(listOf("\"PDF\"", "4"), listOf("format", "page").map { part("positions")[it].toString() })
+            assertNull(part("positions")["locator"])
+            assertEquals("12", part("spans")["pages"].toString())
+            assertEquals("\"epubcfi(/6/8)\"", part("annotations")["cfi"].toString())
+            assertEquals(Outlook(null, null, null, 4, 12), reading.outlook(emptyList(), 4 / 12.0))
+
+            catalog.removeDownload(6)
+            assertEquals(emptyList(), files("books"))
+            assertNull(catalog.find(6)?.file)
         }
 
     @Test
@@ -559,7 +607,7 @@ class CatalogTest {
     fun booksGoToDevices() =
         runBlocking<Unit> {
             signIn()
-            val books = shown { it.size == 5 }
+            val books = shown { it.size == 7 }
             val kindle = catalog.devices
             val reader = assertNotNull(kindle.readers.value).single()
             assertEquals("Keeps 5 unread books on it, in The Coast Road or by Marek Lund", reader.sends)
@@ -647,7 +695,7 @@ class CatalogTest {
     fun aFailedDownloadLeavesNothingBehind() =
         runBlocking<Unit> {
             signIn()
-            assertNull(catalog.download(shown { it.size == 5 }.first { it.id == 2L }))
+            assertNull(catalog.download(shown { it.size == 7 }.first { it.id == 2L }))
             assertEquals(Problem.Failed, catalog.problem.value)
             assertEquals(emptyMap(), catalog.downloads.value)
             assertEquals(emptyList(), files("books"))
@@ -657,7 +705,7 @@ class CatalogTest {
     fun coversAreKeptUntilTheBookChanges() =
         runBlocking<Unit> {
             signIn()
-            val alice = shown { it.size == 5 }.first { it.id == 1L }
+            val alice = shown { it.size == 7 }.first { it.id == 1L }
             val cover = assertNotNull(catalog.cover(alice, 400))
             assertContentEquals(byteArrayOf(1, 2, 3), File(cover).readBytes())
             online = false
@@ -677,7 +725,7 @@ class CatalogTest {
             token = "b".repeat(64)
             assertEquals(Problem.SignedOut, catalog.refresh())
             assertFalse(assertNotNull(catalog.account.value).signedIn)
-            assertEquals(5, shown().size)
+            assertEquals(7, shown().size)
             assertNull(signIn())
             assertNotNull(shown().first { it.id == 1L }.file)
         }
@@ -689,7 +737,7 @@ class CatalogTest {
             downloadAlice()
             session = session.replace("\"id\": 1", "\"id\": 2").replace("\"name\": \"admin\"", "\"name\": \"mia\"")
             assertNull(signIn())
-            assertEquals(5, shown { all -> all.size == 5 && all.none { it.file != null } }.size)
+            assertEquals(7, shown { all -> all.size == 7 && all.none { it.file != null } }.size)
             assertEquals(emptyList(), files("books"))
         }
 

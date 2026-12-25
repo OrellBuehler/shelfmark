@@ -16,6 +16,7 @@ import app.shelfmark.library.db.Status as Opinion
 private const val OWN = ""
 private const val HIGHLIGHT = "highlight"
 private const val BOOKMARK = "bookmark"
+private const val SHEET = "epubcfi(/6/"
 
 @Serializable
 internal data class Device(
@@ -42,7 +43,8 @@ internal data class SentPosition(
     val format: String,
     val at: Long,
     val fraction: Double,
-    val locator: Locator,
+    val locator: Locator? = null,
+    val page: Long? = null,
 )
 
 @Serializable
@@ -53,6 +55,7 @@ internal data class SentSpan(
     val seconds: Long,
     val from: Double,
     val to: Double,
+    val pages: Int? = null,
 )
 
 @Serializable
@@ -81,6 +84,7 @@ internal data class Annotation(
     val updated: Long,
     val deleted: Boolean = false,
     val kind: String = HIGHLIGHT,
+    val cfi: String? = null,
     val locator: Locator? = null,
     val text: String? = null,
     val note: String? = null,
@@ -97,6 +101,7 @@ internal data class Position(
     val at: Long,
     val fraction: Double,
     val locator: Locator? = null,
+    val page: Long? = null,
 )
 
 @Serializable
@@ -129,8 +134,19 @@ internal data class Locations(
     val totalProgression: Double? = null,
 )
 
+private fun String.page() =
+    if (startsWith(SHEET)) {
+        removePrefix(SHEET)
+            .takeWhile { it.isDigit() }
+            .toLongOrNull()
+            ?.div(2)
+    } else {
+        null
+    }
+
 internal class Journal(
     private val table: LibraryQueries,
+    private val sheet: (Long) -> String?,
 ) {
     private val newest = MutableStateFlow(emptyMap<Long, Spot>())
     private val measured = MutableStateFlow(emptyMap<Long, Pace>())
@@ -228,12 +244,15 @@ internal class Journal(
         table.waitingMarks().executeAsList().map { row ->
             if (row.gone == 1L) return@map Annotation(row.id, row.entry, row.updated, deleted = true)
             val around = Around(row.before, row.text, row.after)
+            val own = row.href?.takeIf { row.own == 1L }
+            val page = own?.toLongOrNull()
             Annotation(
                 id = row.id,
                 book = row.entry,
                 updated = row.updated,
                 kind = if (row.color == null) BOOKMARK else HIGHLIGHT,
-                locator = row.href?.takeIf { row.own == 1L }?.let { Locator(it, Locations(row.progression, row.total), around) },
+                cfi = page?.let { "$SHEET${2 * it})" },
+                locator = own?.takeIf { page == null }?.let { Locator(it, Locations(row.progression, row.total), around) },
                 text = row.text,
                 note = row.note,
                 color = row.color,
@@ -246,13 +265,15 @@ internal class Journal(
         if (table.mark(found.id).executeAsOneOrNull()?.waiting == 1L) return
         if (found.deleted) return table.removeMark(found.id).let {}
         val at = found.locator
+        val page = found.cfi?.takeIf { at == null && sheet(found.book) != null }?.page()
+        val pages = measured.value[found.book]?.pages
         table.setMark(
             Row(
                 id = found.id,
                 entry = found.book,
-                href = at?.href,
+                href = at?.href ?: page?.toString(),
                 progression = at?.locations?.progression ?: 0.0,
-                total = at?.locations?.totalProgression ?: 1.0,
+                total = at?.locations?.totalProgression ?: if (page != null && pages != null) page.toDouble() / pages else 1.0,
                 before = at?.text?.before.orEmpty(),
                 text = found.text ?: at?.text?.start().orEmpty(),
                 after = at?.text?.after.orEmpty(),
@@ -321,12 +342,30 @@ internal class Journal(
         measured.update { it + (id to pace) }
     }
 
+    fun measure(
+        id: Long,
+        pages: Int,
+    ) {
+        val pace = (measured.value[id] ?: Pace()).copy(pages = pages)
+        table.setPace(id, pace.seconds, pace.fraction, pages.toLong())
+        measured.update { it + (id to pace) }
+    }
+
     fun positions() =
         table.waitingPlaces().executeAsList().map {
-            SentPosition(it.entry, EPUB, it.at, it.total, Locator(it.href, Locations(it.progression, it.total)))
+            val page = it.href.toLongOrNull()
+            if (page == null) {
+                SentPosition(it.entry, EPUB, it.at, it.total, Locator(it.href, Locations(it.progression, it.total)))
+            } else {
+                SentPosition(it.entry, sheet(it.entry) ?: PDF, it.at, it.total, page = page)
+            }
         }
 
-    fun spans() = table.spans().executeAsList().map { SentSpan(it.id, it.entry, it.start, it.seconds, it.first, it.last) }
+    fun spans() =
+        table.spans().executeAsList().map {
+            val pages = measured.value[it.entry]?.pages?.takeIf { _ -> sheet(it.entry) != null }
+            SentSpan(it.id, it.entry, it.start, it.seconds, it.first, it.last, pages)
+        }
 
     fun keep(
         sent: Sent,
@@ -345,13 +384,16 @@ internal class Journal(
             }
             news.annotations.forEach(::keep)
             news.positions.forEach { found ->
-                val at = found.locator ?: return@forEach
+                val at = found.locator
+                val page = found.page?.takeIf { sheet(found.book) != null }
+                val href = at?.href ?: page?.toString() ?: return@forEach
                 val device = found.device ?: "another device"
-                table.setPlace(found.book, found.source, device, at.href, at.locations.progression, found.fraction, found.at, 0)
+                table.setPlace(found.book, found.source, device, href, at?.locations?.progression ?: 0.0, found.fraction, found.at, 0)
             }
             news.books.forEach { found ->
                 val pace = measured.value[found.book]?.takeIf { it.seconds > found.seconds } ?: Pace(found.seconds, found.fraction)
-                table.setPace(found.book, pace.seconds, pace.fraction, found.pages)
+                val pages = measured.value[found.book]?.pages?.takeIf { sheet(found.book) != null }
+                table.setPace(found.book, pace.seconds, pace.fraction, pages?.toLong() ?: found.pages)
             }
         }
         load()
