@@ -57,6 +57,7 @@ class Catalog internal constructor(
     private val books: String,
     private val covers: String,
     private val phone: String,
+    private val offset: () -> Int = { 0 },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -73,6 +74,7 @@ class Catalog internal constructor(
     private val trouble = MutableStateFlow<Problem?>(null)
     private val running = MutableStateFlow(emptyMap<Long, Float>())
     private val searches = MutableStateFlow(emptyList<Search>())
+    private val figures = MutableStateFlow<Stats?>(null)
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
@@ -80,6 +82,7 @@ class Catalog internal constructor(
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val spots: StateFlow<Map<Long, Spot>> = journal.spots
     val marks: StateFlow<Map<Long, List<Marking>>> = journal.marks
+    val stats: StateFlow<Stats?> = figures.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
         combine(index, filtering, searches) { index, filter, searches -> index?.find(filter, searches) }
@@ -96,6 +99,8 @@ class Catalog internal constructor(
             }
             changing.withLock {
                 table.setting(SEARCHES).executeAsOneOrNull()?.let { searches.value = json.decodeFromString(it) }
+                figures.value =
+                    table.setting(STATS).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Stats>(it) }.getOrNull() }
                 journal.load()
                 load()
             }
@@ -125,6 +130,8 @@ class Catalog internal constructor(
                     .let { name -> words.all { it in name } }
         }
     }
+
+    fun find(id: Long): Entry? = entries.value?.find { it.id == id }
 
     fun entry(id: Long): Flow<Entry?> = entries.map { all -> all?.find { it.id == id } }.distinctUntilChanged()
 
@@ -294,6 +301,27 @@ class Catalog internal constructor(
                 table.setSetting(CURSOR, news.cursor)
             }
         } while (news.more || spans.size == 500 || annotations.size == 200)
+    }
+
+    suspend fun refreshStats(): Problem? {
+        sync()
+        return attempt { count(signedIn()) }
+    }
+
+    suspend fun setGoals(goals: List<Goal>): Problem? =
+        attempt {
+            val account = signedIn()
+            server(account).setGoals(goals.associate { it.kind.sent to it.amount })
+            count(account)
+        }
+
+    private suspend fun count(account: Account) {
+        val (answer, found) = server(account).stats(offset())
+        changing.withLock {
+            if (current.value != account) return
+            table.setSetting(STATS, answer)
+            figures.value = found
+        }
     }
 
     fun about(id: Long): Flow<String> =
@@ -470,6 +498,7 @@ class Catalog internal constructor(
         journal.clear()
         entries.value = null
         searches.value = emptyList()
+        figures.value = null
         filtering.value = Filter()
     }
 
@@ -491,6 +520,7 @@ class Catalog internal constructor(
         const val DEVICE = "device"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
+        const val STATS = "stats"
         const val TAG = "tag"
         const val STEP = 0.01f
     }

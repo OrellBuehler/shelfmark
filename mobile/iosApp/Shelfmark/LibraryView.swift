@@ -1,10 +1,14 @@
 import Shared
 import SwiftUI
 
+private enum Page: Hashable {
+    case stats
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
-    @State private var path: [Int64] = []
+    @State private var path = NavigationPath()
     @State private var search = ""
     @State private var browses = false
     @State private var showsAccount = false
@@ -15,7 +19,7 @@ struct LibraryView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 16) {
-                    notice
+                    ConnectionNotice { signsIn = true }
                     if let pick = model.filter.pick {
                         Button { browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
@@ -67,14 +71,16 @@ struct LibraryView: View {
                     }
                     Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
                 }
+                Button("Statistics", systemImage: "chart.bar") { path.append(Page.stats) }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
             .navigationDestination(for: Int64.self) { id in
                 BookView(id: id) { pick in
                     browse(pick)
-                    path = []
+                    path = NavigationPath()
                 }
             }
+            .navigationDestination(for: Page.self) { _ in StatsView { signsIn = true } }
         }
         .sheet(isPresented: $browses) { BrowseView { browse($0) } }
         .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
@@ -98,8 +104,14 @@ struct LibraryView: View {
         case let count: "Search \(count) books"
         }
     }
+}
 
-    @ViewBuilder private var notice: some View {
+struct ConnectionNotice: View {
+    let onSignIn: () -> Void
+    @EnvironmentObject private var model: Model
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         let signedOut = model.account?.signedIn == false
         if signedOut || model.problem != nil {
             HStack {
@@ -110,7 +122,7 @@ struct LibraryView: View {
                     : "The server reported an error.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if signedOut { Button("Sign in") { signsIn = true }.fontWeight(.semibold) }
+                if signedOut { Button("Sign in", action: onSignIn).fontWeight(.semibold) }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -120,7 +132,7 @@ struct LibraryView: View {
     }
 }
 
-private struct Loading: View {
+struct Loading: View {
     @State private var shows = false
 
     var body: some View {

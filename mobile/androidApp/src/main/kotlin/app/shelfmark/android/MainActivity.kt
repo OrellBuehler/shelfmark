@@ -47,8 +47,9 @@ class MainActivity : FragmentActivity() {
         val account by catalog.account.collectAsState()
         val scope = rememberCoroutineScope()
         val grid = rememberLazyGridState()
+        val stats = rememberLazyGridState()
         var chosen by remember { mutableStateOf<Long?>(null) }
-        var browses by remember { mutableStateOf(false) }
+        var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
         val book = open
@@ -76,24 +77,30 @@ class MainActivity : FragmentActivity() {
             }
 
             else -> {
-                Crossfade(browses to chosen) { (browsing, id) ->
-                    if (browsing) {
-                        val pick = { pick: Pick ->
-                            catalog.browse(pick)
-                            browses = false
-                        }
-                        BrowseScreen(catalog, pick, onBack = { browses = false })
-                    } else if (id == null) {
-                        LibraryScreen(catalog, grid, { chosen = it }, onBrowse = { browses = true }, onSignIn = { signsIn = true })
-                    } else {
-                        BookScreen(catalog, library, id, onOpen = { open = it }, onBack = { chosen = null })
+                val pick = { pick: Pick ->
+                    catalog.browse(pick)
+                    page = Page.Library
+                    chosen = null
+                }
+                Crossfade(page to chosen) { (shown, id) ->
+                    when {
+                        id != null -> BookScreen(catalog, library, id, onOpen = { open = it }, pick, onBack = { chosen = null })
+                        shown == Page.Browse -> BrowseScreen(catalog, pick, onBack = { page = Page.Library })
+                        shown == Page.Stats ->
+                            StatsScreen(catalog, stats, { chosen = it }, onSignIn = { signsIn = true }, onBack = {
+                                page =
+                                    Page.Library
+                            })
+                        else -> LibraryScreen(catalog, grid, { chosen = it }, { page = it }, onSignIn = { signsIn = true })
                     }
                 }
-                BackHandler(chosen != null || browses) {
+                BackHandler(chosen != null || page != Page.Library) {
+                    if (chosen == null) page = Page.Library
                     chosen = null
-                    browses = false
                 }
             }
         }
     }
 }
+
+enum class Page { Library, Browse, Stats }

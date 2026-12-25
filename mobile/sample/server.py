@@ -1,22 +1,67 @@
 import json
 import time
 import zipfile
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in ("session", "books", "book", "searches", "found", "news")}
+ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in ("session", "books", "book", "searches", "found", "news", "stats")}
 BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
     COVER = book.read(next(name for name in book.namelist() if name.endswith("cover.jpg")))
+
+
+def stats(goals):
+    today = date.today()
+    epoch = date(1970, 1, 1)
+    days = []
+    for back in range(330, -1, -1):
+        if back % 9 in (3, 7):
+            continue
+        seconds = 600 + back * 37 % 50 * 60 * (1 + back // 40 % 3)
+        day = today - timedelta(days=back)
+        met = seconds >= goals["secondsDay"] if goals["secondsDay"] else None
+        days.append({"day": (day - epoch).days, "date": str(day), "seconds": seconds, "pages": seconds // 80, "met": met})
+
+    def total(start):
+        found = [day for day in days if day["date"].startswith(start)]
+        return {"seconds": sum(day["seconds"] for day in found), "pages": sum(day["pages"] for day in found), "days": len(found)}
+
+    months = [divmod(today.year * 12 + today.month - 1 - back, 12) for back in range(11, -1, -1)]
+    week = [day for day in days if day["day"] >= (today - epoch).days - today.weekday()]
+    books = [book for book in ANSWERS["books"] if "EPUB" in book["formats"]]
+    read = {str(year): total(str(year)) for year in (today.year, today.year - 1)}
+    return {
+        **ANSWERS["stats"],
+        **{"seconds": sum(day["seconds"] for day in days), "pages": sum(day["pages"] for day in days)},
+        **{"streak": 3, "longestStreak": 4, "goalStreak": 1, "today": (today - epoch).days, "days": days, "goals": goals},
+        "progress": {
+            "today": total(str(today)),
+            "week": {"days": len(week), "seconds": sum(day["seconds"] for day in week)},
+            "month": total(str(today)[:7]),
+            "year": {**total(str(today.year)), "books": 3},
+        },
+        "months": [{"month": f"{year}-{month + 1:02}", **total(f"{year}-{month + 1:02}")} for year, month in months],
+        "years": [{"year": int(year), **found, "books": 3} for year, found in read.items() if found["days"]],
+        "finished": [
+            {"bookId": book["id"], "title": book["title"], "authors": book["authors"], "date": str(today - timedelta(days=back * 16))}
+            for back, book in enumerate(books)
+        ],
+        "books": [
+            {"bookId": book["id"], "title": book["title"], "seconds": 30000 - back * 7000, "pages": 380 - back * 90}
+            for back, book in enumerate(books)
+        ],
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     online = True
     read = False
+    goals = ANSWERS["stats"]["goals"]
 
     def answer(self, status, body=b"", kind="application/json", **headers):
         self.send_response(status)
@@ -64,6 +109,11 @@ class Handler(BaseHTTPRequestHandler):
             elif json.loads(body)["cursor"]:
                 news = {**news, "positions": [], "annotations": [], "statuses": []}
             return self.answer(200, json.dumps(news).encode())
+        if path == "/api/rpc/set_reading_goals":
+            Handler.goals = {**Handler.goals, **json.loads(body)["goals"]}
+            return self.answer(200, json.dumps(Handler.goals).encode())
+        if path == "/api/rpc/reading_stats":
+            return self.answer(200, json.dumps(stats(Handler.goals)).encode())
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":

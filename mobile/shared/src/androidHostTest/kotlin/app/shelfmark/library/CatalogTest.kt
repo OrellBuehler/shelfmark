@@ -128,6 +128,16 @@ class CatalogTest {
                         respond(answer("book"))
                     }
 
+                    path == "/api/rpc/reading_stats" -> {
+                        assertEquals("""{"offset":60}""", request.body.toByteArray().decodeToString())
+                        respond(answer("stats"))
+                    }
+
+                    path == "/api/rpc/set_reading_goals" -> {
+                        assertEquals("""{"goals":{"secondsDay":2100}}""", request.body.toByteArray().decodeToString())
+                        respond("{}")
+                    }
+
                     path == "/api/books/1/EPUB" -> {
                         respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
                     }
@@ -151,7 +161,7 @@ class CatalogTest {
         val fresh = !File(folder, "library.db").exists()
         val driver = JdbcSqliteDriver(database)
         if (fresh) Database.Schema.create(driver)
-        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path, "App on Phone", { clock })
+        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path, "App on Phone", { 60 }, { clock })
     }
 
     private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
@@ -379,6 +389,24 @@ class CatalogTest {
             catalog.sync()
             assertEquals(110, alice.outlook(emptyList(), 0.4).bookMinutes)
             assertEquals(JsonArray(listOf(JsonPrimitive(1))), sent.last()["books"])
+        }
+
+    @Test
+    fun statisticsStayWithoutAConnection() =
+        runBlocking<Unit> {
+            signIn()
+            assertNull(catalog.stats.value)
+            assertNull(catalog.refreshStats())
+            val stats = assertNotNull(catalog.stats.value)
+            assertEquals(listOf("30 min", "Off", "5 days", "Off", "12 books"), stats.aims.map { it.text })
+            assertEquals(listOf("11 min", "11 pages", "1 day", "11 min", "1 book"), stats.aims.map { it.doneText })
+            assertNull(catalog.setGoals(listOf(stats.aims.first().more())))
+            online = false
+            catalog = open()
+            assertEquals(stats, catalog.stats.filterNotNull().first())
+            assertEquals(Problem.Unreachable, catalog.refreshStats())
+            catalog.signOut()
+            assertNull(catalog.stats.value)
         }
 
     @Test

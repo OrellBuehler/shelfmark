@@ -7,6 +7,7 @@ import app.shelfmark.library.db.Database
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import java.text.Normalizer
+import java.util.TimeZone
 
 private val marks = Regex("\\p{Mn}+")
 
@@ -22,4 +23,5 @@ fun openCatalog(
     books = context.filesDir.resolve("books").path,
     covers = context.cacheDir.resolve("covers").path,
     phone = "App on ${Build.MODEL}",
+    offset = { TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000 },
 )

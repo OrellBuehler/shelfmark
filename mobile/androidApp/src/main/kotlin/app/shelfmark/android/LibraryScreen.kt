@@ -75,7 +75,7 @@ fun LibraryScreen(
     catalog: Catalog,
     grid: LazyGridState,
     onChoose: (Long) -> Unit,
-    onBrowse: () -> Unit,
+    onPage: (Page) -> Unit,
     onSignIn: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -106,6 +106,9 @@ fun LibraryScreen(
                     SearchField(filter.search, hint) { catalog.show(filter.copy(search = it)) }
                 },
                 actions = {
+                    IconButton({ onPage(Page.Stats) }) {
+                        Icon(painterResource(R.drawable.ic_stats), stringResource(R.string.stats))
+                    }
                     IconButton({ showsAccount = true }) {
                         Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
                     }
@@ -130,7 +133,7 @@ fun LibraryScreen(
             modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize(),
         ) {
             LazyVerticalGrid(
-                GridCells.Adaptive(104.dp),
+                GridCells.Adaptive(98.dp),
                 Modifier.fillMaxSize(),
                 grid,
                 PaddingValues(16.dp, 0.dp, 16.dp, 16.dp + padding.calculateBottomPadding()),
@@ -139,7 +142,15 @@ fun LibraryScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Controls(filter, catalog::show, onBrowse = { if (filter.pick == null) onBrowse() else catalog.browse(null) })
+                        Controls(filter, catalog::show, onBrowse = {
+                            if (filter.pick ==
+                                null
+                            ) {
+                                onPage(Page.Browse)
+                            } else {
+                                catalog.browse(null)
+                            }
+                        })
                         Notice(problem, account, onSignIn)
                     }
                 }
@@ -170,7 +181,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun Loading() {
+fun Loading() {
     var shows by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(500)
@@ -274,7 +285,7 @@ private val Order.label
         }
 
 @Composable
-private fun Notice(
+fun Notice(
     problem: Problem?,
     account: Account?,
     onSignIn: () -> Unit,

@@ -138,6 +138,13 @@ internal class Server(
 
     suspend fun sync(sent: Sent): News = call("sync", json.encodeToJsonElement(sent).jsonObject) { json.decodeFromString(it.bodyAsText()) }
 
+    suspend fun stats(offset: Int): Pair<String, Stats> =
+        call("reading_stats", mapOf("offset" to JsonPrimitive(offset))) { response ->
+            response.bodyAsText().let { it to json.decodeFromString(it) }
+        }
+
+    suspend fun setGoals(goals: Map<String, Long>) = call("set_reading_goals", mapOf("goals" to json.encodeToJsonElement(goals))) {}
+
     suspend fun about(id: Long): String =
         call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->
             val book = json.parseToJsonElement(response.bodyAsText()).jsonObject

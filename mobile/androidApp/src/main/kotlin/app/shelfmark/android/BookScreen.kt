@@ -71,15 +71,13 @@ fun BookScreen(
     library: Library,
     id: Long,
     onOpen: (OpenBook) -> Unit,
+    onBrowse: (Pick) -> Unit,
     onBack: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(id) { catalog.sync() }
     val found by remember(id) { catalog.entry(id) }.collectAsState(null)
-    val browse = { kind: Kind, name: String ->
-        catalog.browse(Pick(kind, name))
-        onBack()
-    }
+    val browse = { kind: Kind, name: String -> onBrowse(Pick(kind, name)) }
 
     Scaffold(
         topBar = {

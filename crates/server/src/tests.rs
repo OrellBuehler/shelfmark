@@ -8333,6 +8333,10 @@ fn settle(value: &mut Value) {
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
                     "at" | "updated" => *value = json!(1_798_000_000_000i64),
+                    "today" | "day" if value.is_i64() => *value = json!(20_811),
+                    "year" if value.is_i64() => *value = json!(2026),
+                    "month" if value.is_string() => *value = json!("2026-12"),
+                    "date" | "last" if value.is_string() => *value = json!("2026-12-24"),
                     _ => settle(value),
                 }
             }
@@ -8410,6 +8414,19 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
 
     let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
     let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
+    let stats = async {
+        for (op, args) in [
+            ("set_book_status", json!({"id": id, "status": "read", "rating": 5})),
+            ("set_reading_goals", json!({"goals": {"secondsDay": 1800, "daysWeek": 5, "booksYear": 12}})),
+        ] {
+            assert_eq!(rpc(&f.app, &cookie, op, args).await.status, StatusCode::OK, "{op}");
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let noon = 720 - (now.as_secs() / 60 % 1440) as i64;
+        rpc(&f.app, &cookie, "reading_stats", json!({"offset": noon})).await
+    };
     for (name, reply) in [
         ("session", send(&f.app, get("/api/session", Some(&cookie))).await),
         ("books", rpc(&f.app, &cookie, "list_books", query).await),
@@ -8417,6 +8434,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         ("found", rpc(&f.app, &cookie, "list_books", search).await),
         ("news", rpc(&f.app, &cookie, "sync", sent).await),
         ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
+        ("stats", stats.await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");
         let mut answer = reply.json();

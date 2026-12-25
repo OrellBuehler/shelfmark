@@ -6,6 +6,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import platform.Foundation.NSDiacriticInsensitiveSearch
 import platform.Foundation.NSString
+import platform.Foundation.NSTimeZone
+import platform.Foundation.localTimeZone
+import platform.Foundation.secondsFromGMT
 import platform.Foundation.stringByFoldingWithOptions
 import platform.UIKit.UIDevice
 
@@ -23,4 +26,5 @@ fun openCatalog(
     books = books,
     covers = covers,
     phone = "App on ${UIDevice.currentDevice.name}",
+    offset = { (NSTimeZone.localTimeZone.secondsFromGMT / 60).toInt() },
 )
