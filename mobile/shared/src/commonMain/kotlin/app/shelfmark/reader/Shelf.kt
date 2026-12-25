@@ -24,18 +24,6 @@ class Shelf(
         SystemFileSystem.createDirectories(Path(folder))
     }
 
-    fun books(): List<Book> =
-        SystemFileSystem
-            .list(Path(folder))
-            .filter { it.name.endsWith(EPUB, ignoreCase = true) }
-            .map { Book(it.name.dropLast(EPUB.length), it.toString()) }
-            .sortedBy { it.title.lowercase() }
-
-    fun pathFor(fileName: String): String {
-        val name = fileName.substringAfterLast('/')
-        return Path(folder, if (name.endsWith(EPUB, ignoreCase = true)) name else name + EPUB).toString()
-    }
-
     fun place(book: Book): Place? = read(book.path + PLACE)
 
     fun savePlace(
@@ -65,7 +53,6 @@ class Shelf(
     }
 
     private companion object {
-        const val EPUB = ".epub"
         const val PLACE = ".place.json"
         const val LOOK = "look.json"
     }

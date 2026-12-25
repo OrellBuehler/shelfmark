@@ -1,0 +1,162 @@
+[
+  {
+    "id": 1,
+    "title": "Alice's Adventures in Wonderland",
+    "sort": "Alice's Adventures in Wonderland",
+    "authors": [
+      "Lewis Carroll"
+    ],
+    "authorSort": "Carroll, Lewis",
+    "series": "Alice",
+    "seriesIndex": 1.0,
+    "tags": [
+      "Fantasy",
+      "Classics"
+    ],
+    "publisher": "Project Gutenberg",
+    "languages": [
+      "eng"
+    ],
+    "rating": 8,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": true,
+    "size": 189251,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": "1865-11-26T00:00:00.000000+00:00",
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": "reading",
+    "myRating": 5
+  },
+  {
+    "id": 5,
+    "title": "A Distant Almanac",
+    "sort": "Distant Almanac, A",
+    "authors": [
+      "Marek Lund",
+      "Ada Birk"
+    ],
+    "authorSort": "Lund, Marek & Birk, Ada",
+    "series": null,
+    "seriesIndex": 1.0,
+    "tags": [],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "FB2"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 273,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": 4,
+    "title": "Émile und die Brücke",
+    "sort": "Émile und die Brücke",
+    "authors": [
+      "Jürg Zünd"
+    ],
+    "authorSort": "Zünd, Jürg",
+    "series": null,
+    "seriesIndex": 1.0,
+    "tags": [],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 1217,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": 2,
+    "title": "The Quiet Orchard",
+    "sort": "Quiet Orchard, The",
+    "authors": [
+      "Ines Albrecht"
+    ],
+    "authorSort": "Albrecht, Ines",
+    "series": "The Coast Road",
+    "seriesIndex": 1.0,
+    "tags": [
+      "Fiction"
+    ],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 1217,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": 3,
+    "title": "The Salt Road",
+    "sort": "Salt Road, The",
+    "authors": [
+      "Ines Albrecht"
+    ],
+    "authorSort": "Albrecht, Ines",
+    "series": "The Coast Road",
+    "seriesIndex": 2.0,
+    "tags": [
+      "Fiction"
+    ],
+    "publisher": null,
+    "languages": [],
+    "rating": null,
+    "formats": [
+      "EPUB"
+    ],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 1217,
+    "timestamp": "2026-12-24T18:00:00+00:00",
+    "pubdate": null,
+    "lastModified": "2026-12-24T18:00:00+00:00",
+    "kind": "ebook",
+    "audiobookId": null,
+    "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  }
+]

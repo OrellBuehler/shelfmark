@@ -1,0 +1,307 @@
+package app.shelfmark.library
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.shelfmark.library.db.Database
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.fullPath
+import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.io.IOException
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CatalogTest {
+    private val sample = File("../sample")
+    private val alice = File(sample, "Alice's Adventures in Wonderland.epub").readBytes()
+    private val folder = createTempDirectory().toFile()
+    private val database = "jdbc:sqlite:${File(folder, "library.db")}"
+    private val vault =
+        object : Vault {
+            var text: String? = null
+
+            override fun load() = text
+
+            override fun save(text: String?) {
+                this.text = text
+            }
+        }
+
+    private var online = true
+    private var slow = false
+    private var token = "a".repeat(64)
+    private var session = answer("session")
+    private var books = answer("books")
+    private val requests = mutableListOf<String>()
+
+    private val http =
+        HttpClient(
+            MockEngine { request ->
+                if (!online) throw IOException("offline")
+                if (slow) delay(300)
+                val path = request.url.fullPath
+                val signedIn = request.headers[HttpHeaders.Cookie] == "shelfmark_session=$token"
+                requests += path
+                when {
+                    path == "/api/session" -> {
+                        respond(session, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+
+                    path == "/api/login" -> {
+                        assertEquals("1", request.headers["X-Shelfmark"])
+                        if ("correct horse" in request.body.toByteArray().decodeToString()) {
+                            respond(
+                                "",
+                                HttpStatusCode.NoContent,
+                                headersOf(
+                                    HttpHeaders.SetCookie,
+                                    "shelfmark_session=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000; Secure",
+                                ),
+                            )
+                        } else {
+                            respond("{}", HttpStatusCode.Unauthorized)
+                        }
+                    }
+
+                    !signedIn -> {
+                        respond("""{"error":"unauthorized"}""", HttpStatusCode.Unauthorized)
+                    }
+
+                    path == "/api/logout" -> {
+                        respond("", HttpStatusCode.NoContent)
+                    }
+
+                    path == "/api/rpc/list_books" -> {
+                        val tag = "W/\"${books.hashCode()}\""
+                        if (request.headers[HttpHeaders.IfNoneMatch] == tag) {
+                            respond("", HttpStatusCode.NotModified)
+                        } else {
+                            respond(books, headers = headersOf(HttpHeaders.ETag, tag))
+                        }
+                    }
+
+                    path == "/api/rpc/get_book" -> {
+                        respond(answer("book"))
+                    }
+
+                    path == "/api/books/1/EPUB" -> {
+                        respond(alice, headers = headersOf(HttpHeaders.ContentLength, "${alice.size}"))
+                    }
+
+                    path.startsWith("/api/covers/1?w=") -> {
+                        respond(byteArrayOf(1, 2, 3))
+                    }
+
+                    else -> {
+                        respond("""{"error":"not found"}""", HttpStatusCode.NotFound)
+                    }
+                }
+            },
+        )
+
+    private var catalog = open()
+
+    private fun answer(name: String) = File(sample, "$name.json").readText()
+
+    private fun open(): Catalog {
+        val fresh = !File(folder, "library.db").exists()
+        val driver = JdbcSqliteDriver(database)
+        if (fresh) Database.Schema.create(driver)
+        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path)
+    }
+
+    private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
+
+    private fun files(name: String) = File(folder, name).list().orEmpty().toList()
+
+    private suspend fun shown(until: (List<Entry>) -> Boolean = { true }) =
+        withTimeout(10_000) { catalog.shown.first { it != null && until(it) }.orEmpty() }
+
+    private suspend fun signIn() = catalog.signIn("https://books.example.com/", " admin ", "correct horse")
+
+    private suspend fun downloadAlice() {
+        assertNotNull(catalog.download(shown { it.size == 5 }.first { it.id == 1L }))
+        shown { all -> all.any { it.file != null } }
+    }
+
+    @AfterTest
+    fun tidy() {
+        folder.deleteRecursively()
+    }
+
+    @Test
+    fun signingInLoadsTheLibrary() =
+        runBlocking<Unit> {
+            assertNull(catalog.account.value)
+            assertNull(signIn())
+            val account = assertNotNull(catalog.account.value)
+            assertEquals("https://books.example.com", account.address)
+            assertEquals("admin", account.name)
+            assertTrue(account.signedIn)
+            catalog.show(Filter(order = Order.Title))
+            val alice = shown { it.size == 5 && it.first().id == 1L }.first()
+            assertEquals("Lewis Carroll", alice.byline)
+            assertEquals("Alice #1", alice.place)
+            assertEquals("1865", alice.year)
+            assertTrue(alice.readable && alice.hasCover)
+            assertFalse(shown().first { it.title == "A Distant Almanac" }.readable)
+        }
+
+    @Test
+    fun signingInAndOutGoOnWhenTheirScreenCloses() =
+        runBlocking<Unit> {
+            slow = true
+            val signingIn = launch(Dispatchers.IO) { signIn() }
+            catalog.account.filterNotNull().first()
+            signingIn.cancel()
+            assertNull(catalog.shown.value)
+            shown { it.size == 5 }
+            val signingOut = launch(Dispatchers.IO) { catalog.signOut() }
+            catalog.account.first { it == null }
+            signingOut.cancel()
+            withTimeout(10_000) { while ("/api/logout" !in requests) delay(10) }
+        }
+
+    @Test
+    fun aRefusedSignInSaysWhy() =
+        runBlocking<Unit> {
+            assertEquals(Problem.WrongLogin, catalog.signIn("books.example.com", "admin", "wrong"))
+            session = "<html>Welcome</html>"
+            assertEquals(Problem.NotShelfmark, signIn())
+            session = """{"authenticated":false,"auth":"proxy","version":"1.0.0","setup":false,"user":null}"""
+            assertEquals(Problem.Proxy, signIn())
+            session = """{"authenticated":false,"auth":"accounts","version":"1.0.0","setup":true,"user":null}"""
+            assertEquals(Problem.NotSetUp, signIn())
+            online = false
+            assertEquals(Problem.Unreachable, signIn())
+            assertNull(catalog.account.value)
+        }
+
+    @Test
+    fun theLibraryOpensWithoutAConnection() =
+        runBlocking<Unit> {
+            signIn()
+            downloadAlice()
+            assertEquals("Alice follows a white rabbit down a hole.\n\nNothing is the same & nobody minds.", catalog.about(1).first())
+            catalog.show(Filter(order = Order.Author))
+            withTimeout(10_000) { while (saved.setting("order").executeAsOneOrNull() != "Author") delay(10) }
+            online = false
+            catalog = open()
+            val books = shown { it.size == 5 }
+            val file = books.first { it.id == 1L }.file
+            assertContentEquals(alice, File(assertNotNull(file)).readBytes())
+            assertEquals(Problem.Unreachable, catalog.refresh())
+            assertEquals(Problem.Unreachable, catalog.problem.value)
+            assertEquals(5, shown().size)
+            assertEquals(1, catalog.about(1).toList().size)
+            assertEquals(Order.Author, catalog.filter.value.order)
+        }
+
+    @Test
+    fun anUnchangedLibraryIsNotReadAgain() =
+        runBlocking<Unit> {
+            signIn()
+            books = "[]"
+            assertNull(catalog.refresh())
+            assertEquals(0, shown { it.isEmpty() }.size)
+            assertNull(catalog.refresh())
+            assertEquals(3, requests.count { it == "/api/rpc/list_books" })
+        }
+
+    @Test
+    fun aDownloadedBookStaysWhenTheServerNoLongerHasIt() =
+        runBlocking<Unit> {
+            signIn()
+            downloadAlice()
+            books = "[]"
+            assertNull(catalog.refresh())
+            assertEquals(listOf(1L), shown { it.size == 1 }.map { it.id })
+            catalog.removeDownload(1)
+            assertNull(shown { it.single().file == null }.single().file)
+            assertEquals(emptyList(), files("books"))
+        }
+
+    @Test
+    fun aFailedDownloadLeavesNothingBehind() =
+        runBlocking<Unit> {
+            signIn()
+            assertNull(catalog.download(shown { it.size == 5 }.first { it.id == 2L }))
+            assertEquals(Problem.Failed, catalog.problem.value)
+            assertEquals(emptyMap(), catalog.downloads.value)
+            assertEquals(emptyList(), files("books"))
+        }
+
+    @Test
+    fun coversAreKeptUntilTheBookChanges() =
+        runBlocking<Unit> {
+            signIn()
+            val alice = shown { it.size == 5 }.first { it.id == 1L }
+            val cover = assertNotNull(catalog.cover(alice, 400))
+            assertContentEquals(byteArrayOf(1, 2, 3), File(cover).readBytes())
+            online = false
+            assertEquals(cover, catalog.cover(alice, 400))
+            assertNull(catalog.cover(alice, 800))
+            online = true
+            books = books.replace("\"lastModified\": \"2026-12-24", "\"lastModified\": \"2026-12-25")
+            catalog.refresh()
+            assertEquals(emptyList(), files("covers"))
+        }
+
+    @Test
+    fun anEndedSessionKeepsTheLibraryAndAsksToSignInAgain() =
+        runBlocking<Unit> {
+            signIn()
+            downloadAlice()
+            token = "b".repeat(64)
+            assertEquals(Problem.SignedOut, catalog.refresh())
+            assertFalse(assertNotNull(catalog.account.value).signedIn)
+            assertEquals(5, shown().size)
+            assertNull(signIn())
+            assertNotNull(shown().first { it.id == 1L }.file)
+        }
+
+    @Test
+    fun anotherPersonStartsWithoutTheOldBooks() =
+        runBlocking<Unit> {
+            signIn()
+            downloadAlice()
+            session = session.replace("\"id\": 1", "\"id\": 2").replace("\"name\": \"admin\"", "\"name\": \"mia\"")
+            assertNull(signIn())
+            assertEquals(5, shown { all -> all.size == 5 && all.none { it.file != null } }.size)
+            assertEquals(emptyList(), files("books"))
+        }
+
+    @Test
+    fun signingOutRemovesEverything() =
+        runBlocking<Unit> {
+            signIn()
+            downloadAlice()
+            catalog.cover(shown().first { it.id == 1L }, 400)
+            catalog.signOut()
+            assertNull(catalog.account.value)
+            assertNull(vault.text)
+            assertEquals(emptyList(), files("books") + files("covers"))
+            assertTrue("/api/logout" in requests)
+            assertNull(catalog.shown.value)
+            assertEquals(emptyList(), saved.entries().executeAsList())
+        }
+}

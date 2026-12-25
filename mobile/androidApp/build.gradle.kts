@@ -37,11 +37,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets
-        .getByName("main")
-        .assets.directories
-        .add("../sample")
-
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -58,6 +53,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.fragment.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.coil.compose)
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)

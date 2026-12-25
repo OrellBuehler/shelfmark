@@ -1,6 +1,7 @@
 import XCTest
 
 final class ReaderTests: XCTestCase {
+    private static let server = "http://localhost:8765"
     private let app = XCUIApplication()
 
     func testReadiumTurnsPages() {
@@ -11,13 +12,38 @@ final class ReaderTests: XCTestCase {
         read(with: "Rust")
     }
 
-    private func read(with engine: String) {
-        continueAfterFailure = false
-        app.launch()
-        let book = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alice")).firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 30))
-        shot("\(engine)-1-shelf")
+    func testABookIsFoundAndOpensWithoutAConnection() {
+        let book = openLibrary()
+        shot("library-1")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("zund")
+        XCTAssertTrue(book.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(button("Émile").waitForExistence(timeout: 10))
+        shot("library-2-search")
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
         book.tap()
+        let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
+        XCTAssertTrue(app.descendants(matching: .any).matching(about).firstMatch.waitForExistence(timeout: 10))
+        shot("library-3-book")
+        if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+
+        server("offline")
+        app.terminate()
+        app.launch()
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No connection")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 60))
+        shot("library-4-offline")
+        openBook()
+        showControls()
+        server("online")
+    }
+
+    private func read(with engine: String) {
+        openLibrary()
+        openBook()
         choose(engine)
         if engine == "Readium" {
             XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
@@ -52,8 +78,57 @@ final class ReaderTests: XCTestCase {
         let moved = expectation(for: NSPredicate(format: "value != %@", "0%"), evaluatedWith: app.progressIndicators.firstMatch)
         wait(for: [moved], timeout: 60)
         app.buttons["Back to books"].tap()
-        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
+        XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
         shot("\(engine)-6-progress")
+    }
+
+    @discardableResult private func openLibrary() -> XCUIElement {
+        continueAfterFailure = false
+        server("online")
+        app.launch()
+        let book = button("Alice's Adventures")
+        let address = app.textFields["Server address"]
+        for _ in 0 ..< 60 where !book.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
+        if address.exists {
+            signIn(address)
+            XCTAssertTrue(book.waitForExistence(timeout: 30))
+            app.terminate()
+            app.launch()
+        }
+        XCTAssertTrue(book.waitForExistence(timeout: 60))
+        return book
+    }
+
+    private func openBook() {
+        button("Alice's Adventures").tap()
+        let read = button("Read")
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+    }
+
+    private func signIn(_ address: XCUIElement) {
+        address.tap()
+        address.typeText(Self.server + "\n")
+        app.textFields["Name"].tap()
+        app.textFields["Name"].typeText("admin\n")
+        app.secureTextFields["Password"].tap()
+        app.secureTextFields["Password"].typeText("correct horse")
+        shot("0-sign-in")
+        app.typeText("\n")
+    }
+
+    private func button(_ text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func server(_ state: String) {
+        let answered = expectation(description: state)
+        URLSession.shared.dataTask(with: URL(string: "\(Self.server)/\(state)")!) { _, response, _ in
+            if (response as? HTTPURLResponse)?.statusCode == 204 { answered.fulfill() }
+        }.resume()
+        wait(for: [answered], timeout: 30)
     }
 
     private func choose(_ engine: String) {

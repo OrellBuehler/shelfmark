@@ -9,13 +9,17 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
+    private val title = By.text("Alice's Adventures in Wonderland")
 
     @Test
     fun readiumTurnsPages() = readWith("Readium")
@@ -23,13 +27,33 @@ class ReaderTest {
     @Test
     fun rustTurnsPages() = readWith("Rust")
 
+    @Test
+    fun aBookIsFoundAndOpensWithoutAConnection() {
+        openLibrary()
+        shot("library-1")
+        find(By.clazz("android.widget.EditText")).text = "zund"
+        find(By.text("Émile und die Brücke"))
+        assertTrue(device.wait(Until.gone(title), 10_000))
+        shot("library-2-search")
+        find(By.desc("Clear search")).click()
+        find(title).click()
+        find(By.textStartsWith("Alice follows"))
+        shot("library-3-book")
+        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
+        find(By.text("Remove download"))
+
+        server("offline")
+        start()
+        find(By.textStartsWith("No connection"))
+        shot("library-4-offline")
+        openBook()
+        showControls()
+        server("online")
+    }
+
     private fun readWith(engine: String) {
-        val app = instrumentation.targetContext
-        val start = Intent(app, MainActivity::class.java)
-        app.startActivity(start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        val book = find(By.text("Alice's Adventures in Wonderland"))
-        shot("$engine-1-shelf")
-        book.click()
+        openLibrary()
+        openBook()
         choose(engine)
         if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
@@ -52,8 +76,46 @@ class ReaderTest {
         shot("$engine-5-chapter")
         showControls()
         find(By.desc("Back to books")).click()
-        find(By.text("Add book"))
+        find(By.textStartsWith("Read on"))
         shot("$engine-6-progress")
+    }
+
+    private fun openLibrary() {
+        server("online")
+        start()
+        if (device.wait(Until.findObject(title), 10_000) == null) signIn()
+        find(title)
+    }
+
+    private fun openBook() {
+        find(title).click()
+        find(By.textStartsWith("Read")).click()
+        assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
+    }
+
+    private fun start() {
+        val app = instrumentation.targetContext
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(flags))
+    }
+
+    private fun signIn() {
+        find(By.text("Sign in"))
+        device.findObjects(By.clazz("android.widget.EditText")).zip(listOf(SERVER, "admin", "correct horse")).forEach { (field, text) ->
+            field.text = text
+        }
+        shot("0-sign-in")
+        find(By.text("Sign in").enabled(true)).click()
+    }
+
+    private fun server(state: String) {
+        val answer =
+            generateSequence {
+                runCatching { (URL("$SERVER/$state").openConnection() as HttpURLConnection).responseCode }
+                    .onFailure { SystemClock.sleep(1_000) }
+                    .getOrDefault(0)
+            }.take(60).firstOrNull { it != 0 }
+        assertEquals(204, answer)
     }
 
     private fun choose(engine: String) {
@@ -92,5 +154,9 @@ class ReaderTest {
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         File(folder).mkdirs()
         device.takeScreenshot(File(folder, "$name.png"))
+    }
+
+    private companion object {
+        const val SERVER = "http://10.0.2.2:8765"
     }
 }

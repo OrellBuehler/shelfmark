@@ -1,0 +1,45 @@
+{
+  "id": 1,
+  "title": "Alice's Adventures in Wonderland",
+  "sort": "Alice's Adventures in Wonderland",
+  "authors": [
+    "Lewis Carroll"
+  ],
+  "authorSort": "Carroll, Lewis",
+  "series": "Alice",
+  "seriesIndex": 1.0,
+  "tags": [
+    "Fantasy",
+    "Classics"
+  ],
+  "publisher": "Project Gutenberg",
+  "languages": [
+    "eng"
+  ],
+  "rating": 8,
+  "formats": [
+    "EPUB"
+  ],
+  "identifiers": {},
+  "hasCover": true,
+  "size": 189251,
+  "timestamp": "2026-12-24T18:00:00+00:00",
+  "pubdate": "1865-11-26T00:00:00.000000+00:00",
+  "lastModified": "2026-12-24T18:00:00+00:00",
+  "kind": "ebook",
+  "audiobookId": null,
+  "audio": null,
+  "pairedBookId": null,
+  "status": "reading",
+  "myRating": 5,
+  "comments": "<p>Alice follows a <b>white rabbit</b> down a hole.</p><p>Nothing is the same &amp; nobody minds.</p>",
+  "uuid": "7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11",
+  "path": "Lewis Carroll/Alice's Adventures in Wonderland (1)",
+  "files": [
+    {
+      "format": "EPUB",
+      "fileName": "Alice's Adventures in Wonderlan - Lewis Carroll.epub",
+      "size": 189251
+    }
+  ]
+}
