@@ -1,0 +1,109 @@
+# App Store Connect
+
+The texts and answers for the iPhone app, bundle ID `ch.orellbuehler.shelfmark`. Change them here and in App Store Connect together.
+
+## App information
+
+- **Name:** Shelfmark: Books & Audio
+- **Subtitle:** Your self-hosted library
+- **Categories:** Books, then Entertainment
+- **Privacy policy:** https://orellbuehler.github.io/shelfmark/privacy.html
+- **Support:** https://github.com/OrellBuehler/shelfmark/issues
+- **Marketing:** https://orellbuehler.github.io/shelfmark/
+- **Copyright:** 2026 Orell Bühler
+- **Price:** free
+
+## Promotional text
+
+```
+Read and listen to the books on your own Shelfmark server. Go on where you stopped on another device, also without a connection.
+```
+
+## Description
+
+```
+Shelfmark brings the books and audiobooks from your own Shelfmark server to your iPhone.
+
+You need a Shelfmark server to use this app. It is free, open source software that you run at home or on a server you rent. There is no Shelfmark cloud, so your library stays with you.
+
+READ
+• EPUB, PDF and comics (CBZ), also without a connection
+• Fonts, text size, margins and paper colors, with a dark mode that follows your iPhone or your own times
+• Search, table of contents, footnotes on the same page and page numbers that stay the same at any text size
+• The time left in the chapter and in the book, from your own reading speed
+
+LISTEN
+• Audiobooks from your server or downloaded to your iPhone
+• Chapters, speed and a sleep timer
+• Plays in the background, with controls on the lock screen
+
+GO ON ANYWHERE
+• Books and audiobooks open where you stopped on another device
+• Highlights, notes, bookmarks, ratings and goals are the same on all your devices
+• What you do without a connection is sent later
+
+KEEP WHAT MATTERS
+• Highlight in five colors, add notes and share a quote as text or as a picture
+• Look up a word, translate a passage and practice the words you looked up
+• Reading time, streaks, a calendar and goals
+
+FIND YOUR NEXT BOOK
+• Suggestions that match your library, and a wishlist
+• Send books from your server to your e-reader
+
+TAKE CARE OF YOUR LIBRARY
+• Edit titles, authors, series, tags and covers
+• Add books from your iPhone
+
+PRIVATE
+• No ads, no tracking and no purchases
+• The app sends your reading data only to your own server
+• The source code is public
+```
+
+## Keywords
+
+```
+ebook,epub,reader,audiobook,player,pdf,comic,cbz,library,self-hosted,server,offline,highlights,notes
+```
+
+## TestFlight
+
+**Description**
+
+```
+Shelfmark brings the books and audiobooks from your own Shelfmark server to your iPhone. You need a Shelfmark server with your own account to sign in.
+```
+
+**What to test**
+
+```
+Sign in to your server, download a book and read it. Check that it opens at the same place on another device, and that page turns are smooth. Then play an audiobook with the screen locked.
+```
+
+## Age rating
+
+No violence, sexual content, profanity, drugs, gambling, contests, medical topics, ads, chats or public user content. The app has no built-in web browser: links open in Safari.
+
+## App privacy
+
+Data is not collected: the app sends data only to the server the user enters, and the developer has no access to it. This can only be answered on the website, under *App Privacy*.
+
+## Encryption
+
+Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryption` in `iosApp/project.yml` answers this for each build.
+
+## Review
+
+Needed before the first release:
+
+- a demo server that Apple can reach, with an account
+- screenshots of 1320 × 2868 pixels
+
+```
+Shelfmark is the app for a self-hosted server, so it needs a server address, a user name and a password. Please use the demo server and the account given above. It holds free books from Project Gutenberg.
+
+READ: open a book in the library and tap Read.
+LISTEN: open the audiobook and tap Listen. It goes on with the screen locked.
+HTTP: many people run their server at home without a certificate, so the app also accepts http addresses.
+```
