@@ -72,7 +72,7 @@ jobs:
 
   ios:
     runs-on: macos-26-intel
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: maxim-lobanov/setup-xcode@v1
