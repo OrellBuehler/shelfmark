@@ -97,12 +97,22 @@ jobs:
           done
           exit 1
         working-directory: mobile/iosApp
-      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl bootstatus "$device" -b
-          xcodebuild test -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme Shelfmark -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: mobile/iosApp
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
+      - run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          for try in {1..40}; do
+            sleep 15
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "Load $load"
+            if [ "$load" -lt 20 ]; then break; fi
+          done
+          xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
         working-directory: mobile/iosApp
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
