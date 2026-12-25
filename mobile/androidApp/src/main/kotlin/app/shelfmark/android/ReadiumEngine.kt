@@ -193,7 +193,7 @@ class ReadiumEngine(
         val decorations =
             marks.mapNotNull { mark ->
                 val ink = mark.ink ?: return@mapNotNull null
-                val text = Locator.Text(mark.after, mark.before, mark.text)
+                val text = Locator.Text(before = mark.before, highlight = mark.text, after = mark.after)
                 val locator = mark.place?.let { publication.locator(it) }?.copy(text = text) ?: return@mapNotNull null
                 Decoration(mark.id, locator, Decoration.Style.Highlight(ink.color.toInt()))
             }

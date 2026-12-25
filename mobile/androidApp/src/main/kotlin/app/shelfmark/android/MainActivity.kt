@@ -174,6 +174,7 @@ class MainActivity : FragmentActivity() {
                         onChoose = {
                             adds = false
                             choose(it)
+                            catalog.imports.clear()
                         },
                         onDismiss = {
                             adds = false
