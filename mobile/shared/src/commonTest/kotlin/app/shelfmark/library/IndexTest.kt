@@ -2,6 +2,7 @@ package app.shelfmark.library
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class IndexTest {
     private val index =
@@ -28,15 +29,18 @@ class IndexTest {
                     1.0,
                     timestamp = "2",
                 ),
-                Entry(4, "Fables", "Fables", listOf("Aesop"), "Aesop", timestamp = "4"),
+                Entry(4, "Fables", "Fables", listOf("Aesop", "Ada Birk"), "Aesop & Birk, Ada", timestamp = "4"),
             ),
         )
+
+    private val searches = listOf(Search("Short", "tags:short", setOf(1, 4)), Search("New", "date:>2026"))
 
     private fun find(
         search: String = "",
         order: Order = Order.Title,
         downloaded: Boolean = false,
-    ) = index.find(Filter(search, order, downloaded)).map { it.id }
+        pick: Pick? = null,
+    ) = index.find(Filter(search, order, downloaded, pick), searches)?.map { it.id }
 
     @Test
     fun booksAreSorted() {
@@ -60,6 +64,25 @@ class IndexTest {
     fun onlyDownloadedBooksCanBeShown() {
         assertEquals(listOf<Long>(2), find(downloaded = true))
         assertEquals(emptyList(), find("fables", downloaded = true))
+    }
+
+    @Test
+    fun authorsSeriesAndTagsAreCountedAndSorted() {
+        val names = index.choices.groupBy({ it.pick.kind }, { "${it.pick.name} ${it.count}" })
+        assertEquals(listOf("Aesop 1", "Ines Albrecht 2", "Ada Birk 1", "Jürg Zünd 1"), names[Kind.Authors])
+        assertEquals(listOf("The Coast Road 2"), names[Kind.Series])
+        assertEquals(listOf("Children 1"), names[Kind.Tags])
+    }
+
+    @Test
+    fun onlyTheBooksOfAPickAreShown() {
+        assertEquals(listOf<Long>(3, 1), find(pick = Pick(Kind.Authors, "Ines Albrecht")))
+        assertEquals(emptyList(), find(pick = Pick(Kind.Authors, "Ines")))
+        assertEquals(listOf<Long>(3, 1), find(order = Order.Added, pick = Pick(Kind.Series, "The Coast Road")))
+        assertEquals(listOf<Long>(2), find(pick = Pick(Kind.Tags, "Children")))
+        assertEquals(listOf<Long>(4, 1), find(pick = Pick(Kind.Saved, "Short")))
+        assertEquals(listOf<Long>(1), find("salt", pick = Pick(Kind.Saved, "Short")))
+        assertNull(find(pick = Pick(Kind.Saved, "New")))
     }
 
     @Test

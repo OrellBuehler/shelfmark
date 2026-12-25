@@ -8369,10 +8369,18 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let status = json!({"id": id, "status": "reading", "rating": 5});
     assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
 
+    let by_the_coast = "series:\"=The Coast Road\"";
+    let searches = json!({"searches": [{"name": "By the coast", "query": by_the_coast}]});
+    let saved = rpc(&f.app, &cookie, "set_saved_searches", searches).await;
+    assert_eq!(saved.status, StatusCode::OK);
+
     let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
+    let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
     for (name, reply) in [
         ("session", send(&f.app, get("/api/session", Some(&cookie))).await),
         ("books", rpc(&f.app, &cookie, "list_books", query).await),
+        ("searches", rpc(&f.app, &cookie, "saved_searches", json!({})).await),
+        ("found", rpc(&f.app, &cookie, "list_books", search).await),
         ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");

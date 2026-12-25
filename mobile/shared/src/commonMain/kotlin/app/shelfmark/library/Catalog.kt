@@ -62,14 +62,19 @@ class Catalog internal constructor(
     private val filtering = MutableStateFlow(Filter())
     private val trouble = MutableStateFlow<Problem?>(null)
     private val running = MutableStateFlow(emptyMap<Long, Float>())
+    private val searches = MutableStateFlow(emptyList<Search>())
+    private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
     val filter: StateFlow<Filter> = filtering.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
-        combine(entries.map { it?.let(::Index) }, filtering) { index, filter -> index?.find(filter) }
+        combine(index, filtering, searches) { index, filter, searches -> index?.find(filter, searches) }
             .stateIn(scope, SharingStarted.Eagerly, null)
+    val choices: StateFlow<List<Choice>> =
+        combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -77,7 +82,10 @@ class Catalog internal constructor(
             table.setting(ORDER).executeAsOneOrNull()?.let { order ->
                 filtering.update { filter -> filter.copy(order = Order.entries.firstOrNull { it.name == order } ?: filter.order) }
             }
-            changing.withLock { load() }
+            changing.withLock {
+                table.setting(SEARCHES).executeAsOneOrNull()?.let { searches.value = json.decodeFromString(it) }
+                load()
+            }
         }
     }
 
@@ -85,6 +93,24 @@ class Catalog internal constructor(
         val before = filtering.value
         filtering.value = filter
         if (before.order != filter.order) scope.launch(Dispatchers.IO) { table.setSetting(ORDER, filter.order.name) }
+    }
+
+    fun browse(pick: Pick?) {
+        show(Filter(order = filtering.value.order, pick = pick))
+        if (pick?.kind == Kind.Saved) scope.launch { attempt { find(pick.name, signedIn()) } }
+    }
+
+    fun find(
+        kind: Kind,
+        search: String,
+    ): List<Choice> {
+        val words = search.words()
+        return choices.value.filter { choice ->
+            choice.pick.kind == kind &&
+                choice.pick.name
+                    .folded()
+                    .let { name -> words.all { it in name } }
+        }
     }
 
     fun entry(id: Long): Flow<Entry?> = entries.map { all -> all?.find { it.id == id } }.distinctUntilChanged()
@@ -205,7 +231,38 @@ class Catalog internal constructor(
     }
 
     private suspend fun refresh(account: Account) {
-        val answer = server(account).books(known()?.ifEmpty { null }) ?: return
+        server(account).books(known()?.ifEmpty { null })?.let { keep(it, account) }
+        val found = server(account).searches()
+        changing.withLock {
+            if (current.value != account) return
+            keep(found.map { search -> searches.value.find { it.name == search.name && it.query == search.query } ?: search })
+        }
+        filtering.value.pick
+            ?.takeIf { it.kind == Kind.Saved }
+            ?.let { find(it.name, account) }
+    }
+
+    private suspend fun find(
+        name: String,
+        account: Account,
+    ) {
+        val wanted = searches.value.find { it.name == name } ?: return browse(null)
+        val books = server(account).find(wanted.query)
+        changing.withLock {
+            if (current.value != account) return
+            keep(searches.value.map { if (it.name == name && it.query == wanted.query) it.copy(books = books) else it })
+        }
+    }
+
+    private fun keep(found: List<Search>) {
+        table.setSetting(SEARCHES, json.encodeToString(found))
+        searches.value = found
+    }
+
+    private suspend fun keep(
+        answer: Books,
+        account: Account,
+    ) {
         val found = answer.answers.map { json.decodeFromJsonElement<Entry>(it).id to it.toString() }
         changing.withLock {
             if (current.value != account) return
@@ -264,6 +321,8 @@ class Catalog internal constructor(
             SystemFileSystem.list(Path(folder)).forEach { SystemFileSystem.delete(it, mustExist = false) }
         }
         entries.value = null
+        searches.value = emptyList()
+        filtering.value = Filter()
     }
 
     private fun tidyCovers() {
@@ -280,6 +339,7 @@ class Catalog internal constructor(
 
     private companion object {
         const val ORDER = "order"
+        const val SEARCHES = "searches"
         const val TAG = "tag"
         const val STEP = 0.01f
     }

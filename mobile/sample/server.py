@@ -6,7 +6,7 @@ from pathlib import Path
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in ("session", "books", "book")}
+ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in ("session", "books", "book", "searches", "found")}
 BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
     COVER = book.read(next(name for name in book.namelist() if name.endswith("cover.jpg")))
@@ -48,6 +48,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(401, b'{"error":"unauthorized"}')
         if path == "/api/logout":
             return self.answer(204)
+        if path == "/api/rpc/saved_searches":
+            return self.answer(200, json.dumps(ANSWERS["searches"]).encode())
+        if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
+            return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":
             if self.headers.get("If-None-Match") == 'W/"books"':
                 return self.answer(304, ETag='W/"books"')

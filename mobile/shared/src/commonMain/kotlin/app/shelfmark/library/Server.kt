@@ -126,6 +126,15 @@ internal class Server(
             }
         }
 
+    suspend fun searches(): List<Search> = call("saved_searches", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun find(query: String): Set<Long> {
+        val search = mapOf("scope" to JsonPrimitive("ebooks"), "search" to JsonPrimitive(query))
+        return call("list_books", mapOf("query" to JsonObject(search))) { response ->
+            json.decodeFromString<List<Entry>>(response.bodyAsText()).mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
     suspend fun about(id: Long): String =
         call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->
             val book = json.parseToJsonElement(response.bodyAsText()).jsonObject

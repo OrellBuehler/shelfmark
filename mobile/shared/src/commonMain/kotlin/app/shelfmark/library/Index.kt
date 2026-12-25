@@ -1,31 +1,78 @@
 package app.shelfmark.library
 
+import kotlinx.serialization.Serializable
+
 enum class Order { Added, Title, Author, Series }
+
+enum class Kind { Authors, Series, Tags, Saved }
+
+data class Pick(
+    val kind: Kind,
+    val name: String,
+)
+
+data class Choice(
+    val pick: Pick,
+    val count: Int? = null,
+)
 
 data class Filter(
     val search: String = "",
     val order: Order = Order.Added,
     val downloaded: Boolean = false,
+    val pick: Pick? = null,
+)
+
+@Serializable
+internal data class Search(
+    val name: String,
+    val query: String,
+    val books: Set<Long>? = null,
 )
 
 internal expect fun String.folded(): String
+
+internal fun String.words() = folded().split(' ').filter { it.isNotEmpty() }
 
 internal class Index(
     entries: List<Entry>,
 ) {
     private val rows = entries.map(::Row)
 
-    fun find(filter: Filter): List<Entry> {
-        val words =
-            filter.search
-                .folded()
-                .split(' ')
-                .filter { it.isNotEmpty() }
+    val choices =
+        choices(Kind.Authors) { it.authors.zip(it.authorSorts) } +
+            choices(Kind.Series) { entry -> listOfNotNull(entry.series?.let { it to it }) } +
+            choices(Kind.Tags) { entry -> entry.tags.map { it to it } }
+
+    fun find(
+        filter: Filter,
+        searches: List<Search> = emptyList(),
+    ): List<Entry>? {
+        val words = filter.search.words()
+        val pick = filter.pick
+        val fits: (Entry) -> Boolean =
+            when (pick?.kind) {
+                null -> { _ -> true }
+                Kind.Authors -> { entry -> pick.name in entry.authors }
+                Kind.Series -> { entry -> pick.name == entry.series }
+                Kind.Tags -> { entry -> pick.name in entry.tags }
+                Kind.Saved -> searches.find { it.name == pick.name }?.books?.let { books -> { entry -> entry.id in books } } ?: return null
+            }
         return rows
-            .filter { row -> (!filter.downloaded || row.entry.file != null) && words.all { it in row.text } }
-            .sortedWith(orders.getValue(filter.order))
+            .filter { row -> (!filter.downloaded || row.entry.file != null) && fits(row.entry) && words.all { it in row.text } }
+            .sortedWith(orders.getValue(if (pick?.kind == Kind.Series) Order.Series else filter.order))
             .map { it.entry }
     }
+
+    private fun choices(
+        kind: Kind,
+        names: (Entry) -> List<Pair<String, String>>,
+    ) = rows
+        .flatMap { names(it.entry) }
+        .groupBy({ it.first }, { it.second.folded() })
+        .toList()
+        .sortedBy { (_, sorts) -> sorts.first() }
+        .map { (name, sorts) -> Choice(Pick(kind, name), sorts.size) }
 
     private class Row(
         val entry: Entry,

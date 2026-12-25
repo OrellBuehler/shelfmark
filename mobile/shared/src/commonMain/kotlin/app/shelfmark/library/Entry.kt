@@ -27,6 +27,7 @@ data class Entry(
     val place get() = series?.let { "$it #${seriesIndex.toString().removeSuffix(".0")}" }
     val year get() = pubdate?.take(4)
     val readable get() = EPUB in formats
+    val authorSorts get() = authorSort.split(" & ").takeIf { it.size == authors.size } ?: authors
     val paint get() = paints[(id % paints.size).toInt()]
 }
 

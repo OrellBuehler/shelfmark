@@ -51,6 +51,7 @@ class CatalogTest {
     private var token = "a".repeat(64)
     private var session = answer("session")
     private var books = answer("books")
+    private var searches = answer("searches")
     private val requests = mutableListOf<String>()
 
     private val http =
@@ -88,6 +89,14 @@ class CatalogTest {
 
                     path == "/api/logout" -> {
                         respond("", HttpStatusCode.NoContent)
+                    }
+
+                    path == "/api/rpc/saved_searches" -> {
+                        respond(searches)
+                    }
+
+                    path == "/api/rpc/list_books" && "Coast Road" in request.body.toByteArray().decodeToString() -> {
+                        respond(answer("found"))
                     }
 
                     path == "/api/rpc/list_books" -> {
@@ -214,6 +223,27 @@ class CatalogTest {
             assertEquals(5, shown().size)
             assertEquals(1, catalog.about(1).toList().size)
             assertEquals(Order.Author, catalog.filter.value.order)
+        }
+
+    @Test
+    fun aSavedSearchIsAnsweredByTheServerAndKept() =
+        runBlocking<Unit> {
+            val coast = Pick(Kind.Saved, "By the coast")
+            signIn()
+            catalog.choices.first { all -> all.any { it.pick == coast } }
+            assertEquals(listOf("Ines Albrecht"), catalog.find(Kind.Authors, " ALB ines").map { it.pick.name })
+            catalog.browse(coast)
+            assertEquals(setOf(2L, 3L), shown { it.size == 2 }.map { it.id }.toSet())
+            online = false
+            catalog = open()
+            shown { it.size == 5 }
+            catalog.browse(coast)
+            assertEquals(2, shown { it.size == 2 }.size)
+            online = true
+            searches = "[]"
+            assertNull(catalog.refresh())
+            assertNull(catalog.filter.value.pick)
+            catalog.choices.first { all -> all.isNotEmpty() && all.none { it.pick.kind == Kind.Saved } }
         }
 
     @Test
