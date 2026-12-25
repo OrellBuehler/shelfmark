@@ -118,6 +118,8 @@
     <string name="note">Note</string>
     <string name="copy">Copy</string>
     <string name="share">Share</string>
+    <string name="look_up">Look up</string>
+    <string name="wikipedia">Wikipedia</string>
     <string name="remove">Remove</string>
     <string name="done">Done</string>
     <string name="edit">Edit</string>

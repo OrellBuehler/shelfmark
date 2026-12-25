@@ -3,6 +3,7 @@ import SwiftUI
 struct PlaceSlider: View {
     let place: Double
     let marks: [Double]
+    let dots: [(place: Double, color: Color)]
     let onSlide: (Double) -> Void
     let onEnd: (Double) -> Void
 
@@ -20,6 +21,11 @@ struct PlaceSlider: View {
             .clipShape(.capsule)
             .overlay(alignment: .leading) {
                 Capsule().fill(.tint).frame(width: 4, height: 28).offset(x: width * place - 2)
+            }
+            .overlay(alignment: .topLeading) {
+                ForEach(Array(dots.enumerated()), id: \.offset) { _, dot in
+                    Circle().fill(dot.color).frame(width: 6, height: 6).offset(x: width * dot.place - 3, y: -9)
+                }
             }
             .frame(maxHeight: .infinity)
             .contentShape(.rect)

@@ -3,6 +3,7 @@ package app.shelfmark.android
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LabeledIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,17 +58,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Ink
 import app.shelfmark.library.Marking
 import app.shelfmark.library.signed
 import app.shelfmark.library.toMarkdown
+import app.shelfmark.library.wikipedia
 import kotlinx.coroutines.launch
 
 fun Context.share(text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     startActivity(Intent.createChooser(send, null))
+}
+
+private fun Context.lookUp(
+    text: String,
+    languages: List<String>,
+) {
+    val send =
+        Intent(Intent.ACTION_PROCESS_TEXT)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+            .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+    val article = Intent(Intent.ACTION_VIEW, wikipedia(text, languages).toUri())
+    val more = arrayOf(LabeledIntent(article, packageName, R.string.wikipedia, 0))
+    startActivity(Intent.createChooser(send, getString(R.string.look_up)).putExtra(Intent.EXTRA_INITIAL_INTENTS, more))
 }
 
 private val Ink.label
@@ -135,6 +152,7 @@ fun SelectionBar(
                     context.share(signed(text, entry?.title.orEmpty(), entry?.authors.orEmpty()))
                     onDone()
                 }) { Text(stringResource(R.string.share)) }
+                TextButton({ context.lookUp(text, entry?.languages.orEmpty()) }) { Text(stringResource(R.string.look_up)) }
             }
         }
     }

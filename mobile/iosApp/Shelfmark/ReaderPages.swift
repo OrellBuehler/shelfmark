@@ -9,6 +9,11 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     func search(_ text: String) -> AsyncStream<[Found]>
     func show(_ found: Found)
     func clearFound()
+    var selected: Selected? { get }
+    var onMark: (String) -> Void { get set }
+    func clearSelection()
+    func pageEnd() async -> Double
+    func draw(_ marks: [Marking]) async
 }
 
 struct Found {

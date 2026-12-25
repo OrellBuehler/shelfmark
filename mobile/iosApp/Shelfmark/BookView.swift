@@ -11,6 +11,7 @@ struct BookView: View {
     @State private var opens = false
     @State private var open: OpenBook?
     @State private var failed = false
+    @State private var showsMarks = false
 
     var body: some View {
         let palette = scheme.palette
@@ -22,6 +23,7 @@ struct BookView: View {
                         .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
                     heading(entry)
                     actions(entry)
+                    highlights(entry)
                     tags(entry.tags)
                     Text(about)
                         .textSelection(.enabled)
@@ -100,6 +102,23 @@ struct BookView: View {
             }
         }
         .frame(maxWidth: 480)
+    }
+
+    @ViewBuilder private func highlights(_ entry: Entry) -> some View {
+        if let marks = model.marks[KotlinLong(value: id)] {
+            let reading = model.catalog.reading(id: id)
+            Button(marks.count == 1 ? "1 highlight or bookmark" : "\(marks.count) highlights and bookmarks") { showsMarks = true }
+                .sheet(isPresented: $showsMarks) {
+                    NavigationStack {
+                        MarksView(catalog: model.catalog, entry: entry, marks: marks, page: { reading.page(at: $0)?.intValue }, onOpen: nil)
+                            .navigationTitle("Highlights")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { showsMarks = false } }
+                            }
+                    }
+                }
+        }
     }
 
     private func tags(_ tags: [String]) -> some View {

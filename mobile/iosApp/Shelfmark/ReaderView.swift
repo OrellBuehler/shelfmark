@@ -1,5 +1,6 @@
 import Shared
 import SwiftUI
+import Translation
 
 struct ReaderView<Pages: ReaderPages>: View {
     let model: Model
@@ -27,6 +28,12 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var testing = false
     @State private var showsReport = false
     @State private var report: PageTurnReport?
+    @State private var entry: Entry?
+    @State private var marks: [Marking] = []
+    @State private var end = 0.0
+    @State private var editing: Editing?
+    @State private var word: Word?
+    @State private var translation: String?
 
     init(model: Model, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
         self.model = model
@@ -51,28 +58,32 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     var body: some View {
-        Page(controller: engine.controller)
-            .ignoresSafeArea()
-            .background(Color(argb: look.paper.background).ignoresSafeArea())
-            .overlay(alignment: .top) { if controls, !testing { top } }
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    if let notice { banner(notice) }
-                    if controls, !testing {
-                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil)
-                        bottom
-                    }
+        screen
+            .onReceive(model.$marks) { marks = $0[KotlinLong(value: book.id)] ?? [] }
+            .task(id: marks) { await engine.draw(marks) }
+            .task(id: engine.place) { end = await engine.pageEnd() }
+            .task { for await found in model.catalog.entry(id: book.id) { entry = found } }
+            .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
+            .sheet(item: $editing) { editing in
+                if let mark = marks.first(where: { $0.id == editing.id }) {
+                    MarkView(catalog: model.catalog, entry: entry, mark: mark)
                 }
             }
-            .animation(.easeOut(duration: 0.15), value: controls)
-            .statusBarHidden(!controls)
-            .persistentSystemOverlays(controls ? .automatic : .hidden)
-            .preferredColorScheme(colors)
+            .sheet(item: $word) { DictionaryPage(word: $0.id).ignoresSafeArea() }
+            .translationPresentation(
+                isPresented: Binding { translation != nil } set: { if !$0 { translation = nil } },
+                text: translation ?? ""
+            )
+    }
+
+    private var screen: some View {
+        pages
             .onAppear {
                 engine.onMiddleTap = {
                     engine.clearFound()
                     controls.toggle()
                 }
+                engine.onMark = { editing = Editing(id: $0) }
             }
             .onDisappear(perform: leave)
             .onChange(of: phase, initial: true) { _, phase in
@@ -106,6 +117,27 @@ struct ReaderView<Pages: ReaderPages>: View {
             }
     }
 
+    private var pages: some View {
+        Page(controller: engine.controller)
+            .ignoresSafeArea()
+            .background(Color(argb: look.paper.background).ignoresSafeArea())
+            .overlay(alignment: .top) { if controls, !testing { top } }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if let notice { banner(notice) }
+                    if controls, !testing {
+                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil)
+                        bottom
+                    }
+                }
+            }
+            .overlay(alignment: engine.selected?.isLow == true ? .top : .bottom) { selection }
+            .animation(.easeOut(duration: 0.15), value: controls)
+            .statusBarHidden(!controls)
+            .persistentSystemOverlays(controls ? .automatic : .hidden)
+            .preferredColorScheme(colors)
+    }
+
     private var top: some View {
         HStack(spacing: 20) {
             Button("Back to books", systemImage: "chevron.left") { dismiss() }
@@ -113,6 +145,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 .font(.headline)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            bookmark
             timer
             Button("Look", systemImage: "textformat.size") { showsLook = true }
             Button("Contents", systemImage: "list.bullet") { showsContents = true }
@@ -120,6 +153,37 @@ struct ReaderView<Pages: ReaderPages>: View {
         .labelStyle(.iconOnly)
         .padding()
         .background(.bar)
+    }
+
+    @ViewBuilder private var selection: some View {
+        if let quote = engine.selected?.quote {
+            SelectionBar(text: quote.text, entry: entry, word: $word, translation: $translation) { ink in
+                mark(quote, ink)
+            } onNote: {
+                editing = Editing(id: mark(quote, model.catalog.ink))
+            } onCopy: {
+                engine.clearSelection()
+            }
+            .padding()
+        }
+    }
+
+    @discardableResult private func mark(_ quote: Quote, _ ink: Ink) -> String {
+        engine.clearSelection()
+        return model.catalog.mark(book: book.id, quote: quote, ink: ink)
+    }
+
+    private var bookmark: some View {
+        let found = engine.place.flatMap { MarkingKt.bookmark(marks, place: $0, end: end) }
+        return Button(found == nil ? "Bookmark" : "Remove bookmark", systemImage: found == nil ? "bookmark" : "bookmark.fill") {
+            if let found {
+                model.catalog.remove(mark: found)
+            } else if let place = engine.place {
+                let chapter = reading.outlook(chapters: engine.chapters, at: place.totalProgression).chapter?.title
+                let quote = Quote(place: place, before: "", text: "", after: "", chapter: chapter)
+                _ = model.catalog.mark(book: book.id, quote: quote, ink: nil)
+            }
+        }
     }
 
     private var timer: some View {
@@ -160,9 +224,12 @@ struct ReaderView<Pages: ReaderPages>: View {
         let progress = sliding ?? engine.place?.totalProgression ?? 0
         let outlook = reading.outlook(chapters: engine.chapters, at: progress)
         let starts: [Double] = engine.chapters.filter { $0.level == 0 }.compactMap { $0.start?.doubleValue }
+        let dots = marks.compactMap { mark in
+            mark.place.map { (place: $0.totalProgression, color: mark.ink.map { Color(argb: $0.color) } ?? .primary) }
+        }
         return VStack(spacing: 4) {
             info(outlook.chapter?.title ?? "", outlook.chapterMinutes.map { "\(duration($0)) left in chapter" })
-            PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted()) {
+            PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted(), dots: dots) {
                 sliding = $0
                 skims = true
             } onEnd: { target in
@@ -212,12 +279,18 @@ struct ReaderView<Pages: ReaderPages>: View {
             engine: engine,
             current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
             finder: finder,
-            page: page
-        ) { go in
-            jump(go)
-            showsContents = false
-            controls = false
-        }
+            page: page,
+            marks: MarksView(catalog: model.catalog, entry: entry, marks: marks, page: page) { mark in
+                if let place = mark.place { leaveContents { $0.goTo(place: place) } }
+            },
+            onJump: leaveContents
+        )
+    }
+
+    private func leaveContents(_ go: (Pages) -> Void) {
+        jump(go)
+        showsContents = false
+        controls = false
     }
 
     private var lookSettings: some View {

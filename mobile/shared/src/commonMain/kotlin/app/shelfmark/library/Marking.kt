@@ -1,8 +1,29 @@
 package app.shelfmark.library
 
 import app.shelfmark.reader.Place
+import io.ktor.http.encodeURLParameter
 
 private const val CLOSE = 0.000001
+private const val LONGEST = 200
+private val wikis =
+    mapOf(
+        "eng" to "en",
+        "deu" to "de",
+        "gsw" to "als",
+        "fra" to "fr",
+        "ita" to "it",
+        "roh" to "rm",
+        "spa" to "es",
+        "por" to "pt",
+        "nld" to "nl",
+        "dan" to "da",
+        "swe" to "sv",
+        "nor" to "no",
+        "pol" to "pl",
+        "rus" to "ru",
+        "jpn" to "ja",
+        "zho" to "zh",
+    )
 
 enum class Ink(
     val color: Long,
@@ -50,13 +71,21 @@ fun signed(
     authors: List<String>,
 ) = "“${text.trim()}”\n\n${(listOf(title) + authors).joinToString()}"
 
+fun wikipedia(
+    text: String,
+    languages: List<String>,
+): String {
+    val language = languages.firstNotNullOfOrNull { wikis[it] ?: it.takeIf { it.length == 2 } } ?: "en"
+    return "https://$language.wikipedia.org/w/index.php?search=${text.trim().take(LONGEST).encodeURLParameter()}"
+}
+
 fun List<Marking>.bookmark(
     place: Place,
     end: Double,
 ): Marking? =
     find { mark ->
         val at = mark.place?.takeIf { mark.isBookmark && it.href == place.href }?.progression ?: return@find false
-        at >= place.progression - CLOSE && (at < end - CLOSE || end >= 1)
+        at >= place.progression - CLOSE && (at < maxOf(end, place.progression + 2 * CLOSE) - CLOSE || end >= 1)
     }
 
 fun List<Marking>.toMarkdown(

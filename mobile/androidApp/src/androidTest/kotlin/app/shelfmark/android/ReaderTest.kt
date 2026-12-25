@@ -109,13 +109,17 @@ class ReaderTest {
         showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
-        shot("$engine-91-progress")
+        shot("$engine-96-progress")
     }
 
     private fun highlight(engine: String) {
         val x = device.displayWidth / 2
         val y = listOf(0.35, 0.3, 0.4, 0.25).map { (device.displayHeight * it).toInt() }.first { holds(x, it) }
         shot("$engine-92-selected")
+        find(By.text("Look up")).click()
+        device.wait(Until.gone(By.desc("Green")), 10_000)
+        shot("$engine-92-look-up")
+        device.pressBack()
         find(By.desc("Green")).click()
         assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
         Thread.sleep(2_000)
@@ -134,7 +138,7 @@ class ReaderTest {
         find(By.text("Ask the Gryphon"))
         find(By.text("Mind the baby."))
         shot("$engine-95-highlights")
-        device.pressBack()
+        find(By.text("Ask the Gryphon")).click()
         device.wait(Until.gone(By.text("Highlights")), 10_000)
     }
 

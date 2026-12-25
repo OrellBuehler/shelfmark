@@ -110,11 +110,45 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         shot("\(engine)-91-match")
+        if engine == "Readium" { highlight(engine) }
         showControls()
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-92-progress")
+        shot("\(engine)-96-progress")
+    }
+
+    private func highlight(_ engine: String) {
+        let spots = [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }
+        let held = spots.first { spot in
+            spot.press(forDuration: 1.5)
+            return app.buttons["Green"].waitForExistence(timeout: 10)
+        }
+        shot("\(engine)-92-selected")
+        guard let held else { return XCTFail("No text was selected") }
+        app.buttons["Green"].tap()
+        XCTAssertTrue(app.buttons["Green"].waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        shot("\(engine)-93-highlight")
+        held.tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 10))
+        let note = app.textFields["Note"].exists ? app.textFields["Note"] : app.textViews.firstMatch
+        note.tap()
+        note.typeText("Ask the Gryphon")
+        shot("\(engine)-94-note")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForNonExistence(timeout: 10))
+        showControls()
+        app.buttons["Bookmark"].tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(app.buttons["Highlights"].waitForExistence(timeout: 10))
+        app.buttons["Highlights"].tap()
+        XCTAssertTrue(button("Ask the Gryphon").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Mind the baby.").exists)
+        shot("\(engine)-95-highlights")
+        button("Ask the Gryphon").tap()
+        XCTAssertTrue(app.buttons["Highlights"].waitForNonExistence(timeout: 10))
     }
 
     private func skim(_ name: String) {

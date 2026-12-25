@@ -16,6 +16,7 @@ data class Entry(
     val publisher: String? = null,
     val rating: Int? = null,
     val formats: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
     val hasCover: Boolean = false,
     val size: Long = 0,
     val timestamp: String = "",

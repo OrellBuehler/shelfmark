@@ -9,15 +9,27 @@ struct ContentsView<Pages: ReaderPages>: View {
     let current: Chapter?
     @ObservedObject var finder: Finder
     let page: (Double) -> Int?
+    let marks: MarksView
     let onJump: ((Pages) -> Void) -> Void
+    @State private var showsMarks = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if finder.active { found } else { chapters }
+                if finder.active { found } else if showsMarks { marks } else { chapters }
             }
             .navigationTitle("Contents")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Contents", selection: $showsMarks) {
+                        Text("Contents").tag(false)
+                        Text("Highlights").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+            }
             .searchable(
                 text: $finder.text,
                 placement: .navigationBarDrawer(displayMode: .always),

@@ -23,8 +23,10 @@ private struct Spot {
 final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
     @Published private(set) var place: Place?
     @Published private(set) var chapters: [Chapter] = []
+    @Published private(set) var selected: Selected?
     let navigator: EPUBNavigatorViewController
     var onMiddleTap: () -> Void = {}
+    var onMark: (String) -> Void = { _ in }
     private let publication: Publication
     private var links: [ReadiumShared.Link] = []
     private var slide: Bool
@@ -34,6 +36,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private var spot: Spot?
     private var answer: Spot?
     private var question = 0
+    private var watch: Task<Void, Never>?
 
     init(publication: Publication, place: Place?, look: Look) throws {
         self.publication = publication
@@ -50,6 +53,7 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
             self?.tapped(at: event.location)
             return true
         })
+        navigator.observeDecorationInteractions(inGroup: "marks") { [weak self] event in self?.onMark(event.decoration.id) }
         Task {
             let contents = await (try? publication.tableOfContents().get()) ?? []
             let entries = contents.flatMap { $0.flattened(level: 0) }
@@ -112,6 +116,45 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
     func clearFound() {
         navigator.apply(decorations: [], in: "found")
+    }
+
+    func draw(_ marks: [Marking]) {
+        let decorations = marks.compactMap { mark -> Decoration? in
+            guard let ink = mark.ink, let place = mark.place?.locator else { return nil }
+            let locator = place.copy(text: { $0 = .init(after: mark.after, before: mark.before, highlight: mark.text) })
+            return Decoration(id: mark.id, locator: locator, style: .highlight(tint: UIColor(argb: ink.color)))
+        }
+        navigator.apply(decorations: decorations, in: "marks")
+    }
+
+    func pageEnd() -> Double {
+        navigator.viewport?.resources.first { $0.href.string == place?.href }?.progression.upperBound ?? 0
+    }
+
+    func clearSelection() {
+        navigator.clearSelection()
+        selected = nil
+    }
+
+    private func select(_ selection: Selection) {
+        let locator = selection.locator
+        guard let text = locator.text.highlight, text.contains(where: { !$0.isWhitespace }) else { return }
+        let quote = Quote(
+            place: locator.place,
+            before: locator.text.before ?? "",
+            text: text,
+            after: locator.text.after ?? "",
+            chapter: locator.title
+        )
+        selected = Selected(quote: quote, isLow: (selection.frame?.midY ?? 0) > navigator.view.bounds.midY)
+        watch?.cancel()
+        watch = Task {
+            repeat {
+                try? await Task.sleep(for: .milliseconds(150))
+                if Task.isCancelled { return }
+            } while navigator.currentSelection != nil
+            selected = nil
+        }
     }
 
     private func move() {
@@ -209,11 +252,12 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
 
 extension ReadiumEngine: EPUBNavigatorDelegate {
     func navigator(_: Navigator, locationDidChange locator: Locator) {
-        place = Place(
-            href: locator.href.string,
-            progression: locator.locations.progression ?? 0,
-            totalProgression: locator.locations.totalProgression ?? 0
-        )
+        place = locator.place
+    }
+
+    func navigator(_: SelectableNavigator, shouldShowMenuForSelection selection: Selection) -> Bool {
+        select(selection)
+        return false
     }
 
     func navigator(_: Navigator, presentError _: NavigatorError) {}
@@ -234,6 +278,10 @@ extension ReadiumEngine: EPUBNavigatorDelegate {
 }
 
 private extension Locator {
+    var place: Place {
+        Place(href: href.string, progression: locations.progression ?? 0, totalProgression: locations.totalProgression ?? 0)
+    }
+
     var found: Found {
         let snippet = Snippet(before: text.before ?? "", after: text.after ?? "")
         return Found(
