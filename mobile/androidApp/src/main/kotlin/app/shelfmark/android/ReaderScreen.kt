@@ -28,6 +28,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -41,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +59,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.LifecycleStartEffect
+import app.shelfmark.library.Catalog
+import app.shelfmark.library.Spot
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Engine
 import app.shelfmark.reader.FrameMeter
@@ -65,6 +73,8 @@ import app.shelfmark.reader.Place
 import app.shelfmark.reader.ReaderEngine
 import app.shelfmark.reader.Shelf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -74,6 +84,7 @@ private enum class Sheet { Contents, Look }
 @Composable
 fun ReaderScreen(
     activity: FragmentActivity,
+    catalog: Catalog,
     shelf: Shelf,
     open: OpenBook,
     onReopen: () -> Unit,
@@ -83,7 +94,11 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val meter = remember { FrameMeter() }
     var look by remember { mutableStateOf(shelf.look()) }
-    var place by remember { mutableStateOf(shelf.place(book)) }
+    val opened = remember { catalog.spots.value[book.id] }
+    val reading = remember { catalog.reading(book.id) }
+    val messages = remember { SnackbarHostState() }
+    var known by remember { mutableStateOf(opened) }
+    var place by remember { mutableStateOf(opened?.place) }
     var engine by remember { mutableStateOf<ReaderEngine?>(null) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -93,13 +108,51 @@ fun ReaderScreen(
     BackHandler(onBack = onClose)
     SystemBars(activity, visible = controls)
     Frames(activity, meter, running = testing)
-    LaunchedEffect(place) {
-        place?.takeUnless { testing }?.let { withContext(Dispatchers.IO) { shelf.savePlace(book, it) } }
+
+    val continuedOn = stringResource(R.string.continued)
+    val goBack = stringResource(R.string.go_back)
+
+    suspend fun tell(
+        spot: Spot,
+        back: Place?,
+    ) {
+        val answer =
+            messages.showSnackbar(
+                continuedOn.format(spot.device),
+                goBack.takeIf { back != null },
+                duration = SnackbarDuration.Long,
+            )
+        if (answer != SnackbarResult.ActionPerformed || back == null) return
+        reading.choose(back)
+        engine?.goTo(back)
+    }
+
+    LaunchedEffect(Unit) { if (opened?.device != null) tell(opened, opened.back) }
+    LifecycleStartEffect(Unit) {
+        reading.resume()
+        val check =
+            scope.launch {
+                val spot = catalog.newer(book.id, known) ?: return@launch
+                val back = place
+                val pages = snapshotFlow { engine }.filterNotNull().first()
+                known = spot
+                reading.follow(spot.place)
+                pages.goTo(spot.place)
+                tell(spot, back)
+            }
+        onStopOrDispose {
+            check.cancel()
+            reading.pause()
+            catalog.send()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color(look.paper.background))) {
         val onEngine = { opened: ReaderEngine -> engine = opened }
-        val onPlace = { reached: Place -> place = reached }
+        val onPlace = { reached: Place ->
+            place = reached
+            if (!testing) reading.reached(reached)
+        }
         val onMiddleTap = { controls = !controls }
         when (open) {
             is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap)
@@ -112,10 +165,12 @@ fun ReaderScreen(
                 onSheet = { sheet = it },
                 onTest = {
                     testing = true
+                    reading.pause()
                     scope.launch {
                         val report = engine?.let { PageTurnTest(it, meter).run() }
                         result = if (report == null) Result.failure(IllegalStateException()) else Result.success(report)
                         testing = false
+                        reading.resume()
                     }
                 },
             )
@@ -123,6 +178,7 @@ fun ReaderScreen(
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
             BottomControls(place)
         }
+        SnackbarHost(messages, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
     when (sheet) {

@@ -1,6 +1,7 @@
 package app.shelfmark.library
 
 import android.content.Context
+import android.os.Build
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.shelfmark.library.db.Database
 import io.ktor.client.HttpClient
@@ -20,4 +21,5 @@ fun openCatalog(
     vault = vault,
     books = context.filesDir.resolve("books").path,
     covers = context.cacheDir.resolve("covers").path,
+    phone = "App on ${Build.MODEL}",
 )

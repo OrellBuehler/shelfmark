@@ -2,6 +2,7 @@ package app.shelfmark.library
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.shelfmark.library.db.Database
+import app.shelfmark.reader.Place
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -18,6 +19,10 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.io.IOException
 import kotlin.io.path.createTempDirectory
@@ -29,6 +34,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+private const val NOTHING_NEW = """{"cursor":"9","more":false,"positions":[]}"""
 
 class CatalogTest {
     private val sample = File("../sample")
@@ -46,6 +53,7 @@ class CatalogTest {
             }
         }
 
+    private var clock = 1_798_000_000_000
     private var online = true
     private var slow = false
     private var token = "a".repeat(64)
@@ -53,6 +61,7 @@ class CatalogTest {
     private var books = answer("books")
     private var searches = answer("searches")
     private val requests = mutableListOf<String>()
+    private val sent = mutableListOf<JsonObject>()
 
     private val http =
         HttpClient(
@@ -89,6 +98,11 @@ class CatalogTest {
 
                     path == "/api/logout" -> {
                         respond("", HttpStatusCode.NoContent)
+                    }
+
+                    path == "/api/rpc/sync" -> {
+                        sent += json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                        respond(if (sent.last()["cursor"] == JsonNull) answer("news") else NOTHING_NEW)
                     }
 
                     path == "/api/rpc/saved_searches" -> {
@@ -135,7 +149,7 @@ class CatalogTest {
         val fresh = !File(folder, "library.db").exists()
         val driver = JdbcSqliteDriver(database)
         if (fresh) Database.Schema.create(driver)
-        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path)
+        return Catalog(driver, http, vault, File(folder, "books").path, File(folder, "covers").path, "App on Phone", { clock })
     }
 
     private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
@@ -244,6 +258,57 @@ class CatalogTest {
             assertNull(catalog.refresh())
             assertNull(catalog.filter.value.pick)
             catalog.choices.first { all -> all.isNotEmpty() && all.none { it.pick.kind == Kind.Saved } }
+        }
+
+    @Test
+    fun readingIsSentAndFollowedOnOtherDevices() =
+        runBlocking<Unit> {
+            signIn()
+            val there = assertNotNull(catalog.spots.value[1])
+            assertEquals("Firefox on Linux", there.device)
+            assertEquals(0.4, there.place.totalProgression)
+            assertNull(there.back)
+
+            online = false
+            val reading = catalog.reading(2)
+            reading.reached(Place("c1.xhtml", 0.0, 0.0))
+            clock += 60_000
+            val here = Place("c1.xhtml", 0.02, 0.01)
+            reading.reached(here)
+            catalog.sync()
+            assertEquals(Spot(here, clock), catalog.spots.value[2])
+            catalog = open()
+            shown { it.size == 5 }
+            assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
+
+            online = true
+            clock += 5_000
+            sent.clear()
+            catalog.sync()
+            val expected = json.parseToJsonElement(answer("sent")).jsonObject
+            val first = sent.single()
+            for (part in listOf("sentAt", "positions", "statuses")) assertEquals(expected[part], first[part], part)
+            val span = { body: JsonObject -> body.getValue("spans").jsonArray.map { it.jsonObject - "id" } }
+            assertEquals(span(expected), span(first))
+            catalog.sync()
+            assertEquals(
+                listOf(0, 0),
+                listOf("positions", "spans").map {
+                    sent
+                        .last()
+                        .getValue(it)
+                        .jsonArray.size
+                },
+            )
+            assertEquals(first["device"], sent.last()["device"])
+
+            val alice = catalog.reading(1)
+            alice.reached(Place("one.xhtml", 0.0, 0.0))
+            catalog.sync()
+            assertEquals(there, catalog.spots.value[1])
+            alice.reached(Place("one.xhtml", 0.5, 0.1))
+            catalog.sync()
+            assertEquals(Spot(Place("one.xhtml", 0.5, 0.1), clock), catalog.spots.value[1])
         }
 
     @Test

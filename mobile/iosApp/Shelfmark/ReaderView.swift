@@ -1,16 +1,18 @@
 import Shared
 import SwiftUI
 
-private let saving = DispatchQueue(label: "app.shelfmark.saving", qos: .utility)
-
 struct ReaderView<Pages: ReaderPages>: View {
-    let shelf: Shelf
+    let model: Model
     let book: Book
     let onReopen: () -> Void
     @ObservedObject var engine: Pages
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @StateObject private var clock = FrameClock()
     @State private var look: Look
+    @State private var reading: Reading
+    @State private var known: Spot?
+    @State private var follows: Follow?
     @State private var controls = false
     @State private var showsContents = false
     @State private var showsLook = false
@@ -19,12 +21,16 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var showsReport = false
     @State private var report: PageTurnReport?
 
-    init(shelf: Shelf, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
-        self.shelf = shelf
+    init(model: Model, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
+        self.model = model
         self.book = book
         self.onReopen = onReopen
         self.engine = engine
-        _look = State(initialValue: shelf.look())
+        let spot = model.spots[KotlinLong(value: book.id)]
+        _look = State(initialValue: model.library.shelf.look())
+        _reading = State(initialValue: model.catalog.reading(id: book.id))
+        _known = State(initialValue: spot)
+        _follows = State(initialValue: spot?.device.map { Follow(device: $0, back: spot?.back) })
     }
 
     var body: some View {
@@ -33,13 +39,19 @@ struct ReaderView<Pages: ReaderPages>: View {
             .background(Color(argb: look.paper.background).ignoresSafeArea())
             .overlay(alignment: .top) { if controls, !testing { top } }
             .overlay(alignment: .bottom) { if controls, !testing { bottom } }
+            .overlay(alignment: .bottom) { if let follows { notice(follows) } }
             .animation(.easeOut(duration: 0.15), value: controls)
             .statusBarHidden(!controls)
             .persistentSystemOverlays(controls ? .automatic : .hidden)
             .preferredColorScheme(look.paper == .dark ? .dark : .light)
             .onAppear { engine.onMiddleTap = { controls.toggle() } }
+            .onDisappear(perform: leave)
+            .onChange(of: phase, initial: true) { _, phase in
+                if phase == .active { enter() }
+                if phase == .background { leave() }
+            }
             .onChange(of: engine.place) { _, place in
-                if let place, !testing { save(place) }
+                if let place, !testing { reading.reached(next: place) }
             }
             .sheet(isPresented: $showsContents) { contents }
             .sheet(isPresented: $showsLook, onDismiss: { if switched { onReopen() } }) {
@@ -122,7 +134,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     private func change(_ next: Look) {
         switched = next.engine != look.engine
         look = next
-        shelf.saveLook(look: next)
+        model.library.shelf.saveLook(look: next)
         if switched {
             showsLook = false
         } else {
@@ -130,21 +142,69 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
     }
 
-    private func save(_ place: Place) {
-        let (shelf, book) = (shelf, book)
-        saving.async { shelf.savePlace(book: book, place: place) }
+    private func enter() {
+        reading.resume()
+        Task {
+            guard let spot = try? await model.catalog.newer(id: book.id, known: known) else { return }
+            let back = engine.place
+            known = spot
+            reading.follow(place: spot.place)
+            engine.goTo(place: spot.place)
+            follows = Follow(device: spot.device ?? "", back: back)
+        }
+    }
+
+    private func leave() {
+        reading.pause()
+        let task = UIApplication.shared.beginBackgroundTask()
+        Task {
+            try? await model.catalog.sync()
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    private func notice(_ follow: Follow) -> some View {
+        HStack(spacing: 16) {
+            Text("Continued from \(follow.device)")
+            if let back = follow.back {
+                Button("Go back") {
+                    reading.choose(place: back)
+                    engine.goTo(place: back)
+                    follows = nil
+                }
+                .fontWeight(.semibold)
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: .capsule)
+        .padding()
+        .transition(.opacity)
+        .task(id: follow.id) {
+            try? await Task.sleep(for: .seconds(8))
+            follows = nil
+        }
     }
 
     private func test() {
         testing = true
+        reading.pause()
         clock.start()
         PageTurnTest(engine: engine, meter: clock.meter).start { result in
             clock.stop()
             testing = false
+            reading.resume()
             report = result
             showsReport = true
         }
     }
+}
+
+private struct Follow: Identifiable {
+    let id = UUID()
+    let device: String
+    let back: Place?
 }
 
 private struct Page: UIViewControllerRepresentable {

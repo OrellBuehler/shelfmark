@@ -7,6 +7,7 @@ import io.ktor.client.engine.darwin.Darwin
 import platform.Foundation.NSDiacriticInsensitiveSearch
 import platform.Foundation.NSString
 import platform.Foundation.stringByFoldingWithOptions
+import platform.UIKit.UIDevice
 
 @Suppress("CAST_NEVER_SUCCEEDS")
 internal actual fun String.folded() = (this as NSString).stringByFoldingWithOptions(NSDiacriticInsensitiveSearch, locale = null).lowercase()
@@ -21,4 +22,5 @@ fun openCatalog(
     vault = vault,
     books = books,
     covers = covers,
+    phone = "App on ${UIDevice.currentDevice.name}",
 )

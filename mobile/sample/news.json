@@ -1,0 +1,38 @@
+{
+  "cursor": "4",
+  "more": false,
+  "positions": [
+    {
+      "book": 1,
+      "source": "reader:firefox",
+      "device": "Firefox on Linux",
+      "format": "EPUB",
+      "at": 1798000000000,
+      "fraction": 0.4,
+      "cfi": "epubcfi(/6/16!/4/2[pgepubid00008]/80/1:107)",
+      "locator": {
+        "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.4999549995499955,
+          "totalProgression": 0.4
+        },
+        "text": {
+          "before": "kept tossing the baby violently up and down, and",
+          "highlight": "the poor little thing howled so, that Alice coul"
+        }
+      },
+      "page": null
+    }
+  ],
+  "annotations": [],
+  "statuses": [
+    {
+      "book": 1,
+      "status": "reading",
+      "rating": 5,
+      "at": 1798000000000
+    }
+  ],
+  "refused": []
+}

@@ -30,10 +30,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -50,10 +50,7 @@ import app.shelfmark.library.Entry
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
 import app.shelfmark.reader.Book
-import app.shelfmark.reader.Place
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +63,7 @@ fun BookScreen(
     onBack: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(id) { catalog.sync() }
     val found by remember(id) { catalog.entry(id) }.collectAsState(null)
     val browse = { kind: Kind, name: String ->
         catalog.browse(Pick(kind, name))
@@ -145,15 +143,15 @@ private fun Actions(
     val downloads by catalog.downloads.collectAsState()
     val cannotOpen = stringResource(R.string.cannot_open)
     val progress = downloads[entry.id]
-    val book = remember(entry.file) { entry.file?.let { Book(entry.title, it) } }
-    val place by produceState<Place?>(null, book) { value = book?.let { withContext(Dispatchers.IO) { library.shelf.place(it) } } }
+    val spots by catalog.spots.collectAsState()
+    val spot = spots[entry.id]
     var opens by remember { mutableStateOf(false) }
 
     val read: () -> Unit = {
         opens = true
         scope.launch {
             val file = entry.file ?: catalog.download(entry)
-            val open = file?.let { library.open(Book(entry.title, it)) }
+            val open = file?.let { library.open(Book(entry.id, entry.title, it)) }
             opens = false
             if (open != null) {
                 onOpen(open)
@@ -166,7 +164,7 @@ private fun Actions(
     val wide = Modifier.widthIn(max = 480.dp).fillMaxWidth()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         when {
-            !entry.readable && book == null -> {
+            !entry.readable && entry.file == null -> {
                 Text(
                     stringResource(R.string.no_epub, entry.formats.joinToString()),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -181,10 +179,18 @@ private fun Actions(
 
             else -> {
                 Button(read, wide, enabled = !opens) {
-                    val percent = place?.let { (it.totalProgression * 100).roundToInt() }
+                    val percent = spot?.let { (it.place.totalProgression * 100).roundToInt() }
                     Text(if (percent == null) stringResource(R.string.read) else stringResource(R.string.read_on, percent))
                 }
-                if (book == null) {
+                spot?.device?.let {
+                    Text(
+                        stringResource(R.string.last_read_on, it),
+                        Modifier.padding(top = 4.dp),
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (entry.file == null) {
                     TextButton({ scope.launch { catalog.download(entry) } }) { Text(stringResource(R.string.download)) }
                 } else {
                     TextButton({ scope.launch { catalog.removeDownload(entry.id) } }) { Text(stringResource(R.string.remove_download)) }

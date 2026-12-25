@@ -21,6 +21,7 @@ data class Entry(
     val timestamp: String = "",
     val pubdate: String? = null,
     val lastModified: String = "",
+    val status: String? = null,
     @Transient val file: String? = null,
 ) {
     val byline get() = authors.joinToString(" & ")

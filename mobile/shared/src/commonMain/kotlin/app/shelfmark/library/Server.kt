@@ -34,6 +34,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -134,6 +135,8 @@ internal class Server(
             json.decodeFromString<List<Entry>>(response.bodyAsText()).mapTo(mutableSetOf()) { it.id }
         }
     }
+
+    suspend fun sync(sent: Sent): News = call("sync", json.encodeToJsonElement(sent).jsonObject) { json.decodeFromString(it.bodyAsText()) }
 
     suspend fun about(id: Long): String =
         call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->

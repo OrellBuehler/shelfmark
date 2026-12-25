@@ -8329,6 +8329,7 @@ fn settle(value: &mut Value) {
                     "timestamp" | "lastModified" => *value = json!("2026-12-24T18:00:00+00:00"),
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
+                    "at" => *value = json!(1_798_000_000_000i64),
                     _ => settle(value),
                 }
             }
@@ -8369,6 +8370,19 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let status = json!({"id": id, "status": "reading", "rating": 5});
     assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
 
+    let firefox = json!({
+        "device": {"id": "firefox", "name": "Firefox on Linux"}, "sentAt": 1_000, "positions": [{
+            "book": id, "format": "EPUB", "at": 1_000, "fraction": 0.4,
+            "locator": {
+                "href": "OEBPS/8620333367427747180_11-h-6.htm.xhtml",
+                "locations": {"progression": 0.5},
+            },
+        }],
+    });
+    assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
+    let sent = std::fs::read(sample.join("sent.json")).unwrap();
+    let sent = serde_json::from_slice(&sent).unwrap();
+
     let by_the_coast = "series:\"=The Coast Road\"";
     let searches = json!({"searches": [{"name": "By the coast", "query": by_the_coast}]});
     let saved = rpc(&f.app, &cookie, "set_saved_searches", searches).await;
@@ -8381,6 +8395,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         ("books", rpc(&f.app, &cookie, "list_books", query).await),
         ("searches", rpc(&f.app, &cookie, "saved_searches", json!({})).await),
         ("found", rpc(&f.app, &cookie, "list_books", search).await),
+        ("news", rpc(&f.app, &cookie, "sync", sent).await),
         ("book", rpc(&f.app, &cookie, "get_book", json!({"id": id})).await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");

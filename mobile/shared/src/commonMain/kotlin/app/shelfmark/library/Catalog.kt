@@ -9,6 +9,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,9 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 interface Vault {
     fun load(): String?
@@ -52,10 +56,16 @@ class Catalog internal constructor(
     private val vault: Vault,
     private val books: String,
     private val covers: String,
+    private val phone: String,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val table = Database(driver).libraryQueries
+    private val journal = Journal(table)
     private val changing = Mutex()
+    private val syncing = Mutex()
+    private val writing = Dispatchers.IO.limitedParallelism(1)
+    private var later: Job? = null
     private val jobs = mutableMapOf<Long, Job>()
     private val entries = MutableStateFlow<List<Entry>?>(null)
     private val current = MutableStateFlow(vault.load()?.let { runCatching { json.decodeFromString<Account>(it) }.getOrNull() })
@@ -68,6 +78,7 @@ class Catalog internal constructor(
     val account: StateFlow<Account?> = current.asStateFlow()
     val filter: StateFlow<Filter> = filtering.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
+    val spots: StateFlow<Map<Long, Spot>> = journal.spots
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
         combine(index, filtering, searches) { index, filter, searches -> index?.find(filter, searches) }
@@ -84,6 +95,7 @@ class Catalog internal constructor(
             }
             changing.withLock {
                 table.setting(SEARCHES).executeAsOneOrNull()?.let { searches.value = json.decodeFromString(it) }
+                journal.load()
                 load()
             }
         }
@@ -136,7 +148,7 @@ class Catalog internal constructor(
                     keep(next)
                 }
                 refresh(next)
-            }
+            }.also { sync() }
         }
 
     suspend fun signOut() {
@@ -150,7 +162,79 @@ class Catalog internal constructor(
         }
     }
 
-    suspend fun refresh(): Problem? = attempt { refresh(signedIn()) }
+    suspend fun refresh(): Problem? = attempt { refresh(signedIn()) }.also { sync() }
+
+    fun reading(id: Long) =
+        Reading(
+            place = spots.value[id]?.place,
+            now = now,
+            onPlace = { place, at -> write { journal.save(id, place, at) } },
+            onRead = { read -> write { journal.save(id, read) } },
+        )
+
+    suspend fun newer(
+        id: Long,
+        known: Spot?,
+    ): Spot? {
+        sync()
+        return spots.value[id]?.takeIf { it.device != null && it.at != known?.at }
+    }
+
+    fun send() {
+        scope.launch { sync() }
+    }
+
+    suspend fun sync() {
+        withContext(writing) {}
+        withContext(Dispatchers.IO) {
+            syncing.withLock {
+                try {
+                    exchange(signedIn())
+                } catch (_: Refused) {
+                }
+            }
+        }
+    }
+
+    private fun write(change: () -> Unit) {
+        scope.launch(writing) {
+            changing.withLock { change() }
+            later?.cancel()
+            later =
+                scope.launch {
+                    delay(QUIET)
+                    sync()
+                }
+        }
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
+    private suspend fun exchange(account: Account) {
+        do {
+            val known = entries.value ?: return
+            val id = table.setting(DEVICE).executeAsOneOrNull() ?: Uuid.random().toHexString().also { table.setSetting(DEVICE, it) }
+            val spans = journal.spans()
+            val started =
+                spans.distinctBy { it.book }.filter { span ->
+                    known.find { it.id == span.book }?.let { it.status == null || it.status == "want" } == true
+                }
+            val sent =
+                Sent(
+                    device = Device(id, phone),
+                    sentAt = now(),
+                    cursor = table.setting(CURSOR).executeAsOneOrNull(),
+                    positions = journal.positions(),
+                    spans = spans,
+                    statuses = started.map { SentStatus(it.book, "reading", it.start) },
+                )
+            val news = server(account).sync(sent)
+            changing.withLock {
+                if (current.value != account) return
+                journal.keep(sent, news)
+                table.setSetting(CURSOR, news.cursor)
+            }
+        } while (news.more || spans.size == 500)
+    }
 
     fun about(id: Long): Flow<String> =
         flow {
@@ -320,6 +404,7 @@ class Catalog internal constructor(
         listOf(books, covers).forEach { folder ->
             SystemFileSystem.list(Path(folder)).forEach { SystemFileSystem.delete(it, mustExist = false) }
         }
+        journal.clear()
         entries.value = null
         searches.value = emptyList()
         filtering.value = Filter()
@@ -339,6 +424,9 @@ class Catalog internal constructor(
 
     private companion object {
         const val ORDER = "order"
+        const val CURSOR = "cursor"
+        const val DEVICE = "device"
+        const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val TAG = "tag"
         const val STEP = 0.01f

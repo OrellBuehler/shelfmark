@@ -28,8 +28,8 @@ final class Library {
         )
     }
 
-    func open(_ book: Book) async -> OpenBook? {
-        let (place, look) = (shelf.place(book: book), shelf.look())
+    func open(_ book: Book, place: Place?) async -> OpenBook? {
+        let look = shelf.look()
         if look.engine == .rust {
             return (try? RustEngine(path: book.path, place: place, look: look)).map { OpenBook(book: book, engine: $0) }
         }

@@ -1,10 +1,10 @@
 # Shelfmark for iPhone and Android
 
-Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. Reading positions stay on the phone for now.
+Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
 There are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default.
 
-- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database and downloads books. `ReaderEngine` is all the apps know about the reader.
+- `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books and shares reading places and times. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
 - `iosApp`: SwiftUI
 - `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), for the tests

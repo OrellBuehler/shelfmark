@@ -18,6 +18,27 @@ CREATE TABLE setting (
   value TEXT NOT NULL
 );
 
+CREATE TABLE place (
+  entry INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  device TEXT NOT NULL,
+  href TEXT NOT NULL,
+  progression REAL NOT NULL,
+  total REAL NOT NULL,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL,
+  PRIMARY KEY (entry, source)
+);
+
+CREATE TABLE span (
+  id TEXT NOT NULL PRIMARY KEY,
+  entry INTEGER NOT NULL,
+  start INTEGER NOT NULL,
+  seconds INTEGER NOT NULL,
+  first REAL NOT NULL,
+  last REAL NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -58,3 +79,30 @@ INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?);
 
 removeSettings:
 DELETE FROM setting;
+
+places:
+SELECT * FROM place;
+
+waitingPlaces:
+SELECT * FROM place WHERE waiting = 1 LIMIT 100;
+
+setPlace:
+INSERT OR REPLACE INTO place (entry, source, device, href, progression, total, at, waiting) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+placeSent:
+UPDATE place SET waiting = 0 WHERE entry = ? AND source = ? AND at = ?;
+
+removePlaces:
+DELETE FROM place;
+
+spans:
+SELECT * FROM span ORDER BY start LIMIT 500;
+
+addSpan:
+INSERT INTO span (id, entry, start, seconds, first, last) VALUES (?, ?, ?, ?, ?, ?);
+
+removeSpan:
+DELETE FROM span WHERE id = ?;
+
+removeSpans:
+DELETE FROM span;

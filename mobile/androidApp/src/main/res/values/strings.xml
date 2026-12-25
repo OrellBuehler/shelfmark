@@ -40,6 +40,9 @@
     <string name="no_matches">No books found.</string>
     <string name="read">Read</string>
     <string name="read_on">Read on, %1$d%%</string>
+    <string name="last_read_on">Last read on %1$s</string>
+    <string name="continued">Continued from %1$s</string>
+    <string name="go_back">Go back</string>
     <string name="download">Download</string>
     <string name="cancel">Cancel</string>
     <string name="remove_download">Remove download</string>

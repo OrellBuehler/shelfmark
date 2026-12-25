@@ -10,6 +10,7 @@ final class Model: ObservableObject {
     @Published private(set) var choices: [Choice] = []
     @Published private(set) var filter: Filter
     @Published private(set) var problem: Problem?
+    @Published private(set) var spots: [KotlinLong: Spot] = [:]
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
     let catalog: Catalog
     let library: Library
@@ -36,6 +37,7 @@ final class Model: ObservableObject {
         Task { for await choices in catalog.choices { self.choices = choices } }
         Task { for await filter in catalog.filter { self.filter = filter } }
         Task { for await problem in catalog.problem { self.problem = problem } }
+        Task { for await spots in catalog.spots { self.spots = spots } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
     }
 
@@ -54,6 +56,10 @@ final class Model: ObservableObject {
 
     func progress(of id: Int64) -> Double? {
         downloads[KotlinLong(value: id)]?.doubleValue
+    }
+
+    func open(_ book: Book) async -> OpenBook? {
+        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place)
     }
 
     func readyCover(_ entry: Entry, width: Int32) -> UIImage? {

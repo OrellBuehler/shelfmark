@@ -8,7 +8,6 @@ struct BookView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var entry: Entry?
     @State private var about = ""
-    @State private var place: Place?
     @State private var opens = false
     @State private var open: OpenBook?
     @State private var failed = false
@@ -38,9 +37,9 @@ struct BookView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { for await found in model.catalog.entry(id: id) { entry = found } }
         .task { for await text in model.catalog.about(id: id) { about = text } }
-        .onChange(of: entry?.file, initial: true) { findPlace() }
-        .fullScreenCover(item: $open, onDismiss: findPlace) { open in
-            OpenBookView(library: model.library, open: open)
+        .task { try? await model.catalog.sync() }
+        .fullScreenCover(item: $open) { open in
+            OpenBookView(model: model, open: open)
                 .tint(Color(argb: palette.accent))
         }
         .alert("This book can't be opened.", isPresented: $failed) {}
@@ -63,6 +62,7 @@ struct BookView: View {
     }
 
     @ViewBuilder private func actions(_ entry: Entry) -> some View {
+        let spot = model.spots[KotlinLong(value: id)]
         VStack(spacing: 12) {
             if !entry.readable, entry.file == nil {
                 Text("The app can only read EPUB for now. This book exists as \(entry.formats.joined(separator: ", ")).")
@@ -74,8 +74,8 @@ struct BookView: View {
             } else {
                 Button { read(entry) } label: {
                     Group {
-                        if let place {
-                            Text("Read on, \(place.totalProgression, format: .percent.precision(.fractionLength(0)))")
+                        if let spot {
+                            Text("Read on, \(spot.place.totalProgression, format: .percent.precision(.fractionLength(0)))")
                         } else {
                             Text("Read")
                         }
@@ -87,6 +87,11 @@ struct BookView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(opens)
+                if let device = spot?.device {
+                    Text("Last read on \(device)")
+                        .font(.footnote)
+                        .foregroundStyle(Color(argb: scheme.palette.muted))
+                }
                 if entry.file == nil {
                     Button("Download") { Task { _ = try? await model.catalog.download(entry: entry) } }
                 } else {
@@ -113,19 +118,13 @@ struct BookView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func findPlace() {
-        place = entry.flatMap { entry in
-            entry.file.flatMap { model.library.shelf.place(book: Book(title: entry.title, path: $0)) }
-        }
-    }
-
     private func read(_ entry: Entry) {
         opens = true
         Task {
             var file = entry.file
             if file == nil { file = try? await model.catalog.download(entry: entry) }
             if let file {
-                open = await model.library.open(Book(title: entry.title, path: file))
+                open = await model.open(Book(id: id, title: entry.title, path: file))
                 failed = open == nil
             }
             opens = false

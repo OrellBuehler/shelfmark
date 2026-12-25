@@ -1,0 +1,40 @@
+{
+  "device": {
+    "id": "phone",
+    "name": "App on Phone"
+  },
+  "sentAt": 1798000065000,
+  "cursor": null,
+  "positions": [
+    {
+      "book": 2,
+      "format": "EPUB",
+      "at": 1798000060000,
+      "fraction": 0.01,
+      "locator": {
+        "href": "c1.xhtml",
+        "locations": {
+          "progression": 0.02,
+          "totalProgression": 0.01
+        }
+      }
+    }
+  ],
+  "spans": [
+    {
+      "id": "span",
+      "book": 2,
+      "start": 1798000000000,
+      "seconds": 60,
+      "from": 0.0,
+      "to": 0.01
+    }
+  ],
+  "statuses": [
+    {
+      "book": 2,
+      "status": "reading",
+      "at": 1798000000000
+    }
+  ]
+}
