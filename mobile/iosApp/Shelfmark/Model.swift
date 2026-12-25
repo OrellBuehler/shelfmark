@@ -19,6 +19,9 @@ final class Model: ObservableObject {
     @Published private(set) var hits: Hits?
     @Published private(set) var countries: [Country] = []
     @Published private(set) var country = ""
+    @Published private(set) var readers: [EReader]?
+    @Published private(set) var parcels: [Parcel] = []
+    @Published private(set) var folder: Folder?
     @Published var search = ""
     let catalog: Catalog
     let library: Library
@@ -54,6 +57,9 @@ final class Model: ObservableObject {
         Task { for await hits in catalog.discover.found { self.hits = hits } }
         Task { for await countries in catalog.discover.countries { self.countries = countries } }
         Task { for await country in catalog.discover.country { self.country = country } }
+        Task { for await readers in catalog.devices.readers { self.readers = readers } }
+        Task { for await parcels in catalog.devices.parcels { self.parcels = parcels } }
+        Task { for await folder in catalog.devices.folder { self.folder = folder } }
     }
 
     func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil) {

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PagesView: View {
     private enum Page {
-        case library, discover, stats
+        case library, discover, stats, devices
     }
 
     @EnvironmentObject private var model: Model
@@ -21,6 +21,9 @@ struct PagesView: View {
             }
             Tab("Statistics", systemImage: "chart.bar", value: Page.stats) {
                 StatsView(onBrowse: browse, onSignIn: signIn)
+            }
+            Tab("Devices", systemImage: "ipad", value: Page.devices) {
+                DevicesView(onSignIn: signIn)
             }
         }
         .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }

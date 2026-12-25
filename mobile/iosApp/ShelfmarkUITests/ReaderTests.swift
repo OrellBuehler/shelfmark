@@ -38,6 +38,7 @@ final class ReaderTests: XCTestCase {
         app.swipeUp()
         shot("library-4-calendar")
         discover()
+        devices()
         app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         let search = app.searchFields.firstMatch
@@ -62,6 +63,10 @@ final class ReaderTests: XCTestCase {
         app.buttons["Reading"].tap()
         if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+        app.swipeUp()
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.buttons["Don't send"].waitForExistence(timeout: 10))
+        shot("library-5-send")
 
         server("offline")
         app.terminate()
@@ -103,6 +108,24 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Show in your library"].waitForExistence(timeout: 10))
         app.buttons["Show in your library"].tap()
         XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
+    }
+
+    private func devices() {
+        app.tabBars.buttons["Devices"].tap()
+        XCTAssertTrue(app.staticTexts["Paperwhite"].waitForExistence(timeout: 10))
+        shot("devices-1")
+        app.buttons["Don't send"].tap()
+        XCTAssertTrue(app.buttons["Don't send"].waitForNonExistence(timeout: 10))
+        button("2 files on the device").tap()
+        XCTAssertTrue(text("washing-machine.pdf").waitForExistence(timeout: 10))
+        text("washing-machine.pdf").tap()
+        XCTAssertTrue(app.buttons["Remove (1)"].waitForExistence(timeout: 10))
+        app.buttons["Remove (1)"].tap()
+        XCTAssertTrue(app.alerts.buttons["Remove"].waitForExistence(timeout: 10))
+        shot("devices-2-remove")
+        app.alerts.buttons["Remove"].tap()
+        XCTAssertTrue(text("Will be removed at the next sync").waitForExistence(timeout: 10))
+        shot("devices-3-files")
     }
 
     private func read(with engine: String) {

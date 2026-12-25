@@ -24,6 +24,7 @@ struct BookView: View {
                     heading(entry)
                     actions(entry)
                     opinion(entry)
+                    deliveries(entry)
                     highlights(entry)
                     tags(entry.tags)
                     Text(about)
@@ -135,6 +136,20 @@ struct BookView: View {
                     .accessibilityLabel(star == 1 ? "1 star" : "\(star) stars")
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func deliveries(_ entry: Entry) -> some View {
+        if let readers = model.readers, !readers.isEmpty {
+            let parcels = model.catalog.devices.parcels(book: entry, readers: readers, sent: model.parcels)
+            VStack(spacing: 12) {
+                ForEach(Array(zip(readers, parcels)), id: \.0.target) { reader, parcel in
+                    DeliveryRow(name: reader.name, parcel: parcel)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 480)
+            .background(Color(argb: scheme.palette.surface), in: .rect(cornerRadius: 16))
         }
     }
 
