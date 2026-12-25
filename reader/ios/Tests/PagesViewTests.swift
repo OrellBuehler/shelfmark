@@ -1,7 +1,7 @@
 @testable import ShelfmarkReader
 import XCTest
 
-private let paper = Style(
+let paper = Style(
     fontSize: 18,
     marginTop: 60,
     marginRight: 24,

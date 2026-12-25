@@ -4,9 +4,9 @@ A native EPUB reader for iPhone and Android in one Rust engine, without a web vi
 
 - `engine`: opens books, layout, pages, positions, search, drawing
 - `ffi`: the engine for Kotlin and Swift, made with [UniFFI](https://mozilla.github.io/uniffi-rs/)
-- `android`: an Android library with `PagesView`
-- `ios`: a Swift package with `PagesView`
-- `sample`: a small book for the tests
+- `android`: an Android library with `PagesView` and `Narrator`
+- `ios`: a Swift package with `PagesView` and `Narrator`
+- `sample`: small books for the tests
 
 ## Try it on a computer
 
@@ -64,10 +64,26 @@ pagesView.open(reader, style, savedPlace)
 - With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
 
+## Read aloud
+
+```kotlin
+val narrator = Narrator(pagesView)
+narrator.onChange = { part, isPlaying -> showButtons(part, isPlaying) }
+narrator.play()
+```
+
+- `Narrator` starts on the shown page and goes on until `pause()` or the end of the book. It plays the recordings of the book, if there are any, and reads the rest with a computer voice of the phone.
+- It marks the spoken text in the style of the book, or in `color`, and turns or scrolls the pages along with it. When someone turns to another page, it goes on there.
+- `speed` changes only the speed, not the pitch. `skip` leaves out notes and page numbers. `next()` and `previous()` go to another part, `leave()` goes to the text after a table or list.
+- A tap on a sound in the text plays it. Without a `Narrator`, `onHit` gets it as `Hit.Sound`.
+- Pronunciation hints of the book need the voice of Google on Android. Other voices there ignore them.
+- Sounds are copied to a temporary folder while they are in use, because the players need a file. Use one `Narrator` at a time and call `close()` at the end.
+- The app has to allow sound in the background (`UIBackgroundModes` on the iPhone, a media service on Android) and show the controls on the lock screen, if it wants them.
+
 ## Security
 
 Books can't run scripts and can't reach the network or other files. Links to the web are handed to the app.
 
 ## Not supported yet
 
-Vertical writing (shown horizontally), audio, video and media overlays, and scripts (their fallback is shown). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.
+Vertical writing (shown horizontally), and video and scripts (their fallback is shown). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

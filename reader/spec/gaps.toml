@@ -61,7 +61,7 @@ why = "The app asks before it opens a link"
 tests = ["pub-external-links", "pub-external-links_consent"]
 
 [[app]]
-why = "The players for Android and iPhone do this, their tests check it"
+why = "The `Narrator` for Android and iPhone does this, its tests check it"
 tests = ["speech/speed"]
 
 [[app]]

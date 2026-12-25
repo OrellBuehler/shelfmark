@@ -53,6 +53,10 @@ struct Strip {
         return (least, max(least, most))
     }
 
+    func shows(_ y: Double, from offset: Double, margin: Int) -> Bool {
+        y >= offset - 1 && y < offset + Double(height) * step - Double(margin)
+    }
+
     func turned(from offset: Double, forward: Bool) -> Double {
         offset + Double(height) * (forward ? step : -step)
     }

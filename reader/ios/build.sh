@@ -24,7 +24,7 @@ mkdir -p "$headers" "$(dirname "$simulator")" ios/Sources/Generated ios/Tests/Re
 target/debug/bindgen generate --no-format -l swift -o "$headers" "$library"
 mv "$headers/ShelfmarkReader.swift" ios/Sources/Generated/
 mv "$headers/ShelfmarkReaderFFI.modulemap" "$headers/module.modulemap"
-cp sample/sample.epub ios/Tests/Resources/
+cp sample/*.epub ios/Tests/Resources/
 
 lipo -create "${simulators[@]}" -output "$simulator"
 xcodebuild -create-xcframework ${phones[@]+"${phones[@]}"} -library "$simulator" -headers "$headers" -output "$framework"

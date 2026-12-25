@@ -23,7 +23,7 @@ let package = Package(
             name: "ShelfmarkReaderTests",
             dependencies: ["ShelfmarkReader"],
             path: "Tests",
-            resources: [.copy("Resources/sample.epub")]
+            resources: [.copy("Resources/sample.epub"), .copy("Resources/aloud.epub")]
         ),
     ]
 )

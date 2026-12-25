@@ -13,6 +13,26 @@ private struct Sheet {
     let image: UIImage
     let links: [CGRect]
     let blocks: [Block]
+    let spread: [Page]
+    let part: Part?
+
+    func touches(_ range: TextRange?) -> Bool {
+        guard let range else { return false }
+        return spread.contains { page in
+            let (first, last) = (Int(page.start), max(Int(page.start), Int(page.end) - 1))
+            return page.section == range.section && Int(range.start) <= last && max(Int(range.start), Int(range.end) - 1) >= first
+        }
+    }
+
+    func suits(_ part: Part?) -> Bool {
+        part == self.part || !touches(part?.range) && !touches(self.part?.range)
+    }
+}
+
+private extension Page {
+    func isSame(_ other: Page) -> Bool {
+        section == other.section && index == other.index
+    }
 }
 
 private struct Loaded {
@@ -85,6 +105,11 @@ public final class PagesView: UIView {
     private var asked: Double?
     private var asking = false
 
+    weak var narrator: Narrator?
+    private var spoken: Part?
+    private var color: UInt32 = 0
+    private var wandered = false
+
     private var scrolls: Bool {
         scrolling != .no
     }
@@ -141,20 +166,103 @@ public final class PagesView: UIView {
     }
 
     public func go(to place: Locator) {
-        startOver { try $0.openLocator(locator: place) }
+        wander { try $0.openLocator(locator: place) }
     }
 
     public func go(to href: String) {
-        startOver { try $0.openHref(href: href) }
+        wander { try $0.openHref(href: href) }
     }
 
     public func turn(forward: Bool) {
+        wandered = true
         if scrolls { return scrollOn(forward: forward) }
-        let next = min(max(target + (forward ? 1 : -1), first), last)
+        turn(to: target + (forward ? 1 : -1))
+    }
+
+    private func wander(to place: @escaping (EpubReader) throws -> Page?) {
+        wandered = true
+        startOver(moveTo: place)
+    }
+
+    private func arrive() {
+        guard wandered else { return }
+        wandered = false
+        narrator?.moved()
+    }
+
+    private func turn(to index: Int) {
+        let next = min(max(index, first), last)
         guard next != target else { return }
         target = next
         moved()
         settle(velocity: 0, animated: slides)
+    }
+
+    func speak(_ part: Part?, color: UInt32) {
+        spoken = part
+        self.color = color
+        load()
+        if let part { reach(section: part.range.section, offset: part.range.start) }
+    }
+
+    func follow(_ part: Part, share: Double) {
+        let range = part.range
+        let last = TextRange(section: range.section, start: max(range.start, range.end) - min(1, range.end), end: range.end)
+        if !scrolls, sheets[target]?.touches(last) == true { return }
+        let passed = Double(range.end - range.start) * min(max(share, 0), 1)
+        reach(section: range.section, offset: range.start + UInt32(passed))
+    }
+
+    private func reach(section: UInt32, offset: UInt32) {
+        let scrolls = scrolls
+        let known = scrolls ? pages : pages.filter { abs($0.key - target) < 2 }
+        ask({ book -> (Page, Int?) in
+            let page = try book.page(section: section, offset: offset)
+            let near = known.first { _, other in
+                page.isSame(other) || !scrolls && ((try? book.spread(page: other)) ?? []).contains(where: page.isSame)
+            }
+            return (page, near?.key)
+        }, then: { page, index in
+            self.bring(page, at: index) { try $0.page(section: section, offset: offset) }
+        })
+    }
+
+    private func bring(_ page: Page, at index: Int?, orStartAt place: @escaping (EpubReader) throws -> Page?) {
+        guard drag.state != .changed, !scroller.isTracking else { return }
+        guard !fresh, let index else { return startOver(moveTo: place) }
+        guard scrolls else { return turn(to: index) }
+        guard let top = strip.tops[index] else { return startOver(moveTo: place) }
+        let y = Double(top + Int(page.at) - margin)
+        guard !strip.shows(y, from: goal ?? offset, margin: margin) else { return }
+        let (least, most) = strip.limits(first: first, last: last)
+        let next = min(max(y, least), most)
+        goal = slides ? next : nil
+        scroll(to: next, animated: slides)
+    }
+
+    func shows(_ part: Part, answer: @escaping (Bool) -> Void) {
+        guard scrolls else { return answer(sheets[target]?.touches(part.range) == true) }
+        let range = part.range
+        query({ book in
+            try [range.start, max(range.start + 1, range.end) - 1].map { try book.page(section: range.section, offset: $0) }
+        }, then: { found in
+            let lines = (found ?? []).compactMap { page -> Double? in
+                let index = self.pages.first { $0.value.isSame(page) }?.key
+                return index.flatMap { self.strip.tops[$0] }.map { Double($0 + Int(page.at)) }
+            }
+            let bottom = self.offset + Double(self.strip.height)
+            answer(lines.count == 2 && lines[0] < bottom && lines[1] >= self.offset)
+        })
+    }
+
+    func firstPart(_ skip: Skip, answer: @escaping (Part?) -> Void) {
+        guard let page = pages[target] else { return }
+        let y = scrolls ? offset + Double(margin - (strip.tops[target] ?? 0)) : nil
+        query({ book in
+            let line = try y.flatMap { try book.offsetNear(page: page, x: 0, y: Float(min(max($0, 0), Double(page.height) - 1))) }
+            guard let line else { return try book.partOn(page: page, skip: skip) }
+            return try book.partAt(section: line.section, offset: line.start, skip: skip)
+        }, then: { answer($0 ?? nil) })
     }
 
     private func apply(_ style: Style) {
@@ -263,7 +371,7 @@ public final class PagesView: UIView {
     }
 
     private func found(_ line: Line, on page: Page, at offset: Double) {
-        let near = pages.first { $0.value.section == line.page.section && $0.value.index == line.page.index }
+        let near = pages.first { $0.value.isSame(line.page) }
         shift = near.flatMap { strip.tops[$0.key] }.map { Int(offset.rounded()) - $0 - Int(line.page.at) }
         anchor = { try $0.page(section: line.range.section, offset: line.range.start) }
         onPage(page, line.place)
@@ -272,6 +380,7 @@ public final class PagesView: UIView {
             startOver()
         } else {
             findPlace()
+            arrive()
         }
     }
 
@@ -291,7 +400,9 @@ public final class PagesView: UIView {
     }
 
     private func report() {
-        guard !fresh, let sheet = sheets[target], sheet.page != reported else { return }
+        guard !fresh, let sheet = sheets[target] else { return }
+        arrive()
+        guard sheet.page != reported else { return }
         reported = sheet.page
         describe(sheet)
         onPage(sheet.page, sheet.place)
@@ -300,23 +411,28 @@ public final class PagesView: UIView {
     private func load() {
         guard let reader, let style, let anchor, !loading, bounds.width > 0, bounds.height > 0 else { return }
         let restart = fresh
+        let isReady = { (index: Int) in self.sheets[index]?.suits(self.spoken) == true }
         let order = [0, 1, -1, 2].map { target + $0 }
         let near = scrolls
-            ? strip.missing(from: target, offset: offset, first: first, last: last) { sheets[$0] != nil }
-            : order.first { $0 >= first && $0 <= last && sheets[$0] == nil }
+            ? strip.missing(from: target, offset: offset, first: first, last: last, isLoaded: isReady)
+            : order.first { $0 >= first && $0 <= last && !isReady($0) }
         guard let index = restart ? 0 : near else { return }
         let known = restart ? [:] : pages
         let current = generation
         let marks = marks
+        let (part, color) = (spoken, color)
         let canvas = Canvas(size: bounds.size, scale: scale)
         let (before, shift, margin) = (scrolling, shift, margin)
         loading = true
         worker.async {
-            let result = Result {
+            let result = Result { () -> Loaded? in
                 var found = known
                 if restart {
                     reader.setScreen(screen: canvas.screen)
                     reader.setStyle(style: style)
+                }
+                if reader.speak(part: part, color: color), !restart { return nil }
+                if restart {
                     found[0] = try anchor(reader) ?? reader.firstPage()
                 }
                 let scrolling = restart ? reader.scrolling() : before
@@ -328,7 +444,7 @@ public final class PagesView: UIView {
                 var sheets: [Int: Sheet] = [:]
                 for index in wanted {
                     guard let page = try findPage(reader, &found, index, inChapter: inChapter) else { continue }
-                    sheets[index] = try makeSheet(reader, page, marks, canvas)
+                    sheets[index] = try makeSheet(reader, page, marks, part, canvas)
                 }
                 return Loaded(pages: found, sheets: sheets, wanted: wanted, scrolling: scrolling, top: top)
             }
@@ -336,12 +452,13 @@ public final class PagesView: UIView {
         }
     }
 
-    private func finish(_ from: Int, _ result: Result<Loaded, Error>) {
+    private func finish(_ from: Int, _ result: Result<Loaded?, Error>) {
         guard from == generation else { return }
         loading = false
         let loaded: Loaded
         do {
-            loaded = try result.get()
+            guard let found = try result.get() else { return startOver() }
+            loaded = found
         } catch {
             onError(error)
             return
@@ -386,7 +503,7 @@ public final class PagesView: UIView {
         let y = scrolls ? middle + CGFloat(strip.tops[index] ?? 0) / scale : 0
         view.frame = CGRect(origin: CGPoint(x: scrolls ? 0 : x(of: index), y: y), size: sheet.image.size)
         (scrolls ? scroller : row).addSubview(view)
-        views[index] = view
+        views.updateValue(view, forKey: index)?.removeFromSuperview()
     }
 
     private func finishStrip(top: Int?) {
@@ -471,6 +588,7 @@ public final class PagesView: UIView {
                 step = -1
             }
             target = min(max(target + step, first), last)
+            wandered = wandered || step != 0
             moved()
             settle(velocity: speed, animated: true)
         default:
@@ -492,7 +610,9 @@ public final class PagesView: UIView {
             let (x, y) = pixels(inPage)
             ask({ try $0.hit(page: sheet.page, x: x, y: y) }) { hit in
                 if case let .page(page) = hit {
-                    self.startOver { _ in page }
+                    self.wander { _ in page }
+                } else if case let .sound(part) = hit, let narrator = self.narrator {
+                    narrator.toggle(part)
                 } else {
                     self.onHit(hit)
                 }
@@ -526,9 +646,15 @@ public final class PagesView: UIView {
     }
 
     private func ask<T>(_ question: @escaping (EpubReader) throws -> T?, then answer: @escaping (T) -> Void) {
+        query(question) { found in
+            if let found = found ?? nil { answer(found) }
+        }
+    }
+
+    func query<T>(_ question: @escaping (EpubReader) throws -> T, then answer: @escaping (T?) -> Void) {
         guard let reader else { return }
         worker.async {
-            guard let found = try? question(reader) else { return }
+            let found = try? question(reader)
             DispatchQueue.main.async { answer(found) }
         }
     }
@@ -575,6 +701,7 @@ extension PagesView: UIScrollViewDelegate {
 
     public func scrollViewWillBeginDragging(_: UIScrollView) {
         goal = nil
+        wandered = true
     }
 
     public func scrollViewDidEndDragging(_: UIScrollView, willDecelerate: Bool) {
@@ -652,7 +779,7 @@ private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index:
     return found[index]
 }
 
-private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ canvas: Canvas) throws -> Sheet {
+private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ part: Part?, _ canvas: Canvas) throws -> Sheet {
     let (width, height) = (Int(canvas.screen.width), Int(page.height))
     let size = width * height * 4
     let memory = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
@@ -685,6 +812,8 @@ private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ ca
         place: reader.locator(range: TextRange(section: page.section, start: page.start, end: page.start)),
         image: image.preparingForDisplay() ?? image,
         links: reader.links(page: page).map { CGRect($0, scale: canvas.scale) },
-        blocks: reader.blocks(page: page)
+        blocks: reader.blocks(page: page),
+        spread: reader.spread(page: page),
+        part: part
     )
 }

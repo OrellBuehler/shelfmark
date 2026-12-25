@@ -16,18 +16,16 @@ import com.sun.jna.Pointer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private val paper =
     Style(
@@ -264,25 +262,8 @@ class PagesViewTest {
     }
 
     @Test
-    fun playsRecordingsAlongWithTheText() {
-        val paragraph = { id: String -> "<p id=\"$id\">${"The tide went out and came back. ".repeat(12)}</p>" }
-        val chapter = (0..5).joinToString("") { paragraph("p$it") }
-        val smil = { file: Int, from: Double, length: Double ->
-            (0..5).joinToString("") {
-                val start = from + it * length
-                """<par><text src="$file.xhtml#p$it"/><audio src="tone.wav" clipBegin="${start}s" clipEnd="${start + length}s"/></par>"""
-            }
-        }
-        val file =
-            book(
-                "tide-aloud",
-                flow = "paginated",
-                chapter,
-                chapter,
-                recordings = listOf(smil(0, 0.0, 0.5), smil(1, 4.0, 2.0)),
-                sound = tone(seconds = 20),
-            )
-        val reader = EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper)
+    fun readsAloud() {
+        val reader = EpubReader.open(sample("aloud").path, Screen(1080u, 2400u, 2.6f), paper)
         show(reader, paper) { view ->
             val narrator = narrate(view)
             tools.runOnMainSync { narrator.play() }
@@ -295,36 +276,31 @@ class PagesViewTest {
             shot("10-aloud")
 
             tools.runOnMainSync { narrator.speed = 2f }
-            wait("two more parts") { heard.last().range.section == 1u && heard.last().index >= 2u }
+            wait("three more parts") { heard.last().index >= 3u }
             val fast = heardAt.last() - heardAt[heardAt.size - 2]
             note("a clip of 2000 ms took $fast ms at double speed")
             assertTrue("$fast", fast in 800..1500)
 
             tools.runOnMainSync { narrator.pause() }
             assertFalse(narrator.isPlaying)
-            val paused = narrator.part
-            tools.runOnMainSync { view.goTo("0.xhtml") }
+            tools.runOnMainSync { view.goTo("OPS/one.xhtml") }
             wait("the first chapter") { shown?.section == 0u }
             tools.runOnMainSync { narrator.play() }
-            wait("the first part again") { heard.last().range.section == 0u && heard.last() != paused }
+            wait("the first part again") { heard.last().range.section == 0u }
             assertEquals(0u, heard.last().index)
             tools.runOnMainSync { narrator.stop() }
-            assertEquals(null, narrator.part)
+            assertNull(narrator.part)
         }
     }
 
     @Test
-    fun playsASoundInTheText() {
-        val body = "<p>A sound:</p><audio controls=\"controls\" src=\"tone.wav\"/><p>The end.</p>"
-        val reader =
-            EpubReader.open(
-                book("sound", flow = "paginated", body, sound = tone(seconds = 1)).path,
-                Screen(1080u, 2400u, 2.6f),
-                paper,
-            )
+    fun playsSoundsInTheTextAndReadsWithAVoice() {
+        val reader = EpubReader.open(sample("aloud").path, Screen(1080u, 2400u, 2.6f), paper)
         show(reader, paper) { view ->
             val narrator = narrate(view)
-            val control = reader.links(reader.firstPage()).single()
+            tools.runOnMainSync { view.goTo("OPS/three.xhtml") }
+            wait("the third chapter") { shown?.section == 2u }
+            val control = reader.links(shown!!).single()
             view.tap(control.x + control.width / 2, control.y + control.height / 2)
             wait("the sound") { narrator.isPlaying }
             shot("11-sound")
@@ -332,21 +308,16 @@ class PagesViewTest {
             wait("the end of the sound") { !narrator.isPlaying }
             val time = SystemClock.elapsedRealtime() - started
             assertTrue("$time", time in 400..3000)
-        }
-    }
 
-    @Test
-    fun readsWithAComputerVoice() {
-        val body = "<p>One short sentence. Now a <span ssml:ph=\"təˈmɑːtəʊ\" ssml:alphabet=\"ipa\">tomato</span> follows. The end.</p>"
-        val reader = EpubReader.open(book("voice", flow = "paginated", body).path, Screen(1080u, 2400u, 2.6f), paper)
-        show(reader, paper) { view ->
-            val narrator = narrate(view)
+            heard.clear()
+            heardAt.clear()
             var failed: Exception? = null
             narrator.onError = { failed = it }
             tools.runOnMainSync { narrator.play() }
             wait("the end of the text") { failed != null || heard.size > 1 && !narrator.isPlaying }
-            note("the voice read ${heard.map { it.text }} in ${heardAt.zipWithNext { a, b -> b - a }} ms, failed with $failed")
-            if (failed == null) assertEquals(listOf("One short sentence.", "Now a tomato follows.", "The end."), heard.map { it.text })
+            val texts = heard.map { it.text }
+            note("the voice read $texts in ${heardAt.zipWithNext { a, b -> b - a }} ms, failed with $failed")
+            if (failed == null) assertEquals(listOf("One short sentence.", "Now a tomato follows.", "The end."), texts.takeLast(3))
         }
     }
 
@@ -366,22 +337,6 @@ class PagesViewTest {
             }
         }
         return narrator
-    }
-
-    private fun tone(seconds: Int): ByteArray {
-        val rate = 8000
-        val size = seconds * rate * 2
-        val wave = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
-        wave.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray())
-        wave.putInt(16).putShort(1).putShort(1)
-        wave
-            .putInt(rate)
-            .putInt(rate * 2)
-            .putShort(2)
-            .putShort(16)
-        wave.put("data".toByteArray()).putInt(size)
-        repeat(seconds * rate) { wave.putShort((sin(it * 440 * 2 * PI / rate) * 6000).toInt().toShort()) }
-        return wave.array()
     }
 
     private fun start(reader: EpubReader) = reader.findLocator(place!!)!!.start.toInt()
@@ -406,10 +361,10 @@ class PagesViewTest {
         scenario.onActivity { view.close() }
     }
 
-    private fun sample(): File {
-        val file = File(tools.targetContext.cacheDir, "sample.epub")
+    private fun sample(name: String = "sample"): File {
+        val file = File(tools.targetContext.cacheDir, "$name.epub")
         tools.context.assets
-            .open("sample.epub")
+            .open("$name.epub")
             .use { input -> file.outputStream().use { input.copyTo(it) } }
         return file
     }
@@ -418,26 +373,14 @@ class PagesViewTest {
         name: String,
         flow: String,
         vararg chapters: String,
-        recordings: List<String> = emptyList(),
-        sound: ByteArray? = null,
     ): File {
         val files =
             chapters
                 .mapIndexed { index, body ->
                     "$index.xhtml" to
-                        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:ssml=\"http://www.w3.org/2001/10/synthesis\"><head><title>$name</title></head><body>$body</body></html>"
+                        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>$name</title></head><body>$body</body></html>"
                 }.toMap()
-        val overlays =
-            recordings
-                .mapIndexed { index, body ->
-                    "$index.smil" to "<smil xmlns=\"http://www.w3.org/ns/SMIL\" version=\"3.0\"><body>$body</body></smil>"
-                }.toMap()
-        val items =
-            files.keys.mapIndexed { index, path ->
-                val overlay = if (index in recordings.indices) "media-overlay=\"i$index.smil\"" else ""
-                """<item id="i$path" href="$path" media-type="application/xhtml+xml" $overlay/>"""
-            } + overlays.keys.map { """<item id="i$it" href="$it" media-type="application/smil+xml"/>""" } +
-                listOfNotNull(sound?.let { """<item id="tone" href="tone.wav" media-type="audio/wav"/>""" })
+        val items = files.keys.joinToString("") { """<item id="i$it" href="$it" media-type="application/xhtml+xml"/>""" }
         val refs = files.keys.joinToString("") { """<itemref idref="i$it"/>""" }
         val opf =
             """
@@ -446,19 +389,15 @@ class PagesViewTest {
             <dc:identifier id="id">$name</dc:identifier><dc:title>$name</dc:title><dc:language>en</dc:language>
             <meta property="rendition:flow">$flow</meta>
             </metadata>
-            <manifest>${items.joinToString("")}</manifest>
+            <manifest>$items</manifest>
             <spine>$refs</spine>
             </package>
             """.trimIndent()
         val file = File(tools.targetContext.cacheDir, "$name.epub")
         ZipOutputStream(file.outputStream()).use { zip ->
-            (mapOf("META-INF/container.xml" to container, "book.opf" to opf) + files + overlays).forEach { (path, text) ->
+            (mapOf("META-INF/container.xml" to container, "book.opf" to opf) + files).forEach { (path, text) ->
                 zip.putNextEntry(ZipEntry(path))
                 zip.write(text.toByteArray())
-            }
-            if (sound != null) {
-                zip.putNextEntry(ZipEntry("tone.wav"))
-                zip.write(sound)
             }
         }
         return file

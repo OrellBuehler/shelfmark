@@ -53,7 +53,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 📱 job of the app:
 
 - The app asks before it opens a link: `pub-external-links`, `pub-external-links_consent`
-- The players for Android and iPhone do this, their tests check it: `speech/speed`
+- The `Narrator` for Android and iPhone does this, its tests check it: `speech/speed`
 - The app and the server store the data of the user: `app/data-collection`, `app/data-storage`
 
 ➖ not about apps that show books:
