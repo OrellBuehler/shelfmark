@@ -3,14 +3,19 @@ local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
 local time = require("ui/time")
 
-local function look_up()
+local function hold(y)
     for _, ges in ipairs({ "hold", "hold_release" }) do
         UIManager:sendEvent(Event:new("Gesture", {
-            ges = ges, pos = Geom:new{ x = 120, y = 200, w = 0, h = 0 }, time = time.now(),
+            ges = ges, pos = Geom:new{ x = 120, y = y, w = 0, h = 0 }, time = time.now(),
         }))
         wait(0.5)
     end
     paint(1)
+end
+
+local function away()
+    closeAll()
+    reader().highlight:clear()
 end
 
 local function on_server()
@@ -24,17 +29,23 @@ return function()
     synced()
     open(book(1))
     goto_percent(20)
-    look_up()
+    local kept
+    local y = 160
+    while not kept and y < 400 do
+        y = y + 40
+        away()
+        hold(y)
+        kept = plugin():table("words")[1]
+    end
     shot("looked-up")
-    local kept = plugin():table("words")[1]
     if not check(kept and kept.word:match("^%a+$"), "a word looked up in a book is kept: " .. tostring(kept and kept.word)) then
         return
     end
     check((kept.before or ""):find("%a") and (kept.after or ""):find("%a"), "with the words around it")
-    closeAll()
-    look_up()
+    away()
+    hold(y)
     eq(#plugin():table("words"), 1, "a word looked up twice is kept once")
-    closeAll()
+    away()
     close_book()
     sync()
     synced()
@@ -48,8 +59,8 @@ return function()
     menu_entry("Collect the words you look up").callback()
     open(book(1))
     goto_percent(60)
-    look_up()
+    hold(y)
     eq(#plugin():table("words"), 0, "switched off, no word is kept")
-    closeAll()
+    away()
     close_book()
 end
