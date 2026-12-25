@@ -102,6 +102,59 @@ final class PagesViewTests: XCTestCase {
         wait("the next two pages") { shown == next }
     }
 
+    func testScrollsThroughTheBook() throws {
+        let reader = try book(size)
+        let view = PagesView(frame: CGRect(origin: .zero, size: size))
+        view.traitOverrides.displayScale = 3
+        view.slides = false
+        var shown: Page?
+        var start: UInt32 = 0
+        view.onPage = { page, place in
+            shown = page
+            start = (try? reader.findLocator(locator: place))?.start ?? 0
+        }
+        view.onError = { XCTFail("\($0)") }
+        var style = paper
+        style.scroll = true
+        view.open(reader, style: style)
+        view.layoutIfNeeded()
+        wait("the first page") { shown != nil }
+        XCTAssertEqual(view.scrolling, .book)
+        XCTAssertEqual(start, 0)
+        shot(view, "6-scroll")
+
+        for _ in 0 ..< 4 {
+            let before = start
+            view.tap(at: CGPoint(x: 390, y: 400))
+            wait("a place further down") { start > before + 200 }
+        }
+        var before = start
+        view.tap(at: CGPoint(x: 10, y: 400))
+        wait("a place further up") { start + 200 < before }
+        shot(view, "7-scrolled")
+
+        before = start
+        shown = nil
+        style.fontSize = 24
+        view.restyle(style)
+        wait("larger text") { shown != nil }
+        XCTAssertLessThan(abs(Int(start) - Int(before)), 200)
+
+        view.go(to: "OPS/two.xhtml")
+        wait("the second chapter") { shown?.section == 1 }
+        XCTAssertEqual(start, 0)
+        shot(view, "8-chapter")
+        view.turn(forward: false)
+        wait("the end of the first chapter") { shown?.section == 0 }
+        shot(view, "9-between-chapters")
+
+        style.scroll = false
+        shown = nil
+        view.restyle(style)
+        wait("pages again") { shown != nil }
+        XCTAssertEqual(view.scrolling, .no)
+    }
+
     func testDrawsAPageQuickly() throws {
         let reader = try book(size)
         let page = try reader.firstPage()

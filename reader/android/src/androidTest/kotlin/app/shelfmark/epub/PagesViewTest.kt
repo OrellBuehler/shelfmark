@@ -22,6 +22,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val paper =
@@ -36,34 +37,22 @@ private val paper =
         link = 0x1F5FBFu,
     )
 
+private val container =
+    """
+    <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+    <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+    </container>
+    """.trimIndent()
+
 private val code =
-    listOf(
-        "META-INF/container.xml" to
-            """
-            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-            <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
-            </container>
-            """.trimIndent(),
-        "book.opf" to
-            """
-            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
-            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-            <dc:identifier id="id">code</dc:identifier><dc:title>Code</dc:title><dc:language>en</dc:language>
-            </metadata>
-            <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
-            <spine><itemref idref="a"/></spine>
-            </package>
-            """.trimIndent(),
-        "a.xhtml" to
-            """
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Code</title></head><body><pre>
-            <a href="#a">iiiiiiii</a>
-            <a href="#b">MMMMMMMM</a>
-            <i><a href="#c">iiiiiiii</a></i>
-            <i><a href="#d">MMMMMMMM</a></i>
-            </pre></body></html>
-            """.trimIndent(),
-    )
+    """
+    <pre>
+    <a href="#a">iiiiiiii</a>
+    <a href="#b">MMMMMMMM</a>
+    <i><a href="#c">iiiiiiii</a></i>
+    <i><a href="#d">MMMMMMMM</a></i>
+    </pre>
+    """.trimIndent()
 
 class PagesActivity : Activity() {
     lateinit var view: PagesView
@@ -91,10 +80,7 @@ class PagesViewTest {
 
     @Test
     fun turnsPagesWithoutLosingTaps() {
-        val file = File(tools.targetContext.cacheDir, "sample.epub")
-        tools.context.assets
-            .open("sample.epub")
-            .use { input -> file.outputStream().use { input.copyTo(it) } }
+        val file = sample()
         val reader = EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper)
         assertEquals("The Light Behind the Breakwater", reader.info().title)
         assertEquals(listOf("The Light", "Later that day", "The Notebook"), reader.contents().map { it.title })
@@ -185,10 +171,7 @@ class PagesViewTest {
 
     @Test
     fun drawsPagesQuickly() {
-        val file = File(tools.targetContext.cacheDir, "sample.epub")
-        tools.context.assets
-            .open("sample.epub")
-            .use { input -> file.outputStream().use { input.copyTo(it) } }
+        val file = sample()
         EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
             var page: Page? = reader.firstPage()
             assertFalse(reader.render(page!!, emptyList()).isEmpty())
@@ -207,18 +190,137 @@ class PagesViewTest {
 
     @Test
     fun codeUsesAFixedWidthFont() {
-        val file = File(tools.targetContext.cacheDir, "code.epub")
-        ZipOutputStream(file.outputStream()).use { zip ->
-            code.forEach { (name, text) ->
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(text.toByteArray())
-            }
-        }
+        val file = book("code", flow = "paginated", code)
         EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
             val widths = reader.links(reader.firstPage()).map { it.width }
             assertEquals(4, widths.size)
             widths.forEach { assertEquals("$widths", widths[0], it, 0.5f) }
         }
+    }
+
+    @Test
+    fun scrollsThroughTheBook() {
+        val style = paper.copy(scroll = true)
+        val reader = EpubReader.open(sample().path, Screen(1080u, 2400u, 2.6f), style)
+        show(reader, style) { view ->
+            assertEquals(Scrolling.BOOK, reader.scrolling())
+            assertEquals(0, start(reader))
+            shot("6-scroll")
+
+            view.swipe(view.height * 0.8f, view.height * 0.4f)
+            wait("a place further down") { start(reader) > 0 }
+            var before = start(reader)
+            repeat(3) { view.tap(view.width * 0.95f, view.height / 2f) }
+            wait("three screens later") { start(reader) > before + 900 }
+            SystemClock.sleep(1000)
+            before = start(reader)
+            view.tap(view.width * 0.05f, view.height / 2f)
+            wait("one screen back") { start(reader) in 1..before - 200 }
+            SystemClock.sleep(1000)
+            shot("7-scrolled")
+
+            before = start(reader)
+            shown = null
+            tools.runOnMainSync { view.restyle(style.copy(fontSize = 24f)) }
+            wait("larger text") { shown != null }
+            assertTrue("$before became ${start(reader)}", abs(start(reader) - before) < 200)
+
+            tools.runOnMainSync { view.goTo("OPS/two.xhtml") }
+            wait("the second chapter") { shown?.section == 1u }
+            assertEquals(0, start(reader))
+            SystemClock.sleep(1000)
+            shot("8-chapter")
+            view.swipe(view.height * 0.4f, view.height * 0.8f)
+            wait("the end of the first chapter") { shown?.section == 0u }
+            shot("9-between-chapters")
+        }
+    }
+
+    @Test
+    fun scrollsOneChapterAtATime() {
+        val text = "<p>${"The tide went out and came back. ".repeat(20)}</p>".repeat(12)
+        val reader = EpubReader.open(book("tide", flow = "scrolled-doc", text, text).path, Screen(1080u, 2400u, 2.6f), paper)
+        show(reader, paper) { view ->
+            assertEquals(Scrolling.CHAPTER, reader.scrolling())
+            var turns = 0
+            while (shown?.section == 0u) {
+                val before = place
+                view.tap(view.width * 0.95f, view.height / 2f)
+                wait("a place after $before") { place != before }
+                turns++
+            }
+            assertTrue("$turns turns", turns > 4)
+            assertEquals(0, start(reader))
+            view.tap(view.width * 0.05f, view.height / 2f)
+            wait("the end of the first chapter") { shown?.section == 0u }
+            assertTrue(start(reader) > 0)
+            view.swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
+            wait("the next chapter after a swipe") { shown?.section == 1u }
+        }
+    }
+
+    private fun start(reader: EpubReader) = reader.findLocator(place!!)!!.start.toInt()
+
+    private fun show(
+        reader: EpubReader,
+        style: Style,
+        steps: (PagesView) -> Unit,
+    ) = ActivityScenario.launch<PagesActivity>(Intent(tools.targetContext, PagesActivity::class.java)).use { scenario ->
+        lateinit var view: PagesView
+        scenario.onActivity {
+            view = it.view
+            view.onPage = { page, at ->
+                place = at
+                shown = page
+            }
+            view.onError = { throw it }
+            view.open(reader, style)
+        }
+        wait("the first page") { shown != null }
+        steps(view)
+        scenario.onActivity { view.close() }
+    }
+
+    private fun sample(): File {
+        val file = File(tools.targetContext.cacheDir, "sample.epub")
+        tools.context.assets
+            .open("sample.epub")
+            .use { input -> file.outputStream().use { input.copyTo(it) } }
+        return file
+    }
+
+    private fun book(
+        name: String,
+        flow: String,
+        vararg chapters: String,
+    ): File {
+        val files =
+            chapters
+                .mapIndexed { index, body ->
+                    "$index.xhtml" to
+                        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>$name</title></head><body>$body</body></html>"
+                }.toMap()
+        val items = files.keys.joinToString("") { """<item id="i$it" href="$it" media-type="application/xhtml+xml"/>""" }
+        val refs = files.keys.joinToString("") { """<itemref idref="i$it"/>""" }
+        val opf =
+            """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="id">$name</dc:identifier><dc:title>$name</dc:title><dc:language>en</dc:language>
+            <meta property="rendition:flow">$flow</meta>
+            </metadata>
+            <manifest>$items</manifest>
+            <spine>$refs</spine>
+            </package>
+            """.trimIndent()
+        val file = File(tools.targetContext.cacheDir, "$name.epub")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            (mapOf("META-INF/container.xml" to container, "book.opf" to opf) + files).forEach { (path, text) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(text.toByteArray())
+            }
+        }
+        return file
     }
 
     private fun wait(
@@ -261,6 +363,11 @@ class PagesViewTest {
         to: Float,
         y: Float,
     ) = touch((0..10).map { from + (to - from) * it / 10 to y } + (to to y))
+
+    private fun PagesView.swipe(
+        from: Float,
+        to: Float,
+    ) = touch((0..10).map { width / 2f to from + (to - from) * it / 10 } + (width / 2f to to))
 
     private fun note(text: String) {
         Log.i("PagesViewTest", text)

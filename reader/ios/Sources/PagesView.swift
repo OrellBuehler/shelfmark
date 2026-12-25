@@ -4,6 +4,8 @@ private let edge = 0.3
 private let fling = 0.8
 private let pull = 0.25
 private let linkSlop = 8.0
+private let middle = 1_000_000.0
+private let farthest = 500_000.0
 
 private struct Sheet {
     let page: Page
@@ -15,8 +17,16 @@ private struct Sheet {
 
 private struct Loaded {
     let pages: [Int: Page]
-    let index: Int
-    let sheet: Sheet?
+    let sheets: [Int: Sheet]
+    let wanted: ClosedRange<Int>
+    let scrolling: Scrolling
+    let top: Int
+}
+
+private struct Line {
+    let range: TextRange
+    let place: Locator
+    let page: Page
 }
 
 private struct Canvas {
@@ -41,7 +51,15 @@ public final class PagesView: UIView {
     }
 
     private let worker = DispatchQueue(label: "app.shelfmark.reader", qos: .userInitiated)
-    private let strip = UIView()
+    private let row = UIView()
+    private let scroller = UIScrollView()
+    private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(dragged))
+    private lazy var swipes: [UISwipeGestureRecognizer] = [UISwipeGestureRecognizer.Direction.left, .right].map { direction in
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+        swipe.direction = direction
+        return swipe
+    }
+
     private var reader: EpubReader?
     private var style: Style?
     private var direction = 1
@@ -60,13 +78,46 @@ public final class PagesView: UIView {
     private var dragFrom = 0.0
     private var laidOut = CGSize.zero
 
+    private(set) var scrolling = Scrolling.no
+    private var strip = Strip(height: 0)
+    private var shift: Int?
+    private var goal: Double?
+    private var asked: Double?
+    private var asking = false
+
+    private var scrolls: Bool {
+        scrolling != .no
+    }
+
+    private var scale: CGFloat {
+        max(traitCollection.displayScale, 1)
+    }
+
+    private var margin: Int {
+        Int((CGFloat(style?.marginTop ?? 0) * scale).rounded())
+    }
+
     override public init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
-        addSubview(strip)
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged)))
-        addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(pressed)))
+        addSubview(row)
+        scroller.isHidden = true
+        scroller.scrollsToTop = false
+        scroller.showsVerticalScrollIndicator = false
+        scroller.showsHorizontalScrollIndicator = false
+        scroller.contentInsetAdjustmentBehavior = .never
+        scroller.delegate = self
+        addSubview(scroller)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
+        for gesture in [tap, press] {
+            gesture.delegate = self
+            addGestureRecognizer(gesture)
+        }
+        for gesture in [drag] + swipes {
+            addGestureRecognizer(gesture)
+        }
+        use(.no)
     }
 
     @available(*, unavailable)
@@ -98,6 +149,7 @@ public final class PagesView: UIView {
     }
 
     public func turn(forward: Bool) {
+        if scrolls { return scrollOn(forward: forward) }
         let next = min(max(target + (forward ? 1 : -1), first), last)
         guard next != target else { return }
         target = next
@@ -117,11 +169,110 @@ public final class PagesView: UIView {
     }
 
     private func startOver(moveTo: ((EpubReader) throws -> Page?)? = nil) {
-        anchor = moveTo ?? anchor
+        if let moveTo {
+            anchor = moveTo
+            shift = nil
+        }
         generation += 1
         fresh = true
         loading = false
+        asking = false
         load()
+    }
+
+    private func use(_ scrolling: Scrolling) {
+        self.scrolling = scrolling
+        row.isHidden = scrolls
+        scroller.isHidden = !scrolls
+        drag.isEnabled = !scrolls
+        swipes.forEach { $0.isEnabled = scrolling == .chapter }
+    }
+
+    private var offset: Double {
+        Double((scroller.contentOffset.y - middle) * scale)
+    }
+
+    private func scroll(to offset: Double, animated: Bool) {
+        scroller.setContentOffset(CGPoint(x: 0, y: middle + CGFloat(offset) / scale), animated: animated)
+    }
+
+    private func scrollOn(forward: Bool) {
+        guard !fresh else { return }
+        let (least, most) = strip.limits(first: first, last: last)
+        guard forward ? offset < most - 1 : offset > least + 1 else {
+            if scrolling == .chapter { turnChapter(forward: forward, fromStart: forward) }
+            return
+        }
+        let next = min(max(strip.turned(from: goal ?? offset, forward: forward), least), most)
+        goal = slides ? next : nil
+        scroll(to: next, animated: slides)
+    }
+
+    private func turnChapter(forward: Bool, fromStart: Bool = true) {
+        guard let from = pages[target] else { return }
+        ask({ book -> Page? in
+            var page: Page? = forward ? from : try book.page(section: from.section, offset: 0)
+            while let at = page, at.section == from.section {
+                page = try forward ? book.nextPage(page: at) : book.previousPage(page: at)
+            }
+            return page
+        }, then: { page in
+            self.startOver { try $0.page(section: page.section, offset: fromStart ? 0 : page.end) }
+        })
+    }
+
+    private func scrolled() {
+        guard scrolls, !fresh, let top = strip.index(at: offset + Double(margin)) else { return }
+        if top != target {
+            target = top
+            findPlace()
+        } else if rests {
+            findPlace()
+        }
+        load()
+    }
+
+    private var rests: Bool {
+        goal == nil && !scroller.isTracking && !scroller.isDecelerating
+    }
+
+    private func findPlace() {
+        let offset = offset
+        guard let reader, let page = pages[target], let top = strip.tops[target], !asking, !fresh, offset != asked else { return }
+        let current = generation
+        let y = Float(min(max(offset + Double(margin - top), 0), Double(page.height) - 1))
+        asking = true
+        worker.async {
+            let line = try? {
+                let range = try reader.offsetNear(page: page, x: 0, y: y)
+                    ?? TextRange(section: page.section, start: page.start, end: page.start)
+                return try Line(
+                    range: range,
+                    place: reader.locator(range: range),
+                    page: reader.page(section: range.section, offset: range.start)
+                )
+            }()
+            DispatchQueue.main.async {
+                guard current == self.generation else { return }
+                self.asking = false
+                self.asked = offset
+                guard let line else { return }
+                self.found(line, on: page, at: offset)
+            }
+        }
+    }
+
+    private func found(_ line: Line, on page: Page, at offset: Double) {
+        let near = pages.first { $0.value.section == line.page.section && $0.value.index == line.page.index }
+        shift = near.flatMap { strip.tops[$0.key] }.map { Int(offset.rounded()) - $0 - Int(line.page.at) }
+        anchor = { try $0.page(section: line.range.section, offset: line.range.start) }
+        onPage(page, line.place)
+        guard rests else { return }
+        if abs(scroller.contentOffset.y - middle) > farthest {
+            startOver()
+        } else {
+            findPlace()
+        }
     }
 
     private func keepPlace() {
@@ -150,11 +301,15 @@ public final class PagesView: UIView {
         guard let reader, let style, let anchor, !loading, bounds.width > 0, bounds.height > 0 else { return }
         let restart = fresh
         let order = [0, 1, -1, 2].map { target + $0 }
-        guard let index = restart ? 0 : order.first(where: { $0 >= first && $0 <= last && sheets[$0] == nil }) else { return }
+        let near = scrolls
+            ? strip.missing(from: target, offset: offset, first: first, last: last) { sheets[$0] != nil }
+            : order.first { $0 >= first && $0 <= last && sheets[$0] == nil }
+        guard let index = restart ? 0 : near else { return }
         let known = restart ? [:] : pages
         let current = generation
         let marks = marks
-        let canvas = Canvas(size: bounds.size, scale: max(traitCollection.displayScale, 1))
+        let canvas = Canvas(size: bounds.size, scale: scale)
+        let (before, shift, margin) = (scrolling, shift, margin)
         loading = true
         worker.async {
             let result = Result {
@@ -164,8 +319,18 @@ public final class PagesView: UIView {
                     reader.setStyle(style: style)
                     found[0] = try anchor(reader) ?? reader.firstPage()
                 }
-                let page = try findPage(reader, &found, index)
-                return try Loaded(pages: found, index: index, sheet: page.map { try makeSheet(reader, $0, marks, canvas) })
+                let scrolling = restart ? reader.scrolling() : before
+                let inChapter = scrolling == .chapter
+                let top = found[0].map { start(on: $0, shift, margin) } ?? 0
+                let wanted = try restart && scrolling != .no
+                    ? visible(reader, &found, from: top, height: Int(canvas.screen.height), inChapter: inChapter)
+                    : index ... index
+                var sheets: [Int: Sheet] = [:]
+                for index in wanted {
+                    guard let page = try findPage(reader, &found, index, inChapter: inChapter) else { continue }
+                    sheets[index] = try makeSheet(reader, page, marks, canvas)
+                }
+                return Loaded(pages: found, sheets: sheets, wanted: wanted, scrolling: scrolling, top: top)
             }
             DispatchQueue.main.async { self.finish(current, result) }
         }
@@ -181,28 +346,29 @@ public final class PagesView: UIView {
             onError(error)
             return
         }
-        if fresh {
-            fresh = false
+        let restarted = fresh
+        if restarted {
             drop { _ in true }
             first = Int.min
             last = Int.max
             target = 0
             reported = nil
-            strip.layer.removeAllAnimations()
-            strip.frame.origin.x = 0
+            goal = nil
+            asked = nil
+            row.layer.removeAllAnimations()
+            row.frame.origin.x = 0
+            use(loaded.scrolling)
         }
         pages = loaded.pages
-        if let sheet = loaded.sheet {
-            sheets[loaded.index] = sheet
-            let view = UIImageView(image: sheet.image)
-            view.frame = CGRect(origin: CGPoint(x: x(of: loaded.index), y: 0), size: bounds.size)
-            strip.addSubview(view)
-            views[loaded.index] = view
-        } else if loaded.index > 0 {
-            last = loaded.pages.keys.max() ?? 0
-        } else {
-            first = loaded.pages.keys.min() ?? 0
+        if loaded.wanted.upperBound > 0, pages[loaded.wanted.upperBound] == nil { last = pages.keys.max() ?? 0 }
+        if loaded.wanted.lowerBound < 0, pages[loaded.wanted.lowerBound] == nil { first = pages.keys.min() ?? 0 }
+        if scrolls {
+            if restarted { strip = Strip(height: Int((bounds.height * scale).rounded(.down))) }
+            strip.place(pages)
         }
+        for (index, sheet) in loaded.sheets { show(sheet, at: index) }
+        if scrolls { return finishStrip(top: restarted ? loaded.top : nil) }
+        fresh = false
         if target < first || target > last {
             target = min(max(target, first), last)
             settle(velocity: 0, animated: true)
@@ -212,6 +378,31 @@ public final class PagesView: UIView {
         if target != 0 { keepPlace() }
         report()
         load()
+    }
+
+    private func show(_ sheet: Sheet, at index: Int) {
+        sheets[index] = sheet
+        let view = UIImageView(image: sheet.image)
+        let y = scrolls ? middle + CGFloat(strip.tops[index] ?? 0) / scale : 0
+        view.frame = CGRect(origin: CGPoint(x: scrolls ? 0 : x(of: index), y: y), size: sheet.image.size)
+        (scrolls ? scroller : row).addSubview(view)
+        views[index] = view
+    }
+
+    private func finishStrip(top: Int?) {
+        let (least, most) = strip.limits(first: first, last: last)
+        let now = top.map(Double.init) ?? offset
+        fresh = true
+        scroller.contentInset.top = least.isFinite ? -(middle + CGFloat(least) / scale) : 0
+        scroller.contentInset.bottom = most.isFinite ? CGFloat(most) / scale + bounds.height - middle : 0
+        if top != nil || !scroller.isTracking && (now < least || now > most) {
+            scroll(to: min(max(now, least), most), animated: false)
+        }
+        fresh = false
+        let offset = offset
+        drop { !self.strip.isNear($0, offset: offset) }
+        describeStrip()
+        scrolled()
     }
 
     private func drop(_ unwanted: (Int) -> Bool) {
@@ -226,18 +417,18 @@ public final class PagesView: UIView {
     }
 
     private var position: Double {
-        let layer = strip.layer.presentation() ?? strip.layer
+        let layer = row.layer.presentation() ?? row.layer
         return bounds.width > 0 ? -layer.frame.origin.x / bounds.width * Double(direction) : 0
     }
 
     private func settle(velocity: Double, animated: Bool) {
         let end = -x(of: target)
         guard animated else {
-            strip.layer.removeAllAnimations()
-            strip.frame.origin.x = end
+            row.layer.removeAllAnimations()
+            row.frame.origin.x = end
             return
         }
-        let distance = abs(end - strip.frame.origin.x)
+        let distance = abs(end - row.frame.origin.x)
         UIView.animate(
             withDuration: 0.35,
             delay: 0,
@@ -245,7 +436,7 @@ public final class PagesView: UIView {
             initialSpringVelocity: distance > 1 ? abs(velocity) / distance : 0,
             options: [.allowUserInteraction, .beginFromCurrentState]
         ) {
-            self.strip.frame.origin.x = end
+            self.row.frame.origin.x = end
         }
     }
 
@@ -253,6 +444,8 @@ public final class PagesView: UIView {
         super.layoutSubviews()
         guard bounds.size != laidOut else { return }
         laidOut = bounds.size
+        scroller.frame = bounds
+        scroller.contentSize = CGSize(width: bounds.width, height: 2 * middle)
         startOver()
     }
 
@@ -260,13 +453,13 @@ public final class PagesView: UIView {
         switch gesture.state {
         case .began:
             dragFrom = position
-            strip.layer.removeAllAnimations()
+            row.layer.removeAllAnimations()
             fallthrough
         case .changed:
             let moved = dragFrom - gesture.translation(in: self).x / bounds.width * Double(direction)
             let back = min(dragFrom, Double(max(target - 1, first)))
             let forth = max(dragFrom, Double(min(target + 1, last)))
-            strip.frame.origin.x = -min(max(moved, back), forth) * bounds.width * Double(direction)
+            row.frame.origin.x = -min(max(moved, back), forth) * bounds.width * Double(direction)
         case .ended, .cancelled, .failed:
             let speed = gesture.velocity(in: self).x
             let turning = -speed / bounds.width * Double(direction)
@@ -285,13 +478,18 @@ public final class PagesView: UIView {
         }
     }
 
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        turnChapter(forward: (gesture.direction == .left) == (direction > 0))
+    }
+
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
         tap(at: gesture.location(in: self))
     }
 
     func tap(at point: CGPoint) {
-        if let sheet = sheets[target], sheet.links.contains(where: { $0.insetBy(dx: -linkSlop, dy: -linkSlop).contains(point) }) {
-            let (x, y) = pixels(point)
+        let (index, inPage) = place(of: point)
+        if let sheet = sheets[index], sheet.links.contains(where: { $0.insetBy(dx: -linkSlop, dy: -linkSlop).contains(inPage) }) {
+            let (x, y) = pixels(inPage)
             ask({ try $0.hit(page: sheet.page, x: x, y: y) }) { hit in
                 if case let .page(page) = hit {
                     self.startOver { _ in page }
@@ -309,14 +507,22 @@ public final class PagesView: UIView {
     }
 
     @objc private func pressed(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, let page = sheets[target]?.page else { return }
-        let (x, y) = pixels(gesture.location(in: self))
+        guard gesture.state == .began else { return }
+        let (index, point) = place(of: gesture.location(in: self))
+        guard let page = sheets[index]?.page else { return }
+        let (x, y) = pixels(point)
         ask({ try $0.word(page: page, x: x, y: y) }, then: onWord)
     }
 
+    private func place(of point: CGPoint) -> (Int, CGPoint) {
+        guard scrolls else { return (target, point) }
+        let y = offset + Double(point.y * scale)
+        let index = strip.index(at: y) ?? target
+        return (index, CGPoint(x: point.x, y: CGFloat(y - Double(strip.tops[index] ?? 0)) / scale))
+    }
+
     private func pixels(_ point: CGPoint) -> (Float, Float) {
-        let scale = max(traitCollection.displayScale, 1)
-        return (Float(point.x * scale), Float(point.y * scale))
+        (Float(point.x * scale), Float(point.y * scale))
     }
 
     private func ask<T>(_ question: @escaping (EpubReader) throws -> T?, then answer: @escaping (T) -> Void) {
@@ -328,16 +534,28 @@ public final class PagesView: UIView {
     }
 
     private func describe(_ sheet: Sheet) {
-        let scale = max(traitCollection.displayScale, 1)
-        let elements = sheet.blocks.map { block in
-            let element = UIAccessibilityElement(accessibilityContainer: self)
+        let elements = elements(of: sheet, in: self, below: 0)
+        elements.last?.accessibilityTraits.insert(.causesPageTurn)
+        scroller.accessibilityElements = nil
+        accessibilityElements = elements
+    }
+
+    private func describeStrip() {
+        accessibilityElements = [scroller]
+        let elements: [UIAccessibilityElement] = sheets.sorted { $0.key < $1.key }.flatMap { index, sheet in
+            self.elements(of: sheet, in: scroller, below: middle + CGFloat(strip.tops[index] ?? 0) / scale)
+        }
+        scroller.accessibilityElements = elements
+    }
+
+    private func elements(of sheet: Sheet, in container: UIView, below top: CGFloat) -> [UIAccessibilityElement] {
+        sheet.blocks.map { block in
+            let element = UIAccessibilityElement(accessibilityContainer: container)
             element.accessibilityLabel = block.text
             element.accessibilityTraits = .staticText
-            element.accessibilityFrameInContainerSpace = CGRect(block.area, scale: scale)
+            element.accessibilityFrameInContainerSpace = CGRect(block.area, scale: scale).offsetBy(dx: 0, dy: top)
             return element
         }
-        elements.last?.accessibilityTraits.insert(.causesPageTurn)
-        accessibilityElements = elements
     }
 
     override public func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
@@ -347,6 +565,36 @@ public final class PagesView: UIView {
         default: return false
         }
         return true
+    }
+}
+
+extension PagesView: UIScrollViewDelegate {
+    public func scrollViewDidScroll(_: UIScrollView) {
+        scrolled()
+    }
+
+    public func scrollViewWillBeginDragging(_: UIScrollView) {
+        goal = nil
+    }
+
+    public func scrollViewDidEndDragging(_: UIScrollView, willDecelerate: Bool) {
+        if !willDecelerate { DispatchQueue.main.async { self.scrolled() } }
+    }
+
+    public func scrollViewDidEndDecelerating(_: UIScrollView) {
+        findPlace()
+        load()
+    }
+
+    public func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
+        goal = nil
+        scrolled()
+    }
+}
+
+extension PagesView: UIGestureRecognizerDelegate {
+    public func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+        !scroller.isDecelerating
     }
 }
 
@@ -361,9 +609,42 @@ private extension CGRect {
     }
 }
 
-private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index: Int) throws -> Page? {
+private func start(on page: Page, _ shift: Int?, _ margin: Int) -> Int {
+    let at = Int(page.at)
+    if let shift { return at + shift }
+    return page.index == 0 ? max(at - margin, 0) : at - margin
+}
+
+private func visible(
+    _ reader: EpubReader,
+    _ found: inout [Int: Page],
+    from start: Int,
+    height: Int,
+    inChapter: Bool
+) throws -> ClosedRange<Int> {
+    var top = start
+    var (above, below) = (0, Int(found[0]?.height ?? 0))
+    var (from, to) = (0, 0)
+    while below < top + height {
+        to += 1
+        if let page = try findPage(reader, &found, to, inChapter: inChapter) {
+            below += Int(page.height)
+        } else {
+            top = below - height
+        }
+    }
+    while above > top {
+        from -= 1
+        guard let page = try findPage(reader, &found, from, inChapter: inChapter) else { break }
+        above -= Int(page.height)
+    }
+    return from ... to
+}
+
+private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index: Int, inChapter: Bool) throws -> Page? {
     guard var at = found.keys.min(by: { abs($0 - index) < abs($1 - index) }) else { return nil }
     while at != index, let page = found[at] {
+        if inChapter, index > at ? page.index + 1 == page.count : page.index == 0 { return nil }
         guard let next = try index > at ? reader.nextPage(page: page) : reader.previousPage(page: page) else { return nil }
         at += index > at ? 1 : -1
         found[at] = next
@@ -372,8 +653,7 @@ private func findPage(_ reader: EpubReader, _ found: inout [Int: Page], _ index:
 }
 
 private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ canvas: Canvas) throws -> Sheet {
-    let screen = canvas.screen
-    let (width, height) = (Int(screen.width), Int(screen.height))
+    let (width, height) = (Int(canvas.screen.width), Int(page.height))
     let size = width * height * 4
     let memory = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
     do {
