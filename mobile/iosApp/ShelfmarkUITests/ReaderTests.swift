@@ -26,7 +26,7 @@ final class ReaderTests: XCTestCase {
         shot("library-3-saved")
         button("By the coast").tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
-        app.buttons["Statistics"].tap()
+        app.tabBars.buttons["Statistics"].tap()
         XCTAssertTrue(app.staticTexts["Time per month"].waitForExistence(timeout: 10))
         shot("library-4-stats")
         app.buttons["Edit goals"].tap()
@@ -34,11 +34,11 @@ final class ReaderTests: XCTestCase {
         app.steppers.element(boundBy: 1).buttons.element(boundBy: 1).tap()
         shot("library-4-goals")
         app.buttons["Save"].tap()
-        let goal = NSPredicate(format: "label CONTAINS %@", "of 20 pages")
-        XCTAssertTrue(app.descendants(matching: .any).matching(goal).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
         app.swipeUp()
         shot("library-4-calendar")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        discover()
+        app.tabBars.buttons["Library"].tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         let search = app.searchFields.firstMatch
         search.tap()
@@ -50,8 +50,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         server("read")
         book.tap()
-        let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
-        XCTAssertTrue(app.descendants(matching: .any).matching(about).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
         XCTAssertTrue(button("Read on, 40%").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Last read on Firefox on Linux"].waitForExistence(timeout: 10))
         shot("library-5-book")
@@ -74,6 +73,36 @@ final class ReaderTests: XCTestCase {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    private func discover() {
+        app.tabBars.buttons["Discover"].tap()
+        XCTAssertTrue(app.staticTexts["Next in your series"].waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Through the Looking-Glass").waitForExistence(timeout: 10))
+        shot("discover-1")
+        app.segmentedControls.buttons["Wishlist"].tap()
+        XCTAssertTrue(button("Glass Harbour").waitForExistence(timeout: 10))
+        button("Glass Harbour").tap()
+        XCTAssertTrue(text("lighthouse").waitForExistence(timeout: 10))
+        shot("discover-2-tip")
+        app.buttons["Not interested"].tap()
+        XCTAssertTrue(app.buttons["Suggest again"].waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text("These are left out").exists)
+        shot("discover-3-wishlist")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("carroll\n")
+        XCTAssertTrue(button("Glass Harbour").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(button("Through the Looking-Glass").waitForExistence(timeout: 10))
+        shot("discover-4-search")
+        button("Through the Looking-Glass").tap()
+        XCTAssertTrue(app.buttons["Add to library"].waitForExistence(timeout: 10))
+        app.buttons["Add to library"].tap()
+        XCTAssertTrue(app.buttons["Show in your library"].waitForExistence(timeout: 10))
+        app.buttons["Show in your library"].tap()
+        XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
     }
 
     private func read(with engine: String) {
@@ -226,6 +255,10 @@ final class ReaderTests: XCTestCase {
         app.secureTextFields["Password"].typeText("correct horse")
         shot("0-sign-in")
         app.typeText("\n")
+    }
+
+    private func text(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func button(_ text: String) -> XCUIElement {

@@ -2,31 +2,34 @@ import Shared
 import SwiftUI
 
 struct StatsView: View {
+    let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
     @State private var edits = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                ConnectionNotice(onSignIn: onSignIn)
-                if let stats = model.stats { numbers(stats) }
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
+                    if let stats = model.stats { numbers(stats) }
+                }
+                .padding(.horizontal)
+                .padding(.bottom)
             }
-            .padding(.horizontal)
-            .padding(.bottom)
+            .overlay {
+                if model.stats == nil, model.problem == nil { Loading() }
+            }
+            .background(Color(argb: scheme.palette.background))
+            .navigationTitle("Statistics")
+            .toolbar {
+                Button("Edit goals") { edits = true }.disabled(model.stats == nil)
+            }
+            .refreshable { _ = try? await model.catalog.refreshStats() }
+            .task { _ = try? await model.catalog.refreshStats() }
+            .opensBooks(onBrowse)
         }
-        .overlay {
-            if model.stats == nil, model.problem == nil { Loading() }
-        }
-        .background(Color(argb: scheme.palette.background))
-        .navigationTitle("Statistics")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            Button("Edit goals") { edits = true }.disabled(model.stats == nil)
-        }
-        .refreshable { _ = try? await model.catalog.refreshStats() }
-        .task { _ = try? await model.catalog.refreshStats() }
         .sheet(isPresented: $edits) {
             GoalsView(before: model.stats?.aims ?? []) { goals in
                 edits = false

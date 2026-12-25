@@ -3,6 +3,7 @@ package app.shelfmark.library
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -89,8 +90,8 @@ class Discover internal constructor(
     private val hits = MutableStateFlow<Hits?>(null)
     private val places = MutableStateFlow(emptyList<Country>())
     private val place = MutableStateFlow("us")
-    private val texts = mutableMapOf<String, String>()
-    private val loading = mutableSetOf<String>()
+    private val texts = MutableStateFlow(emptyMap<String, String>())
+    private val loading = MutableStateFlow(emptySet<String>())
     private var last: Tip? = null
 
     val ideas: StateFlow<List<Idea>?> = shelves.asStateFlow()
@@ -112,7 +113,7 @@ class Discover internal constructor(
         marked.value = emptyList()
         hits.value = null
         last = null
-        texts.clear()
+        texts.value = emptyMap()
     }
 
     suspend fun refresh(): Problem? =
@@ -121,7 +122,7 @@ class Discover internal constructor(
             val found = server.ideas(country)
             keep(server.wishes(country))
             if (places.value.isEmpty()) places.value = server.countries()
-            loading.clear()
+            loading.value = emptySet()
             shelves.value = found
         }
 
@@ -134,14 +135,14 @@ class Discover internal constructor(
     }
 
     suspend fun load(idea: Idea) {
-        if (idea.found != null || !loading.add(idea.id)) return
+        if (idea.found != null || idea.id in loading.getAndUpdate { it + idea.id }) return
         val before = place.value
         var tips: List<Tip>? = null
         val problem =
             try {
                 reach { tips = it.tips(idea.id, before) }
             } finally {
-                loading.remove(idea.id)
+                loading.update { it - idea.id }
             }
         if (place.value != before) return
         shelves.update { all -> all?.map { if (it.id == idea.id) it.copy(found = tips, problem = problem) else it } }
@@ -173,9 +174,12 @@ class Discover internal constructor(
 
     suspend fun text(tip: Tip): String {
         if (!tip.hasMoreText) return tip.text
-        texts[tip.key]?.let { return it }
-        reach { texts[tip.key] = it.text(tip.key).withoutTags() }
-        return texts[tip.key].orEmpty()
+        texts.value[tip.key]?.let { return it }
+        reach { server ->
+            val text = server.text(tip.key).withoutTags()
+            texts.update { it + (tip.key to text) }
+        }
+        return texts.value[tip.key].orEmpty()
     }
 
     suspend fun add(tip: Tip): Problem? {

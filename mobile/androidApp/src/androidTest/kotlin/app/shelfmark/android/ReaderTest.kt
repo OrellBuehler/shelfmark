@@ -48,7 +48,7 @@ class ReaderTest {
         assertTrue(device.wait(Until.gone(title), 10_000))
         shot("library-4-search")
         find(By.desc("Clear search")).click()
-        find(By.desc("Statistics")).click()
+        find(By.text("Statistics")).click()
         find(By.text("Time read"))
         shot("library-5-stats")
         find(By.text("Edit goals")).click()
@@ -56,7 +56,8 @@ class ReaderTest {
         shot("library-5-goals")
         find(By.text("Save")).click()
         find(By.text("of 20 pages"))
-        device.pressBack()
+        discover()
+        find(By.text("Library")).click()
         server("read")
         find(title).click()
         find(By.textStartsWith("Alice follows"))
@@ -80,6 +81,34 @@ class ReaderTest {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    private fun discover() {
+        find(By.text("Discover")).click()
+        find(By.text("Next in your series"))
+        find(By.text("Through the Looking-Glass"))
+        shot("discover-1")
+        find(By.text("Wishlist")).click()
+        find(By.text("Glass Harbour")).click()
+        find(By.textContains("lighthouse"))
+        shot("discover-2-tip")
+        find(By.text("Not interested")).click()
+        find(By.text("Suggest again"))
+        device.pressBack()
+        find(By.textStartsWith("These are left out"))
+        shot("discover-3-wishlist")
+        val search = find(By.clazz("android.widget.EditText"))
+        search.click()
+        search.text = "carroll"
+        device.pressEnter()
+        assertTrue(device.wait(Until.gone(By.text("Wishlist")), 10_000))
+        shot("discover-4-search")
+        find(By.text("Through the Looking-Glass")).click()
+        find(By.text("Add to library")).click()
+        find(By.text("Show in your library")).click()
+        find(By.textStartsWith("Alice follows"))
+        device.pressBack()
+        find(By.text("Through the Looking-Glass"))
     }
 
     private fun readWith(engine: String) {

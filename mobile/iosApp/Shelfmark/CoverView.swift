@@ -5,20 +5,56 @@ struct CoverView: View {
     let entry: Entry
     var width: Int32 = 400
     @EnvironmentObject private var model: Model
+
+    var body: some View {
+        Sleeve(
+            title: entry.title,
+            byline: entry.byline,
+            paint: entry.paint,
+            image: entry.hasCover ? model.key(entry, width) : nil,
+            load: { await model.cover(entry, width: width) }
+        )
+    }
+}
+
+struct TipCover: View {
+    let tip: Tip
+    @EnvironmentObject private var model: Model
+
+    var body: some View {
+        Sleeve(
+            title: tip.title,
+            byline: tip.byline,
+            paint: tip.paint,
+            image: tip.coverUrl,
+            whole: tip.isAudiobook,
+            load: { await model.picture(tip.coverUrl) }
+        )
+    }
+}
+
+private struct Sleeve: View {
+    let title: String
+    let byline: String
+    let paint: Int64
+    let image: String?
+    var whole = false
+    let load: () async -> UIImage?
+    @EnvironmentObject private var model: Model
     @State private var loaded: UIImage?
     @State private var missing = false
 
     var body: some View {
-        let image = loaded ?? model.readyCover(entry, width: width)
-        Color(argb: entry.paint)
+        let ready = loaded ?? image.flatMap { model.ready($0) }
+        Color(argb: paint)
             .overlay {
-                if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else if missing || !entry.hasCover {
+                if let ready {
+                    Image(uiImage: ready).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
+                } else if missing || image == nil {
                     VStack(alignment: .leading) {
-                        Text(entry.title).font(.system(.headline, design: .serif)).lineLimit(4)
+                        Text(title).font(.system(.headline, design: .serif)).lineLimit(4)
                         Spacer(minLength: 0)
-                        Text(entry.byline).font(.caption2).opacity(0.8).lineLimit(2)
+                        Text(byline).font(.caption2).opacity(0.8).lineLimit(2)
                     }
                     .foregroundStyle(.white)
                     .padding(10)
@@ -28,9 +64,9 @@ struct CoverView: View {
             .aspectRatio(2 / 3, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 8))
             .accessibilityHidden(true)
-            .task(id: entry.lastModified) {
-                guard entry.hasCover else { return }
-                loaded = await model.cover(entry, width: width)
+            .task(id: image) {
+                guard image != nil else { return }
+                loaded = await load()
                 missing = loaded == nil
             }
     }

@@ -24,7 +24,7 @@ private struct RootView: View {
             if model.account == nil {
                 SignInView()
             } else {
-                LibraryView()
+                PagesView()
             }
         }
         .tint(Color(argb: scheme.palette.accent))

@@ -1,27 +1,23 @@
 import Shared
 import SwiftUI
 
-private enum Page: Hashable {
-    case stats
-}
-
 struct LibraryView: View {
+    @Binding var opened: [Int64]
+    let onBrowse: (Pick) -> Void
+    let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
-    @State private var path = NavigationPath()
-    @State private var search = ""
     @State private var browses = false
     @State private var showsAccount = false
-    @State private var signsIn = false
 
     var body: some View {
         let palette = scheme.palette
-        NavigationStack(path: $path) {
+        NavigationStack(path: $opened) {
             ScrollView {
                 VStack(spacing: 16) {
-                    ConnectionNotice { signsIn = true }
+                    ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
                     if let pick = model.filter.pick {
-                        Button { browse(nil) } label: {
+                        Button { model.browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
                         }
                         .buttonStyle(.bordered)
@@ -43,7 +39,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(search.isEmpty && !model.filter.downloaded && model.filter.pick == nil ? "Your library is empty." : "No books found.")
+                    Text(model.search.isEmpty && !model.filter.downloaded && model.filter.pick == nil ? "Your library is empty." : "No books found.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -51,13 +47,13 @@ struct LibraryView: View {
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
             .searchable(
-                text: $search,
+                text: $model.search,
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: prompt
             )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .onChange(of: search) { _, search in model.show(search: search) }
+            .onChange(of: model.search) { _, search in model.show(search: search) }
             .toolbar {
                 Button("Browse", systemImage: "books.vertical") { browses = true }
                 Menu("Sort and filter", systemImage: "line.3.horizontal.decrease") {
@@ -71,30 +67,17 @@ struct LibraryView: View {
                     }
                     Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
                 }
-                Button("Statistics", systemImage: "chart.bar") { path.append(Page.stats) }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
-            .navigationDestination(for: Int64.self) { id in
-                BookView(id: id) { pick in
-                    browse(pick)
-                    path = NavigationPath()
-                }
-            }
-            .navigationDestination(for: Page.self) { _ in StatsView { signsIn = true } }
+            .opensBooks(onBrowse)
         }
-        .sheet(isPresented: $browses) { BrowseView { browse($0) } }
-        .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
+        .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
         .alert(model.account?.name ?? "", isPresented: $showsAccount) {
             Button("Sign out", role: .destructive) { Task { try? await model.catalog.signOut() } }
             Button("Close", role: .cancel) {}
         } message: {
             Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
         }
-    }
-
-    private func browse(_ pick: Pick?) {
-        search = ""
-        model.catalog.browse(pick: pick)
     }
 
     private var prompt: String {
@@ -107,17 +90,18 @@ struct LibraryView: View {
 }
 
 struct ConnectionNotice: View {
+    let problem: Problem?
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let signedOut = model.account?.signedIn == false
-        if signedOut || model.problem != nil {
+        if signedOut || problem != nil {
             HStack {
                 Text(signedOut
                     ? "Your sign-in has ended."
-                    : model.problem == .unreachable
+                    : problem == .unreachable
                     ? "No connection to your server. Downloaded books still open."
                     : "The server reported an error.")
                     .font(.subheadline)

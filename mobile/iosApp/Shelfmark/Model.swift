@@ -14,6 +14,12 @@ final class Model: ObservableObject {
     @Published private(set) var marks: [KotlinLong: [Marking]] = [:]
     @Published private(set) var stats: Stats?
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
+    @Published private(set) var ideas: [Idea]?
+    @Published private(set) var wishes: [Tip] = []
+    @Published private(set) var hits: Hits?
+    @Published private(set) var countries: [Country] = []
+    @Published private(set) var country = ""
+    @Published var search = ""
     let catalog: Catalog
     let library: Library
     private let covers = NSCache<NSString, UIImage>()
@@ -43,15 +49,26 @@ final class Model: ObservableObject {
         Task { for await marks in catalog.marks { self.marks = marks } }
         Task { for await stats in catalog.stats { self.stats = stats } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
+        Task { for await ideas in catalog.discover.ideas { self.ideas = ideas } }
+        Task { for await wishes in catalog.discover.wishes { self.wishes = wishes } }
+        Task { for await hits in catalog.discover.found { self.hits = hits } }
+        Task { for await countries in catalog.discover.countries { self.countries = countries } }
+        Task { for await country in catalog.discover.country { self.country = country } }
     }
 
     func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil) {
+        let filter = catalog.filter.value
         catalog.show(filter: Filter(
             search: search ?? filter.search,
             order: order ?? filter.order,
             downloaded: downloaded ?? filter.downloaded,
             pick: filter.pick
         ))
+    }
+
+    func browse(_ pick: Pick?) {
+        search = ""
+        catalog.browse(pick: pick)
     }
 
     func refresh() async {
@@ -66,22 +83,32 @@ final class Model: ObservableObject {
         await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, dark: dark)
     }
 
-    func readyCover(_ entry: Entry, width: Int32) -> UIImage? {
-        covers.object(forKey: key(entry, width))
+    func ready(_ key: String) -> UIImage? {
+        covers.object(forKey: key as NSString)
     }
 
     func cover(_ entry: Entry, width: Int32) async -> UIImage? {
-        if let ready = readyCover(entry, width: width) { return ready }
-        guard
-            let path = try? await catalog.cover(entry: entry, width: width),
-            let image = await UIImage(contentsOfFile: path)?.byPreparingForDisplay()
-        else { return nil }
-        covers.setObject(image, forKey: key(entry, width))
-        return image
+        let name = key(entry, width)
+        if let found = ready(name) { return found }
+        guard let path = try? await catalog.cover(entry: entry, width: width) else { return nil }
+        return await keep(UIImage(contentsOfFile: path), name)
     }
 
-    private func key(_ entry: Entry, _ width: Int32) -> NSString {
-        "\(entry.id) \(entry.lastModified) \(width)" as NSString
+    func picture(_ address: String?) async -> UIImage? {
+        guard let address, let url = URL(string: address) else { return nil }
+        if let found = ready(address) { return found }
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        return await keep(UIImage(data: data), address)
+    }
+
+    func key(_ entry: Entry, _ width: Int32) -> String {
+        "\(entry.id) \(entry.lastModified) \(width)"
+    }
+
+    private func keep(_ image: UIImage?, _ key: String) async -> UIImage? {
+        guard let image, image.size.width > 1, let ready = await image.byPreparingForDisplay() else { return nil }
+        covers.setObject(ready, forKey: key as NSString)
+        return ready
     }
 }
 
