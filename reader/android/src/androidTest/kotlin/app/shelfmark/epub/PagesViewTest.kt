@@ -262,6 +262,29 @@ class PagesViewTest {
     }
 
     @Test
+    fun scrollsVerticalTextSideways() {
+        val text = "<div style='writing-mode: vertical-rl'>${"<p>${"灯台の明かりが海を照らした。".repeat(12)}</p>".repeat(12)}</div>"
+        val reader = EpubReader.open(book("lighthouse", flow = "scrolled-doc", text, text).path, Screen(1080u, 2400u, 2.6f), paper)
+        show(reader, paper) { view ->
+            assertEquals(ScrollDirection.LEFT, reader.scrollDirection())
+            assertEquals(0, start(reader))
+            view.swipe(view.width * 0.2f, view.width * 0.8f, view.height / 2f)
+            wait("a place further left") { start(reader) > 0 }
+            SystemClock.sleep(1000)
+            var before = start(reader)
+            view.tap(view.width * 0.05f, view.height / 2f)
+            wait("one screen further left") { start(reader) > before + 200 }
+            SystemClock.sleep(1000)
+            shot("12-sideways")
+            before = start(reader)
+            view.tap(view.width * 0.95f, view.height / 2f)
+            wait("one screen back") { start(reader) in 1..before - 200 }
+            view.swipe(view.height * 0.8f, view.height * 0.4f)
+            wait("the next chapter after a swipe") { shown?.section == 1u }
+        }
+    }
+
+    @Test
     fun readsAloud() {
         val reader = EpubReader.open(sample("aloud").path, Screen(1080u, 2400u, 2.6f), paper)
         show(reader, paper) { view ->

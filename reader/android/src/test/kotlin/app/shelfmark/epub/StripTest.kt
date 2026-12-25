@@ -11,7 +11,18 @@ class StripTest {
 
     private fun strip(indices: IntRange) = Strip(1000).apply { place(indices.associateWith(::page)) }
 
-    private fun page(index: Int) = Page(0u, 0u, 1u, 0u, 0u, heights.getValue(index).toUInt(), 0u)
+    private fun page(index: Int) = Page(0u, 0u, 1u, 0u, 0u, 600u, heights.getValue(index).toUInt(), 0u)
+
+    private fun sideways(axis: ScrollDirection) =
+        Strip(600, axis).apply {
+            place(listOf(500u, 400u, 600u).mapIndexed { index, width -> index to Page(0u, 0u, 1u, 0u, 0u, width, 1000u, 0u) }.toMap())
+            offset = 50.0
+        }
+
+    private fun Strip.find(
+        x: Float,
+        y: Float,
+    ) = spot(x, y)?.let { Triple(it.index, it.x, it.y) }
 
     private fun Strip.settle(): Int {
         var frames = 0
@@ -28,6 +39,20 @@ class StripTest {
         assertEquals(listOf(-900, 0, 1000, 1400), (-1..2).map(strip::top))
         assertEquals(2400, strip.bottom(2))
         assertEquals(listOf(-1, -1, 0, 1, 2, 2), listOf(-2000.0, -1.0, 0.0, 1399.0, 1400.0, 9000.0).map(strip::indexAt))
+    }
+
+    @Test
+    fun placesPagesBesideEachOther() {
+        val right = sideways(ScrollDirection.RIGHT)
+        assertEquals(listOf(-50, 450, 850), (0..2).map(right::edge))
+        assertEquals(Triple(1, 50f, 70f), right.find(500f, 70f))
+        assertEquals(Triple(0, 60f, 70f), right.find(10f, 70f))
+        val left = sideways(ScrollDirection.LEFT)
+        assertEquals(listOf(150, -250, -850), (0..2).map(left::edge))
+        assertEquals(Triple(1, 349f, 70f), left.find(100f, 70f))
+        assertEquals(Triple(0, 439f, 70f), left.find(590f, 70f))
+        assertEquals(439f, left.line(10f)?.x)
+        assertEquals(Triple(0, 20f, 60f), strip(0..0).find(20f, 60f))
     }
 
     @Test

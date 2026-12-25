@@ -2,14 +2,24 @@ package app.shelfmark.epub
 
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 private const val FRICTION = 2.2
 private const val STIFFNESS = 14.0
 private const val SLOWEST = 30.0
 private const val STEP = 0.85
 
+internal class Spot(
+    val index: Int,
+    val x: Float,
+    val y: Float,
+)
+
+internal fun Page.length(axis: ScrollDirection) = (if (axis == ScrollDirection.DOWN) height else width).toInt()
+
 internal class Strip(
-    private val height: Int,
+    private val length: Int,
+    private val axis: ScrollDirection = ScrollDirection.DOWN,
 ) {
     var offset = 0.0
     var start: Int? = null
@@ -24,7 +34,7 @@ internal class Strip(
     val flings get() = speed != 0.0 && goal == null
 
     private val least get() = start?.toDouble()
-    private val most get() = end?.let { maxOf(it - height, start ?: Int.MIN_VALUE).toDouble() }
+    private val most get() = end?.let { maxOf(it - length, start ?: Int.MIN_VALUE).toDouble() }
 
     fun top(index: Int) = tops[index]
 
@@ -39,7 +49,7 @@ internal class Strip(
         while (true) {
             val index = tops.keys.min()
             val page = pages[index - 1] ?: break
-            put(index - 1, tops.getValue(index) - page.height.toInt(), page)
+            put(index - 1, tops.getValue(index) - page.length(axis), page)
         }
     }
 
@@ -49,10 +59,39 @@ internal class Strip(
         page: Page,
     ) {
         tops[index] = top
-        bottoms[index] = top + page.height.toInt()
+        bottoms[index] = top + page.length(axis)
     }
 
     fun indexAt(y: Double): Int? = tops.keys.filter { tops.getValue(it) <= y }.maxOrNull() ?: tops.keys.minOrNull()
+
+    fun edge(index: Int): Int? {
+        val top = tops[index]?.minus(offset.roundToInt()) ?: return null
+        return if (axis == ScrollDirection.LEFT) length - top - (bottoms.getValue(index) - tops.getValue(index)) else top
+    }
+
+    fun spot(
+        x: Float,
+        y: Float,
+    ) = when (axis) {
+        ScrollDirection.DOWN -> line(y, across = x)
+        ScrollDirection.RIGHT -> line(x, across = y)
+        ScrollDirection.LEFT -> line(length - x, across = y)
+    }
+
+    fun line(
+        along: Float,
+        across: Float = 0f,
+    ): Spot? {
+        val index = indexAt(offset + along) ?: return null
+        val top = tops.getValue(index)
+        val size = bottoms.getValue(index) - top
+        val at = (offset + along - top).toFloat().coerceIn(0f, size - 1f)
+        return when (axis) {
+            ScrollDirection.DOWN -> Spot(index, across, at)
+            ScrollDirection.RIGHT -> Spot(index, at, across)
+            ScrollDirection.LEFT -> Spot(index, size - 1 - at, across)
+        }
+    }
 
     fun missing(
         from: Int,
@@ -62,16 +101,16 @@ internal class Strip(
     ): Int? {
         val below =
             generateSequence(from) { it + 1 }
-                .takeWhile { it <= last && (tops[it] ?: bottoms[it - 1] ?: 0) < offset + 2 * height }
+                .takeWhile { it <= last && (tops[it] ?: bottoms[it - 1] ?: 0) < offset + 2 * length }
                 .firstOrNull { !isLoaded(it) }
         return below ?: generateSequence(from - 1) { it - 1 }
-            .takeWhile { it >= first && (bottoms[it] ?: tops[it + 1] ?: 0) > offset - height }
+            .takeWhile { it >= first && (bottoms[it] ?: tops[it + 1] ?: 0) > offset - length }
             .firstOrNull { !isLoaded(it) }
     }
 
     fun isNear(index: Int): Boolean {
         val top = tops[index] ?: return false
-        return top < offset + 3 * height && bottoms.getValue(index) > offset - 2 * height
+        return top < offset + 3 * length && bottoms.getValue(index) > offset - 2 * length
     }
 
     fun canMove(forward: Boolean) = if (forward) most.let { it == null || offset < it - 1 } else least.let { it == null || offset > it + 1 }
@@ -91,7 +130,7 @@ internal class Strip(
     }
 
     fun turn(forward: Boolean) {
-        val step = if (forward) STEP * height else -STEP * height
+        val step = if (forward) STEP * length else -STEP * length
         goal = inside((goal ?: offset) + step)
     }
 
@@ -102,7 +141,7 @@ internal class Strip(
     fun shows(
         y: Int,
         margin: Int,
-    ) = (goal ?: offset).let { y >= it - 1 && y < it + height * STEP - margin }
+    ) = (goal ?: offset).let { y >= it - 1 && y < it + length * STEP - margin }
 
     fun stop() {
         speed = 0.0
@@ -138,7 +177,7 @@ internal class Strip(
 
     private fun go(to: Double): Boolean {
         val lowest = tops.values.min().toDouble()
-        val highest = bottoms.values.max().toDouble() - height
+        val highest = bottoms.values.max().toDouble() - length
         val reached = if (to > offset) to.coerceAtMost(maxOf(offset, highest)) else to.coerceAtLeast(minOf(offset, lowest))
         offset = reached
         return reached == to

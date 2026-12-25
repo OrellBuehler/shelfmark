@@ -55,6 +55,7 @@ private class Loaded(
     val sheets: Map<Int, Sheet>,
     val wanted: IntRange,
     val scrolling: Scrolling,
+    val axis: ScrollDirection,
     val top: Int,
 )
 
@@ -101,6 +102,7 @@ class PagesView(
     private var last = Int.MAX_VALUE
 
     private var scrolling = Scrolling.NO
+    private var axis = ScrollDirection.DOWN
     private var strip = Strip(0)
     private var shift: Int? = null
     private var asking = false
@@ -123,13 +125,21 @@ class PagesView(
     private var dragFrom: Float? = null
     private var dragX = 0f
     private var dragY = 0f
-    private var sideways = false
+    private var crosses = false
     private var pressed = false
     private val hold = Runnable { longPress() }
 
     private val scrolls get() = scrolling != Scrolling.NO
     private val rests get() = strip.rests && dragFrom == null
-    private val margin get() = ((style?.marginTop ?: 0f) * density).roundToInt()
+    private val margin get() = marginOf(style, axis)
+    private val length get() = if (axis == ScrollDirection.DOWN) height else width
+    private val ahead
+        get() =
+            when (axis) {
+                ScrollDirection.DOWN -> direction
+                ScrollDirection.LEFT -> -1
+                ScrollDirection.RIGHT -> 1
+            }
 
     init {
         isFocusable = true
@@ -233,7 +243,7 @@ class PagesView(
                     .orEmpty()
                     .map { page -> lineOf(page) }
                     .ifEmpty { listOf(null, null) }
-            answer(from != null && to != null && from < strip.offset + height && to >= strip.offset)
+            answer(from != null && to != null && from < strip.offset + length && to >= strip.offset)
         }
     }
 
@@ -247,9 +257,9 @@ class PagesView(
         answer: (Part?) -> Unit,
     ) {
         val page = pages[target] ?: return
-        val y = if (scrolls) strip.offset + margin - (strip.top(target) ?: 0) else null
+        val spot = if (scrolls) strip.line(margin.toFloat()) else null
         query({ book ->
-            val line = y?.let { book.offsetNear(page, 0f, it.toFloat().coerceIn(0f, page.height.toFloat() - 1)) }
+            val line = spot?.let { book.offsetNear(page, it.x, it.y) }
             if (line == null) book.partOn(page, skip) else book.partAt(line.section, line.start, skip)
         }, answer)
     }
@@ -333,15 +343,14 @@ class PagesView(
         val page = pages[target] ?: return
         val book = reader ?: return
         val offset = strip.offset
-        val top = strip.top(target) ?: return
+        val spot = strip.line(margin.toFloat()) ?: return
         if (asking || fresh || offset == asked) return
         val current = generation
-        val y = (offset + margin - top).toFloat().coerceIn(0f, page.height.toFloat() - 1)
         asking = true
         worker.execute {
             val line =
                 runCatching {
-                    val range = book.offsetNear(page, 0f, y) ?: TextRange(page.section, page.start, page.start)
+                    val range = book.offsetNear(page, spot.x, spot.y) ?: TextRange(page.section, page.start, page.start)
                     Line(range, book.locator(range), book.page(range.section, range.start))
                 }.getOrNull()
             main.post {
@@ -403,8 +412,8 @@ class PagesView(
         val restart = fresh
         val free = ArrayDeque<Bitmap>()
         while (spare.isNotEmpty() && (restart || free.isEmpty())) free.addLast(spare.removeFirst())
-        val before = scrolling
-        val (shift, margin) = shift to margin
+        val before = scrolling to axis
+        val shift = shift
         val marks = marks
         val (part, color) = spoken to color
         val speaks = (context.getSystemService(AccessibilityManager::class.java)).isEnabled
@@ -417,25 +426,37 @@ class PagesView(
                         book.setStyle(look)
                     }
                     if (book.speak(part, color) && !restart) return@runCatching null
-                    val way = if (restart) book.scrolling() else before
+                    val (way, axis) = if (restart) book.scrolling() to book.scrollDirection() else before
                     val found = known.toMutableMap()
                     if (restart) found[0] = anchor(book) ?: book.firstPage()
                     val inChapter = way == Scrolling.CHAPTER
-                    val top = found.getValue(0).let { start(it, shift, margin) }
-                    val wanted =
-                        if (restart && way != Scrolling.NO) visible(book, found, top, screen.height.toInt(), inChapter) else index..index
+                    val top = found.getValue(0).let { start(it, shift, marginOf(look, axis)) }
+                    val wanted = if (restart && way != Scrolling.NO) visible(book, found, top, screen, axis, inChapter) else index..index
                     val drawn = mutableMapOf<Int, Sheet>()
                     for (at in wanted) {
                         val page = find(book, found, at, inChapter) ?: continue
-                        drawn[at] = draw(book, page, marks, part, screen.width.toInt(), free.removeFirstOrNull(), speaks)
+                        drawn[at] = draw(book, page, marks, part, free.removeFirstOrNull(), speaks)
                     }
-                    Loaded(found, drawn, wanted, way, top)
+                    Loaded(found, drawn, wanted, way, axis, top)
                 }
             main.post { finish(current, result) }
         }
     }
 
     private fun isReady(index: Int) = sheets[index]?.suits(spoken) == true
+
+    private fun marginOf(
+        style: Style?,
+        axis: ScrollDirection,
+    ): Int {
+        val margin =
+            when (axis) {
+                ScrollDirection.DOWN -> style?.marginTop
+                ScrollDirection.LEFT -> style?.marginRight
+                ScrollDirection.RIGHT -> style?.marginLeft
+            }
+        return ((margin ?: 0f) * density).roundToInt()
+    }
 
     private fun start(
         page: Page,
@@ -454,20 +475,22 @@ class PagesView(
         book: EpubReader,
         found: MutableMap<Int, Page>,
         start: Int,
-        height: Int,
+        screen: Screen,
+        axis: ScrollDirection,
         inChapter: Boolean,
     ): IntRange {
+        val length = (if (axis == ScrollDirection.DOWN) screen.height else screen.width).toInt()
         var top = start
-        var (above, below) = 0 to found.getValue(0).height.toInt()
+        var (above, below) = 0 to found.getValue(0).length(axis)
         var (from, to) = 0 to 0
-        while (below < top + height) {
+        while (below < top + length) {
             to++
             val page = find(book, found, to, inChapter)
-            if (page == null) top = below - height else below += page.height.toInt()
+            if (page == null) top = below - length else below += page.length(axis)
         }
         while (above > top) {
             from--
-            above -= find(book, found, from, inChapter)?.height?.toInt() ?: break
+            above -= find(book, found, from, inChapter)?.length(axis) ?: break
         }
         return from..to
     }
@@ -495,11 +518,10 @@ class PagesView(
         page: Page,
         marks: List<Mark>,
         part: Part?,
-        width: Int,
         reuse: Bitmap?,
         speaks: Boolean,
     ): Sheet {
-        val height = page.height.toInt()
+        val (width, height) = page.width.toInt() to page.height.toInt()
         val size = width * height * 4
         val buffer = pixels?.takeIf { it.capacity() >= size } ?: ByteBuffer.allocateDirect(size).also { pixels = it }
         val address = Pointer.nativeValue(Native.getDirectBufferPointer(buffer))
@@ -538,6 +560,7 @@ class PagesView(
         if (fresh) {
             fresh = false
             scrolling = loaded.scrolling
+            axis = loaded.axis
             drop { true }
             first = Int.MIN_VALUE
             last = Int.MAX_VALUE
@@ -564,7 +587,7 @@ class PagesView(
 
     private fun finishStrip(top: Int?) {
         if (top != null) {
-            strip = Strip(height)
+            strip = Strip(length, axis)
             strip.offset = top.toDouble()
             asked = Double.NaN
         }
@@ -626,8 +649,10 @@ class PagesView(
         canvas.drawColor((style?.background?.toInt() ?: 0xFFFFFF) or 0xFF000000.toInt())
         if (scrolls) {
             sheets.forEach { (index, sheet) ->
-                val top = strip.top(index)?.minus(strip.offset.roundToInt()) ?: return@forEach
-                if (top < height && top + sheet.bitmap.height > 0) canvas.drawBitmap(sheet.bitmap, 0f, top.toFloat(), null)
+                val edge = strip.edge(index) ?: return@forEach
+                if (edge >= length || edge + sheet.page.length(axis) <= 0) return@forEach
+                val (left, top) = if (axis == ScrollDirection.DOWN) 0 to edge else edge to 0
+                canvas.drawBitmap(sheet.bitmap, left.toFloat(), top.toFloat(), null)
             }
             return
         }
@@ -654,7 +679,7 @@ class PagesView(
                 downX = event.x
                 downY = event.y
                 pressed = !strip.flings
-                sideways = false
+                crosses = false
                 if (!pressed) strip.stop()
                 if (pressed) main.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -667,7 +692,7 @@ class PagesView(
                 main.removeCallbacks(hold)
                 when {
                     dragFrom != null && scrolls -> releaseStrip(tracker)
-                    sideways -> if (abs(event.x - downX) > width * PULL / 2) turnChapter(forward = (event.x < downX) == (direction > 0))
+                    crosses -> cross(event.x - downX, event.y - downY)
                     dragFrom != null -> release(tracker)
                     tapped -> tap(event.x, event.y)
                 }
@@ -698,28 +723,48 @@ class PagesView(
 
     private fun dragStrip(event: MotionEvent) {
         val (x, y) = event.x - downX to event.y - downY
-        if (dragFrom == null && !sideways && (abs(x) > touchSlop || abs(y) > touchSlop)) {
+        if (dragFrom == null && !crosses && (abs(x) > touchSlop || abs(y) > touchSlop)) {
             pressed = false
-            if (abs(y) >= abs(x)) {
+            if (abs(y) >= abs(x) == (axis == ScrollDirection.DOWN)) {
                 strip.stop()
                 dragFrom = 0f
+                dragX = event.x
                 dragY = event.y
                 parent?.requestDisallowInterceptTouchEvent(true)
             } else {
-                sideways = scrolling == Scrolling.CHAPTER
+                crosses = scrolling == Scrolling.CHAPTER
             }
         }
         if (dragFrom == null) return
-        strip.drag((dragY - event.y).toDouble())
+        strip.drag(onward(event.x - dragX, event.y - dragY))
+        dragX = event.x
         dragY = event.y
         scrolled()
+    }
+
+    private fun onward(
+        x: Float,
+        y: Float,
+    ) = when (axis) {
+        ScrollDirection.DOWN -> -y
+        ScrollDirection.LEFT -> x
+        ScrollDirection.RIGHT -> -x
+    }.toDouble()
+
+    private fun cross(
+        x: Float,
+        y: Float,
+    ) {
+        val down = axis == ScrollDirection.DOWN
+        val (moved, room) = if (down) x * direction to width else y to height
+        if (abs(moved) > room * PULL / 2) turnChapter(forward = moved < 0)
     }
 
     private fun releaseStrip(tracker: VelocityTracker) {
         tracker.computeCurrentVelocity(1000, ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat())
         dragFrom = null
         wandered = true
-        strip.fling(-tracker.yVelocity.toDouble())
+        strip.fling(onward(tracker.xVelocity, tracker.yVelocity))
         if (strip.rests) scrolled() else glide()
     }
 
@@ -742,19 +787,18 @@ class PagesView(
 
     private fun tap(
         x: Float,
-        touch: Float,
+        y: Float,
     ) {
         val slop = LINK_SLOP * density
-        val index = if (scrolls) strip.indexAt(strip.offset + touch) ?: return else target
-        val sheet = sheets[index]
-        val y = if (scrolls) (strip.offset + touch - (strip.top(index) ?: 0)).toFloat() else touch
+        val spot = spot(x, y) ?: return
+        val sheet = sheets[spot.index]
         val linked =
             sheet?.links.orEmpty().any {
-                x > it.x - slop && x < it.x + it.width + slop && y > it.y - slop && y < it.y + it.height + slop
+                spot.x > it.x - slop && spot.x < it.x + it.width + slop && spot.y > it.y - slop && spot.y < it.y + it.height + slop
             }
         when {
             sheet != null && linked -> {
-                ask({ it.hit(sheet.page, x, y) }) { hit ->
+                ask({ it.hit(sheet.page, spot.x, spot.y) }) { hit ->
                     val narrator = narrator
                     when {
                         hit is Hit.Page -> wander { hit.page }
@@ -764,9 +808,9 @@ class PagesView(
                 }
             }
 
-            x < width * EDGE -> turn(forward = direction < 0)
+            x < width * EDGE -> turn(forward = ahead < 0)
 
-            x > width * (1 - EDGE) -> turn(forward = direction > 0)
+            x > width * (1 - EDGE) -> turn(forward = ahead > 0)
 
             else -> onTap()
         }
@@ -775,12 +819,15 @@ class PagesView(
     private fun longPress() {
         if (!pressed || dragFrom != null) return
         pressed = false
-        val index = if (scrolls) strip.indexAt(strip.offset + downY) else target
-        val page = sheets[index]?.page ?: return
-        val x = downX
-        val y = if (scrolls) (strip.offset + downY - (strip.top(index ?: return) ?: 0)).toFloat() else downY
-        ask({ it.word(page, x, y) }, onWord)
+        val spot = spot(downX, downY) ?: return
+        val page = sheets[spot.index]?.page ?: return
+        ask({ it.word(page, spot.x, spot.y) }, onWord)
     }
+
+    private fun spot(
+        x: Float,
+        y: Float,
+    ) = if (scrolls) strip.spot(x, y) else Spot(target, x, y)
 
     private fun <T : Any> ask(
         question: (EpubReader) -> T?,
