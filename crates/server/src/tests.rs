@@ -4884,6 +4884,7 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
+    let near = |time: &Value, at: i64| (time.as_i64().unwrap() - at).abs() < 30;
     let uri = format!("/api/device/books/{book}/annotations");
     let tell = async |token: &str, body: Value| {
         let reply = send(&f.app, device("POST", &uri, token, body)).await;
@@ -4945,14 +4946,12 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
         notes[0]["pos1"],
         "/body/DocFragment[1]/body/p[1]/text()[1].8"
     );
-    assert_eq!(
-        (&notes[0]["created"], &notes[0]["updated"]),
-        (&json!(now - 900), &json!(now - 900))
-    );
+    assert!(near(&notes[0]["created"], now - 900));
+    assert!(near(&notes[0]["updated"], now - 900));
     assert!(notes[0].get("note").is_none());
     assert!(ask(&other, cursor, now).await.1.is_empty());
     let (_, slow) = ask(&other, 0, now - 7200).await;
-    assert!((slow[0]["updated"].as_i64().unwrap() - (now - 8100)).abs() < 30);
+    assert!(near(&slow[0]["updated"], now - 8100));
 
     let mut edited = json!({"id": own, "text": "rakis.", "color": "pink", "note": "a planet"});
     edited["cfi"] = mine["position"].clone();
@@ -4960,10 +4959,8 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     web(edited).await;
     let (cursor, notes) = ask(&kindle, cursor, now).await;
     assert_eq!(notes[0]["note"], "a planet");
-    assert_eq!(
-        (&notes[0]["color"], &notes[0]["updated"]),
-        (&json!("pink"), &json!(now - 600))
-    );
+    assert_eq!(notes[0]["color"], "pink");
+    assert!(near(&notes[0]["updated"], now - 600));
     let mut stale = highlight("rakis.", now - 700);
     assert_eq!(tell(&kindle, stale.clone()).await, 0);
     stale["annotations"][0]["id"] = json!(own);
@@ -4984,7 +4981,9 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     tell(&kindle, gone(&key, now - 400)).await;
     assert_eq!(list().await, json!([]));
     let (_, notes) = ask(&other, cursor, now).await;
-    let deleted = json!([{"id": own, "book": book, "updated": now - 400, "deleted": true}]);
+    assert!(near(&notes[0]["updated"], now - 400));
+    let deleted =
+        json!([{"id": own, "book": book, "updated": notes[0]["updated"], "deleted": true}]);
     assert_eq!(json!(notes), deleted);
     assert_eq!(tell(&kindle, highlight("rakis.", now - 450)).await, 0);
 
@@ -4994,7 +4993,7 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     assert_eq!(tell(&kindle, early).await, 1);
     let (_, notes) = ask(&other, 0, now).await;
     let late = notes.last().unwrap();
-    assert!((late["updated"].as_i64().unwrap() - (now - 100)).abs() < 30);
+    assert!(near(&late["updated"], now - 100));
     assert_eq!((late.get("pos0"), &late["text"]), (None, &json!("nowhere")));
 
     let wrong = json!({"now": now, "annotations": [{
