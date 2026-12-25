@@ -101,6 +101,12 @@ jobs:
       - run: ../reader/ios/build.sh
         env:
           TARGETS: x86_64-apple-ios
+      - run: |
+          for try in 1 2 3; do
+            ./gradlew :shared:compileTestKotlinIosX64 && exit
+            sleep 20
+          done
+          exit 1
       - run: ./gradlew :shared:iosX64Test
       - run: xcodegen generate
         working-directory: mobile/iosApp
