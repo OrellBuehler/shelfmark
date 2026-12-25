@@ -8677,13 +8677,18 @@ fn sample(name: &str) -> std::path::PathBuf {
 
 async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
     let audiobooks = f.dir.path().join("media/Audiobooks");
+    std::fs::create_dir_all(&audiobooks).unwrap();
+    let path = std::fs::canonicalize(&audiobooks).unwrap();
+    let root = json!({"path": path, "inLibrary": false});
+    let root = rpc(&f.app, cookie, "audio_add_root", root).await;
+    assert_eq!(root.status, StatusCode::OK, "{}", root.json());
+    let root = root.json()["id"].clone();
+    let managed = json!({"id": root, "patch": {"managed": true}});
+    let managed = rpc(&f.app, cookie, "audio_update_root", managed).await;
+    assert_eq!(managed.status, StatusCode::OK);
+    let mut last = Value::Null;
     let [one, two] = [1, 2].map(|n| format!("Songs of the Estuary {n}.m4a"));
     for (folder, files, about) in [
-        ("Songs of the Estuary", vec![(&one, &one), (&two, &two)], json!({
-            "title": "Songs of the Estuary", "authors": [{"name": "Nora Lindqvist"}], "narrators": [{"name": "Tom Reyes"}],
-            "publisher_name": "Tideline Audio", "release_date": "2025-05-01", "language": "english",
-            "publisher_summary": "<p>Two walks along the water, told in sound.</p>",
-        })),
         ("The Quiet Orchard", vec![(&one, &"The Quiet Orchard.m4a".to_string())], json!({
             "title": "The Quiet Orchard", "authors": [{"name": "Ines Albrecht"}], "narrators": [{"name": "Ida Holm"}],
             "ChapterInfo": {"runtime_length_ms": 60_000, "chapters": [
@@ -8691,6 +8696,11 @@ async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
                 {"title": "Windfall", "start_offset_ms": 20_000},
                 {"title": "The Last Row", "start_offset_ms": 40_000},
             ]},
+        })),
+        ("Songs of the Estuary", vec![(&one, &one), (&two, &two)], json!({
+            "title": "Songs of the Estuary", "authors": [{"name": "Nora Lindqvist"}], "narrators": [{"name": "Tom Reyes"}],
+            "publisher_name": "Tideline Audio", "release_date": "2025-05-01", "language": "english",
+            "publisher_summary": "<p>Two walks along the water, told in sound.</p>",
         })),
     ] {
         let folder = audiobooks.join(folder);
@@ -8702,22 +8712,14 @@ async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
             sound.set_modified(earlier).unwrap();
         }
         std::fs::write(folder.join("book.metadata.json"), about.to_string()).unwrap();
+        let scan = json!({"rootIds": [root]}).to_string();
+        let scan = send(&f.app, post("/api/jobs/audio_scan", Some(cookie), scan)).await.json()["id"]
+            .as_u64()
+            .unwrap();
+        finished(f, cookie, scan).await;
+        last = send(&f.app, get(&format!("/api/jobs/{scan}"), Some(cookie))).await.json();
     }
-    let path = std::fs::canonicalize(&audiobooks).unwrap();
-    let root = json!({"path": path, "inLibrary": false});
-    let root = rpc(&f.app, cookie, "audio_add_root", root).await;
-    assert_eq!(root.status, StatusCode::OK, "{}", root.json());
-    let root = root.json()["id"].clone();
-    let managed = json!({"id": root, "patch": {"managed": true}});
-    let managed = rpc(&f.app, cookie, "audio_update_root", managed).await;
-    assert_eq!(managed.status, StatusCode::OK);
-    let scan = json!({"rootIds": [root]}).to_string();
-    let scan = send(&f.app, post("/api/jobs/audio_scan", Some(cookie), scan)).await.json()["id"]
-        .as_u64()
-        .unwrap();
-    finished(f, cookie, scan).await;
-    let scan = send(&f.app, get(&format!("/api/jobs/{scan}"), Some(cookie))).await;
-    (root, scan.json())
+    (root, last)
 }
 
 #[tokio::test]
