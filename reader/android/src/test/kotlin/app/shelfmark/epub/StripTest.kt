@@ -97,6 +97,44 @@ class StripTest {
     }
 
     @Test
+    fun turnsStartAtTheEndsWithAFrameThatDoesNotMove() {
+        val strip = strip(0..3)
+        strip.start = 0
+        strip.end = 3100
+        strip.turn(forward = true)
+        strip.move(0.0)
+        strip.settle()
+        assertEquals(850.0, strip.offset, 0.0)
+        strip.offset = 2100.0
+        strip.turn(forward = false)
+        strip.move(0.0)
+        strip.settle()
+        assertEquals(1250.0, strip.offset, 0.0)
+    }
+
+    @Test
+    fun turnsAtTheStartOfAChapterWaitForItsNextPage() {
+        val strip = strip(0..0)
+        strip.start = 0
+        strip.turn(forward = true)
+        strip.move(1 / 60.0)
+        strip.place((0..2).associateWith(::page))
+        strip.settle()
+        assertEquals(850.0, strip.offset, 0.0)
+    }
+
+    @Test
+    fun turnsGoOnAfterAFlingInTheOtherDirection() {
+        val strip = strip(0..3)
+        strip.start = 0
+        strip.offset = 100.0
+        strip.fling(-20_000.0)
+        strip.turn(forward = true)
+        assertTrue(strip.settle() < 100)
+        assertEquals(950.0, strip.offset, 0.0)
+    }
+
+    @Test
     fun stopsAtTheEnds() {
         val strip = strip(0..3)
         strip.start = 0

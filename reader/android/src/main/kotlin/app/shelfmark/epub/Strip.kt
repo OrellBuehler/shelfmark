@@ -156,7 +156,7 @@ internal class Strip(
 
     fun move(seconds: Double) {
         val goal = goal
-        val before = offset
+        val forward = if (goal == null) speed > 0 else goal > offset
         if (goal == null) {
             if (go(offset + speed * seconds)) speed *= exp(-FRICTION * seconds)
             if (abs(speed) < SLOWEST) speed = 0.0
@@ -164,15 +164,14 @@ internal class Strip(
             val distance = offset - goal
             val pull = speed + STIFFNESS * distance
             val fade = exp(-STIFFNESS * seconds)
-            if (go(goal + (distance + pull * seconds) * fade)) speed = (speed - pull * STIFFNESS * seconds) * fade
+            speed = if (go(goal + (distance + pull * seconds) * fade)) (speed - pull * STIFFNESS * seconds) * fade else 0.0
             if (abs(offset - goal) < 0.5 && abs(speed) < SLOWEST) {
                 offset = goal
                 stop()
             }
         }
         clamp()
-        val stuck = offset >= before && !canMove(forward = true) || offset <= before && !canMove(forward = false)
-        if (stuck && !rests) stop()
+        if (!rests && !canMove(forward)) stop()
     }
 
     private fun go(to: Double): Boolean {
