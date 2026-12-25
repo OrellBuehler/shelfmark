@@ -21,7 +21,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
@@ -29,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -96,6 +101,7 @@ fun BookScreen(
             Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
             Heading(entry, browse)
             Actions(catalog, library, entry, snackbar, onOpen)
+            Highlights(catalog, entry)
             Tags(entry.tags) { browse(Kind.Tags, it) }
             SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
         }
@@ -198,6 +204,26 @@ private fun Actions(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Highlights(
+    catalog: Catalog,
+    entry: Entry,
+) {
+    val all by catalog.marks.collectAsState()
+    val marks = all[entry.id] ?: return
+    val reading = remember { catalog.reading(entry.id) }
+    var shows by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    OutlinedButton({ shows = true }) { Text(pluralStringResource(R.plurals.count_marks, marks.size, marks.size)) }
+    if (shows) {
+        ModalBottomSheet({ shows = false }, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
+            MarksList(marks, entry, reading::page, onOpen = { editing = it.id })
+        }
+    }
+    marks.find { it.id == editing }?.let { MarkSheet(catalog, entry, it, onDismiss = { editing = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

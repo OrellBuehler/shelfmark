@@ -114,7 +114,9 @@ internal data class Around(
     val before: String? = null,
     val highlight: String? = null,
     val after: String? = null,
-)
+) {
+    fun start() = if (before?.lastOrNull()?.isLetter() == true) highlight?.substringAfter(' ') else highlight
+}
 
 @Serializable
 internal data class Locations(
@@ -247,7 +249,7 @@ internal class Journal(
                 progression = at?.locations?.progression ?: 0.0,
                 total = at?.locations?.totalProgression ?: 1.0,
                 before = at?.text?.before.orEmpty(),
-                text = found.text ?: at?.text?.highlight.orEmpty(),
+                text = found.text ?: at?.text?.start().orEmpty(),
                 after = at?.text?.after.orEmpty(),
                 color = if (found.kind == BOOKMARK) null else Ink.of(found.color).sent,
                 note = found.note,

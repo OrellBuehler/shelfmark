@@ -110,4 +110,24 @@
     <string name="missed_of">%1$d of %2$d</string>
     <string name="test_failed">The test could not turn any pages.</string>
     <string name="close">Close</string>
+    <string name="yellow">Yellow</string>
+    <string name="green">Green</string>
+    <string name="blue">Blue</string>
+    <string name="pink">Pink</string>
+    <string name="purple">Purple</string>
+    <string name="note">Note</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="remove">Remove</string>
+    <string name="done">Done</string>
+    <string name="edit">Edit</string>
+    <string name="export">Export all</string>
+    <string name="marks">Highlights</string>
+    <plurals name="count_marks">
+        <item quantity="one">%1$d highlight or bookmark</item>
+        <item quantity="other">%1$d highlights and bookmarks</item>
+    </plurals>
+    <string name="bookmark">Bookmark</string>
+    <string name="remove_bookmark">Remove bookmark</string>
+    <string name="no_marks">Hold a word to highlight text. The bookmark at the top marks a page.</string>
 </resources>

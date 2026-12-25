@@ -1,6 +1,7 @@
 package app.shelfmark.android
 
 import android.os.Bundle
+import android.view.ActionMode
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +24,14 @@ import app.shelfmark.library.Pick
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
+    var onSelecting: ((ActionMode.Callback) -> ActionMode)? = null
+
+    override fun onWindowStartingActionMode(
+        callback: ActionMode.Callback,
+        type: Int,
+    ): ActionMode? =
+        onSelecting?.takeIf { type == ActionMode.TYPE_FLOATING }?.invoke(callback) ?: super.onWindowStartingActionMode(callback, type)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(null)

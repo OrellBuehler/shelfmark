@@ -15,13 +15,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.shelfmark.library.Marking
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.ReaderEngine
 import kotlinx.coroutines.delay
@@ -63,6 +68,14 @@ interface Pages : ReaderEngine {
     fun show(found: Found)
 
     fun clearFound()
+
+    val selected: Selected?
+
+    fun clearSelection()
+
+    suspend fun pageEnd(): Double
+
+    suspend fun draw(marks: List<Marking>)
 }
 
 class Finder {
@@ -97,7 +110,9 @@ fun ContentsSheet(
     onDismiss: () -> Unit,
     onOpen: (Chapter) -> Unit,
     onShow: (Found) -> Unit,
+    marks: @Composable () -> Unit,
 ) {
+    var tab by remember { mutableIntStateOf(0) }
     LaunchedEffect(finder.text, pages) { finder.find(pages) }
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
         Column(Modifier.fillMaxSize()) {
@@ -106,9 +121,18 @@ fun ContentsSheet(
             }
             when {
                 !finder.active -> {
-                    val chapters = pages.chapters
-                    LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
-                        items(chapters) { SheetRow(it.title, it.level, it == current, it.start?.let(pageAt)) { onOpen(it) } }
+                    PrimaryTabRow(tab, containerColor = Color.Transparent) {
+                        listOf(R.string.contents, R.string.marks).forEachIndexed { index, label ->
+                            Tab(tab == index, { tab = index }, text = { Text(stringResource(label)) })
+                        }
+                    }
+                    if (tab == 0) {
+                        val chapters = pages.chapters
+                        LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
+                            items(chapters) { SheetRow(it.title, it.level, it == current, it.start?.let(pageAt)) { onOpen(it) } }
+                        }
+                    } else {
+                        marks()
                     }
                 }
 

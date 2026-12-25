@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -48,7 +49,9 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -75,9 +78,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.LifecycleStartEffect
 import app.shelfmark.library.Catalog
+import app.shelfmark.library.Ink
+import app.shelfmark.library.Marking
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Reading
 import app.shelfmark.library.Reminder
 import app.shelfmark.library.Spot
+import app.shelfmark.library.bookmark
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Engine
@@ -108,7 +115,7 @@ private enum class Sheet { Contents, Look, Timer }
 
 @Composable
 fun ReaderScreen(
-    activity: FragmentActivity,
+    activity: MainActivity,
     catalog: Catalog,
     shelf: Shelf,
     open: OpenBook,
@@ -137,6 +144,11 @@ fun ReaderScreen(
     var testing by remember { mutableStateOf(false) }
     var back by remember { mutableStateOf<Place?>(null) }
     val finder = remember { Finder() }
+    val entry by remember { catalog.entry(book.id) }.collectAsState(null)
+    val all by catalog.marks.collectAsState()
+    val marks = all[book.id].orEmpty()
+    var end by remember { mutableDoubleStateOf(0.0) }
+    var editing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
@@ -174,6 +186,9 @@ fun ReaderScreen(
     }
 
     LaunchedEffect(look) { engine?.apply(look) }
+    LaunchedEffect(engine, marks) { engine?.draw(marks) }
+    LaunchedEffect(engine, place) { end = engine?.pageEnd() ?: 0.0 }
+    LaunchedEffect(engine?.selected != null) { if (engine?.selected != null) controls = false }
     LaunchedEffect(reminder) {
         if (reminder == null) return@LaunchedEffect
         while (!reading.isTimeUp()) delay(1_000)
@@ -214,21 +229,50 @@ fun ReaderScreen(
             controls = !controls
         }
         when (open) {
-            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap)
+            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap) { editing = it }
             is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+            val bookmark = place?.let { marks.bookmark(it, end) }
             TopControls(
                 title = book.title,
                 reminds = reminder != null,
+                bookmarked = bookmark != null,
+                onBookmark = {
+                    val here = place
+                    if (bookmark != null) {
+                        catalog.remove(bookmark)
+                    } else if (here != null) {
+                        val chapter = reading.outlook(engine?.chapters.orEmpty(), here.totalProgression).chapter?.title
+                        catalog.mark(book.id, Quote(here, "", "", "", chapter), null)
+                    }
+                },
                 onClose = onClose,
                 onSheet = { sheet = it },
+            )
+        }
+        engine?.selected?.let { selected ->
+            val mark = { ink: Ink ->
+                engine?.clearSelection()
+                catalog.mark(book.id, selected.quote, ink)
+            }
+            SelectionBar(
+                selected = selected,
+                entry = entry,
+                onInk = { mark(it) },
+                onNote = { editing = mark(catalog.ink) },
+                onDone = { engine?.clearSelection() },
+                modifier =
+                    Modifier
+                        .align(if (selected.isLow) Alignment.TopCenter else Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .padding(16.dp),
             )
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), reading, back, onBack = ::goBack) {
+                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), marks, reading, back, onBack = ::goBack) {
                     jump { pages -> pages.goTo(it) }
                 }
             }
@@ -252,7 +296,15 @@ fun ReaderScreen(
                 onDismiss = { sheet = null },
                 onOpen = { leave { pages -> pages.goTo(it) } },
                 onShow = { leave { pages -> pages.show(it) } },
-            )
+            ) {
+                MarksList(
+                    marks = marks,
+                    entry = entry,
+                    pageAt = reading::page,
+                    onOpen = { mark -> mark.place?.let { place -> leave { pages -> pages.goTo(place) } } },
+                    onEdit = { editing = it.id },
+                )
+            }
         }
 
         Sheet.Look -> {
@@ -293,6 +345,7 @@ fun ReaderScreen(
 
         null -> {}
     }
+    marks.find { it.id == editing }?.let { MarkSheet(catalog, entry, it, onDismiss = { editing = null }) }
     result?.let { ReportDialog(it.getOrNull(), onDismiss = { result = null }) }
 }
 
@@ -335,6 +388,8 @@ private fun Frames(
 private fun TopControls(
     title: String,
     reminds: Boolean,
+    bookmarked: Boolean,
+    onBookmark: () -> Unit,
     onClose: () -> Unit,
     onSheet: (Sheet) -> Unit,
 ) {
@@ -343,6 +398,11 @@ private fun TopControls(
         navigationIcon = { Action(R.drawable.ic_back, R.string.back, onClick = onClose) },
         actions = {
             val color = if (reminds) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            if (bookmarked) {
+                Action(R.drawable.ic_bookmarked, R.string.remove_bookmark, MaterialTheme.colorScheme.primary, onBookmark)
+            } else {
+                Action(R.drawable.ic_bookmark, R.string.bookmark, onClick = onBookmark)
+            }
             Action(R.drawable.ic_timer, R.string.timer, color) { onSheet(Sheet.Timer) }
             Action(R.drawable.ic_look, R.string.look) { onSheet(Sheet.Look) }
             Action(R.drawable.ic_contents, R.string.contents) { onSheet(Sheet.Contents) }
@@ -367,6 +427,7 @@ private fun BottomControls(
     look: Look,
     place: Place?,
     chapters: List<Chapter>,
+    marks: List<Marking>,
     reading: Reading,
     back: Place?,
     onBack: (Place) -> Unit,
@@ -379,6 +440,7 @@ private fun BottomControls(
     val outlook = remember(progress, chapters) { reading.outlook(chapters, progress) }
     val here = percent(progress)
     val mark = MaterialTheme.colorScheme.surface
+    val ribbon = MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.place)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         PagePreview(path, look, sliding.takeIf { skims }, Modifier.padding(bottom = 16.dp))
@@ -408,6 +470,11 @@ private fun BottomControls(
                                 chapters.forEach { chapter ->
                                     val x = (chapter.start?.takeIf { it > 0 && chapter.level == 0 } ?: return@forEach) * size.width
                                     drawLine(mark, Offset(x.toFloat(), 0f), Offset(x.toFloat(), size.height), 2.dp.toPx())
+                                }
+                                marks.forEach { marking ->
+                                    val x = (marking.place?.totalProgression ?: return@forEach) * size.width
+                                    val color = marking.ink?.let { Color(it.color) } ?: ribbon
+                                    drawCircle(color, 3.dp.toPx(), Offset(x.toFloat(), -8.dp.toPx()))
                                 }
                             },
                             drawStopIndicator = null,

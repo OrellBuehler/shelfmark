@@ -273,6 +273,7 @@ class CatalogTest {
             val marks = catalog.marks.value.getValue(1)
             assertEquals(listOf("b1" to null, "a1" to Ink.Green), marks.map { it.id to it.ink })
             assertEquals("the poor little thing" to "Mind the baby.", marks[1].text to marks[1].note)
+            assertTrue(marks[0].text.startsWith("against the roof"))
 
             online = false
             val reading = catalog.reading(2)

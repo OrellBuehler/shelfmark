@@ -26,10 +26,13 @@ import app.shelfmark.epub.Hit
 import app.shelfmark.epub.Locator
 import app.shelfmark.epub.Mark
 import app.shelfmark.epub.Match
+import app.shelfmark.epub.Page
 import app.shelfmark.epub.PagesView
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Style
 import app.shelfmark.epub.TextRange
+import app.shelfmark.library.Ink
+import app.shelfmark.library.Marking
 import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 private const val FONT_SIZE = 16
+private const val FAINT = 0x99000000u
 
 class RustEngine(
     private val reader: EpubReader,
@@ -58,9 +62,16 @@ class RustEngine(
     override var place: Place? = null
         private set
 
+    private val ranges = HashMap<String, TextRange?>()
+    private var drawn = emptyList<Mark>()
+    private var shown: Mark? = null
+    private var page: Page? = null
+    override val selected: Selected? = null
+
     init {
         view.slide = look.slide
-        view.onPage = { _, locator ->
+        view.onPage = { page, locator ->
+            this.page = page
             locator.toPlace()?.let {
                 place = it
                 onPlace(it)
@@ -97,13 +108,36 @@ class RustEngine(
 
     override fun show(found: Found) {
         val spot = found.spot as Spot
-        view.marks = listOf(Mark(spot.range, MARK.toUInt()))
+        shown = Mark(spot.range, MARK.toUInt())
+        paint()
         view.goTo(spot.place)
     }
 
     override fun clearFound() {
-        if (view.marks.isNotEmpty()) view.marks = emptyList()
+        if (shown == null) return
+        shown = null
+        paint()
     }
+
+    private fun paint() {
+        view.marks = drawn + listOfNotNull(shown)
+    }
+
+    override fun clearSelection() = Unit
+
+    override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).progress } } ?: 1.0
+
+    override suspend fun draw(marks: List<Marking>) {
+        val fresh = marks.filter { !it.isBookmark && it.id !in ranges }
+        ranges += fresh.associate { mark -> mark.id to ask { find(mark) } }
+        drawn = marks.mapNotNull { mark -> ranges[mark.id]?.let { Mark(it, (mark.ink ?: Ink.Yellow).color.toUInt() - FAINT) } }
+        paint()
+    }
+
+    private fun find(mark: Marking) =
+        mark.place?.toLocator()?.let {
+            reader.findLocator(it.copy(textBefore = mark.before, text = mark.text, textAfter = mark.after))
+        }
 
     private suspend fun <T : Any> ask(question: () -> T?): T? =
         withContext(Dispatchers.Default) {

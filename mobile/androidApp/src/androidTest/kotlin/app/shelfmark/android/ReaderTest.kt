@@ -105,10 +105,45 @@ class ReaderTest {
         find(By.textContains("upon a Gryphon")).click()
         Thread.sleep(3_000)
         shot("$engine-9-match")
+        if (engine == "Readium") highlight(engine)
         showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
         shot("$engine-91-progress")
+    }
+
+    private fun highlight(engine: String) {
+        val x = device.displayWidth / 2
+        val y = listOf(0.35, 0.3, 0.4, 0.25).map { (device.displayHeight * it).toInt() }.first { holds(x, it) }
+        shot("$engine-92-selected")
+        find(By.desc("Green")).click()
+        assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
+        Thread.sleep(2_000)
+        shot("$engine-93-highlight")
+        device.click(x, y)
+        find(By.text("Remove"))
+        find(By.clazz("android.widget.EditText")).text = "Ask the Gryphon"
+        shot("$engine-94-note")
+        find(By.text("Done")).click()
+        device.wait(Until.gone(By.text("Remove")), 10_000)
+        showControls()
+        find(By.desc("Bookmark")).click()
+        find(By.desc("Remove bookmark"))
+        find(By.desc("Contents")).click()
+        find(By.text("Highlights")).click()
+        find(By.text("Ask the Gryphon"))
+        find(By.text("Mind the baby."))
+        shot("$engine-95-highlights")
+        device.pressBack()
+        device.wait(Until.gone(By.text("Highlights")), 10_000)
+    }
+
+    private fun holds(
+        x: Int,
+        y: Int,
+    ): Boolean {
+        device.swipe(x, y, x, y, 200)
+        return device.wait(Until.hasObject(By.desc("Green")), 5_000)
     }
 
     private fun skim(name: String) {
