@@ -4,7 +4,6 @@
     "name": "App on Phone"
   },
   "sentAt": 1798000065000,
-  "cursor": null,
   "positions": [
     {
       "book": 2,
@@ -14,8 +13,7 @@
       "locator": {
         "href": "c1.xhtml",
         "locations": {
-          "progression": 0.02,
-          "totalProgression": 0.01
+          "progression": 0.02
         }
       }
     }
@@ -25,7 +23,7 @@
       "id": "span",
       "book": 2,
       "start": 1798000000000,
-      "seconds": 60,
+      "seconds": 60.0,
       "from": 0.0,
       "to": 0.01
     }
@@ -45,14 +43,13 @@
       "id": "mark",
       "book": 2,
       "updated": 1798000060001,
+      "kind": "highlight",
       "locator": {
         "href": "c1.xhtml",
         "locations": {
-          "progression": 0.02,
-          "totalProgression": 0.01
+          "progression": 0.02
         },
         "text": {
-          "before": "One Ar",
           "highlight": "rakis.",
           "after": ""
         }
@@ -83,8 +80,8 @@
       "audiobook": 1,
       "start": 1798000000000,
       "at": 1798000060000,
-      "seconds": 60,
-      "position": 42000,
+      "seconds": 60.0,
+      "position": 42000.0,
       "fraction": 0.7
     }
   ]

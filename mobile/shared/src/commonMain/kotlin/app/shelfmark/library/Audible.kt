@@ -1,5 +1,7 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.DownloadSummary
+import app.shelfmark.api.models.SyncSummary
 import io.ktor.http.Url
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
@@ -10,10 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Instant
 
@@ -57,7 +56,6 @@ enum class Market(
     }
 }
 
-@Serializable
 data class AudibleAccount(
     val key: String,
     val name: String,
@@ -80,7 +78,6 @@ data class AudibleAccount(
         )
 }
 
-@Serializable
 data class AudibleStatus(
     private val source: String? = null,
     val accounts: List<AudibleAccount> = emptyList(),
@@ -100,7 +97,6 @@ data class AudibleStatus(
         )
 }
 
-@Serializable
 data class AudibleFolder(
     val rootId: Long,
     val label: String,
@@ -108,7 +104,6 @@ data class AudibleFolder(
     internal val available: Boolean = true,
 )
 
-@Serializable
 data class AudibleFolders(
     private val rootId: Long? = null,
     val choices: List<AudibleFolder> = emptyList(),
@@ -125,7 +120,6 @@ data class AudibleFolders(
         }
 }
 
-@Serializable
 data class SignIn(
     internal val id: String,
     val url: String,
@@ -143,49 +137,18 @@ data class SignIn(
     }
 }
 
-@Serializable
-private data class Synced(
-    val accounts: Int = 0,
-    val titles: Long = 0,
-    val added: Long = 0,
-    val removed: Long = 0,
-    val failed: List<Failure> = emptyList(),
-) {
-    @Serializable
-    data class Failure(
-        val name: String,
-        val message: String,
-    )
+private val SyncSummary.text: String
+    get() {
+        val news = listOf(added to "new", removed to "removed").filter { it.first > 0 }.map { (number, what) -> "${grouped(number)} $what" }
+        val found = (listOf(count(titles, "title")) + news).joinToString()
+        return (listOfNotNull(found.takeIf { accounts > 0 }) + failed.map { "${it.name}: ${it.message}" }).joinToString("\n")
+    }
 
-    val text: String
-        get() {
-            val news =
-                listOf(added to "new", removed to "removed").filter { it.first > 0 }.map { (number, what) ->
-                    "${grouped(number)} $what"
-                }
-            val found = (listOf(count(titles, "title")) + news).joinToString()
-            return (listOfNotNull(found.takeIf { accounts > 0 }) + failed.map { "${it.name}: ${it.message}" }).joinToString("\n")
-        }
-}
-
-@Serializable
-private data class Added(
-    val done: Long = 0,
-    val failed: List<Failure> = emptyList(),
-) {
-    @Serializable
-    data class Failure(
-        val audiobookId: Long,
-        val title: String,
-        val message: String,
-    )
-
-    val text get() =
-        listOfNotNull(
-            "${count(done, "audiobook")} added to your library".takeIf { done > 0 },
-            "${count(failed.size.toLong(), "audiobook")} could not be added".takeIf { failed.isNotEmpty() },
-        ).joinToString("\n").ifEmpty { "Cancelled" }
-}
+private val DownloadSummary.text get() =
+    listOfNotNull(
+        "${count(done, "audiobook")} added to your library".takeIf { done > 0 },
+        "${count(failed.size.toLong(), "audiobook")} could not be added".takeIf { failed.isNotEmpty() },
+    ).joinToString("\n").ifEmpty { "Cancelled" }
 
 class Audible internal constructor(
     private val country: String,
@@ -208,8 +171,8 @@ class Audible internal constructor(
     val failed: StateFlow<Map<Long, String>> = failures.asStateFlow()
     val market get() = known.value?.market ?: Market.near(country)
 
-    val syncing = Errand("audible_sync", reach, ::reading, { json.decodeFromJsonElement<Synced>(it).text }, ::renew)
-    val adding = Errand("audible_download", reach, ::moving, ::added, ::arrived)
+    val syncing = Errand(reach, ::reading, { json.decodeFromJsonElement<SyncSummary>(it).text }, ::renew)
+    val adding = Errand(reach, ::moving, ::added, ::arrived)
 
     internal fun clear() {
         scope.coroutineContext.cancelChildren()
@@ -224,7 +187,7 @@ class Audible internal constructor(
 
     suspend fun load(): String? =
         tell {
-            known.value = it.audible("audible_status")
+            known.value = it.audible()
             target.value = it.audibleFolders()
         }
 
@@ -247,15 +210,14 @@ class Audible internal constructor(
         reach { it.cancelSignIn(current.id) }
     }
 
-    suspend fun remove(account: AudibleAccount): String? =
-        change { it.audible("audible_remove_account", "key" to JsonPrimitive(account.key)) }
+    suspend fun remove(account: AudibleAccount): String? = change { it.removeAudible(account.key) }
 
-    suspend fun disconnect(): String? = change { it.audible("audible_disconnect") }
+    suspend fun disconnect(): String? = change { it.disconnectAudible() }
 
     suspend fun choose(folder: AudibleFolder): String? = tell { target.value = it.setAudibleFolder(folder.rootId) }
 
     fun sync() {
-        scope.launch { syncing.run() }
+        scope.launch { syncing.run { it.syncAudible() } }
     }
 
     fun add(titles: List<Entry>) {
@@ -273,7 +235,7 @@ class Audible internal constructor(
     private suspend fun send() {
         while (queue.value.isNotEmpty()) {
             sent = queue.value
-            adding.run(mapOf("ids" to JsonArray(sent.map(::JsonPrimitive))))
+            adding.run { it.downloadAudible(sent) }
         }
     }
 
@@ -283,7 +245,7 @@ class Audible internal constructor(
     }
 
     private fun added(result: JsonElement): String {
-        val found = json.decodeFromJsonElement<Added>(result)
+        val found = json.decodeFromJsonElement<DownloadSummary>(result)
         failures.update { before -> before + found.failed.associate { it.audiobookId to it.message } }
         return found.text
     }

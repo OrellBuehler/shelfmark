@@ -5,30 +5,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 
 private const val PAUSE = 500L
 private const val LONGEST = 8_000L
 
-@Serializable
 internal data class Step(
-    private val event: String,
+    val isEnd: Boolean = true,
     val phase: String = "",
     val done: Long = 0,
     val total: Long = 0,
     val current: String? = null,
-    val item: Int = 1,
-    val items: Int = 1,
+    val item: Long = 1,
+    val items: Long = 1,
     val result: JsonElement? = null,
     val message: String? = null,
 ) {
-    val isEnd get() = event != "progress"
     val part get() = if (total > 0) (done.toFloat() / total).coerceAtMost(1f) else null
     val counted get() = "${grouped(done)} of ${grouped(total)}"
 
     companion object {
-        fun failed(message: String) = Step("failed", message = message)
+        fun failed(message: String) = Step(message = message)
     }
 }
 
@@ -40,7 +38,6 @@ data class Stage(
 )
 
 class Errand internal constructor(
-    private val op: String,
     private val reach: suspend (suspend (Server) -> Unit) -> Refused?,
     private val describe: (Step) -> Stage,
     private val report: (JsonElement) -> String,
@@ -52,11 +49,16 @@ class Errand internal constructor(
     val stage: StateFlow<Stage?> = going.asStateFlow()
     val outcome: StateFlow<String?> = last.asStateFlow()
 
-    internal suspend fun run(args: Map<String, JsonElement> = emptyMap()) {
+    internal suspend fun run(start: suspend (Server) -> Long) {
         if (!going.compareAndSet(null, Stage("Starting"))) return
         last.value = null
-        val end = follow(args)
-        val text = end.result?.let(report) ?: end.message ?: "Cancelled"
+        val end = follow(start)
+        val text =
+            try {
+                end.result?.let(report) ?: end.message ?: "Cancelled"
+            } catch (_: SerializationException) {
+                Refused(Problem.Outdated).text
+            }
         after()
         last.value = text
         going.value = null
@@ -69,9 +71,9 @@ class Errand internal constructor(
         going.value = null
     }
 
-    private suspend fun follow(args: Map<String, JsonElement>): Step {
+    private suspend fun follow(start: suspend (Server) -> Long): Step {
         var started: Long? = null
-        reach { started = it.start(op, args) }?.let { return Step.failed(it.text) }
+        reach { started = start(it) }?.let { return Step.failed(it.text) }
         val id = started ?: return Step.failed("The server reported an error.")
         var pause = PAUSE
         var asked = false
@@ -80,7 +82,7 @@ class Errand internal constructor(
             if (!asked && going.value?.isStopping == true) asked = reach { it.stop(id) } == null
             var step: Step? = null
             val refused = reach { step = it.step(id) }
-            if (refused?.problem == Problem.SignedOut) return Step.failed(refused.text)
+            if (refused?.problem == Problem.SignedOut || refused?.problem == Problem.Outdated) return Step.failed(refused.text)
             pause = if (refused == null) PAUSE else minOf(pause * 2, LONGEST)
             val found = step ?: continue
             if (found.isEnd) return found

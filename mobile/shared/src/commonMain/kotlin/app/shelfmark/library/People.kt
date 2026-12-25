@@ -1,12 +1,11 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.UserChange
+import app.shelfmark.api.models.UserRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
 
 private const val SHORTEST = 12
 private val browsers = listOf("Edg/" to "Edge", "Firefox/" to "Firefox", "Chrome/" to "Chrome", "Safari/" to "Safari")
@@ -20,12 +19,11 @@ private val systems =
         "Linux" to "Linux",
     )
 
-@Serializable
 data class Login(
     val id: String,
     val lastSeen: Long,
-    private val agent: String = "",
-    val current: Boolean = false,
+    private val agent: String,
+    val current: Boolean,
 ) {
     val device: String
         get() {
@@ -36,15 +34,13 @@ data class Login(
         }
 }
 
-@Serializable
 data class Member(
     val id: Long,
     val name: String,
-    private val role: String = "member",
-    val disabled: Boolean = false,
-    private val hasPassword: Boolean = true,
+    val isAdmin: Boolean,
+    val disabled: Boolean,
+    private val hasPassword: Boolean,
 ) {
-    val isAdmin get() = role == "admin"
     val facts get() =
         listOfNotNull(
             if (isAdmin) "Admin" else "Member",
@@ -112,17 +108,17 @@ class People internal constructor(
     suspend fun setAdmin(
         member: Member,
         on: Boolean,
-    ): String? = change(member, "role" to JsonPrimitive(role(on)))
+    ): String? = change(member, UserChange(role = role(on)))
 
     suspend fun setDisabled(
         member: Member,
         on: Boolean,
-    ): String? = change(member, "disabled" to JsonPrimitive(on))
+    ): String? = change(member, UserChange(disabled = on))
 
     suspend fun setPassword(
         member: Member,
         password: String,
-    ): String? = change(member, "password" to JsonPrimitive(password))
+    ): String? = change(member, UserChange(password = password))
 
     suspend fun delete(member: Member): String? =
         tell { server ->
@@ -132,12 +128,12 @@ class People internal constructor(
 
     private suspend fun change(
         member: Member,
-        patch: Pair<String, JsonElement>,
+        change: UserChange,
     ): String? =
         tell { server ->
-            val changed = server.changeMember(member.id, patch)
+            val changed = server.changeMember(member.id, change)
             known.update { all -> all?.map { if (it.id == changed.id) changed else it } }
         }
 
-    private fun role(isAdmin: Boolean) = if (isAdmin) "admin" else "member"
+    private fun role(isAdmin: Boolean) = if (isAdmin) UserRole.admin else UserRole.member
 }

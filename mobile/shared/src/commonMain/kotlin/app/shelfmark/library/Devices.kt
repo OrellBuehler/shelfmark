@@ -158,7 +158,6 @@ data class Parcel(
             }
 }
 
-@Serializable
 data class DeviceFile(
     val path: String,
     val size: Long,
@@ -195,12 +194,6 @@ data class DeviceFile(
     internal val words get() = listOfNotNull(title, authors, path, bookTitle).joinToString(" ").folded()
 }
 
-@Serializable
-internal data class Listing(
-    val more: Boolean = false,
-    val files: List<DeviceFile> = emptyList(),
-)
-
 data class Folder(
     val target: String,
     val isCut: Boolean = false,
@@ -234,7 +227,7 @@ class Devices internal constructor(
     val parcels: StateFlow<List<Parcel>> = queue.asStateFlow()
     val folder: StateFlow<Folder?> = opened.asStateFlow()
 
-    internal fun load(answer: String?) = show(answer?.let { runCatching { json.decodeFromString<Fleet>(it) }.getOrNull() })
+    internal fun load(saved: String?) = show(saved?.let { runCatching { json.decodeFromString<Fleet>(it) }.getOrNull() })
 
     internal fun clear() {
         show(null)
@@ -305,24 +298,18 @@ class Devices internal constructor(
     ): Problem? = reach { it.removeFiles(target, files.map { file -> file.path }, on) } ?: list(target).also { refresh() }
 
     private suspend fun list(target: String): Problem? {
-        var listing: Listing? = null
-        val problem = reach { listing = it.files(target) }
-        opened.update { before ->
-            when {
-                before?.target != target -> before
-                problem != null -> before.copy(problem = problem)
-                else -> Folder(target, listing?.more == true, null, listing?.files)
-            }
-        }
+        var found: Folder? = null
+        val problem = reach { found = it.files(target) }
+        opened.update { before -> if (before?.target == target) found ?: before.copy(problem = problem) else before }
         return problem
     }
 
     private suspend fun change(work: suspend (Server) -> Unit): Problem? = reach(work) ?: refresh().let { null }
 
     private suspend fun fetch(server: Server) {
-        val answer = server.fleet()
-        load(answer)
-        keep(answer)
+        val found = server.fleet()
+        show(found)
+        keep(json.encodeToString(found))
     }
 
     private fun show(reader: EReader) = known.update { all -> all?.map { if (it.target == reader.target) reader else it } }

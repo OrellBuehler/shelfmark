@@ -1,7 +1,5 @@
 package app.shelfmark.library
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
@@ -28,26 +26,24 @@ class SettingsTest {
 
     private val server =
         Server(
-            HttpClient(
-                MockEngine { request ->
-                    val op =
-                        request.url.fullPath
-                            .removePrefix("/api/")
-                            .removePrefix("rpc/")
-                    if (op == "jobs/7") {
-                        val step = steps.receive() ?: throw IOException("offline")
-                        val status = if (step.isEmpty()) HttpStatusCode.NotFound else HttpStatusCode.OK
-                        return@MockEngine respond(if (step == "null" || "\"op\"" in step) step else """{"id":7,"event":$step}""", status)
-                    }
-                    asked += "${request.method.value} $op ${request.body.toByteArray().decodeToString()}".trim()
-                    val answer = answers[op]
-                    when {
-                        op.startsWith("jobs/") -> respond("""{"id":7}""")
-                        answer?.startsWith("{\"error\"") == true -> respond(answer, HttpStatusCode.BadRequest)
-                        else -> respond(answer ?: "null")
-                    }
-                },
-            ) { shelfmark("test") },
+            mock { request ->
+                val op =
+                    request.url.fullPath
+                        .removePrefix("/api/")
+                        .removePrefix("rpc/")
+                if (op == "jobs/7") {
+                    val step = steps.receive() ?: throw IOException("offline")
+                    val status = if (step.isEmpty()) HttpStatusCode.NotFound else HttpStatusCode.OK
+                    return@mock respond(if ("\"op\"" in step) step else """{"id":7,"op":"audio_scan","event":$step}""", status)
+                }
+                asked += "${request.method.value} $op ${request.body.toByteArray().decodeToString()}".trim()
+                val answer = answers[op]
+                when {
+                    op.startsWith("jobs/") -> respond("""{"id":7}""")
+                    answer?.startsWith("{\"error\"") == true -> respond(answer, HttpStatusCode.BadRequest)
+                    else -> respond(answer ?: "null")
+                }
+            },
             "https://books.example.com",
             "token",
         )
@@ -107,7 +103,7 @@ class SettingsTest {
             assertNull(audible.finish(landed))
             assertEquals("1,200 titles, 3 new", audible.syncing.end())
             assertEquals("""POST audible_login_finish {"id":"l1","redirect":"$landed"}""", asked.first())
-            assertEquals("POST jobs/audible_sync {}", asked[1])
+            assertEquals("POST jobs/audible_sync", asked[1])
             assertNull(audible.signInPage.value)
             assertEquals(1, refreshed)
         }
@@ -124,7 +120,7 @@ class SettingsTest {
             assertEquals(listOf(1L, 2L, 3L), audible.waiting.first { it.size == 3 })
             steps.send(null)
             steps.send(
-                """{"event":"done","result":{"done":1,"failed":[{"audiobookId":2,"title":"Title 2","message":"No license."}],"cancelled":false}}""",
+                """{"event":"done","result":{"done":1,"failed":[{"audiobookId":2,"title":"Title 2","message":"No license."}],"cancelled":false,"throttled":false}}""",
             )
             steps.send("""{"event":"cancelled"}""")
             assertEquals(listOf(3L), audible.waiting.first { it.size == 1 })
@@ -168,7 +164,9 @@ class SettingsTest {
         runBlocking {
             answers["audio_status"] = sample("audio")
             answers["browse_dirs"] = sample("directory")
-            answers["audio_add_root"] = """{"id":4,"path":"/srv/media/More","inLibrary":false,"managed":false,"enabled":true}"""
+            answers["audio_add_root"] =
+                """{"id":4,"path":"/srv/media/More","inLibrary":false,"managed":false,"layout":"libation","label":null,"enabled":true,
+                "lastScan":null,"lastScanOk":null,"audiobooks":0,"missing":0}"""
             steps.send(json.parseToJsonElement(sample("scan")).toString())
             assertNull(folders.load())
             val folder = assertNotNull(folders.all.value).single()
@@ -182,7 +180,7 @@ class SettingsTest {
             asked.clear()
             assertNull(folders.add("/srv/media/More"))
             assertEquals("2 audiobooks, 1 new", folders.scanning.end())
-            assertEquals("""POST audio_add_root {"path":"/srv/media/More","inLibrary":false}""", asked.first())
+            assertEquals("""POST audio_add_root {"inLibrary":false,"path":"/srv/media/More"}""", asked.first())
             assertTrue("""POST jobs/audio_scan {"rootIds":[4]}""" in asked)
 
             answers["audio_update_root"] = """{"error":"The folder is read-only"}"""

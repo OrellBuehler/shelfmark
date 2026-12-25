@@ -1,19 +1,16 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.RootUpdate
+import app.shelfmark.api.models.ScanSummary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Instant
 
-@Serializable
 data class AudioFolder(
     val id: Long,
     val path: String,
@@ -37,48 +34,24 @@ data class AudioFolder(
         Fact("Forget ${count(missing, "missing audiobook")}?", "They are removed from Shelfmark's list. Your files are never touched.")
 }
 
-@Serializable
-internal data class AudioStatus(
-    val roots: List<AudioFolder> = emptyList(),
-    val issues: List<Issue> = emptyList(),
-) {
-    @Serializable
-    data class Issue(
-        val rootId: Long,
-        val path: String,
-        val set: String? = null,
-    )
-}
-
-@Serializable
 data class Directory(
     val path: String,
     val parent: String? = null,
     val dirs: List<Place> = emptyList(),
 ) {
-    @Serializable
     data class Place(
         val name: String,
         val path: String,
     )
 }
 
-@Serializable
-private data class Scanned(
-    val audiobooks: Long = 0,
-    val added: Long = 0,
-    val updated: Long = 0,
-    val missing: Long = 0,
-    val complete: Boolean = true,
-) {
-    val text: String
-        get() {
-            val all = count(audiobooks, "audiobook")
-            if (!complete) return "A folder could not be reached. $all found, and nothing was marked as missing."
-            val news = listOf(added to "new", updated to "updated", missing to "missing").filter { it.first > 0 }
-            return (listOf(all) + news.map { (number, what) -> "${grouped(number)} $what" }).joinToString()
-        }
-}
+private val ScanSummary.text: String
+    get() {
+        val all = count(audiobooks, "audiobook")
+        if (!complete) return "A folder could not be reached. $all found, and nothing was marked as missing."
+        val news = listOf(added to "new", updated to "updated", missing to "missing").filter { it.first > 0 }
+        return (listOf(all) + news.map { (number, what) -> "${grouped(number)} $what" }).joinToString()
+    }
 
 class AudioFolders internal constructor(
     private val scope: CoroutineScope,
@@ -93,7 +66,7 @@ class AudioFolders internal constructor(
     val issues: StateFlow<Int> = found.asStateFlow()
     val directory: StateFlow<Directory?> = opened.asStateFlow()
 
-    val scanning = Errand("audio_scan", reach, ::looking, { json.decodeFromJsonElement<Scanned>(it).text }, ::renew)
+    val scanning = Errand(reach, ::looking, { json.decodeFromJsonElement<ScanSummary>(it).text }, ::renew)
 
     internal fun clear() {
         scope.coroutineContext.cancelChildren()
@@ -105,27 +78,27 @@ class AudioFolders internal constructor(
 
     suspend fun load(): String? =
         tell { server ->
-            val status = server.audioStatus()
-            known.value = status.roots
-            found.value = status.issues.distinctBy { it.set ?: "${it.rootId}|${it.path}" }.size
+            val (folders, problems) = server.audioFolders()
+            known.value = folders
+            found.value = problems
         }
 
     suspend fun browse(path: String?): String? = tell { opened.value = it.directory(path) }
 
     suspend fun add(path: String?): String? {
-        var added: AudioFolder? = null
-        return change { added = it.addAudioFolder(path) }.also { added?.let(::scan) }
+        var added: Long? = null
+        return change { added = it.addAudioFolder(path) }.also { added?.let { folder -> scan(listOf(folder)) } }
     }
 
     suspend fun setEnabled(
         folder: AudioFolder,
         on: Boolean,
-    ): String? = change { it.setAudioFolder(folder.id, "enabled", on) }
+    ): String? = change { it.setAudioFolder(folder.id, RootUpdate(enabled = on)) }
 
     suspend fun setManaged(
         folder: AudioFolder,
         on: Boolean,
-    ): String? = change { it.setAudioFolder(folder.id, "managed", on) }
+    ): String? = change { it.setAudioFolder(folder.id, RootUpdate(managed = on)) }
 
     suspend fun locate(
         folder: AudioFolder,
@@ -136,9 +109,10 @@ class AudioFolders internal constructor(
 
     suspend fun forgetMissing(folder: AudioFolder): String? = change { it.forgetMissing(folder.id) }
 
-    fun scan(folder: AudioFolder?) {
-        val args = folder?.let { mapOf<String, JsonElement>("rootIds" to JsonArray(listOf(JsonPrimitive(it.id)))) }.orEmpty()
-        scope.launch { scanning.run(args) }
+    fun scan(folder: AudioFolder?) = scan(folder?.let { listOf(it.id) })
+
+    private fun scan(folders: List<Long>?) {
+        scope.launch { scanning.run { it.scan(folders) } }
     }
 
     private suspend fun renew() {

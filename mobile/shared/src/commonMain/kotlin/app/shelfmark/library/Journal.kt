@@ -1,12 +1,24 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.AnnotationChange
+import app.shelfmark.api.models.AnnotationKind
+import app.shelfmark.api.models.Around
+import app.shelfmark.api.models.Locations
+import app.shelfmark.api.models.Locator
+import app.shelfmark.api.models.ReadStatus
+import app.shelfmark.api.models.SentAnnotation
+import app.shelfmark.api.models.SentPosition
+import app.shelfmark.api.models.SentSpan
+import app.shelfmark.api.models.SentStatus
+import app.shelfmark.api.models.Sync
+import app.shelfmark.api.models.Synced
+import app.shelfmark.api.models.TextAround
 import app.shelfmark.library.db.LibraryQueries
 import app.shelfmark.reader.Place
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -14,128 +26,9 @@ import app.shelfmark.library.db.Mark as Row
 import app.shelfmark.library.db.Status as Opinion
 
 private const val OWN = ""
-private const val HIGHLIGHT = "highlight"
-private const val BOOKMARK = "bookmark"
 private const val SHEET = "epubcfi(/6/"
 
-@Serializable
-internal data class Device(
-    val id: String,
-    val name: String,
-)
-
-@Serializable
-internal data class Sent(
-    val device: Device,
-    val sentAt: Long,
-    val cursor: String?,
-    val positions: List<SentPosition>,
-    val spans: List<SentSpan>,
-    val statuses: List<SentStatus>,
-    val books: List<Long>,
-    val annotations: List<Annotation>,
-    val words: List<SentWord>,
-    val audio: Boolean,
-    val listened: List<SentListening>,
-)
-
-@Serializable
-internal data class SentPosition(
-    val book: Long,
-    val format: String,
-    val at: Long,
-    val fraction: Double,
-    val locator: Locator? = null,
-    val page: Long? = null,
-)
-
-@Serializable
-internal data class SentSpan(
-    val id: String,
-    val book: Long,
-    val start: Long,
-    val seconds: Long,
-    val from: Double,
-    val to: Double,
-    val pages: Int? = null,
-)
-
-@Serializable
-internal data class SentStatus(
-    val book: Long,
-    val status: String?,
-    val at: Long,
-    val rating: Int? = null,
-)
-
-@Serializable
-internal data class News(
-    val cursor: String,
-    val more: Boolean,
-    val positions: List<Position>,
-    val books: List<Total> = emptyList(),
-    val annotations: List<Annotation> = emptyList(),
-    val statuses: List<SentStatus> = emptyList(),
-    val words: List<SentWord>? = null,
-    val listened: List<FoundListening>? = null,
-)
-
-@Serializable
-internal data class Annotation(
-    val id: String,
-    val book: Long,
-    val updated: Long,
-    val deleted: Boolean = false,
-    val kind: String = HIGHLIGHT,
-    val cfi: String? = null,
-    val locator: Locator? = null,
-    val text: String? = null,
-    val note: String? = null,
-    val color: String? = null,
-    val chapter: String? = null,
-    val created: String? = null,
-)
-
-@Serializable
-internal data class Position(
-    val book: Long,
-    val source: String,
-    val device: String? = null,
-    val at: Long,
-    val fraction: Double,
-    val locator: Locator? = null,
-    val page: Long? = null,
-)
-
-@Serializable
-internal data class Total(
-    val book: Long,
-    val pages: Long,
-    val seconds: Double,
-    val fraction: Double,
-)
-
-@Serializable
-internal data class Locator(
-    val href: String,
-    val locations: Locations,
-    val text: Around? = null,
-)
-
-@Serializable
-internal data class Around(
-    val before: String? = null,
-    val highlight: String? = null,
-    val after: String? = null,
-) {
-    fun start() = if (before?.lastOrNull()?.isLetter() == true) highlight?.substringAfter(' ') else highlight
-}
-
-@Serializable
-internal data class Locations(
-    val progression: Double,
-    val totalProgression: Double? = null,
-)
+private fun TextAround.start() = if (before.lastOrNull()?.isLetter() == true) highlight.substringAfter(' ') else highlight
 
 private fun String.page() =
     if (startsWith(SHEET)) {
@@ -245,17 +138,17 @@ internal class Journal(
 
     fun annotations() =
         table.waitingMarks().executeAsList().map { row ->
-            if (row.gone == 1L) return@map Annotation(row.id, row.entry, row.updated, deleted = true)
-            val around = Around(row.before, row.text, row.after)
+            if (row.gone == 1L) return@map SentAnnotation(row.id, row.entry, row.updated, deleted = true)
+            val around = Around(row.text, row.after)
             val own = row.href?.takeIf { row.own == 1L }
             val page = own?.toLongOrNull()
-            Annotation(
+            SentAnnotation(
                 id = row.id,
                 book = row.entry,
                 updated = row.updated,
-                kind = if (row.color == null) BOOKMARK else HIGHLIGHT,
+                kind = if (row.color == null) AnnotationKind.bookmark else AnnotationKind.highlight,
                 cfi = page?.let { "$SHEET${2 * it})" },
-                locator = own?.takeIf { page == null }?.let { Locator(it, Locations(row.progression, row.total), around) },
+                locator = own?.takeIf { page == null }?.let { Locator(it, Locations(row.progression), around) },
                 text = row.text,
                 note = row.note,
                 color = row.color,
@@ -264,7 +157,7 @@ internal class Journal(
             )
         }
 
-    private fun keep(found: Annotation) {
+    private fun keep(found: AnnotationChange) {
         if (table.mark(found.id).executeAsOneOrNull()?.waiting == 1L) return
         if (found.deleted) return table.removeMark(found.id).let {}
         val at = found.locator
@@ -279,8 +172,8 @@ internal class Journal(
                 total = at?.locations?.totalProgression ?: if (page != null && pages != null) page.toDouble() / pages else 1.0,
                 before = at?.text?.before.orEmpty(),
                 text = found.text ?: at?.text?.start().orEmpty(),
-                after = at?.text?.after.orEmpty(),
-                color = if (found.kind == BOOKMARK) null else Ink.of(found.color).sent,
+                after = "",
+                color = if (found.kind == AnnotationKind.bookmark) null else Ink.of(found.color).sent,
                 note = found.note,
                 chapter = found.chapter,
                 created = found.created.orEmpty(),
@@ -320,7 +213,7 @@ internal class Journal(
             .statuses()
             .executeAsList()
             .filter { it.waiting == 1L }
-            .map { SentStatus(it.entry, it.status, it.at, it.rating?.toInt()) }
+            .map { SentStatus(it.entry, it.at, ReadStatus.decode(it.status), it.rating?.toInt()) }
 
     fun save(
         id: Long,
@@ -358,7 +251,7 @@ internal class Journal(
         table.waitingPlaces().executeAsList().map {
             val page = it.href.toLongOrNull()
             if (page == null) {
-                SentPosition(it.entry, EPUB, it.at, it.total, Locator(it.href, Locations(it.progression, it.total)))
+                SentPosition(it.entry, EPUB, it.at, it.total, locator = Locator(it.href, Locations(it.progression)))
             } else {
                 SentPosition(it.entry, sheet(it.entry) ?: PDF, it.at, it.total, page = page)
             }
@@ -367,22 +260,22 @@ internal class Journal(
     fun spans() =
         table.spans().executeAsList().map {
             val pages = measured.value[it.entry]?.pages?.takeIf { _ -> sheet(it.entry) != null }
-            SentSpan(it.id, it.entry, it.start, it.seconds, it.first, it.last, pages)
+            SentSpan(it.id, it.entry, it.start, it.seconds.toDouble(), it.first, it.last, pages?.toLong())
         }
 
     fun keep(
-        sent: Sent,
-        news: News,
+        sent: Sync,
+        news: Synced,
     ) {
         table.transaction {
-            sent.positions.forEach { table.placeSent(it.book, OWN, it.at) }
-            sent.spans.forEach { table.removeSpan(it.id) }
-            sent.annotations.forEach { table.markSent(it.id, it.updated) }
+            sent.positions?.forEach { table.placeSent(it.book, OWN, it.at) }
+            sent.spans?.forEach { table.removeSpan(it.id) }
+            sent.annotations?.forEach { table.markSent(it.id, it.updated) }
             table.removeGoneMarks()
-            sent.statuses.forEach { table.statusSent(it.book, it.at) }
+            sent.statuses?.forEach { table.statusSent(it.book, it.at) }
             news.statuses.forEach { found ->
                 if (table.status(found.book).executeAsOneOrNull()?.waiting != 1L) {
-                    table.setStatus(Opinion(found.book, found.status, found.rating?.toLong() ?: 0, found.at, 0))
+                    table.setStatus(Opinion(found.book, found.status?.value, found.rating?.toLong() ?: 0, found.at, 0))
                 }
             }
             news.annotations.forEach(::keep)
@@ -394,7 +287,8 @@ internal class Journal(
                 table.setPlace(found.book, found.source, device, href, at?.locations?.progression ?: 0.0, found.fraction, found.at, 0)
             }
             news.books.forEach { found ->
-                val pace = measured.value[found.book]?.takeIf { it.seconds > found.seconds } ?: Pace(found.seconds, found.fraction)
+                val pace =
+                    measured.value[found.book]?.takeIf { it.seconds > found.seconds } ?: Pace(found.seconds.toDouble(), found.fraction)
                 val pages = measured.value[found.book]?.pages?.takeIf { sheet(found.book) != null }
                 table.setPace(found.book, pace.seconds, pace.fraction, pages?.toLong() ?: found.pages)
             }

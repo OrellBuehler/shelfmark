@@ -1,5 +1,6 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.AddOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,13 +10,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import kotlinx.serialization.Serializable
-
-@Serializable
-internal data class Outcome(
-    val bookId: Long? = null,
-    val error: String? = null,
-)
 
 class Upload(
     val name: String,
@@ -72,13 +66,13 @@ class Imports internal constructor(
         index: Int,
         file: Upload,
     ) {
-        var outcome = Outcome()
+        var outcome: AddOutcome? = null
         val problem =
             tell { server ->
                 val token = file.use { server.upload(it, file.name) { progress -> change(index) { copy(progress = progress) } } }
                 outcome = server.addBook(token)
             }
-        change(index) { copy(progress = 1f, book = outcome.bookId, problem = problem ?: outcome.error) }
+        change(index) { copy(progress = 1f, book = outcome?.bookId, problem = problem ?: outcome?.error) }
     }
 
     fun clear() {

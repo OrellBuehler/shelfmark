@@ -1,7 +1,11 @@
 package app.shelfmark.library
 
 import app.cash.sqldelight.db.SqlDriver
+import app.shelfmark.api.models.SentDevice
+import app.shelfmark.api.models.Sync
+import app.shelfmark.api.models.UserRole
 import app.shelfmark.library.db.Database
+import app.shelfmark.library.db.Listening
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +38,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -88,6 +91,7 @@ class Catalog internal constructor(
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
     private var pace = 1f
+    private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
@@ -202,7 +206,7 @@ class Catalog internal constructor(
                 }
                 val token = Server(http, found).login(name.trim(), password)
                 val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
-                val next = Account(found, user.id, user.name, token, user.role == "admin")
+                val next = Account(found, user.id, user.name, token, user.role == UserRole.admin)
                 changing.withLock {
                     val before = current.value
                     if (before != null && (before.address != next.address || before.user != next.user)) wipe()
@@ -225,7 +229,7 @@ class Catalog internal constructor(
                 wipe()
                 keep(null)
             }
-            runCatching { Server(http, before.address, before.token).logout() }
+            runCatching { server(before).logout() }
         }
     }
 
@@ -379,8 +383,8 @@ class Catalog internal constructor(
             val words = vocabulary.waiting()
             val listened = listenings.waiting()
             val sent =
-                Sent(
-                    device = Device(id, phone),
+                Sync(
+                    device = SentDevice(id, phone),
                     sentAt = now(),
                     cursor = table.setting(CURSOR).executeAsOneOrNull(),
                     positions = journal.positions(),
@@ -401,8 +405,7 @@ class Catalog internal constructor(
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
-            val full = words.size == 200 && news.words != null || listened.size == 200 && news.listened != null
-        } while (news.more || spans.size == 500 || annotations.size == 200 || full)
+        } while (news.more || spans.size == 500 || listOf(annotations, words, listened).any { it.size == 200 })
     }
 
     suspend fun refreshStats(): Problem? {
@@ -418,10 +421,10 @@ class Catalog internal constructor(
         }
 
     private suspend fun count(account: Account) {
-        val (answer, found) = server(account).stats(offset())
+        val found = server(account).stats(offset())
         changing.withLock {
             if (current.value != account) return
-            table.setSetting(STATS, answer)
+            table.setSetting(STATS, json.encodeToString(found))
             figures.value = found
         }
     }
@@ -506,13 +509,13 @@ class Catalog internal constructor(
         val before = table.audiobook(id).executeAsOneOrNull()
         if (before?.saved == 1L) return json.decodeFromString(before.answer)
         val account = signedIn()
-        val answer =
+        val found =
             try {
                 server(account).audiobook(id)
             } catch (refused: Refused) {
-                before?.answer ?: throw refused
+                return json.decodeFromString(before?.answer ?: throw refused)
             }
-        val found = json.decodeFromString<Audiobook>(answer)
+        val answer = json.encodeToString(found)
         changing.withLock {
             if (current.value?.user == account.user) table.setAudiobook(before?.copy(answer = answer) ?: Tape(id, answer, 0, 0))
         }
@@ -567,7 +570,7 @@ class Catalog internal constructor(
             override fun heard(audiobook: Long) = listenings.heard.value[audiobook]
 
             override fun save(
-                listening: SentListening,
+                listening: Listening,
                 entry: Entry,
                 send: Boolean,
             ) = write(send) {
@@ -652,7 +655,7 @@ class Catalog internal constructor(
         val found = server(account).searches()
         changing.withLock {
             if (current.value != account) return
-            keep(found.map { search -> searches.value.find { it.name == search.name && it.query == search.query } ?: search })
+            keep(found.map { (name, query) -> searches.value.find { it.name == name && it.query == query } ?: Search(name, query) })
         }
         filtering.value.pick
             ?.takeIf { it.kind == Kind.Saved }
@@ -660,7 +663,7 @@ class Catalog internal constructor(
         table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
         server(account).session().second.user?.let { user ->
             changing.withLock {
-                if (current.value == account) keep(account.copy(name = user.name, isAdmin = user.role == "admin"))
+                if (current.value == account) keep(account.copy(name = user.name, isAdmin = user.role == UserRole.admin))
             }
         }
     }
@@ -683,16 +686,15 @@ class Catalog internal constructor(
     }
 
     private suspend fun keep(
-        answer: Books,
+        found: Books,
         account: Account,
     ) {
-        val found = answer.answers.map { json.decodeFromJsonElement<Entry>(it).id to it.toString() }
         changing.withLock {
             if (current.value != account) return
             table.transaction {
                 table.forgetEntries()
-                found.forEach { (id, text) -> table.addEntry(id, text) }
-                table.setSetting(TAG, answer.tag.orEmpty())
+                found.entries.forEach { table.addEntry(it.id, json.encodeToString(it)) }
+                table.setSetting(TAG, found.tag.orEmpty())
                 table.removeSentStatuses()
             }
             load()
@@ -725,7 +727,9 @@ class Catalog internal constructor(
 
     private fun signedIn() = current.value?.takeIf { it.signedIn } ?: throw Refused(Problem.SignedOut)
 
-    private fun server(account: Account) = Server(http, account.address, account.token)
+    private fun server(account: Account) =
+        reached?.takeIf { it.address == account.address && it.token == account.token }
+            ?: Server(http, account.address, account.token).also { reached = it }
 
     private fun keep(account: Account?) {
         vault.save(account?.let { json.encodeToString(it) })
