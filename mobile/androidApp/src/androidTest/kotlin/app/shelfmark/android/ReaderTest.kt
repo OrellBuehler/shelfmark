@@ -247,6 +247,51 @@ class ReaderTest {
         assertFalse(device.hasObject(By.text("Tom & Huck")))
     }
 
+    @Test
+    fun theServerIsManaged() {
+        openLibrary()
+        find(By.desc("Settings")).click()
+        find(By.text("Users")).click()
+        find(By.text("Member · Disabled"))
+        find(By.text("Can sign in")).click()
+        find(By.text("Member"))
+        find(By.desc("Add a user")).click()
+        find(By.text("Repeat password"))
+        val words = listOf("noah", "a longer password", "a longer password")
+        device.findObjects(By.clazz("android.widget.EditText")).zip(words).forEach { (field, text) -> field.text = text }
+        find(By.text("Save").enabled(true)).click()
+        find(By.text("noah"))
+        shot("settings-1-users")
+        find(By.desc("Go back")).click()
+
+        find(By.text("Audiobook folders")).click()
+        find(By.desc("Add a folder")).click()
+        find(By.text("Use an existing folder")).click()
+        find(By.text("/srv/media")).click()
+        find(By.text("Use this folder"))
+        shot("settings-2-folder")
+        find(By.text("Use this folder")).click()
+        find(By.text("2 audiobooks, 1 new"))
+        shot("settings-3-folders")
+        find(By.desc("Go back")).click()
+
+        find(By.text("Audible")).click()
+        find(By.text("Sign in")).click()
+        find(By.text("www.amazon.com"))
+        shot("settings-4-sign-in")
+        find(By.desc("Cancel")).click()
+        find(By.text("Sign in"))
+        server("connect")
+        find(By.desc("Go back")).click()
+        find(By.text("Audible")).click()
+        find(By.text("Sync now")).click()
+        find(By.text("Add audiobooks (2)")).click()
+        find(By.text("The Winter Ferry"))
+        find(By.text("Add")).click()
+        find(By.text("1 audiobook added to your library"))
+        shot("settings-5-audible")
+    }
+
     private fun share(name: String) {
         val app = instrumentation.targetContext
         val file = app.cacheDir.resolve("shared/$name")

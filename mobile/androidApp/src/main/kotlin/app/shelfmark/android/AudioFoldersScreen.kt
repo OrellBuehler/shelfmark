@@ -164,10 +164,12 @@ private fun DirectoryScreen(
         loaded = directory != null,
     ) {
         val here = directory ?: return@SettingsPage
-        item {
-            Block {
-                Text(here.path)
-                Button({ onUse(here.path) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.use_this_folder)) }
+        if (here.path.isNotEmpty()) {
+            item {
+                Block {
+                    Text(here.path)
+                    Button({ onUse(here.path) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.use_this_folder)) }
+                }
             }
         }
         item {

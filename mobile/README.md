@@ -8,6 +8,8 @@ Audiobooks play from the server or from a download, in the background and with c
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 
+The settings, behind the person icon in the library, change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
+
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
 - `iosApp`: SwiftUI

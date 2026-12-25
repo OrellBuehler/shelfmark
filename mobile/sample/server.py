@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from settings import Settings
+
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
@@ -129,6 +131,8 @@ def edit(books, name, asked):
 
 EDITS = ("update_book", "set_cover_from_url", "set_cover_from_file", "remove_cover", "add_format", "remove_format", "delete_books")
 
+SETTINGS = ("/api/rpc/audible_", "/api/rpc/audio_", "/api/rpc/browse_dirs", "/api/rpc/job_cancel")
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -137,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
     goals = ANSWERS["stats"]["goals"]
     tips = tips()
     books = Books()
+    settings = Settings()
 
     def send_tips(self, wanted):
         host = self.headers["Host"]
@@ -170,6 +175,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/read":
             Handler.read = True
             return self.answer(204)
+        if path == "/connect":
+            Handler.settings.connect()
+            Handler.books.version += 1
+            return self.answer(204)
         if path == "/cover.jpg":
             return self.answer(200, COVER, "image/jpeg")
         if not Handler.online:
@@ -185,11 +194,17 @@ class Handler(BaseHTTPRequestHandler):
             if json.loads(body) != {"name": "admin", "password": "correct horse"}:
                 return self.answer(401, b'{"error":"Wrong name or password"}')
             Handler.books = Books(Handler.books.version + 1)
+            Handler.settings = Settings()
             return self.answer(204, Set_Cookie=f"{COOKIE}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         if not signed_in:
             return self.answer(401, b'{"error":"unauthorized"}')
         if path == "/api/logout":
             return self.answer(204)
+        if path.startswith(("/api/jobs/", "/api/account/", "/api/users")):
+            found = Handler.settings.rest(self.command, path, json.loads(body or b"null"))
+            return self.answer(400 if found and "error" in found else 200, json.dumps(found).encode())
+        if path.startswith(SETTINGS):
+            return self.answer(200, json.dumps(Handler.settings.rpc(path.removeprefix("/api/rpc/"), json.loads(body))).encode())
         if path == "/api/rpc/saved_searches":
             return self.answer(200, json.dumps(ANSWERS["searches"]).encode())
         if path == "/api/rpc/sync":
@@ -209,10 +224,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":
-            tag = f'W/"{Handler.books.version}"'
+            tag = f'W/"{Handler.books.version}-{len(Handler.settings.owned)}-{Handler.settings.audible["source"]}"'
             if self.headers.get("If-None-Match") == tag:
                 return self.answer(304, ETag=tag)
-            return self.answer(200, json.dumps(Handler.books.all).encode(), ETag=tag)
+            found = Handler.books.all + Handler.settings.purchases(ANSWERS["books"][-1])
+            return self.answer(200, json.dumps(found).encode(), ETag=tag)
         if path == "/api/rpc/get_book":
             found = Handler.books.find(json.loads(body)["id"])
             return self.answer(200, json.dumps({**(ANSWERS["book"] if found["id"] == 1 else {}), **found}).encode())
@@ -265,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, next(FOLDER.glob(f"*.{kind}")).read_bytes(), "application/octet-stream")
         self.answer(404, b'{"error":"not found"}')
 
-    do_GET = do_POST = respond
+    do_GET = do_POST = do_PATCH = do_DELETE = respond
 
 
 ThreadingHTTPServer(("", 8765), Handler).serve_forever()
