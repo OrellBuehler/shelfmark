@@ -11,6 +11,7 @@ const INPUTS: &str = "/components/inputs";
 pub struct Spec {
     taken: SchemaGenerator,
     given: SchemaGenerator,
+    requests: Map<String, Value>,
     paths: Map<String, Value>,
 }
 
@@ -39,12 +40,6 @@ impl Body {
         }
         self
     }
-
-    pub(crate) fn schema(self) -> Option<Value> {
-        (!self.properties.is_empty()).then(|| {
-            json!({ "type": "object", "properties": self.properties, "required": self.required })
-        })
-    }
 }
 
 fn settings(definitions: &'static str) -> SchemaSettings {
@@ -59,6 +54,7 @@ impl Default for Spec {
         Spec {
             taken: settings(INPUTS).for_deserialize().into_generator(),
             given: settings(SCHEMAS).for_serialize().into_generator(),
+            requests: Map::new(),
             paths: Map::new(),
         }
     }
@@ -109,6 +105,11 @@ impl Spec {
             let mut input = input.clone();
             refer(&mut input, &own);
             schemas.insert(renamed(name, &own), input);
+        }
+        for (name, mut request) in self.requests {
+            refer(&mut request, &own);
+            let taken = schemas.insert(name, request);
+            assert!(taken.is_none(), "a request is named like another schema");
         }
         let mut schemas = Value::Object(schemas);
         simplify(&mut schemas);
@@ -176,6 +177,11 @@ fn simplify(value: &mut Value) {
         };
         if let Some(wider) = wider {
             map.insert("format".into(), json!(wider));
+        }
+        for (key, value) in map.iter_mut() {
+            if *value == json!(true) && !matches!(key.as_str(), "required" | "default") {
+                *value = json!({});
+            }
         }
         if let Some(Value::Object(keys)) = map.remove("patternProperties")
             && let Some(value) = keys.into_values().next()
@@ -266,8 +272,23 @@ impl Route<'_> {
         self.body("application/json", schema)
     }
 
+    pub(crate) fn asks(self, name: &str, body: Body) -> Self {
+        if body.properties.is_empty() {
+            return self;
+        }
+        let required = !body.required.is_empty();
+        let schema =
+            json!({ "type": "object", "properties": body.properties, "required": body.required });
+        self.spec.requests.insert(name.to_string(), schema);
+        let schema = json!({ "$ref": format!("#{SCHEMAS}/{name}") });
+        self.content("application/json", schema, required)
+    }
+
     pub fn body(self, kind: &str, schema: Value) -> Self {
-        let required = schema.get("required") != Some(&json!([]));
+        self.content(kind, schema, true)
+    }
+
+    fn content(self, kind: &str, schema: Value, required: bool) -> Self {
         let body = json!({ "required": required, "content": { kind: { "schema": schema } } });
         self.set("requestBody", body)
     }

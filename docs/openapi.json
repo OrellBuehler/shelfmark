@@ -762,18 +762,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "paths": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "paths"
-                ]
+                "$ref": "#/components/schemas/AddBooksRequest"
               }
             }
           }
@@ -830,20 +819,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/AddFormatRequest"
               }
             }
           }
@@ -897,16 +873,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/AnnotationsRequest"
               }
             }
           }
@@ -962,20 +929,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "sheet": {
-                    "$ref": "#/components/schemas/Sheet"
-                  }
-                },
-                "required": [
-                  "id",
-                  "sheet"
-                ]
+                "$ref": "#/components/schemas/AskClaudeRequest"
               }
             }
           }
@@ -1029,16 +983,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/AudibleConnectRequest"
               }
             }
           }
@@ -1134,19 +1079,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                },
-                "required": [
-                  "ids"
-                ]
+                "$ref": "#/components/schemas/StartAudibleDownloadRequest"
               }
             }
           }
@@ -1229,15 +1162,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/AudibleLoginCancelRequest"
               }
             }
           }
@@ -1283,19 +1208,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "redirect": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "redirect"
-                ]
+                "$ref": "#/components/schemas/AudibleLoginFinishRequest"
               }
             }
           }
@@ -1348,15 +1261,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "locale": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "locale"
-                ]
+                "$ref": "#/components/schemas/AudibleLoginStartRequest"
               }
             }
           }
@@ -1409,15 +1314,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "key"
-                ]
+                "$ref": "#/components/schemas/AudibleRemoveAccountRequest"
               }
             }
           }
@@ -1470,16 +1367,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "rootId"
-                ]
+                "$ref": "#/components/schemas/AudibleSetDownloadTargetRequest"
               }
             }
           }
@@ -1606,21 +1494,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "inLibrary": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "inLibrary"
-                ]
+                "$ref": "#/components/schemas/AudioAddRootRequest"
               }
             }
           }
@@ -1674,16 +1548,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/AudioForgetMissingRequest"
               }
             }
           }
@@ -1739,20 +1604,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "rootId",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/AudioIssueCopiesRequest"
               }
             }
           }
@@ -1809,20 +1661,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "rootId",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/AudioIssueDeleteRequest"
               }
             }
           }
@@ -1869,23 +1708,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "paths": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "rootId",
-                  "paths"
-                ]
+                "$ref": "#/components/schemas/AudioIssueIgnoreRequest"
               }
             }
           }
@@ -1932,20 +1755,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "rootId",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/AudioIssuePickRequest"
               }
             }
           }
@@ -1992,21 +1802,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "audiobookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "bookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "audiobookId",
-                  "bookId"
-                ]
+                "$ref": "#/components/schemas/AudioLinkRequest"
               }
             }
           }
@@ -2053,20 +1849,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/AudioLocateRootRequest"
               }
             }
           }
@@ -2113,16 +1896,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/AudioRemoveRootRequest"
               }
             }
           }
@@ -2169,16 +1943,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "audiobookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "audiobookId"
-                ]
+                "$ref": "#/components/schemas/AudioResetLinkRequest"
               }
             }
           }
@@ -2225,20 +1990,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "rootIds": {
-                    "type": [
-                      "array",
-                      "null"
-                    ],
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/StartAudioScanRequest"
               }
             }
           }
@@ -2322,40 +2074,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  },
-                  "destRootId": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "format": "int64"
-                  },
-                  "destFolder": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "mode": {
-                    "$ref": "#/components/schemas/TransferMode"
-                  },
-                  "verify": {
-                    "$ref": "#/components/schemas/TransferVerify"
-                  }
-                },
-                "required": [
-                  "ids",
-                  "mode",
-                  "verify"
-                ]
+                "$ref": "#/components/schemas/StartAudioTransferRequest"
               }
             }
           }
@@ -2396,32 +2115,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  },
-                  "destRootId": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "format": "int64"
-                  },
-                  "destFolder": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "ids"
-                ]
+                "$ref": "#/components/schemas/AudioTransferPlanRequest"
               }
             }
           }
@@ -2475,21 +2169,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "audiobookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "bookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "audiobookId",
-                  "bookId"
-                ]
+                "$ref": "#/components/schemas/AudioUnlinkRequest"
               }
             }
           }
@@ -2536,20 +2216,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "patch": {
-                    "$ref": "#/components/schemas/RootUpdate"
-                  }
-                },
-                "required": [
-                  "id",
-                  "patch"
-                ]
+                "$ref": "#/components/schemas/AudioUpdateRootRequest"
               }
             }
           }
@@ -2603,16 +2270,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/AudiobookRequest"
               }
             }
           }
@@ -2665,16 +2323,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/BestMetadataRequest"
               }
             }
           }
@@ -2735,16 +2384,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/BookStatusRequest"
               }
             }
           }
@@ -2797,16 +2437,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/BrowseDirsRequest"
               }
             }
           }
@@ -2860,23 +2491,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  },
-                  "patch": {
-                    "$ref": "#/components/schemas/BulkPatch"
-                  }
-                },
-                "required": [
-                  "ids",
-                  "patch"
-                ]
+                "$ref": "#/components/schemas/BulkUpdateRequest"
               }
             }
           }
@@ -2967,16 +2582,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/ClaudeSetKeyRequest"
               }
             }
           }
@@ -3023,15 +2629,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "field"
-                ]
+                "$ref": "#/components/schemas/CompletionsRequest"
               }
             }
           }
@@ -3181,15 +2779,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/DeleteAnnotationRequest"
               }
             }
           }
@@ -3235,19 +2825,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                },
-                "required": [
-                  "ids"
-                ]
+                "$ref": "#/components/schemas/DeleteBooksRequest"
               }
             }
           }
@@ -3294,17 +2872,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "gutenbergId": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "gutenbergId"
-                ]
+                "$ref": "#/components/schemas/DiscoverAddRequest"
               }
             }
           }
@@ -3405,15 +2973,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "key"
-                ]
+                "$ref": "#/components/schemas/DiscoverDescriptionRequest"
               }
             }
           }
@@ -3469,31 +3029,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "text": {
-                    "type": "string"
-                  },
-                  "scope": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Scope"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "country": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "text"
-                ]
+                "$ref": "#/components/schemas/DiscoverSearchRequest"
               }
             }
           }
@@ -3549,31 +3085,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "scope": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Scope"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "country": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/DiscoverShelfRequest"
               }
             }
           }
@@ -3629,26 +3141,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "scope": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Scope"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "country": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/DiscoverShelvesRequest"
               }
             }
           }
@@ -3704,19 +3197,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  }
-                },
-                "required": [
-                  "ids"
-                ]
+                "$ref": "#/components/schemas/EmbedMetadataRequest"
               }
             }
           }
@@ -3772,16 +3253,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/GetBookRequest"
               }
             }
           }
@@ -3834,26 +3306,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "search": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "scope": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/Scope"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/GetCategoriesRequest"
               }
             }
           }
@@ -3932,7 +3385,7 @@
             "description": "Done",
             "content": {
               "application/json": {
-                "schema": true
+                "schema": {}
               }
             }
           }
@@ -3950,15 +3403,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "query": {
-                    "$ref": "#/components/schemas/IdentifyQuery"
-                  }
-                },
-                "required": [
-                  "query"
-                ]
+                "$ref": "#/components/schemas/IdentifyRequest"
               }
             }
           }
@@ -4015,17 +3460,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/JobCancelRequest"
               }
             }
           }
@@ -4071,15 +3506,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "target"
-                ]
+                "$ref": "#/components/schemas/KindleDeviceFilesRequest"
               }
             }
           }
@@ -4132,23 +3559,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "link": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "target",
-                  "path",
-                  "link"
-                ]
+                "$ref": "#/components/schemas/KindleLinkFileRequest"
               }
             }
           }
@@ -4194,20 +3605,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "bookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "target",
-                  "bookId"
-                ]
+                "$ref": "#/components/schemas/KindleRemoveRequest"
               }
             }
           }
@@ -4253,26 +3651,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "paths": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "remove": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "target",
-                  "paths",
-                  "remove"
-                ]
+                "$ref": "#/components/schemas/KindleRemoveFilesRequest"
               }
             }
           }
@@ -4327,20 +3706,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "bookId": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "target",
-                  "bookId"
-                ]
+                "$ref": "#/components/schemas/KindleRemoveFromDeviceRequest"
               }
             }
           }
@@ -4386,23 +3752,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "integer",
-                      "format": "int64"
-                    }
-                  },
-                  "target": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "ids",
-                  "target"
-                ]
+                "$ref": "#/components/schemas/KindleSendRequest"
               }
             }
           }
@@ -4457,19 +3807,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "auto": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "target",
-                  "auto"
-                ]
+                "$ref": "#/components/schemas/KindleSetAutoRequest"
               }
             }
           }
@@ -4515,21 +3853,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "address": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "auto": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "auto"
-                ]
+                "$ref": "#/components/schemas/KindleSetEmailRequest"
               }
             }
           }
@@ -4575,19 +3899,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "on": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "target",
-                  "on"
-                ]
+                "$ref": "#/components/schemas/KindleSetRemoveFinishedRequest"
               }
             }
           }
@@ -4633,26 +3945,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target": {
-                    "type": "string"
-                  },
-                  "rules": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/SendRulesInput"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "target",
-                  "rules"
-                ]
+                "$ref": "#/components/schemas/KindleSetRulesRequest"
               }
             }
           }
@@ -4777,15 +4070,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "query": {
-                    "$ref": "#/components/schemas/ListQuery"
-                  }
-                },
-                "required": [
-                  "query"
-                ]
+                "$ref": "#/components/schemas/ListBooksRequest"
               }
             }
           }
@@ -4841,20 +4126,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "replace": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "id",
-                  "replace"
-                ]
+                "$ref": "#/components/schemas/StartPdfToEpubRequest"
               }
             }
           }
@@ -4895,16 +4167,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/ReadingPositionRequest"
               }
             }
           }
@@ -5053,16 +4316,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/ReadingStateRequest"
               }
             }
           }
@@ -5122,16 +4376,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "offset": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "offset"
-                ]
+                "$ref": "#/components/schemas/ReadingStatsRequest"
               }
             }
           }
@@ -5230,16 +4475,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/RemoveCoverRequest"
               }
             }
           }
@@ -5286,20 +4522,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "format": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "format"
-                ]
+                "$ref": "#/components/schemas/RemoveFormatRequest"
               }
             }
           }
@@ -5353,16 +4576,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/ReviewRequest"
               }
             }
           }
@@ -5416,16 +4630,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  }
-                },
-                "required": [
-                  "id"
-                ]
+                "$ref": "#/components/schemas/ReviewSpotsRequest"
               }
             }
           }
@@ -5484,15 +4689,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "annotation": {
-                    "$ref": "#/components/schemas/AnnotationInput"
-                  }
-                },
-                "required": [
-                  "annotation"
-                ]
+                "$ref": "#/components/schemas/SaveAnnotationRequest"
               }
             }
           }
@@ -5538,20 +4735,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "changes": {
-                    "$ref": "#/components/schemas/Changes"
-                  }
-                },
-                "required": [
-                  "id",
-                  "changes"
-                ]
+                "$ref": "#/components/schemas/SaveReviewRequest"
               }
             }
           }
@@ -5651,37 +4835,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "status": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/ReadStatus"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "rating": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ],
-                    "format": "int32",
-                    "minimum": 0,
-                    "maximum": 255
-                  }
-                },
-                "required": [
-                  "id",
-                  "status",
-                  "rating"
-                ]
+                "$ref": "#/components/schemas/SetBookStatusRequest"
               }
             }
           }
@@ -5734,20 +4888,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "path"
-                ]
+                "$ref": "#/components/schemas/SetCoverFromFileRequest"
               }
             }
           }
@@ -5794,20 +4935,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "url": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "url"
-                ]
+                "$ref": "#/components/schemas/SetCoverFromUrlRequest"
               }
             }
           }
@@ -5854,16 +4982,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string"
-                  },
-                  "value": true
-                },
-                "required": [
-                  "key"
-                ]
+                "$ref": "#/components/schemas/SetPrefsRequest"
               }
             }
           }
@@ -5909,15 +5028,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "goals": {
-                    "$ref": "#/components/schemas/SentGoals"
-                  }
-                },
-                "required": [
-                  "goals"
-                ]
+                "$ref": "#/components/schemas/SetReadingGoalsRequest"
               }
             }
           }
@@ -5974,15 +5085,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "state": {
-                    "$ref": "#/components/schemas/ReadingStateInput"
-                  }
-                },
-                "required": [
-                  "state"
-                ]
+                "$ref": "#/components/schemas/SetReadingStateRequest"
               }
             }
           }
@@ -6028,18 +5131,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "searches": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/components/schemas/SavedSearch"
-                    }
-                  }
-                },
-                "required": [
-                  "searches"
-                ]
+                "$ref": "#/components/schemas/SetSavedSearchesRequest"
               }
             }
           }
@@ -6139,20 +5231,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "patch": {
-                    "$ref": "#/components/schemas/BookPatch"
-                  }
-                },
-                "required": [
-                  "id",
-                  "patch"
-                ]
+                "$ref": "#/components/schemas/UpdateBookRequest"
               }
             }
           }
@@ -6206,16 +5285,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "country": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": []
+                "$ref": "#/components/schemas/WishlistRequest"
               }
             }
           }
@@ -6271,26 +5341,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "item": {
-                    "$ref": "#/components/schemas/DiscoverItemInput"
-                  },
-                  "mark": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/DiscoverMark"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "item",
-                  "mark"
-                ]
+                "$ref": "#/components/schemas/WishlistSetRequest"
               }
             }
           }
@@ -6548,7 +5599,7 @@
             "format": "int64",
             "minimum": 0
           },
-          "result": true,
+          "result": {},
           "message": {
             "type": "string"
           }
@@ -9367,7 +8418,7 @@
               "null"
             ]
           },
-          "detail": true
+          "detail": {}
         },
         "required": [
           "at",
@@ -11923,6 +10974,1183 @@
             "default": null
           }
         }
+      },
+      "AddBooksRequest": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      },
+      "AddFormatRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ]
+      },
+      "AnnotationsRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "AskClaudeRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sheet": {
+            "$ref": "#/components/schemas/Sheet"
+          }
+        },
+        "required": [
+          "id",
+          "sheet"
+        ]
+      },
+      "AudibleConnectRequest": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "StartAudibleDownloadRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "AudibleLoginCancelRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "AudibleLoginFinishRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "redirect": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "redirect"
+        ]
+      },
+      "AudibleLoginStartRequest": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ]
+      },
+      "AudibleRemoveAccountRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "AudibleSetDownloadTargetRequest": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "rootId"
+        ]
+      },
+      "AudioAddRootRequest": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inLibrary": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inLibrary"
+        ]
+      },
+      "AudioForgetMissingRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "AudioIssueCopiesRequest": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootId",
+          "path"
+        ]
+      },
+      "AudioIssueDeleteRequest": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootId",
+          "path"
+        ]
+      },
+      "AudioIssueIgnoreRequest": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "rootId",
+          "paths"
+        ]
+      },
+      "AudioIssuePickRequest": {
+        "type": "object",
+        "properties": {
+          "rootId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rootId",
+          "path"
+        ]
+      },
+      "AudioLinkRequest": {
+        "type": "object",
+        "properties": {
+          "audiobookId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "audiobookId",
+          "bookId"
+        ]
+      },
+      "AudioLocateRootRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ]
+      },
+      "AudioRemoveRootRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "AudioResetLinkRequest": {
+        "type": "object",
+        "properties": {
+          "audiobookId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "audiobookId"
+        ]
+      },
+      "StartAudioScanRequest": {
+        "type": "object",
+        "properties": {
+          "rootIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": []
+      },
+      "StartAudioTransferRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "destRootId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "destFolder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TransferMode"
+          },
+          "verify": {
+            "$ref": "#/components/schemas/TransferVerify"
+          }
+        },
+        "required": [
+          "ids",
+          "mode",
+          "verify"
+        ]
+      },
+      "AudioTransferPlanRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "destRootId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "destFolder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "AudioUnlinkRequest": {
+        "type": "object",
+        "properties": {
+          "audiobookId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bookId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "audiobookId",
+          "bookId"
+        ]
+      },
+      "AudioUpdateRootRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/RootUpdate"
+          }
+        },
+        "required": [
+          "id",
+          "patch"
+        ]
+      },
+      "AudiobookRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "BestMetadataRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "BookStatusRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "BrowseDirsRequest": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "BulkUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "patch": {
+            "$ref": "#/components/schemas/BulkPatch"
+          }
+        },
+        "required": [
+          "ids",
+          "patch"
+        ]
+      },
+      "ClaudeSetKeyRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "CompletionsRequest": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ]
+      },
+      "DeleteAnnotationRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "DeleteBooksRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "DiscoverAddRequest": {
+        "type": "object",
+        "properties": {
+          "gutenbergId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "gutenbergId"
+        ]
+      },
+      "DiscoverDescriptionRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "DiscoverSearchRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "DiscoverShelfRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "DiscoverShelvesRequest": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "EmbedMetadataRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "GetBookRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "GetCategoriesRequest": {
+        "type": "object",
+        "properties": {
+          "search": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": []
+      },
+      "IdentifyRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "$ref": "#/components/schemas/IdentifyQuery"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "JobCancelRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "KindleDeviceFilesRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "KindleLinkFileRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "link": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "path",
+          "link"
+        ]
+      },
+      "KindleRemoveRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "bookId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "target",
+          "bookId"
+        ]
+      },
+      "KindleRemoveFilesRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remove": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "paths",
+          "remove"
+        ]
+      },
+      "KindleRemoveFromDeviceRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "bookId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "target",
+          "bookId"
+        ]
+      },
+      "KindleSendRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "target"
+        ]
+      },
+      "KindleSetAutoRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "auto"
+        ]
+      },
+      "KindleSetEmailRequest": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto"
+        ]
+      },
+      "KindleSetRemoveFinishedRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "on"
+        ]
+      },
+      "KindleSetRulesRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SendRulesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "rules"
+        ]
+      },
+      "ListBooksRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "$ref": "#/components/schemas/ListQuery"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "StartPdfToEpubRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "replace"
+        ]
+      },
+      "ReadingPositionRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReadingStateRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReadingStatsRequest": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "offset"
+        ]
+      },
+      "RemoveCoverRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "RemoveFormatRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "format": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "format"
+        ]
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ReviewSpotsRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "SaveAnnotationRequest": {
+        "type": "object",
+        "properties": {
+          "annotation": {
+            "$ref": "#/components/schemas/AnnotationInput"
+          }
+        },
+        "required": [
+          "annotation"
+        ]
+      },
+      "SaveReviewRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/Changes"
+          }
+        },
+        "required": [
+          "id",
+          "changes"
+        ]
+      },
+      "SetBookStatusRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "rating"
+        ]
+      },
+      "SetCoverFromFileRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path"
+        ]
+      },
+      "SetCoverFromUrlRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ]
+      },
+      "SetPrefsRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "SetReadingGoalsRequest": {
+        "type": "object",
+        "properties": {
+          "goals": {
+            "$ref": "#/components/schemas/SentGoals"
+          }
+        },
+        "required": [
+          "goals"
+        ]
+      },
+      "SetReadingStateRequest": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ReadingStateInput"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "SetSavedSearchesRequest": {
+        "type": "object",
+        "properties": {
+          "searches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedSearch"
+            }
+          }
+        },
+        "required": [
+          "searches"
+        ]
+      },
+      "UpdateBookRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/BookPatch"
+          }
+        },
+        "required": [
+          "id",
+          "patch"
+        ]
+      },
+      "WishlistRequest": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "WishlistSetRequest": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/DiscoverItemInput"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoverMark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "item",
+          "mark"
+        ]
       }
     }
   }

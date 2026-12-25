@@ -11,7 +11,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::jobs::{End, Job, Started};
-use crate::openapi::{Body, Spec};
+use crate::openapi::{Body, Route, Spec};
 use crate::state::AppState;
 use crate::{
     Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, kindle, library,
@@ -167,19 +167,27 @@ fn prefs(state: &AppState) -> R<&Arc<dyn PrefsStore>> {
         .ok_or_else(|| "Preferences are only available on a Shelfmark server".to_string())
 }
 
-fn camel(name: &str) -> String {
-    let mut words = name.split('_');
-    let first = words.next().unwrap_or_default().to_string();
-    words.fold(first, |camel, word| {
-        camel + &word[..1].to_ascii_uppercase() + &word[1..]
-    })
+fn title(name: &str) -> String {
+    let words = name.split('_');
+    words
+        .map(|word| word[..1].to_ascii_uppercase() + &word[1..])
+        .collect()
 }
 
-fn rpc<T: JsonSchema + 'static>(name: &str, body: Option<Value>, spec: &mut Spec) {
-    let mut route = spec.route("post", &format!("/api/rpc/{name}"), &camel(name));
-    if let Some(body) = body {
-        route = route.body("application/json", body);
-    }
+fn camel(name: &str) -> String {
+    let title = title(name);
+    title[..1].to_ascii_lowercase() + &title[1..]
+}
+
+fn request(name: &str) -> String {
+    title(name) + "Request"
+}
+
+fn rpc<'a>(name: &str, spec: &'a mut Spec) -> Route<'a> {
+    spec.route("post", &format!("/api/rpc/{name}"), &camel(name))
+}
+
+fn answers<T: JsonSchema + 'static>(name: &str, mut route: Route) {
     if policy::needs_admin(name) {
         route = route.admin();
     }
@@ -203,8 +211,8 @@ fn op<const N: usize, P: Params<N>, T: Serialize + JsonSchema + 'static>(
             out(run(state, caller, args))
         })),
         describe: Box::new(move |spec| {
-            let body = P::describe(keys, spec).schema();
-            rpc::<T>(name, body, spec);
+            let body = P::describe(keys, spec);
+            answers::<T>(name, rpc(name, spec).asks(&request(name), body));
         }),
     };
     (name, op)
@@ -219,8 +227,7 @@ fn whole<P: DeserializeOwned + JsonSchema, T: Serialize + JsonSchema + 'static>(
             out(run(state, caller, a.all()?))
         })),
         describe: Box::new(move |spec| {
-            let body = spec.taken::<P>();
-            rpc::<T>(name, Some(body), spec);
+            answers::<T>(name, rpc(name, spec).takes::<P>());
         }),
     };
     (name, op)
@@ -242,8 +249,8 @@ where
             Ok(Box::pin(async move { out(work.await) }))
         })),
         describe: Box::new(move |spec| {
-            let body = P::describe(keys, spec).schema();
-            rpc::<T>(name, body, spec);
+            let body = P::describe(keys, spec);
+            answers::<T>(name, rpc(name, spec).asks(&request(name), body));
         }),
     };
     (name, op)
@@ -271,12 +278,10 @@ fn job<const N: usize, P: Params<N>, T: Serialize + JsonSchema + 'static>(
             }))
         })),
         describe: Box::new(move |spec| {
-            let body = P::describe(keys, spec).schema();
-            let id = camel(&format!("start_{name}"));
-            let mut route = spec.route("post", &format!("/api/jobs/{name}"), &id);
-            if let Some(body) = body {
-                route = route.body("application/json", body);
-            }
+            let body = P::describe(keys, spec);
+            let id = format!("start_{name}");
+            let route = spec.route("post", &format!("/api/jobs/{name}"), &camel(&id));
+            let mut route = route.asks(&request(&id), body);
             if policy::needs_admin(name) {
                 route = route.admin();
             }
