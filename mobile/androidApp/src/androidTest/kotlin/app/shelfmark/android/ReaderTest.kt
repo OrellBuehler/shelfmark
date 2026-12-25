@@ -12,11 +12,13 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.regex.Pattern
 
 class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -172,10 +174,11 @@ class ReaderTest {
         Thread.sleep(3_000)
         shot("$engine-9-match")
         highlight(engine)
-        showControls()
+        leaveOut(engine)
+        turnByItself(engine)
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
-        shot("$engine-96-progress")
+        shot("$engine-98-progress")
     }
 
     private fun highlight(engine: String) {
@@ -212,6 +215,30 @@ class ReaderTest {
         shot("$engine-95-highlights")
         find(By.text("Ask the Gryphon")).click()
         device.wait(Until.gone(By.text("Highlights")), 10_000)
+    }
+
+    private fun leaveOut(engine: String) {
+        showControls()
+        find(By.desc("Contents")).click()
+        find(By.text("Leave sections out")).click()
+        find(By.textStartsWith("CHAPTER XII.")).click()
+        shot("$engine-96-sections")
+        find(By.text("Done")).click()
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.textStartsWith("CHAPTER XII.")), 10_000))
+        find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
+    }
+
+    private fun turnByItself(engine: String) {
+        val before = find(By.textStartsWith("Page ")).text
+        find(By.desc("Reading timer")).click()
+        find(By.text("15 s"))
+        shot("$engine-97-timer")
+        find(By.text("15 s")).click()
+        Thread.sleep(50_000)
+        showControls()
+        shot("$engine-97-turned")
+        assertNotEquals(before, find(By.textStartsWith("Page ")).text)
     }
 
     private fun holds(

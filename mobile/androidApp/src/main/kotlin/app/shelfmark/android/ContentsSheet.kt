@@ -161,19 +161,14 @@ private fun Chapters(
 ) {
     var chooses by remember { mutableStateOf(false) }
     var counts by remember(chapters) { mutableStateOf(reading.counts(chapters)) }
-    LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 1).coerceAtLeast(0))) {
-        item {
-            Column(Modifier.padding(horizontal = 4.dp)) {
-                TextButton({ chooses = !chooses }) { Text(stringResource(if (chooses) R.string.done else R.string.leave_out)) }
-                if (chooses) {
-                    Text(
-                        stringResource(R.string.leave_out_hint),
-                        Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp),
-                        MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+    TextButton({ chooses = !chooses }, Modifier.padding(horizontal = 4.dp)) {
+        Text(stringResource(if (chooses) R.string.done else R.string.leave_out))
+    }
+    if (chooses) {
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(stringResource(R.string.leave_out_hint), Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), muted)
+    }
+    LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
         itemsIndexed(chapters) { index, chapter ->
             val counted = counts[index]
             val page = chapter.start?.let(reading::page)
