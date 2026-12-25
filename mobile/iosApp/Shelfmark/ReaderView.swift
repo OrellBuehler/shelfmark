@@ -46,7 +46,9 @@ struct ReaderView<Pages: ReaderPages>: View {
         self.engine = engine
         let spot = model.spots[KotlinLong(value: book.id)]
         _chosen = State(initialValue: model.library.shelf.look())
-        _reading = State(initialValue: model.catalog.reading(id: book.id))
+        let reading = model.catalog.reading(id: book.id)
+        if let sheets = engine.sheets { reading.count(sheets: Int32(sheets.count)) }
+        _reading = State(initialValue: reading)
         _known = State(initialValue: spot)
         _continued = State(initialValue: spot)
     }
@@ -165,7 +167,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 VStack(spacing: 0) {
                     if let notice { banner(notice) }
                     if controls, !testing {
-                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil)
+                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil, sheets: engine.sheets)
                         bottom
                     }
                 }
@@ -385,12 +387,14 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var settings: some View {
         Form {
-            Stepper {
-                LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
-            } onIncrement: {
-                change(chosen.larger())
-            } onDecrement: {
-                change(chosen.smaller())
+            if engine.sheets == nil {
+                Stepper {
+                    LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
+                } onIncrement: {
+                    change(chosen.larger())
+                } onDecrement: {
+                    change(chosen.smaller())
+                }
             }
             choice("Paper", binding(\.paper) { $0.with(paper: $1) }) {
                 Text("Auto").tag(Paper.phone)
@@ -408,28 +412,32 @@ struct ReaderView<Pages: ReaderPages>: View {
                     time("To", night.to) { Night(from: night.from, to: $0) }
                 }
             }
-            choice("Font", binding(\.font) { $0.with(font: $1) }) {
-                Text("Book").tag(Typeface.book)
-                Text("Serif").tag(Typeface.serif)
-                Text("Sans").tag(Typeface.sans)
-            }
-            choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
-                ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
-            }
-            choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
-                Text("Narrow").tag(Margins.narrow)
-                Text("Medium").tag(Margins.medium)
-                Text("Wide").tag(Margins.wide)
-            }
-            choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
-                Text("Book").tag(Align.book)
-                Text("Left").tag(Align.left)
-                Text("Justified").tag(Align.justify)
+            if engine.sheets == nil {
+                choice("Font", binding(\.font) { $0.with(font: $1) }) {
+                    Text("Book").tag(Typeface.book)
+                    Text("Serif").tag(Typeface.serif)
+                    Text("Sans").tag(Typeface.sans)
+                }
+                choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
+                    ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
+                }
+                choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
+                    Text("Narrow").tag(Margins.narrow)
+                    Text("Medium").tag(Margins.medium)
+                    Text("Wide").tag(Margins.wide)
+                }
+                choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
+                    Text("Book").tag(Align.book)
+                    Text("Left").tag(Align.left)
+                    Text("Justified").tag(Align.justify)
+                }
             }
             Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
-            choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
-                Text("Readium").tag(Engine.readium)
-                Text("Rust").tag(Engine.rust)
+            if engine.sheets == nil {
+                choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
+                    Text("Readium").tag(Engine.readium)
+                    Text("Rust").tag(Engine.rust)
+                }
             }
             Button("Test page turns") {
                 afterLook = test

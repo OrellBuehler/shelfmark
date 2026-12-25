@@ -82,6 +82,90 @@ final class ReaderTests: XCTestCase {
         server("online")
     }
 
+    func testPdfsAndComicsAreRead() {
+        openLibrary()
+        openBook("Harbour Walks", "Read on, 25%")
+        XCTAssertTrue(text("Continued from Firefox on Linux").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.images["Page 3"].waitForExistence(timeout: 10))
+        shot("pdf-1")
+        turn()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 4 of 12 · 33%"].waitForExistence(timeout: 10))
+        app.buttons["Bookmark"].tap()
+        XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
+        skim("pdf-2-skim")
+        openLook()
+        XCTAssertFalse(app.steppers.firstMatch.exists)
+        app.buttons["Dark"].tap()
+        shot("pdf-3-look")
+        closeLook()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(button("Along the Breakwater").waitForExistence(timeout: 10))
+        shot("pdf-4-contents")
+        app.buttons["Highlights"].tap()
+        Thread.sleep(forTimeInterval: 2)
+        shot("pdf-5-bookmarks")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("both lights")
+        XCTAssertTrue(button("both lights").waitForExistence(timeout: 30))
+        shot("pdf-6-found")
+        button("both lights").tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        shot("pdf-7-match")
+        showControls()
+        app.buttons["Contents"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11))
+        XCTAssertTrue(button("Along the Breakwater").waitForExistence(timeout: 10))
+        button("Along the Breakwater").tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        turn()
+        turn()
+        shot("pdf-8-turned")
+        app.images["Page 7"].pinch(withScale: 2.5, velocity: 2)
+        Thread.sleep(forTimeInterval: 2)
+        shot("pdf-9-zoom")
+        turn()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 8 of 12 · 67%"].waitForExistence(timeout: 10))
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(button("Read on, 67%").waitForExistence(timeout: 30))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        openBook("The Lighthouse Cat", "Read")
+        XCTAssertTrue(app.images["Page 1"].waitForExistence(timeout: 10))
+        (1 ... 4).forEach { _ in turn() }
+        shot("comic-1")
+        app.swipeLeft()
+        showControls()
+        XCTAssertTrue(app.staticTexts["Page 6 of 8 · 75%"].waitForExistence(timeout: 10))
+        shot("comic-2-controls")
+        openLook()
+        app.buttons["Auto"].tap()
+        closeLook()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(button("Read on, 75%").waitForExistence(timeout: 30))
+    }
+
+    private func turn() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func openBook(_ title: String, _ read: String) {
+        let book = button(title)
+        XCTAssertTrue(book.waitForExistence(timeout: 30))
+        if !book.isHittable { app.swipeUp() }
+        book.tap()
+        let read = button(read)
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+    }
+
     private func words() {
         button("to practise").tap()
         XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))

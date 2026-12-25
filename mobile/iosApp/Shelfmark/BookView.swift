@@ -69,7 +69,7 @@ struct BookView: View {
         let spot = model.spots[KotlinLong(value: id)]
         VStack(spacing: 12) {
             if !entry.readable, entry.file == nil {
-                Text("The app can only read EPUB for now. This book exists as \(entry.formats.joined(separator: ", ")).")
+                Text("The app reads EPUB, PDF and CBZ. This book exists as \(entry.formats.joined(separator: ", ")).")
                     .foregroundStyle(Color(argb: scheme.palette.muted))
                     .multilineTextAlignment(.center)
             } else if let progress = model.progress(of: id) {

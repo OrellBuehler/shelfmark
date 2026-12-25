@@ -12,6 +12,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,6 +90,78 @@ class ReaderTest {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    @Test
+    fun pdfsAndComicsAreRead() {
+        openLibrary()
+        openBook("Harbour Walks", "harbour", "Read on, 25%")
+        find(By.desc("Page 3"))
+        find(By.text("Continued from Firefox on Linux"))
+        shot("pdf-1")
+        device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+        find(By.desc("Page 4"))
+        showControls()
+        find(By.text("Page 4 of 12 · 33%"))
+        find(By.desc("Bookmark")).click()
+        find(By.desc("Remove bookmark"))
+        skim("pdf-2-skim")
+        find(By.desc("Look")).click()
+        find(By.text("Dark")).click()
+        assertFalse(device.hasObject(By.text("Text size")))
+        shot("pdf-3-look")
+        device.pressBack()
+        find(By.desc("Contents")).click()
+        find(By.text("Along the Breakwater"))
+        shot("pdf-4-contents")
+        find(By.text("Highlights")).click()
+        shot("pdf-5-bookmarks")
+        find(By.clazz("android.widget.EditText")).text = "both lights"
+        find(By.textContains("both lights"))
+        shot("pdf-6-found")
+        find(By.textContains("both lights")).click()
+        Thread.sleep(3_000)
+        shot("pdf-7-match")
+        showControls()
+        find(By.desc("Contents")).click()
+        find(By.desc("Clear search")).click()
+        find(By.text("Contents")).click()
+        find(By.text("Along the Breakwater")).click()
+        find(By.desc("Page 5"))
+        repeat(2) {
+            device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+            Thread.sleep(1_000)
+        }
+        find(By.desc("Page 7"))
+        shot("pdf-8-turned")
+        find(By.desc("Page 7")).pinchOpen(0.5f)
+        Thread.sleep(2_000)
+        shot("pdf-9-zoom")
+        device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+        find(By.desc("Page 8"))
+        showControls()
+        find(By.desc("Back to books")).click()
+        find(By.text("Read on, 67%"))
+        device.pressBack()
+
+        openBook("The Lighthouse Cat", "lighthouse", "Read")
+        find(By.desc("Page 1"))
+        repeat(4) {
+            device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
+            Thread.sleep(1_000)
+        }
+        find(By.desc("Page 5"))
+        shot("comic-1")
+        device.swipe(device.displayWidth * 4 / 5, device.displayHeight / 2, device.displayWidth / 5, device.displayHeight / 2, 10)
+        find(By.desc("Page 6"))
+        showControls()
+        find(By.text("Page 6 of 8 · 75%"))
+        shot("comic-2-controls")
+        find(By.desc("Look")).click()
+        find(By.text("Auto")).click()
+        device.pressBack()
+        find(By.desc("Back to books")).click()
+        find(By.text("Read on, 75%"))
     }
 
     private fun words() {
@@ -297,6 +370,17 @@ class ReaderTest {
         start()
         if (device.wait(Until.findObject(title), 10_000) == null) signIn()
         find(title)
+    }
+
+    private fun openBook(
+        title: String,
+        search: String,
+        read: String,
+    ) {
+        find(By.clazz("android.widget.EditText")).text = search
+        find(By.text(title)).click()
+        find(By.text(read)).click()
+        assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
     }
 
     private fun openBook() {

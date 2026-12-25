@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -255,7 +256,7 @@ private fun SheetPage(
         val page = picture?.takeIf { still } ?: return@LaunchedEffect
         detail = open.ask { window.toBitmap().also { draw(index, it, page.area(window, zoom)) } }?.asImageBitmap()
     }
-    val label = "${index + 1}"
+    val label = stringResource(R.string.page, index + 1)
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = label }) {
         val page = picture ?: return@Canvas
         val area = page.area(window, zoom)

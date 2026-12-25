@@ -15,6 +15,11 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     func pageEnd() async -> Place?
     func isInLastSection() -> Bool
     func draw(_ marks: [Marking]) async
+    var sheets: SheetEngine? { get }
+}
+
+extension ReaderPages {
+    var sheets: SheetEngine? { nil }
 }
 
 struct Found {
@@ -31,3 +36,5 @@ extension ReadiumEngine: ReaderPages {
 }
 
 extension RustEngine: ReaderPages {}
+
+extension SheetEngine: ReaderPages {}

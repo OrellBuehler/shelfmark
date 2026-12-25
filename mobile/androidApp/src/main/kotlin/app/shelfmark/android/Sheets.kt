@@ -132,7 +132,7 @@ class PdfSource(
                         val range = intArrayOf(match.range.first, match.value.length)
                         val areas =
                             words.textPageGetRectsForRanges(range).orEmpty().map {
-                                val area = page.mapRectToDevice(0, 0, FINE, FINE, 0, it.rect)
+                                val area = page.mapRectToDevice(0, 0, FINE, FINE, 0, it.rect).apply { sort() }
                                 Rect(
                                     area.left / FINE.toFloat(),
                                     area.top / FINE.toFloat(),

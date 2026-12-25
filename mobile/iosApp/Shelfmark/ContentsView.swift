@@ -32,12 +32,7 @@ struct ContentsView<Pages: ReaderPages>: View {
                     .fixedSize()
                 }
             }
-            .searchable(
-                text: $finder.text,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search in this book"
-            )
-            .autocorrectionDisabled()
+            .modifier(Search(text: $finder.text, isOn: engine.sheets?.isText ?? true))
             .onChange(of: showsMarks) { finder.text = "" }
             .task(id: finder.text) { await finder.find(in: engine) }
         }
@@ -62,8 +57,11 @@ struct ContentsView<Pages: ReaderPages>: View {
                         .background(.bar)
                 }
             }
+            .overlay { if engine.chapters.isEmpty { Text("This book has no contents.").foregroundStyle(.secondary) } }
             .toolbar {
-                Button(chooses ? "Done" : "Leave sections out", systemImage: chooses ? "checkmark" : "checklist") { chooses.toggle() }
+                if !engine.chapters.isEmpty {
+                    Button(chooses ? "Done" : "Leave sections out", systemImage: chooses ? "checkmark" : "checklist") { chooses.toggle() }
+                }
             }
             .onAppear {
                 count()
@@ -124,6 +122,21 @@ struct ContentsView<Pages: ReaderPages>: View {
             if finder.found.isEmpty {
                 if finder.searches { ProgressView() } else { Text("Nothing found.").foregroundStyle(.secondary) }
             }
+        }
+    }
+}
+
+private struct Search: ViewModifier {
+    @Binding var text: String
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content
+                .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search in this book")
+                .autocorrectionDisabled()
+        } else {
+            content
         }
     }
 }
