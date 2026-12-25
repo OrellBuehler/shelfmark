@@ -82,7 +82,7 @@ final class ReaderTests: XCTestCase {
         report.buttons["Close"].tap()
         app.buttons["Contents"].tap()
         let chapter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER II.")).firstMatch
-        XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+        scrollUp(to: chapter)
         chapter.tap()
         XCTAssertTrue(chapter.waitForNonExistence(timeout: 10))
         let heading = NSPredicate(format: "label CONTAINS %@", "Pool of Tears")
@@ -115,6 +115,13 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
         shot("\(engine)-92-progress")
+    }
+
+    private func scrollUp(to row: XCUIElement) {
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        for _ in 0 ..< 5 where !row.exists || row.frame.minY < search.frame.maxY { app.swipeDown() }
+        XCTAssertTrue(row.exists)
     }
 
     private func skim(_ name: String) {
