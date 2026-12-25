@@ -19,6 +19,7 @@
     <string name="account">Account</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_hint">Downloaded books are removed from this phone when you sign out.</string>
+    <string name="search">Search</string>
     <plurals name="search_books">
         <item quantity="one">Search %1$d book</item>
         <item quantity="other">Search %1$d books</item>

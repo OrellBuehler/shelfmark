@@ -173,7 +173,12 @@ private fun SearchField(
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth(),
         textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = { Text(pluralStringResource(R.plurals.search_books, count, count), maxLines = 1) },
+        placeholder = {
+            Text(
+                if (count == 0) stringResource(R.string.search) else pluralStringResource(R.plurals.search_books, count, count),
+                maxLines = 1,
+            )
+        },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
         trailingIcon = {
             if (search.isNotEmpty()) {

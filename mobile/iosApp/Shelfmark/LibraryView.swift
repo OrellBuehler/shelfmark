@@ -39,7 +39,7 @@ struct LibraryView: View {
             .searchable(
                 text: $search,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search \(model.books?.count ?? 0) books"
+                prompt: prompt
             )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -69,6 +69,14 @@ struct LibraryView: View {
             Button("Close", role: .cancel) {}
         } message: {
             Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
+        }
+    }
+
+    private var prompt: String {
+        switch model.books?.count ?? 0 {
+        case 0: "Search"
+        case 1: "Search 1 book"
+        case let count: "Search \(count) books"
         }
     }
 

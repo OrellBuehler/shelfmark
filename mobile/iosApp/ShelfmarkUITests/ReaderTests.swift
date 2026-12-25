@@ -89,8 +89,13 @@ final class ReaderTests: XCTestCase {
         let book = button("Alice's Adventures")
         let address = app.textFields["Server address"]
         for _ in 0 ..< 60 where !book.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
-        if address.exists { signIn(address) }
-        XCTAssertTrue(book.waitForExistence(timeout: 30))
+        if address.exists {
+            signIn(address)
+            XCTAssertTrue(book.waitForExistence(timeout: 30))
+            app.terminate()
+            app.launch()
+        }
+        XCTAssertTrue(book.waitForExistence(timeout: 60))
         return book
     }
 
@@ -109,10 +114,6 @@ final class ReaderTests: XCTestCase {
         app.secureTextFields["Password"].typeText("correct horse")
         shot("0-sign-in")
         app.typeText("\n")
-        for owner in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
-            let later = owner.buttons["Not Now"]
-            if later.waitForExistence(timeout: 5) { later.tap() }
-        }
     }
 
     private func button(_ text: String) -> XCUIElement {
