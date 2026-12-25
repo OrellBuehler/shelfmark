@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use blitz_dom::{BaseDocument, ElementData, NodeId, QualName, ns};
+use icu_segmenter::WordSegmenter;
+use icu_segmenter::options::WordBreakInvariantOptions;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -520,7 +522,7 @@ impl ChapterText {
 
     pub fn word(&self, offset: usize) -> Option<Range<usize>> {
         let offset = self.clamp(offset..offset).start;
-        let part = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | '\u{ad}');
+        let part = |c: char| c.is_alphanumeric() || is_combining_mark(c) || matches!(c, '\'' | '’' | '\u{ad}');
         let (_, limit) = self.source_at(offset)?;
         let start = self.raw[limit.start..offset]
             .char_indices()
@@ -537,7 +539,16 @@ impl ChapterText {
         let word = &self.raw[start..end];
         let start = start + word.len() - word.trim_start_matches(trimmed).len();
         let end = end - (word.len() - word.trim_end_matches(trimmed).len());
-        (start < end).then_some(start..end)
+        if start >= end {
+            return None;
+        }
+        let segmenter = WordSegmenter::new_dictionary(WordBreakInvariantOptions::default());
+        let breaks: Vec<usize> = segmenter
+            .segment_str(&self.raw[start..end])
+            .map(|at| start + at)
+            .collect();
+        let after = breaks.partition_point(|at| *at <= offset).clamp(1, breaks.len() - 1);
+        Some(breaks[after - 1]..breaks[after])
     }
 
     pub fn find(&self, query: &str) -> Vec<Range<usize>> {
@@ -674,5 +685,13 @@ mod tests {
         assert_eq!(word(", "), Some("stop".into()));
         let at = text.raw.find("stop").unwrap();
         assert_eq!(text.quote(at, 4, 7), ("on’t".into(), "stop, ‘".into()));
+        let text = chapter("<p>灯台の明かりが静かな海を照らしていた。ผู้หญิงกิน</p>");
+        let word = |needle: &str| {
+            let at = text.raw.find(needle).unwrap();
+            text.word(at).map(|r| text.raw[r].to_string())
+        };
+        assert_eq!(word("台").as_deref(), Some("灯台"));
+        assert_eq!(word("海").as_deref(), Some("海"));
+        assert_eq!(word("ญิง").as_deref(), Some("หญิง"));
     }
 }

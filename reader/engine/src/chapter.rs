@@ -45,6 +45,7 @@ use crate::xml;
 
 const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
+const MAX_HIDDEN: usize = 8;
 const LONGEST_LINE: f32 = 45.0;
 const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
 
@@ -84,6 +85,13 @@ pub struct Chapter {
     spoken: Option<Spoken>,
     spoken_mark: Option<Mark>,
     spoken_node: Option<(NodeId, Option<String>)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shade {
+    pub areas: Vec<Area>,
+    pub start: Option<Area>,
+    pub end: Option<Area>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -751,14 +759,65 @@ impl Chapter {
         self.turned(page, self.places(page, range))
     }
 
+    pub fn shade(&self, page: usize, range: &Range<usize>) -> Shade {
+        let slice = &self.pages[page];
+        let letters = self.text.raw.get(range.clone()).unwrap_or_default();
+        let letter = |(at, c): (usize, char)| {
+            let from = range.start + at;
+            from..from + c.len_utf8()
+        };
+        let edge = |letter: Range<usize>, is_end: bool| {
+            let mut found = None;
+            self.letters(&self.pages[page], &letter, |area, is_rtl| {
+                if area.width > 0.5 {
+                    let x = if is_rtl == is_end { area.x } else { area.x + area.width };
+                    found = Some(Area { x, width: 0.0, ..area });
+                }
+            });
+            found
+        };
+        let start = letters
+            .char_indices()
+            .take(MAX_HIDDEN)
+            .filter(|_| (slice.start..slice.end).contains(&range.start))
+            .find_map(|found| edge(letter(found), false));
+        let end = letters
+            .char_indices()
+            .rev()
+            .take(MAX_HIDDEN)
+            .filter(|_| range.end > slice.start && range.end <= slice.end)
+            .find_map(|found| edge(letter(found), true));
+        let turned = |area: Option<Area>| self.turned(page, area.into_iter().collect()).pop();
+        Shade {
+            areas: self.areas(page, range),
+            start: turned(start),
+            end: turned(end),
+        }
+    }
+
     fn places(&self, page: usize, range: &Range<usize>) -> Vec<Area> {
         let page = &self.pages[page];
         let mut areas: Vec<Area> = Vec::new();
+        self.letters(page, range, |area, _| join(&mut areas, area));
+        for (_, node) in self.text.objects.iter().filter(|(start, _)| range.contains(start)) {
+            let node = self.doc.get_node(*node);
+            if let Some(control) = node.filter(|node| node.attr(LocalName::from(embeds::MEDIA)).is_some()) {
+                let (position, size) = (control.absolute_position(0.0, 0.0), control.final_layout().size);
+                let corner = Point::new(position.x as f64, position.y as f64);
+                let place = Rect::from_origin_size(corner, (size.width as f64, size.height as f64));
+                areas.extend(self.drawn_areas(page, std::iter::once(place)));
+            }
+        }
+        areas.retain(|area| area.width > 0.5);
+        areas
+    }
+
+    fn letters(&self, page: &Page, range: &Range<usize>, mut found: impl FnMut(Area, bool)) {
         for segment in self.text.segments_in(range) {
             if segment.drawn {
                 let part = segment.start.max(range.start)..(segment.start + segment.len).min(range.end);
                 for area in self.drawn_areas(page, self.drawings.areas(&part)) {
-                    join(&mut areas, area);
+                    found(area, false);
                 }
                 continue;
             }
@@ -771,7 +830,9 @@ impl Chapter {
                 let size = node.final_layout().size;
                 let whole = Rect::new(0.0, 0.0, size.width as f64, size.height as f64);
                 let whole = place(&self.doc, node).transform_rect_bbox(whole);
-                areas.extend(self.drawn_areas(page, std::iter::once(whole)));
+                for area in self.drawn_areas(page, std::iter::once(whole)) {
+                    found(area, false);
+                }
                 continue;
             }
             let layout = &line_box.text.layout;
@@ -816,21 +877,10 @@ impl Chapter {
                         continue;
                     }
                     let place = line_box.rect(left / scale, top, edge(advance) / scale, bottom);
-                    join(&mut areas, self.area(page, place));
+                    found(self.area(page, place), cluster.is_rtl());
                 }
             }
         }
-        for (_, node) in self.text.objects.iter().filter(|(start, _)| range.contains(start)) {
-            let node = self.doc.get_node(*node);
-            if let Some(control) = node.filter(|node| node.attr(LocalName::from(embeds::MEDIA)).is_some()) {
-                let (position, size) = (control.absolute_position(0.0, 0.0), control.final_layout().size);
-                let corner = Point::new(position.x as f64, position.y as f64);
-                let place = Rect::from_origin_size(corner, (size.width as f64, size.height as f64));
-                areas.extend(self.drawn_areas(page, std::iter::once(place)));
-            }
-        }
-        areas.retain(|area| area.width > 0.5);
-        areas
     }
 
     pub fn hit(&self, page: usize, x: f32, y: f32) -> Option<Hit> {

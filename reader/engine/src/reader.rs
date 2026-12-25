@@ -1,3 +1,4 @@
+use std::cmp::Ordering as CompareOrdering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +11,7 @@ use parley::fontique::GenericFamily;
 use url::Url;
 
 use crate::book::Book;
-use crate::chapter::{self, Area, Chapter, Frame, Hit, Mark, Spoken};
+use crate::chapter::{self, Area, Chapter, Frame, Hit, Mark, Shade, Spoken};
 use crate::error::{Error, Result};
 use crate::package::Scrolling;
 use crate::pages::page_at;
@@ -648,6 +649,25 @@ impl Reader {
     pub fn areas(&self, page: Page, range: Range<usize>) -> Result<Vec<Area>> {
         let areas = self.with_chapter(page.section, move |chapter| chapter.areas(last(chapter, page), &range))?;
         Ok(self.moved(page, areas))
+    }
+
+    pub fn extend(&self, page: Page, x: f32, y: f32, section: usize, range: Range<usize>) -> Result<Range<usize>> {
+        let offset = match page.section.cmp(&section) {
+            CompareOrdering::Less => 0,
+            CompareOrdering::Equal => self.offset_near(page, x, y)?.unwrap_or(range.start),
+            CompareOrdering::Greater => self.with_text(section, |_, text| text.len())?,
+        };
+        Ok(range.start.min(offset)..range.end.max(offset))
+    }
+
+    pub fn shade(&self, page: Page, range: Range<usize>) -> Result<Shade> {
+        let shade = self.with_chapter(page.section, move |chapter| chapter.shade(last(chapter, page), &range))?;
+        let edge = |area: Option<Area>| self.moved(page, area.into_iter().collect()).pop();
+        Ok(Shade {
+            areas: self.moved(page, shade.areas),
+            start: edge(shade.start),
+            end: edge(shade.end),
+        })
     }
 
     pub fn text(&self, section: usize, range: Range<usize>) -> Result<String> {
