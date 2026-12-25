@@ -33,6 +33,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -106,6 +107,7 @@ fun BookScreen(
             Heading(entry, browse)
             Actions(catalog, library, entry, snackbar, onOpen)
             Opinion(catalog, entry)
+            Deliveries(catalog, entry, snackbar)
             Highlights(catalog, entry)
             Tags(entry.tags) { browse(Kind.Tags, it) }
             SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
@@ -260,6 +262,25 @@ private fun Opinion(
                             },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Deliveries(
+    catalog: Catalog,
+    entry: Entry,
+    snackbar: SnackbarHostState,
+) {
+    val devices = catalog.devices
+    val readers by devices.readers.collectAsState()
+    val sent by devices.parcels.collectAsState()
+    val all = readers?.ifEmpty { null } ?: return
+    Surface(Modifier.widthIn(max = 480.dp).fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(16.dp, 8.dp, 4.dp, 8.dp)) {
+            all.zip(devices.parcels(entry, all, sent)).forEach { (reader, parcel) ->
+                Delivery(devices, parcel, reader.name, snackbar)
             }
         }
     }

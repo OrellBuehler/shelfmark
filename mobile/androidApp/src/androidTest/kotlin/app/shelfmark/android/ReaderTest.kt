@@ -57,6 +57,7 @@ class ReaderTest {
         find(By.text("Save")).click()
         find(By.text("of 20 pages"))
         discover()
+        devices()
         find(By.text("Library")).click()
         server("read")
         find(title).click()
@@ -71,6 +72,10 @@ class ReaderTest {
         find(By.text("Reading")).click()
         if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
         find(By.text("Remove download"))
+        device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
+        find(By.text("Send")).click()
+        find(By.text("Waiting for the next sync"))
+        shot("library-5-send")
 
         server("offline")
         start()
@@ -109,6 +114,24 @@ class ReaderTest {
         find(By.textStartsWith("Alice follows"))
         device.pressBack()
         find(By.text("Through the Looking-Glass"))
+    }
+
+    private fun devices() {
+        find(By.text("Devices")).click()
+        find(By.text("Paperwhite"))
+        shot("devices-1")
+        find(By.text("Don't send")).click()
+        assertTrue(device.wait(Until.gone(By.text("Don't send")), 10_000))
+        find(By.text("2 files on the device")).click()
+        find(By.text("washing-machine.pdf")).click()
+        find(By.text("Remove (1)")).click()
+        find(By.text("Remove washing-machine.pdf?"))
+        shot("devices-2-remove")
+        find(By.text("Remove")).click()
+        find(By.text("Will be removed at the next sync"))
+        shot("devices-3-files")
+        find(By.desc("Go back")).click()
+        find(By.text("Paperwhite"))
     }
 
     private fun readWith(engine: String) {

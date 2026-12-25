@@ -56,6 +56,7 @@ class MainActivity : FragmentActivity() {
         val pages = rememberSaveableStateHolder()
         var chosen by remember { mutableStateOf<Long?>(null) }
         var browses by remember { mutableStateOf(false) }
+        var files by remember { mutableStateOf<String?>(null) }
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
@@ -88,6 +89,7 @@ class MainActivity : FragmentActivity() {
                     catalog.browse(pick)
                     page = Page.Library
                     browses = false
+                    files = null
                     chosen = null
                 }
                 val choose = { id: Long -> chosen = id }
@@ -96,17 +98,20 @@ class MainActivity : FragmentActivity() {
                     when {
                         chosen != null -> chosen = null
                         browses -> browses = false
+                        files != null -> files = null
                         else -> page = Page.Library
                     }
                 }
-                BackHandler(chosen != null || browses || page != Page.Library, back)
-                Crossfade(chosen ?: if (browses) BROWSE else page) { shown ->
+                BackHandler(chosen != null || browses || files != null || page != Page.Library, back)
+                Crossfade(chosen ?: files ?: if (browses) BROWSE else page) { shown ->
                     pages.SaveableStateProvider(shown) {
                         when (shown) {
                             is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back)
                             BROWSE -> BrowseScreen(catalog, pick, back)
+                            is String -> FilesScreen(catalog, shown, back)
                             Page.Discover -> DiscoverScreen(catalog, choose, signIn) { Bar(page) { page = it } }
                             Page.Stats -> StatsScreen(catalog, choose, signIn) { Bar(page) { page = it } }
+                            Page.Devices -> DevicesScreen(catalog, { files = it }, signIn) { Bar(page) { page = it } }
                             else -> LibraryScreen(catalog, choose, { browses = true }, signIn) { Bar(page) { page = it } }
                         }
                     }
@@ -125,6 +130,7 @@ private enum class Page(
     Library(R.drawable.ic_library, R.string.library),
     Discover(R.drawable.ic_discover, R.string.discover),
     Stats(R.drawable.ic_stats, R.string.stats),
+    Devices(R.drawable.ic_devices, R.string.devices),
 }
 
 @Composable

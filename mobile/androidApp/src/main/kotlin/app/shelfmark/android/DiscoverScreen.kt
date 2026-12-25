@@ -188,7 +188,7 @@ fun DiscoverScreen(
             scope.launch {
                 val failed = change() ?: return@launch
                 chosen = null
-                snackbar.showSnackbar(resources.getString(if (failed == Problem.Unreachable) R.string.not_saved else R.string.failed))
+                snackbar.showSnackbar(resources.getString(failed.text))
             }
             Unit
         }

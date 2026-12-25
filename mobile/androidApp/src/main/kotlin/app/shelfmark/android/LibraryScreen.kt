@@ -281,6 +281,8 @@ private val Order.label
             Order.Series -> R.string.order_series
         }
 
+val Problem.text get() = if (this == Problem.Unreachable) R.string.not_saved else R.string.failed
+
 @Composable
 fun Notice(
     problem: Problem?,

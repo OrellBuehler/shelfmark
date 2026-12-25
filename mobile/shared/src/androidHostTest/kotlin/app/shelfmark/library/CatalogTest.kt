@@ -571,11 +571,16 @@ class CatalogTest {
                 changes,
             )
 
-            assertNull(kindle.open(reader))
+            assertNull(kindle.open(reader.target))
             val folder = assertNotNull(kindle.folder.value)
             assertEquals(listOf("The Quiet Orchard"), folder.find("quiet ines", false)?.map { it.name })
             val manual = assertNotNull(folder.find("", true)).single()
             assertEquals("washing-machine.pdf" to "5.2 MB · manuals/washing-machine.pdf", manual.name to manual.facts)
+            assertEquals("Remove washing-machine.pdf?", kindle.removal(listOf(manual)).name)
+            assertEquals(
+                "They are deleted from the device at its next sync. 1 of them is not in your library, so this may be the only copy.",
+                kindle.removal(folder.find("", false).orEmpty()).value,
+            )
             assertNull(kindle.setRemoving(reader.target, listOf(manual), true))
             assertTrue(
                 kindle.folder.value

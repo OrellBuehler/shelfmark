@@ -192,5 +192,24 @@
     <string name="most_read">Most read books</string>
     <string name="years">Years</string>
     <string name="devices">Devices</string>
+    <string name="no_devices">No e-reader yet. Add your Kindle or KOReader device in Shelfmark in the browser, under Devices. Then you can send books to it from here.</string>
+    <string name="last_connected">Last connected %1$s</string>
+    <string name="never_connected">Never connected</string>
+    <string name="email_to">Kindle email</string>
+    <string name="sends">Send automatically</string>
+    <string name="removes_finished">Remove finished books</string>
+    <string name="removes_finished_hint">Books you have finished are deleted from the device at its next sync.</string>
+    <plurals name="files_on_it">
+        <item quantity="one">%1$d file on the device</item>
+        <item quantity="other">%1$d files on the device</item>
+    </plurals>
+    <plurals name="sent_books">
+        <item quantity="one">Show %1$d sent book</item>
+        <item quantity="other">Show all %1$d sent books</item>
+    </plurals>
+    <string name="unknown_files">Not in your library</string>
+    <string name="no_files">No files on the device.</string>
+    <string name="cut_list">The device has more files than it reports.</string>
+    <string name="keep">Keep</string>
     <string name="no_marks">Hold a word to highlight text. The bookmark at the top marks a page.</string>
 </resources>

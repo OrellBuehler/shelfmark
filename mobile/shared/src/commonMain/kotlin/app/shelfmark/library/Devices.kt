@@ -279,9 +279,23 @@ class Devices internal constructor(
         return change { it.setRemoveFinished(reader.target, on) }.also { if (it != null) show(reader) }
     }
 
-    suspend fun open(reader: EReader): Problem? {
-        opened.update { it?.takeIf { it.target == reader.target } ?: Folder(reader.target) }
-        return list(reader.target)
+    suspend fun open(target: String): Problem? {
+        opened.update { it?.takeIf { it.target == target } ?: Folder(target) }
+        return list(target)
+    }
+
+    fun removal(files: List<DeviceFile>): Fact {
+        val one = files.singleOrNull()
+        val hint = if (one != null) "It is deleted" else "They are deleted"
+        val unknown = files.count { !it.isKnown }
+        val copies =
+            when {
+                unknown == 0 -> ""
+                one != null -> " It is not in your library, so this may be the only copy."
+                unknown == 1 -> " 1 of them is not in your library, so this may be the only copy."
+                else -> " ${grouped(unknown.toLong())} of them are not in your library, so these may be the only copies."
+            }
+        return Fact("Remove ${one?.name ?: count(files.size.toLong(), "file")}?", "$hint from the device at its next sync.$copies")
     }
 
     suspend fun setRemoving(

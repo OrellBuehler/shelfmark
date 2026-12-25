@@ -8,7 +8,7 @@ from pathlib import Path
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes")
+NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
 BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
@@ -66,6 +66,27 @@ def tips():
         **{"mark": None, "coverUrl": "/cover.jpg"},
     }
     return {looking_glass["key"]: looking_glass, **found}
+
+
+def change_devices(name, asked):
+    device, queue, files = ANSWERS["devices"]["devices"][0], ANSWERS["devices"]["queue"], ANSWERS["files"]["files"]
+    if name == "set_auto":
+        device["auto"] = asked["auto"]
+    if name == "set_remove_finished":
+        device["removeFinished"] = asked["on"]
+    if name == "remove_files":
+        for file in files:
+            file["removing"] = asked["remove"] if file["path"] in asked["paths"] else file["removing"]
+    wanted = asked.get("ids", [asked.get("bookId")])
+    if name == "remove_from_device":
+        for row in queue:
+            row["removing"] = row["removing"] or row["bookId"] in wanted
+    if name in ("send", "remove"):
+        queue[:] = [row for row in queue if row["bookId"] not in wanted]
+    if name == "send":
+        now = {"queued": "2026-12-24T18:00:00.000Z", "delivered": None, "error": None, "onDevice": False, "removing": False}
+        books = [book for book in ANSWERS["books"] if book["id"] in wanted]
+        queue[:0] = [{"target": asked["target"], "bookId": book["id"], "title": book["title"], "authors": book["authors"], **now} for book in books]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -164,6 +185,13 @@ class Handler(BaseHTTPRequestHandler):
             wanted = json.loads(body)["gutenbergId"]
             next(tip for tip in Handler.tips.values() if tip["gutenbergId"] == wanted)["owned"] = 1
             return self.answer(200, b"1")
+        if path == "/api/rpc/kindle_status":
+            return self.answer(200, json.dumps(ANSWERS["devices"]).encode())
+        if path == "/api/rpc/kindle_device_files":
+            return self.answer(200, json.dumps(ANSWERS["files"]).encode())
+        if path.startswith("/api/rpc/kindle_"):
+            change_devices(path.removeprefix("/api/rpc/kindle_"), json.loads(body))
+            return self.answer(200, b"null")
         if path == "/api/covers/1":
             return self.answer(200, COVER, "image/jpeg")
         if path.startswith("/api/books/") and path.endswith("/EPUB"):
