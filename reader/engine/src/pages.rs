@@ -145,6 +145,7 @@ impl Flow {
             };
             let previous = pages[before].start;
             let start = match start {
+                usize::MAX if atoms.peek().is_none() => pages[index].end,
                 usize::MAX => previous,
                 start => start.max(previous),
             };
@@ -391,6 +392,23 @@ mod tests {
             cuts(&flow.paginate(80.0, 6, false)),
             [(0.0, 80.0), (90.0, 170.0), (170.0, 250.0), (250.0, 320.0)]
         );
+    }
+
+    #[test]
+    fn strips_after_the_text_are_empty() {
+        let strip = Strip {
+            scale: 1.0,
+            height: 100,
+            above: 20,
+            below: 30,
+            fill: false,
+        };
+        let mut flow = lines(4, 20.0);
+        flow.height = 95.0;
+        let pages = flow.cut_strip(strip, 40);
+        let ranges: Vec<_> = pages.iter().map(|page| (page.start, page.end, page.height)).collect();
+        assert_eq!(ranges, [(0, 40, 100), (40, 40, 45)]);
+        assert_eq!((page_at(&pages, 39), page_at(&pages, 40)), (0, 1));
     }
 
     #[test]
