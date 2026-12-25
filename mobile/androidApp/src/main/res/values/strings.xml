@@ -70,6 +70,7 @@
     <string name="no_books">Your library is empty.</string>
     <string name="no_matches">No books found.</string>
     <string name="read">Read</string>
+    <string name="resume">Continue</string>
     <string name="read_on">Read on, %1$d%%</string>
     <string name="last_read_on">Last read on %1$s</string>
     <string name="continued">Continued from %1$s</string>
@@ -308,6 +309,15 @@
     <string name="set_password">Set password</string>
     <string name="set_password_hint">%1$s is signed out everywhere.</string>
     <string name="audible" translatable="false">Audible</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloads_hint">Books on this phone for reading without a connection</string>
+    <string name="downloads_size">%1$s on this phone</string>
+    <string name="no_downloads">No downloads</string>
+    <string name="keep_ready">Keep my next books ready</string>
+    <string name="keep_ready_hint">The books you are reading and the next volume of their series are downloaded on Wi-Fi. They are removed a day after you finish them.</string>
+    <string name="remove_all">Remove all downloads</string>
+    <string name="remove_all_hint">Your books stay in your library, and your place in them is kept.</string>
+    <string name="remove_download_of">Remove download of %1$s</string>
     <string name="audible_hint">Bring your audiobooks into the library</string>
     <string name="audible_intro">Sign in with your Amazon account. Then Shelfmark lists your Audible library and can add the audiobooks you own.</string>
     <string name="titles_to_add">Add audiobooks (%1$d)</string>

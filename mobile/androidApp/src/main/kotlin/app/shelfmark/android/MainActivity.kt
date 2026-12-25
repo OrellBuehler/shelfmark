@@ -232,11 +232,12 @@ class MainActivity : FragmentActivity() {
                                         val browse = { browses = true }
                                         LibraryScreen(
                                             catalog,
+                                            library,
                                             choose,
+                                            { open = it },
                                             browse,
                                             { settles = true },
                                             signIn,
-                                            library::add,
                                             { adds = true },
                                             bar,
                                         )

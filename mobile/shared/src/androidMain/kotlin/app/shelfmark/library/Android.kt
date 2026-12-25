@@ -1,6 +1,7 @@
 package app.shelfmark.library
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.shelfmark.library.db.Database
@@ -26,4 +27,10 @@ fun openCatalog(
     phone = "App on ${Build.MODEL}",
     country = Locale.getDefault().country.lowercase(),
     offset = { TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000 },
+    unmetered = {
+        context
+            .getSystemService(
+                ConnectivityManager::class.java,
+            ).let { it.activeNetwork != null && !it.isActiveNetworkMetered }
+    },
 )

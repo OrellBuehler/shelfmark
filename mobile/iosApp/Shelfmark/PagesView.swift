@@ -40,6 +40,7 @@ struct PagesView: View {
         .onChange(of: model.imports.count) { _, count in adds = count > 0 }
         .onOpenURL { model.add([$0]) }
         .alert("Only administrators of your server can add books.", isPresented: $model.refusesFiles) {}
+        .alert("This book can't be opened.", isPresented: $model.cannotOpen) {}
     }
 
     private func withPlayer(_ page: some View) -> some View {

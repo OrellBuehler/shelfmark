@@ -7,7 +7,9 @@ struct OpenBookView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        open.engine.view(model: model, book: open.book, onReopen: reopen).id(ObjectIdentifier(open.engine))
+        open.engine.view(model: model, book: open.book, onReopen: reopen)
+            .id(ObjectIdentifier(open.engine))
+            .tint(Color(argb: scheme.palette.accent))
     }
 
     private func reopen() {

@@ -22,7 +22,9 @@ data class Filter(
     val downloaded: Boolean = false,
     val pick: Pick? = null,
     val audio: Boolean = false,
-)
+) {
+    val narrows get() = this != Filter(order = order)
+}
 
 @Serializable
 internal data class Search(

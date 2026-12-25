@@ -2,6 +2,7 @@ package app.shelfmark.android
 
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Screen
@@ -55,6 +56,13 @@ class Library(
     fun listen(entry: Entry) {
         speaker
         catalog.player.open(entry)
+    }
+
+    suspend fun open(entry: Entry): OpenBook? {
+        val file = entry.file ?: catalog.download(entry) ?: return null
+        val book = open(Book(entry.id, entry.title, file))
+        if (book == null) Toast.makeText(context, R.string.cannot_open, Toast.LENGTH_LONG).show()
+        return book
     }
 
     suspend fun open(book: Book): OpenBook? =

@@ -2,6 +2,8 @@
 
 Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
+*Continue*, at the top of the library, lists the books and audiobooks you are in the middle of and opens them where you stopped. On Wi-Fi the app downloads the books you are reading and the next volume of their series, and removes them a day after you finish them. *Downloads* in the settings switches this off, shows how much space the books take and removes them.
+
 It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
 Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.

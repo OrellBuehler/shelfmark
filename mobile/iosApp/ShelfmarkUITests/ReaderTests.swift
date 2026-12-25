@@ -658,7 +658,7 @@ final class ReaderTests: XCTestCase {
     }
 
     private func button(_ text: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Continue '", text)).firstMatch
     }
 
     private func server(_ state: String) {

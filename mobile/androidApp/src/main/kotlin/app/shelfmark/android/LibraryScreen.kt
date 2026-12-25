@@ -1,6 +1,5 @@
 package app.shelfmark.android
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
@@ -75,20 +74,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
+private val EDGE = 16.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     catalog: Catalog,
+    library: Library,
     onChoose: (Long) -> Unit,
+    onOpen: (OpenBook) -> Unit,
     onBrowse: () -> Unit,
     onSettings: () -> Unit,
     onSignIn: () -> Unit,
-    onAdd: (List<Uri>) -> Unit,
     onImports: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val add = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) onAdd(it) }
+    val add = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) library.add(it) }
     val imports by catalog.imports.all.collectAsState()
     val grid = rememberLazyGridState()
     val shown by catalog.shown.collectAsState()
@@ -151,12 +153,15 @@ fun LibraryScreen(
                 GridCells.Adaptive(98.dp),
                 Modifier.fillMaxSize(),
                 grid,
-                PaddingValues(16.dp, 0.dp, 16.dp, 16.dp + padding.calculateBottomPadding()),
+                PaddingValues(EDGE, 0.dp, EDGE, 16.dp + padding.calculateBottomPadding()),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Notice(problem, account, onSignIn)
+                        if (imports.isNotEmpty()) TextButton(onImports) { Text(summary(imports)) }
+                        if (!filter.narrows) ContinueRow(catalog, library, EDGE, onOpen)
                         Controls(filter, hasAudio, catalog::show, onBrowse = {
                             if (filter.pick ==
                                 null
@@ -166,8 +171,6 @@ fun LibraryScreen(
                                 catalog.browse(null)
                             }
                         })
-                        Notice(problem, account, onSignIn)
-                        if (imports.isNotEmpty()) TextButton(onImports) { Text(summary(imports)) }
                     }
                 }
                 items(shown.orEmpty(), { it.id }) { entry ->
@@ -176,9 +179,8 @@ fun LibraryScreen(
                 if (shown == null && problem == null) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
                 if (shown?.isEmpty() == true && !refreshing) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        val filtered = filter != Filter(order = filter.order)
                         Text(
-                            stringResource(if (filtered) R.string.no_matches else R.string.no_books),
+                            stringResource(if (filter.narrows) R.string.no_matches else R.string.no_books),
                             Modifier.padding(vertical = 48.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -365,7 +367,7 @@ private fun BookCell(
 }
 
 @Composable
-private fun Badge(
+fun Badge(
     entry: Entry,
     progress: Float?,
 ) {

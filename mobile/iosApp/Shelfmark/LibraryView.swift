@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var browses = false
     @State private var settles = false
     @State private var adds = false
+    @State private var open: OpenBook?
 
     var body: some View {
         let palette = scheme.palette
@@ -19,6 +20,7 @@ struct LibraryView: View {
                 VStack(spacing: 16) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
                     if !model.imports.isEmpty { Button(ImportsKt.summary(imports: model.imports), action: onImports) }
+                    if !model.filter.narrows { ContinueRow(open: $open) }
                     if let pick = model.filter.pick {
                         Button { model.browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
@@ -42,7 +44,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(model.search.isEmpty && !model.filter.downloaded && !model.filter.audio && model.filter.pick == nil ? "Your library is empty." : "No books found.")
+                    Text(model.filter.narrows ? "No books found." : "Your library is empty.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -83,6 +85,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
         .sheet(isPresented: $settles) { SettingsView() }
+        .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
     }
 
     private var prompt: String {

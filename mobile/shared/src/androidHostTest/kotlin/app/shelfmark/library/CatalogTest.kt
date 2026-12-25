@@ -58,6 +58,7 @@ class CatalogTest {
 
     private var clock = 1_798_000_000_000
     private var online = true
+    private var unmetered = false
     private var slow = false
     private var old = false
     private var token = "a".repeat(64)
@@ -272,6 +273,7 @@ class CatalogTest {
             "App on Phone",
             "ch",
             { 60 },
+            { unmetered },
             { clock },
         ).also { opened += it }
     }
@@ -362,6 +364,37 @@ class CatalogTest {
             assertEquals(8, shown().size)
             assertTrue(catalog.about(1).first().startsWith("Alice follows"))
             assertEquals(Order.Author, catalog.filter.value.order)
+        }
+
+    @Test
+    fun booksInProgressAreKeptReady() =
+        runBlocking<Unit> {
+            suspend fun saved(until: (Set<Long>) -> Boolean) =
+                withTimeout(10_000) { catalog.saved.first { all -> until(all.map { it.id }.toSet()) } }
+            unmetered = true
+            signIn()
+            assertEquals(listOf(-2L, 1L, 6L), catalog.started.first { it.isNotEmpty() }.map { it.entry.id })
+            assertEquals(listOf(alice.size + 0L, 2L), saved { it == setOf(1L, 6L) }.map { it.size })
+
+            catalog.removeDownload(6)
+            catalog.setStatus(assertNotNull(catalog.find(1)), Status.Read)
+            shown { all -> all.any { it.state == Status.Read } }
+            catalog.refresh()
+            saved { it == setOf(1L) }
+            clock += 2 * 86_400_000
+            catalog = open()
+            shown { it.size == 8 }
+            catalog.refresh()
+            saved { it.isEmpty() }
+            assertEquals(2, requests.count { it.startsWith("/api/v1/books/") })
+            assertNull(catalog.problem.value)
+
+            catalog.setStatus(assertNotNull(catalog.find(1)), Status.Reading)
+            shown { all -> all.any { it.state == Status.Reading } }
+            unmetered = false
+            catalog.refresh()
+            delay(200)
+            assertEquals(2, requests.count { it.startsWith("/api/v1/books/") })
         }
 
     @Test

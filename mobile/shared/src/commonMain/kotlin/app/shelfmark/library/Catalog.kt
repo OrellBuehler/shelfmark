@@ -69,6 +69,7 @@ class Catalog internal constructor(
     private val phone: String,
     private val country: String = "us",
     private val offset: () -> Int = { 0 },
+    private val unmetered: () -> Boolean = { false },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -90,6 +91,7 @@ class Catalog internal constructor(
     private val searches = MutableStateFlow(emptyList<Search>())
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
+    private val ready = MutableStateFlow(Offline())
     private var pace = 1f
     private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -110,6 +112,12 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val started: StateFlow<List<Started>> =
+        combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val offline: StateFlow<Offline> = ready.asStateFlow()
+    val saved: StateFlow<List<Saved>> =
+        entries.map { saved(it.orEmpty()) }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, emptyList())
     val purchases: StateFlow<List<Entry>> = purchased.asStateFlow()
     val hasAudio: StateFlow<Boolean> =
         entries.map { all -> all.orEmpty().any { it.playable } }.stateIn(scope, SharingStarted.Eagerly, false)
@@ -139,6 +147,7 @@ class Catalog internal constructor(
                     table.setting(Discover.WISHES).executeAsOneOrNull(),
                 )
                 table.setting(SKIPPED).executeAsOneOrNull()?.let { skipped.value = json.decodeFromString(it) }
+                table.setting(OFFLINE).executeAsOneOrNull()?.let { ready.value = json.decodeFromString(it) }
                 devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
                 vocabulary.load()
@@ -215,6 +224,7 @@ class Catalog internal constructor(
                 refresh(next)
             }.also {
                 sync()
+                prepare()
                 devices.refresh()
             }
         }
@@ -236,6 +246,7 @@ class Catalog internal constructor(
     suspend fun refresh(): Problem? =
         attempt { refresh(signedIn()) }.also {
             sync()
+            prepare()
             devices.refresh()
         }
 
@@ -462,7 +473,49 @@ class Catalog internal constructor(
             file.toString()
         }
 
+    fun setOffline(on: Boolean) {
+        remember { it.copy(on = on) }
+        prepare()
+    }
+
+    private fun remember(change: (Offline) -> Offline) {
+        ready.update(change)
+        scope.launch(writing) { changing.withLock { keep(OFFLINE, json.encodeToString(ready.value)) } }
+    }
+
+    private fun prepare() {
+        scope.launch(Dispatchers.IO) {
+            if (!ready.value.on) return@launch
+            val all = entries.value ?: return@launch
+            ready.value.finished(all, spots.value, now()).forEach { discard(it.id) }
+            for (entry in ready.value.missing(all, started(all, spots.value, heard.value))) {
+                if (!unmetered()) break
+                val current = find(entry.id) ?: break
+                if (current.file != null) continue
+                start(entry.id, quiet = true) {
+                    save(current, it)
+                    remember { offline -> offline.fetch(entry.id) }
+                }?.join()
+            }
+        }
+    }
+
+    private fun saved(entries: List<Entry>) =
+        entries
+            .flatMap { entry ->
+                val file = entry.file?.let { SystemFileSystem.metadataOrNull(Path(it)) }
+                listOfNotNull(
+                    file?.let { Saved(entry, it.size) },
+                    entry.audio?.takeIf { entry.audioSaved }?.let { Saved(entry, it.size, listens = true) },
+                )
+            }.sortedByDescending { it.size }
+
+    suspend fun remove(saved: Saved) = if (saved.listens) removeAudio(saved.entry) else removeDownload(saved.entry.id)
+
+    suspend fun removeDownloads() = saved.value.forEach { remove(it) }
+
     suspend fun download(entry: Entry): String? {
+        remember { it.ask(entry.id) }
         start(entry.id) { save(entry, it) }?.join()
         return entries.value?.find { it.id == entry.id }?.file
     }
@@ -470,7 +523,9 @@ class Catalog internal constructor(
     fun cancelDownload(id: Long) {
         val job = jobs[id] ?: return
         job.cancel()
-        if (id < 0) {
+        if (id > 0) {
+            remember { it.drop(id) }
+        } else {
             jobs[id] =
                 scope.launch(Dispatchers.IO) {
                     job.join()
@@ -603,7 +658,12 @@ class Catalog internal constructor(
         return Sound(entry.title, entry.byline, cover(entry, 800), cookie, tracks, book.sections(), book.duration)
     }
 
-    suspend fun removeDownload(id: Long) =
+    suspend fun removeDownload(id: Long) {
+        remember { it.drop(id) }
+        discard(id)
+    }
+
+    private suspend fun discard(id: Long) =
         withContext(Dispatchers.IO) {
             changing.withLock {
                 val file = find(id)?.file
@@ -615,6 +675,7 @@ class Catalog internal constructor(
 
     private fun start(
         id: Long,
+        quiet: Boolean = false,
         work: suspend (Account) -> Unit,
     ): Job? {
         if (id in running.value) return jobs[id]
@@ -623,7 +684,7 @@ class Catalog internal constructor(
         val job =
             scope.launch(Dispatchers.IO) {
                 before?.join()
-                attempt { work(signedIn()) }
+                if (quiet) run { work(signedIn()) } else attempt { work(signedIn()) }
             }
         job.invokeOnCompletion { running.update { it - id } }
         jobs[id] = job
@@ -781,6 +842,7 @@ class Catalog internal constructor(
         searches.value = emptyList()
         figures.value = null
         skipped.value = emptyMap()
+        ready.value = Offline()
         discover.clear()
         devices.clear()
         imports.clear()
@@ -803,6 +865,7 @@ class Catalog internal constructor(
 
     private companion object {
         const val ORDER = "order"
+        const val OFFLINE = "offline"
         const val CURSOR = "cursor"
         const val DEVICE = "device"
         const val DEVICES = "devices"

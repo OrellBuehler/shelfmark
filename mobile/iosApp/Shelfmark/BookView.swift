@@ -11,7 +11,6 @@ struct BookView: View {
     @State private var about = ""
     @State private var opens = false
     @State private var open: OpenBook?
-    @State private var failed = false
     @State private var showsMarks = false
     @State private var edits = false
 
@@ -51,11 +50,7 @@ struct BookView: View {
         .task { for await found in model.catalog.entry(id: id) { entry = found } }
         .task { for await text in model.catalog.about(id: id) { about = text } }
         .task { try? await model.catalog.sync() }
-        .fullScreenCover(item: $open) { open in
-            OpenBookView(model: model, open: open)
-                .tint(Color(argb: palette.accent))
-        }
-        .alert("This book can't be opened.", isPresented: $failed) {}
+        .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
     }
 
     private func heading(_ entry: Entry) -> some View {
@@ -240,12 +235,7 @@ struct BookView: View {
     private func read(_ entry: Entry) {
         opens = true
         Task {
-            var file = entry.file
-            if file == nil { file = try? await model.catalog.download(entry: entry) }
-            if let file {
-                open = await model.open(Book(id: id, title: entry.title, path: file), dark: scheme == .dark)
-                failed = open == nil
-            }
+            open = await model.open(entry, dark: scheme == .dark)
             opens = false
         }
     }

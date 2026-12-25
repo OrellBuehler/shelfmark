@@ -31,6 +31,11 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    NavigationLink { DownloadsView() } label: {
+                        label("Downloads", "Books on this phone for reading without a connection")
+                    }
+                }
+                Section {
                     NavigationLink { AudibleView() } label: { label("Audible", "Bring your audiobooks into the library") }
                     if model.account?.isAdmin == true {
                         NavigationLink { AudioFoldersView() } label: {
