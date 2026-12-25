@@ -176,6 +176,12 @@ class ReadiumEngine(
         return (place.progression + (share ?: 0.0)).coerceAtMost(1.0)
     }
 
+    override fun isInLastSection() =
+        publication.readingOrder
+            .lastOrNull()
+            ?.url()
+            ?.toString() == place.href
+
     override suspend fun draw(marks: List<Marking>) {
         val decorations =
             marks.mapNotNull { mark ->

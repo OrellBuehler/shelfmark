@@ -171,8 +171,38 @@ class Catalog internal constructor(
             pace = { journal.paces.value[id] ?: Pace() },
             now = now,
             onPlace = { place, at -> write { journal.save(id, place, at) } },
-            onRead = { read -> write { journal.save(id, read) } },
+            onRead = { read ->
+                write {
+                    journal.save(id, read)
+                    val entry = entries.value?.find { it.id == id }
+                    if (entry != null &&
+                        (entry.state == null || entry.state == Status.Want)
+                    ) {
+                        rate(entry, Status.Reading.sent, null, read.start)
+                    }
+                }
+            },
         )
+
+    fun setStatus(
+        entry: Entry,
+        status: Status?,
+    ) = write { rate(entry, status?.sent, null, now()) }
+
+    fun rate(
+        entry: Entry,
+        rating: Int?,
+    ) = write { rate(entry, entries.value?.find { it.id == entry.id }?.status, rating ?: 0, now()) }
+
+    private fun rate(
+        entry: Entry,
+        status: String?,
+        rating: Int?,
+        at: Long,
+    ) {
+        journal.rate(entry, status, rating, at)
+        entries.update { it?.let(journal::rated) }
+    }
 
     val ink: Ink
         get() =
@@ -241,14 +271,10 @@ class Catalog internal constructor(
         opened: Long?,
     ) {
         do {
-            val known = entries.value ?: return
+            if (entries.value == null) return
             val id = table.setting(DEVICE).executeAsOneOrNull() ?: Uuid.random().toHexString().also { table.setSetting(DEVICE, it) }
             val spans = journal.spans()
             val annotations = journal.annotations()
-            val started =
-                spans.distinctBy { it.book }.filter { span ->
-                    known.find { it.id == span.book }?.let { it.status == null || it.status == "want" } == true
-                }
             val sent =
                 Sent(
                     device = Device(id, phone),
@@ -256,7 +282,7 @@ class Catalog internal constructor(
                     cursor = table.setting(CURSOR).executeAsOneOrNull(),
                     positions = journal.positions(),
                     spans = spans,
-                    statuses = started.map { SentStatus(it.book, "reading", it.start) },
+                    statuses = journal.statuses(),
                     annotations = annotations,
                     books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
@@ -264,6 +290,7 @@ class Catalog internal constructor(
             changing.withLock {
                 if (current.value != account) return
                 journal.keep(sent, news)
+                entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
         } while (news.more || spans.size == 500 || annotations.size == 200)
@@ -387,6 +414,7 @@ class Catalog internal constructor(
                 table.forgetEntries()
                 found.forEach { (id, text) -> table.addEntry(id, text) }
                 table.setSetting(TAG, answer.tag.orEmpty())
+                table.removeSentStatuses()
             }
             load()
             tidyCovers()
@@ -421,9 +449,11 @@ class Catalog internal constructor(
     private fun load() {
         if (known() == null) return
         entries.value =
-            table.entries().executeAsList().map { (answer, file) ->
-                json.decodeFromString<Entry>(answer).copy(file = file?.let { Path(books, it).toString() })
-            }
+            journal.rated(
+                table.entries().executeAsList().map { (answer, file) ->
+                    json.decodeFromString<Entry>(answer).copy(file = file?.let { Path(books, it).toString() })
+                },
+            )
     }
 
     private fun wipe() {

@@ -54,6 +54,11 @@ class ReaderTest {
         find(By.text("Read on, 40%"))
         find(By.text("Last read on Firefox on Linux"))
         shot("library-5-book")
+        find(By.text("Want to read")).click()
+        find(By.desc("4 stars")).click()
+        find(By.text("Want to read").checked(true))
+        shot("library-5-rated")
+        find(By.text("Reading")).click()
         if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
         find(By.text("Remove download"))
 

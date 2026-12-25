@@ -65,6 +65,14 @@ CREATE TABLE mark (
   waiting INTEGER NOT NULL
 );
 
+CREATE TABLE status (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  status TEXT,
+  rating INTEGER,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -165,3 +173,21 @@ DELETE FROM mark WHERE gone = 1 AND waiting = 0;
 
 removeMarks:
 DELETE FROM mark;
+
+statuses:
+SELECT * FROM status;
+
+status:
+SELECT * FROM status WHERE entry = ?;
+
+setStatus:
+INSERT OR REPLACE INTO status VALUES ?;
+
+statusSent:
+UPDATE status SET waiting = 0 WHERE entry = ? AND at = ?;
+
+removeSentStatuses:
+DELETE FROM status WHERE waiting = 0;
+
+removeStatuses:
+DELETE FROM status;

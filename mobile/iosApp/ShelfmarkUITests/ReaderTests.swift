@@ -41,6 +41,12 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(button("Read on, 40%").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Last read on Firefox on Linux"].waitForExistence(timeout: 10))
         shot("library-5-book")
+        app.buttons["Want to read"].tap()
+        app.buttons["4 stars"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Want to read"].isSelected)
+        shot("library-5-rated")
+        app.buttons["Reading"].tap()
         if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
 

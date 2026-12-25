@@ -16,3 +16,11 @@ CREATE TABLE mark (
   gone INTEGER NOT NULL,
   waiting INTEGER NOT NULL
 );
+
+CREATE TABLE status (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  status TEXT,
+  rating INTEGER,
+  at INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);

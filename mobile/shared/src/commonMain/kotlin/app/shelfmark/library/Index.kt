@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 enum class Order { Added, Title, Author, Series }
 
-enum class Kind { Authors, Series, Tags, Saved }
+enum class Kind { Authors, Series, Tags, Status, Saved }
 
 data class Pick(
     val kind: Kind,
@@ -42,7 +42,8 @@ internal class Index(
     val choices =
         choices(Kind.Authors) { it.authors.zip(it.authorSorts) } +
             choices(Kind.Series) { entry -> listOfNotNull(entry.series?.let { it to it }) } +
-            choices(Kind.Tags) { entry -> entry.tags.map { it to it } }
+            choices(Kind.Tags) { entry -> entry.tags.map { it to it } } +
+            Status.entries.map { status -> Choice(Pick(Kind.Status, status.label), rows.count { it.entry.state == status }) }
 
     fun find(
         filter: Filter,
@@ -56,6 +57,7 @@ internal class Index(
                 Kind.Authors -> { entry -> pick.name in entry.authors }
                 Kind.Series -> { entry -> pick.name == entry.series }
                 Kind.Tags -> { entry -> pick.name in entry.tags }
+                Kind.Status -> { entry -> pick.name == entry.state?.label }
                 Kind.Saved -> searches.find { it.name == pick.name }?.books?.let { books -> { entry -> entry.id in books } } ?: return null
             }
         return rows

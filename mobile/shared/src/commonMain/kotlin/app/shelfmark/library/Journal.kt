@@ -11,6 +11,7 @@ import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import app.shelfmark.library.db.Mark as Row
+import app.shelfmark.library.db.Status as Opinion
 
 private const val OWN = ""
 private const val HIGHLIGHT = "highlight"
@@ -56,8 +57,9 @@ internal data class SentSpan(
 @Serializable
 internal data class SentStatus(
     val book: Long,
-    val status: String,
+    val status: String?,
     val at: Long,
+    val rating: Int? = null,
 )
 
 @Serializable
@@ -67,6 +69,7 @@ internal data class News(
     val positions: List<Position>,
     val books: List<Total> = emptyList(),
     val annotations: List<Annotation> = emptyList(),
+    val statuses: List<SentStatus> = emptyList(),
 )
 
 @Serializable
@@ -263,6 +266,36 @@ internal class Journal(
         )
     }
 
+    fun rate(
+        entry: Entry,
+        status: String?,
+        rating: Int?,
+        at: Long,
+    ) {
+        val before = table.status(entry.id).executeAsOneOrNull()
+        val latest = maxOf(at, before?.let { it.at + 1 } ?: at)
+        table.setStatus(Opinion(entry.id, status, rating?.toLong() ?: before?.rating, latest, 1))
+    }
+
+    fun rated(entries: List<Entry>): List<Entry> {
+        val opinions = table.statuses().executeAsList().associateBy { it.entry }
+        return entries.map { entry ->
+            val opinion = opinions[entry.id] ?: return@map entry
+            entry.copy(
+                status = opinion.status,
+                myRating =
+                    opinion.rating?.toInt()?.takeIf { it > 0 } ?: entry.myRating.takeIf { opinion.rating == null },
+            )
+        }
+    }
+
+    fun statuses() =
+        table
+            .statuses()
+            .executeAsList()
+            .filter { it.waiting == 1L }
+            .map { SentStatus(it.entry, it.status, it.at, it.rating?.toInt()) }
+
     fun save(
         id: Long,
         place: Place,
@@ -302,6 +335,12 @@ internal class Journal(
             sent.spans.forEach { table.removeSpan(it.id) }
             sent.annotations.forEach { table.markSent(it.id, it.updated) }
             table.removeGoneMarks()
+            sent.statuses.forEach { table.statusSent(it.book, it.at) }
+            news.statuses.forEach { found ->
+                if (table.status(found.book).executeAsOneOrNull()?.waiting != 1L) {
+                    table.setStatus(Opinion(found.book, found.status, found.rating?.toLong() ?: 0, found.at, 0))
+                }
+            }
             news.annotations.forEach(::keep)
             news.positions.forEach { found ->
                 val at = found.locator ?: return@forEach
@@ -321,6 +360,7 @@ internal class Journal(
         table.removeSpans()
         table.removePaces()
         table.removeMarks()
+        table.removeStatuses()
         newest.value = emptyMap()
         measured.value = emptyMap()
         marked.value = emptyMap()

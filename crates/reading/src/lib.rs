@@ -2278,6 +2278,11 @@ mod tests {
         let later = s.changes(1, 0).unwrap().statuses[0].at + 1;
         assert!(s.sync_status(1, 7, None, None, later).unwrap());
         assert_eq!(s.book_status(1, 7).unwrap(), BookStatus { status: None, rating: Some(8) });
+        assert!(s.sync_status(1, 7, Some(ReadStatus::Want), Some(0), later + 1).unwrap());
+        assert!(s.sync_status(1, 8, Some(ReadStatus::Want), Some(0), later).unwrap());
+        for book in [7, 8] {
+            assert_eq!(s.book_status(1, book).unwrap(), BookStatus { status: Some(ReadStatus::Want), rating: None });
+        }
     }
 
     #[test]

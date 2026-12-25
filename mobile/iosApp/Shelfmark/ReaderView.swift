@@ -17,6 +17,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var reading: Reading
     @State private var known: Spot?
     @State private var notice: Notice?
+    @State private var continued: Spot?
     @State private var back: Place?
     @State private var reminder: Reminder?
     @State private var sliding: Double?
@@ -31,6 +32,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var entry: Entry?
     @State private var marks: [Marking] = []
     @State private var end = 0.0
+    @State private var finished = false
     @State private var editing: Editing?
     @State private var sharing: Sharing?
     @State private var word: Word?
@@ -45,7 +47,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         _chosen = State(initialValue: model.library.shelf.look())
         _reading = State(initialValue: model.catalog.reading(id: book.id))
         _known = State(initialValue: spot)
-        _notice = State(initialValue: spot?.device.map { Notice(text: "Continued from \($0)", back: spot?.back) })
+        _continued = State(initialValue: spot)
     }
 
     private var look: Look { chosen.shown(dark: scheme == .dark, minute: minute) }
@@ -62,7 +64,10 @@ struct ReaderView<Pages: ReaderPages>: View {
         screen
             .onReceive(model.$marks) { marks = $0[KotlinLong(value: book.id)] ?? [] }
             .task(id: marks) { await engine.draw(marks) }
-            .task(id: engine.place) { end = await engine.pageEnd() }
+            .task(id: engine.place) {
+                end = await engine.pageEnd()
+                if end > 0.9999, !testing, engine.isInLastSection() { finish() }
+            }
             .task { for await found in model.catalog.entry(id: book.id) { entry = found } }
             .onChange(of: engine.selected == nil) { _, isGone in if !isGone { controls = false } }
             .sheet(item: $editing) { editing in
@@ -88,6 +93,10 @@ struct ReaderView<Pages: ReaderPages>: View {
                     controls.toggle()
                 }
                 engine.onMark = { editing = Editing(id: $0) }
+            }
+            .onAppear {
+                if let continued, let device = continued.device { tell(device, back: continued.back) }
+                continued = nil
             }
             .onDisappear(perform: leave)
             .onChange(of: phase, initial: true) { _, phase in
@@ -411,6 +420,14 @@ struct ReaderView<Pages: ReaderPages>: View {
         engine.goTo(place: place)
     }
 
+    private func finish() {
+        guard !finished, let entry, entry.state != .read else { return }
+        finished = true
+        notice = Notice(text: "You have finished this book.", action: "Mark as read") {
+            model.catalog.setStatus(entry: entry, status: .read)
+        }
+    }
+
     private func remind() async {
         guard let set = reminder else { return }
         while !reading.isTimeUp() {
@@ -419,7 +436,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
         reading.forgetReminder()
         reminder = nil
-        notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.", back: nil)
+        notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.")
     }
 
     private func enter() {
@@ -430,8 +447,12 @@ struct ReaderView<Pages: ReaderPages>: View {
             known = spot
             reading.follow(place: spot.place)
             engine.goTo(place: spot.place)
-            notice = Notice(text: "Continued from \(spot.device ?? "")", back: back)
+            tell(spot.device ?? "", back: back)
         }
+    }
+
+    private func tell(_ device: String, back: Place?) {
+        notice = Notice(text: "Continued from \(device)", action: "Go back", act: back.map { back in { goBack(to: back) } })
     }
 
     private func leave() {
@@ -446,9 +467,9 @@ struct ReaderView<Pages: ReaderPages>: View {
     private func banner(_ shown: Notice) -> some View {
         HStack(spacing: 16) {
             Text(shown.text)
-            if let back = shown.back {
-                Button("Go back") {
-                    goBack(to: back)
+            if let act = shown.act {
+                Button(shown.action) {
+                    act()
                     notice = nil
                 }
                 .fontWeight(.semibold)
@@ -483,7 +504,8 @@ struct ReaderView<Pages: ReaderPages>: View {
 private struct Notice: Identifiable {
     let id = UUID()
     let text: String
-    let back: Place?
+    var action = ""
+    var act: (() -> Void)?
 }
 
 private struct Page: UIViewControllerRepresentable {

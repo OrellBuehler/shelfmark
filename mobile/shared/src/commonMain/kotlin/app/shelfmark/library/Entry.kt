@@ -22,7 +22,8 @@ data class Entry(
     val timestamp: String = "",
     val pubdate: String? = null,
     val lastModified: String = "",
-    val status: String? = null,
+    val myRating: Int? = null,
+    internal val status: String? = null,
     @Transient val file: String? = null,
 ) {
     val byline get() = authors.joinToString(" & ")
@@ -30,9 +31,21 @@ data class Entry(
     val year get() = pubdate?.take(4)
     val readable get() = EPUB in formats
     val authorSorts get() = authorSort.split(" & ").takeIf { it.size == authors.size } ?: authors
+    val state get() = Status.entries.find { it.sent == status }
     val paint get() = paints[(id % paints.size).toInt()]
 }
 
 private val paints = listOf(0xFF0D4F4A, 0xFF6B2D3E, 0xFF1D2B53, 0xFF7A4A1E, 0xFF2F5D35, 0xFF4A3A6B, 0xFF24505F)
+
+enum class Status(
+    val label: String,
+) {
+    Want("Want to read"),
+    Reading("Reading"),
+    Read("Read"),
+    ;
+
+    internal val sent = name.lowercase()
+}
 
 internal const val EPUB = "EPUB"

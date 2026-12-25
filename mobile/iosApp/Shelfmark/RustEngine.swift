@@ -22,6 +22,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private let host = PagesController()
     private var look: Look
     private var edges: UIEdgeInsets?
+    private let sections: Int
     private var page: Page?
     private var ranges: [String: TextRange] = [:]
     private var drawn: [Mark] = []
@@ -31,6 +32,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
+        sections = reader.info().sections.count
         chapters = reader.contents().compactMap(\.chapter)
         self.place = place
         self.look = look
@@ -108,6 +110,8 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let end = TextRange(section: page.section, start: page.end, end: page.end)
         return await Task.detached { try? reader.locator(range: end).progress }.value ?? 0
     }
+
+    func isInLastSection() -> Bool { page.map { Int($0.section) == sections - 1 } ?? false }
 
     func draw(_ marks: [Marking]) async {
         let reader = reader

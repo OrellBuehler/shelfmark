@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,7 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
@@ -54,6 +59,7 @@ import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
+import app.shelfmark.library.Status
 import app.shelfmark.reader.Book
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -94,13 +100,14 @@ fun BookScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .padding(24.dp, 0.dp, 24.dp, 24.dp),
+                .padding(24.dp, 12.dp, 24.dp, 24.dp),
             Arrangement.spacedBy(16.dp),
             Alignment.CenterHorizontally,
         ) {
             Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
             Heading(entry, browse)
             Actions(catalog, library, entry, snackbar, onOpen)
+            Opinion(catalog, entry)
             Highlights(catalog, entry)
             Tags(entry.tags) { browse(Kind.Tags, it) }
             SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
@@ -200,6 +207,60 @@ private fun Actions(
                     TextButton({ scope.launch { catalog.download(entry) } }) { Text(stringResource(R.string.download)) }
                 } else {
                     TextButton({ scope.launch { catalog.removeDownload(entry.id) } }) { Text(stringResource(R.string.remove_download)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Opinion(
+    catalog: Catalog,
+    entry: Entry,
+) {
+    val rating = entry.myRating ?: 0
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+            Status.entries.forEachIndexed { index, status ->
+                val chosen = status == entry.state
+                SegmentedButton(
+                    selected = chosen,
+                    onClick = { catalog.setStatus(entry, status.takeIf { !chosen }) },
+                    shape = SegmentedButtonDefaults.itemShape(index, Status.entries.size),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    icon = {},
+                ) { Text(status.label, maxLines = 1, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        Row {
+            for (star in 1..5) {
+                val next =
+                    if (rating == star * 2) {
+                        star * 2 - 1
+                    } else if (rating == star * 2 - 1) {
+                        null
+                    } else {
+                        star * 2
+                    }
+                IconButton({ catalog.rate(entry, next) }) {
+                    Icon(
+                        painterResource(
+                            when {
+                                rating >= star * 2 -> R.drawable.ic_starred
+                                rating == star * 2 - 1 -> R.drawable.ic_star_half
+                                else -> R.drawable.ic_star
+                            },
+                        ),
+                        pluralStringResource(R.plurals.stars, star, star),
+                        tint =
+                            if (rating >=
+                                star * 2 - 1
+                            ) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                    )
                 }
             }
         }

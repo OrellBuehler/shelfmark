@@ -337,6 +337,35 @@ class CatalogTest {
                     .jsonObject
             assertEquals(JsonPrimitive(mark.id) to JsonPrimitive(true), removal["id"] to removal["deleted"])
 
+            val dune = assertNotNull(catalog.entry(2).first())
+            assertEquals(Status.Reading, dune.state)
+            catalog.rate(dune, 8)
+            catalog.setStatus(dune, Status.Read)
+            catalog.sync()
+            val rated = catalog.entry(2).first()
+            assertEquals(Status.Read to 8, rated?.state to rated?.myRating)
+            val opinion =
+                sent
+                    .last()
+                    .getValue("statuses")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals(listOf("2", "\"read\"", "8"), listOf("book", "status", "rating").map { opinion[it].toString() })
+            catalog.rate(dune, null)
+            catalog.sync()
+            assertEquals(null, catalog.entry(2).first()?.myRating)
+            assertEquals(
+                listOf(Status.Read),
+                catalog.shown
+                    .first { it != null }
+                    ?.filter { it.id == 2L }
+                    ?.map { it.state },
+            )
+            catalog.browse(Pick(Kind.Status, "Read"))
+            assertEquals(listOf(2L), shown { it.size == 1 }.map { it.id })
+            catalog.browse(null)
+
             val alice = catalog.reading(1)
             alice.reached(Place("one.xhtml", 0.0, 0.0))
             catalog.sync()

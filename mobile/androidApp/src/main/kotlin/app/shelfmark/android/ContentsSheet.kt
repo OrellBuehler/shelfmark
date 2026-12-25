@@ -75,6 +75,8 @@ interface Pages : ReaderEngine {
 
     suspend fun pageEnd(): Double
 
+    fun isInLastSection(): Boolean
+
     suspend fun draw(marks: List<Marking>)
 }
 

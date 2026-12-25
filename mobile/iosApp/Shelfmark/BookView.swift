@@ -23,6 +23,7 @@ struct BookView: View {
                         .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
                     heading(entry)
                     actions(entry)
+                    opinion(entry)
                     highlights(entry)
                     tags(entry.tags)
                     Text(about)
@@ -102,6 +103,39 @@ struct BookView: View {
             }
         }
         .frame(maxWidth: 480)
+    }
+
+    private func opinion(_ entry: Entry) -> some View {
+        let rating = entry.myRating?.intValue ?? 0
+        return VStack(spacing: 12) {
+            HStack {
+                ForEach(Status.allCases, id: \.self) { status in
+                    let chosen = status == entry.state
+                    Button { model.catalog.setStatus(entry: entry, status: chosen ? nil : status) } label: {
+                        Text(status.label)
+                            .font(.subheadline)
+                            .foregroundStyle(Color(argb: chosen ? scheme.palette.onAccent : scheme.palette.ink))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color(argb: chosen ? scheme.palette.accent : scheme.palette.surface), in: .capsule)
+                    }
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(1 ..< 6, id: \.self) { star in
+                    let full = star * 2
+                    Button {
+                        model.catalog.rate(entry: entry, rating: rating == full - 1 ? nil : KotlinInt(int: Int32(rating == full ? full - 1 : full)))
+                    } label: {
+                        Image(systemName: rating >= full ? "star.fill" : rating == full - 1 ? "star.leadinghalf.filled" : "star")
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(star == 1 ? "1 star" : "\(star) stars")
+                }
+            }
+        }
     }
 
     @ViewBuilder private func highlights(_ entry: Entry) -> some View {

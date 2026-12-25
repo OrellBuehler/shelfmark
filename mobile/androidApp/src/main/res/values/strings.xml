@@ -120,6 +120,13 @@
     <string name="share">Share</string>
     <string name="share_text">Text</string>
     <string name="share_picture">Picture</string>
+    <string name="status">Status</string>
+    <plurals name="stars">
+        <item quantity="one">%1$d star</item>
+        <item quantity="other">%1$d stars</item>
+    </plurals>
+    <string name="finished">You have finished this book.</string>
+    <string name="mark_as_read">Mark as read</string>
     <string name="look_up">Look up</string>
     <string name="wikipedia">Wikipedia</string>
     <string name="remove">Remove</string>

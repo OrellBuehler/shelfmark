@@ -252,13 +252,13 @@ impl ReadingStore {
         let changed = self.conn()?.execute(
             &format!(
                 "INSERT INTO book_status (user_id, book_id, status, rating, updated, finished)
-                 VALUES (?1, ?2, ?3, ?5, {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
+                 VALUES (?1, ?2, ?3, NULLIF(?5, 0), {stamp}, CASE WHEN ?3 = 'read' THEN date({stamp}) END)
                  ON CONFLICT (user_id, book_id) DO UPDATE SET
                    finished = CASE WHEN excluded.status = 'read' THEN COALESCE(
                      CASE WHEN book_status.status = 'read' THEN book_status.finished END,
                      excluded.finished) END,
                    status = excluded.status,
-                   rating = COALESCE(excluded.rating, book_status.rating),
+                   rating = CASE WHEN ?5 = 0 THEN NULL ELSE COALESCE(excluded.rating, book_status.rating) END,
                    updated = excluded.updated
                  WHERE excluded.updated > book_status.updated",
                 stamp = iso(4)

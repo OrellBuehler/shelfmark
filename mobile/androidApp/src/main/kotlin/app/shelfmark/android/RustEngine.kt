@@ -66,6 +66,7 @@ class RustEngine(
     private var drawn = emptyList<Mark>()
     private var shown: Mark? = null
     private var page: Page? = null
+    private val sections = reader.info().sections.size
     override val selected: Selected? = null
 
     init {
@@ -126,6 +127,8 @@ class RustEngine(
     override fun clearSelection() = Unit
 
     override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).progress } } ?: 1.0
+
+    override fun isInLastSection() = page?.section?.toInt() == sections - 1
 
     override suspend fun draw(marks: List<Marking>) {
         val fresh = marks.filter { !it.isBookmark && it.id !in ranges }

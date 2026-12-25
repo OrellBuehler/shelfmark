@@ -131,6 +131,8 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         navigator.viewport?.resources.first { $0.href.string == place?.href }?.progression.upperBound ?? 0
     }
 
+    func isInLastSection() -> Bool { publication.readingOrder.last?.url().string == place?.href }
+
     func clearSelection() {
         navigator.clearSelection()
         selected = nil

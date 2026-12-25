@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
                 at = time.time_ns() // 1_000_000
                 news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
             elif json.loads(body)["cursor"]:
-                news = {**news, "positions": [], "statuses": []}
+                news = {**news, "positions": [], "annotations": [], "statuses": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())

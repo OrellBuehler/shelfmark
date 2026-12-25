@@ -84,6 +84,7 @@ import app.shelfmark.library.Quote
 import app.shelfmark.library.Reading
 import app.shelfmark.library.Reminder
 import app.shelfmark.library.Spot
+import app.shelfmark.library.Status
 import app.shelfmark.library.bookmark
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
@@ -109,6 +110,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
+private const val ALMOST = 0.9999
 private val TIMES = listOf(15, 30, 45, 60)
 
 private enum class Sheet { Contents, Look, Timer }
@@ -151,6 +153,7 @@ fun ReaderScreen(
     var editing by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<String?>(null) }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
+    var finished by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
     BackHandler(onBack = onClose)
@@ -158,6 +161,8 @@ fun ReaderScreen(
     Frames(activity, meter, running = testing)
 
     val continuedOn = stringResource(R.string.continued)
+    val finishedLabel = stringResource(R.string.finished)
+    val readLabel = stringResource(R.string.mark_as_read)
     val backLabel = stringResource(R.string.go_back)
     val timeUp = reminder?.minutes?.let { pluralStringResource(R.plurals.time_up, it, it) } ?: stringResource(R.string.chapter_over)
 
@@ -188,7 +193,15 @@ fun ReaderScreen(
 
     LaunchedEffect(look) { engine?.apply(look) }
     LaunchedEffect(engine, marks) { engine?.draw(marks) }
-    LaunchedEffect(engine, place) { end = engine?.pageEnd() ?: 0.0 }
+    LaunchedEffect(engine, place) {
+        end = engine?.pageEnd() ?: 0.0
+        if (end > ALMOST && !testing && engine?.isInLastSection() == true) finished = true
+    }
+    LaunchedEffect(finished) {
+        val done = entry?.takeIf { finished && it.state != Status.Read } ?: return@LaunchedEffect
+        val answer = messages.showSnackbar(finishedLabel, readLabel, duration = SnackbarDuration.Long, withDismissAction = true)
+        if (answer == SnackbarResult.ActionPerformed) catalog.setStatus(done, Status.Read)
+    }
     LaunchedEffect(engine?.selected != null) { if (engine?.selected != null) controls = false }
     LaunchedEffect(reminder) {
         if (reminder == null) return@LaunchedEffect

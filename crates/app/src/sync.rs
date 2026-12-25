@@ -505,7 +505,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
                 user,
                 s.book,
                 s.status,
-                s.rating.filter(|r| *r > 0),
+                s.rating,
                 on_time(s.at),
             )
             .map_err(e)?
