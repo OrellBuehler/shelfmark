@@ -180,9 +180,22 @@
     "timestamp": "2026-12-24T18:00:00+00:00",
     "pubdate": null,
     "lastModified": "2026-12-24T18:00:00+00:00",
-    "kind": "ebook",
-    "audiobookId": null,
-    "audio": null,
+    "kind": "both",
+    "audiobookId": 8,
+    "audio": {
+      "narrators": [
+        "Ida Holm"
+      ],
+      "durationMs": 60000,
+      "format": "M4A",
+      "fileCount": 1,
+      "size": 127249,
+      "asin": null,
+      "state": "present",
+      "count": 1,
+      "hasCover": false,
+      "accounts": []
+    },
     "pairedBookId": null,
     "status": null,
     "myRating": null
@@ -215,6 +228,51 @@
     "kind": "ebook",
     "audiobookId": null,
     "audio": null,
+    "pairedBookId": null,
+    "status": null,
+    "myRating": null
+  },
+  {
+    "id": -9,
+    "title": "Songs of the Estuary",
+    "sort": "Songs of the Estuary",
+    "authors": [
+      "Nora Lindqvist"
+    ],
+    "authorSort": "Lindqvist, Nora",
+    "series": null,
+    "seriesIndex": 1.0,
+    "tags": [
+      "Nature"
+    ],
+    "publisher": "Tideline Audio",
+    "languages": [
+      "eng"
+    ],
+    "rating": null,
+    "formats": [],
+    "identifiers": {},
+    "hasCover": false,
+    "size": 254531,
+    "timestamp": "2026-12-19T18:00:00+00:00",
+    "pubdate": "2025-05-01T00:00:00+00:00",
+    "lastModified": "2026-12-19T18:00:00+00:00",
+    "kind": "audiobook",
+    "audiobookId": 9,
+    "audio": {
+      "narrators": [
+        "Tom Reyes"
+      ],
+      "durationMs": 120000,
+      "format": "M4A",
+      "fileCount": 2,
+      "size": 254531,
+      "asin": null,
+      "state": "present",
+      "count": 1,
+      "hasCover": false,
+      "accounts": []
+    },
     "pairedBookId": null,
     "status": null,
     "myRating": null

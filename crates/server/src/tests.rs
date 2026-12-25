@@ -4506,7 +4506,7 @@ async fn an_audiobook_goes_on_where_another_device_stopped() {
 
     let tablet = sync("tablet", json!({})).await;
     let there = &tablet["listened"][0];
-    assert_eq!((&there["audiobook"], &there["position"]), (&json!(id), &json!(25_000.0)));
+    assert_eq!((&there["audiobook"], &there["position"]), (&json!(id), &json!(25_000)));
     assert_eq!(tablet["statuses"][0]["book"], -id);
     assert_eq!(tablet["positions"], json!([]));
     let old = sync("tablet", json!({"cursor": tablet["cursor"], "listened": [heard("l2", now - 80_000, 5, 5_000)]})).await;

@@ -21,6 +21,7 @@ data class Filter(
     val order: Order = Order.Added,
     val downloaded: Boolean = false,
     val pick: Pick? = null,
+    val audio: Boolean = false,
 )
 
 @Serializable
@@ -61,7 +62,9 @@ internal class Index(
                 Kind.Saved -> searches.find { it.name == pick.name }?.books?.let { books -> { entry -> entry.id in books } } ?: return null
             }
         return rows
-            .filter { row -> (!filter.downloaded || row.entry.file != null) && fits(row.entry) && words.all { it in row.text } }
+            .filter { (entry) -> !filter.downloaded || entry.file != null || entry.audioSaved }
+            .filter { (entry) -> !filter.audio || entry.playable }
+            .filter { row -> fits(row.entry) && words.all { it in row.text } }
             .sortedWith(orders.getValue(if (pick?.kind == Kind.Series) Order.Series else filter.order))
             .map { it.entry }
     }
@@ -82,7 +85,12 @@ internal class Index(
         val title = entry.sort.folded()
         val author = entry.authorSort.folded()
         val series = entry.series?.folded()
-        val text = (listOf(entry.title) + entry.authors + listOfNotNull(entry.series) + entry.tags).joinToString("\n").folded()
+        val text =
+            (listOf(entry.title) + entry.authors + entry.audio?.narrators.orEmpty() + listOfNotNull(entry.series) + entry.tags)
+                .joinToString("\n")
+                .folded()
+
+        operator fun component1() = entry
     }
 
     private companion object {

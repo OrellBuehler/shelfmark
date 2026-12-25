@@ -23,14 +23,22 @@ data class Entry(
     val pubdate: String? = null,
     val lastModified: String = "",
     val myRating: Int? = null,
+    val audiobookId: Long? = null,
+    val audio: Audio? = null,
     internal val status: String? = null,
     @Transient val file: String? = null,
+    @Transient val audioSaved: Boolean = false,
 ) {
     val byline get() = authors.joinToString(" & ")
     val place get() = series?.let { "$it #${seriesIndex.toString().removeSuffix(".0")}" }
     val year get() = pubdate?.take(4)
     val format get() = file?.substringAfterLast('.')?.uppercase() ?: READABLE.find { it in formats }
     val readable get() = format != null
+    val playable get() = audiobookId != null && (audioSaved || audio?.state == PRESENT)
+    val isAudiobook get() = id < 0
+    val audioKey get() = -(audiobookId ?: 0)
+    val pictured get() = hasCover || playable && audio?.hasCover == true
+    internal val cover get() = if (isAudiobook || !hasCover) "a/$audiobookId" else "$id"
     val authorSorts get() = authorSort.split(" & ").takeIf { it.size == authors.size } ?: authors
     val state get() = Status.entries.find { it.sent == status }
     val paint get() = paint(id)

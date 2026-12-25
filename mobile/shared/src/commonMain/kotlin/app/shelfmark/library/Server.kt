@@ -42,7 +42,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-private const val COOKIE = "shelfmark_session"
+internal const val COOKIE = "shelfmark_session"
 private const val CHUNK = 64L * 1024
 private const val PATIENCE = 180_000L
 
@@ -122,7 +122,7 @@ internal class Server(
     suspend fun logout() = send(HttpMethod.Post, "/api/logout") {}
 
     suspend fun books(known: String?): Books? =
-        call("list_books", mapOf("query" to JsonObject(mapOf("scope" to JsonPrimitive("ebooks")))), known) { response ->
+        call("list_books", mapOf("query" to JsonObject(mapOf("scope" to JsonPrimitive("all")))), known) { response ->
             if (response.status == HttpStatusCode.NotModified) {
                 null
             } else {
@@ -133,7 +133,7 @@ internal class Server(
     suspend fun searches(): List<Search> = call("saved_searches", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
 
     suspend fun find(query: String): Set<Long> {
-        val search = mapOf("scope" to JsonPrimitive("ebooks"), "search" to JsonPrimitive(query))
+        val search = mapOf("scope" to JsonPrimitive("all"), "search" to JsonPrimitive(query))
         return call("list_books", mapOf("query" to JsonObject(search))) { response ->
             json.decodeFromString<List<Entry>>(response.bodyAsText()).mapTo(mutableSetOf()) { it.id }
         }
@@ -227,28 +227,50 @@ internal class Server(
             book["comments"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }
 
+    suspend fun audiobook(id: Long): String = call("audiobook", mapOf("id" to JsonPrimitive(id))) { it.bodyAsText() }
+
     @OptIn(ExperimentalUuidApi::class)
     suspend fun save(
         path: String,
         target: Path,
+        size: Long? = null,
         onProgress: (Float) -> Unit = {},
-    ) = send(HttpMethod.Get, path) { response ->
-        check(response)
-        val part = Path("$target.${Uuid.random()}.part")
+    ) {
+        val part = Path(if (size == null) "$target.${Uuid.random()}.part" else "$target.part")
+        val before = size?.let { SystemFileSystem.metadataOrNull(part)?.size?.takeIf { it < size } } ?: 0
         try {
-            val body = response.bodyAsChannel()
-            val total = response.contentLength()
-            var saved = 0L
-            SystemFileSystem.sink(part).buffered().use { sink ->
-                while (!body.exhausted()) {
-                    saved += body.readBuffer(CHUNK).transferTo(sink)
-                    if (total != null) onProgress(saved.toFloat() / total)
+            val saved =
+                send(HttpMethod.Get, path, { if (before > 0) header(HttpHeaders.Range, "bytes=$before-") }) { response ->
+                    check(response)
+                    write(response, part, if (response.status == HttpStatusCode.PartialContent) before else 0, size, onProgress)
                 }
+            if (size != null && saved != size) {
+                SystemFileSystem.delete(part)
+                throw Refused(Problem.Failed)
             }
             SystemFileSystem.atomicMove(part, target)
         } finally {
-            SystemFileSystem.delete(part, mustExist = false)
+            if (size == null) SystemFileSystem.delete(part, mustExist = false)
         }
+    }
+
+    private suspend fun write(
+        response: HttpResponse,
+        part: Path,
+        before: Long,
+        size: Long?,
+        onProgress: (Float) -> Unit,
+    ): Long {
+        val body = response.bodyAsChannel()
+        val total = size ?: response.contentLength()
+        var saved = before
+        SystemFileSystem.sink(part, append = before > 0).buffered().use { sink ->
+            while (!body.exhausted()) {
+                saved += body.readBuffer(CHUNK).transferTo(sink)
+                if (total != null) onProgress(saved.toFloat() / total)
+            }
+        }
+        return saved
     }
 
     private suspend fun <T> call(

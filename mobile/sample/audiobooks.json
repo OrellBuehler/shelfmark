@@ -1,0 +1,95 @@
+{
+  "8": {
+    "id": 8,
+    "rootId": 1,
+    "state": "present",
+    "title": "The Quiet Orchard",
+    "subtitle": null,
+    "authors": [
+      "Ines Albrecht"
+    ],
+    "narrators": [
+      "Ida Holm"
+    ],
+    "series": null,
+    "seriesIndex": null,
+    "durationMs": 60000,
+    "size": 127249,
+    "format": "M4A",
+    "fileCount": 1,
+    "hasCover": false,
+    "description": null,
+    "files": [
+      {
+        "relPath": "Songs of the Estuary/Songs of the Estuary 1.m4a",
+        "kind": "audio",
+        "size": 127249,
+        "durationMs": 60000,
+        "track": 1,
+        "title": null
+      }
+    ],
+    "chapters": [
+      {
+        "title": "The Gate",
+        "startMs": 0
+      },
+      {
+        "title": "Windfall",
+        "startMs": 20000
+      },
+      {
+        "title": "The Last Row",
+        "startMs": 40000
+      }
+    ]
+  },
+  "9": {
+    "id": 9,
+    "rootId": 1,
+    "state": "present",
+    "title": "Songs of the Estuary",
+    "subtitle": null,
+    "authors": [
+      "Nora Lindqvist"
+    ],
+    "narrators": [
+      "Tom Reyes"
+    ],
+    "series": null,
+    "seriesIndex": null,
+    "durationMs": 120000,
+    "size": 254531,
+    "format": "M4A",
+    "fileCount": 2,
+    "hasCover": false,
+    "description": "<p>Two walks along the water, told in sound.</p>",
+    "files": [
+      {
+        "relPath": "Songs of the Estuary/cover.jpg",
+        "kind": "cover",
+        "size": 1000,
+        "durationMs": null,
+        "track": null,
+        "title": null
+      },
+      {
+        "relPath": "Songs of the Estuary/Songs of the Estuary 1.m4a",
+        "kind": "audio",
+        "size": 127249,
+        "durationMs": 60000,
+        "track": 1,
+        "title": null
+      },
+      {
+        "relPath": "Songs of the Estuary/Songs of the Estuary 2.m4a",
+        "kind": "audio",
+        "size": 127282,
+        "durationMs": 60000,
+        "track": 2,
+        "title": null
+      }
+    ],
+    "chapters": []
+  }
+}

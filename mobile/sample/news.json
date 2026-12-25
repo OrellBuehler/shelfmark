@@ -143,5 +143,13 @@
       "fraction": 0.0
     }
   ],
+  "listened": [
+    {
+      "audiobook": 9,
+      "at": 1798135200000,
+      "position": 42000,
+      "fraction": 0.35
+    }
+  ],
   "refused": []
 }

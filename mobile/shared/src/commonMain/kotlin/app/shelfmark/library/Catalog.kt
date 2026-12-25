@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import app.shelfmark.library.db.Audiobook as Tape
 
 interface Vault {
     fun load(): String?
@@ -66,6 +68,7 @@ class Catalog internal constructor(
     private val table = Database(driver).libraryQueries
     private val journal = Journal(table) { id -> find(id)?.format?.takeIf { it != EPUB } }
     private val vocabulary = Vocabulary(table)
+    private val listenings = Listenings(table)
     private val changing = Mutex()
     private val syncing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
@@ -79,6 +82,7 @@ class Catalog internal constructor(
     private val searches = MutableStateFlow(emptyList<Search>())
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
+    private var pace = 1f
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
@@ -87,6 +91,7 @@ class Catalog internal constructor(
     val spots: StateFlow<Map<Long, Spot>> = journal.spots
     val marks: StateFlow<Map<Long, List<Marking>>> = journal.marks
     val words: StateFlow<List<Vocable>> = vocabulary.words
+    val heard: StateFlow<Map<Long, Heard>> = listenings.heard
     val stats: StateFlow<Stats?> = figures.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
@@ -98,6 +103,8 @@ class Catalog internal constructor(
 
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
+
+    val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -117,6 +124,8 @@ class Catalog internal constructor(
                 devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
                 vocabulary.load()
+                listenings.load()
+                table.setting(SPEED).executeAsOneOrNull()?.let { pace = it.toFloatOrNull() ?: pace }
                 load()
             }
         }
@@ -154,8 +163,9 @@ class Catalog internal constructor(
         address: String,
         name: String,
         password: String,
-    ): Problem? =
-        withContext(NonCancellable) {
+    ): Problem? {
+        player.close()
+        return withContext(NonCancellable) {
             attempt {
                 val (found, session) = Server(http, address.toAddress()).session()
                 when {
@@ -176,9 +186,12 @@ class Catalog internal constructor(
                 devices.refresh()
             }
         }
+    }
 
     suspend fun signOut() {
         val before = current.value ?: return
+        player.close()
+        settle()
         withContext(Dispatchers.IO + NonCancellable) {
             changing.withLock {
                 wipe()
@@ -203,12 +216,7 @@ class Catalog internal constructor(
             onRead = { read ->
                 write {
                     journal.save(id, read)
-                    val entry = entries.value?.find { it.id == id }
-                    if (entry != null &&
-                        (entry.state == null || entry.state == Status.Want)
-                    ) {
-                        rate(entry, Status.Reading.sent, null, read.start)
-                    }
+                    begin(id, read.start)
                 }
             },
             skipped = skipped.value[id].orEmpty(),
@@ -218,6 +226,14 @@ class Catalog internal constructor(
             },
             onCount = { pages -> write { journal.measure(id, pages) } },
         )
+
+    private fun begin(
+        id: Long,
+        at: Long,
+    ) {
+        val entry = find(id) ?: return
+        if (entry.state == null || entry.state == Status.Want) rate(entry, Status.Reading.sent, null, at)
+    }
 
     fun setStatus(
         entry: Entry,
@@ -302,9 +318,17 @@ class Catalog internal constructor(
         }
     }
 
-    private fun write(change: () -> Unit) {
+    private suspend fun settle() {
+        withTimeoutOrNull(PATIENCE) { scope.launch { sync() }.join() }
+    }
+
+    private fun write(
+        send: Boolean = true,
+        change: () -> Unit,
+    ) {
         scope.launch(writing) {
             changing.withLock { change() }
+            if (!send) return@launch
             later?.cancel()
             later =
                 scope.launch {
@@ -325,6 +349,7 @@ class Catalog internal constructor(
             val spans = journal.spans()
             val annotations = journal.annotations()
             val words = vocabulary.waiting()
+            val listened = listenings.waiting()
             val sent =
                 Sent(
                     device = Device(id, phone),
@@ -335,6 +360,8 @@ class Catalog internal constructor(
                     statuses = journal.statuses(),
                     annotations = annotations,
                     words = words,
+                    audio = true,
+                    listened = listened,
                     books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
             val news = server(account).sync(sent)
@@ -342,10 +369,12 @@ class Catalog internal constructor(
                 if (current.value != account) return
                 journal.keep(sent, news)
                 vocabulary.keep(words, news.words)
+                listenings.keep(listened, news.listened)
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
-        } while (news.more || spans.size == 500 || annotations.size == 200 || words.size == 200 && news.words != null)
+            val full = words.size == 200 && news.words != null || listened.size == 200 && news.listened != null
+        } while (news.more || spans.size == 500 || annotations.size == 200 || full)
     }
 
     suspend fun refreshStats(): Problem? {
@@ -372,8 +401,12 @@ class Catalog internal constructor(
     fun about(id: Long): Flow<String> =
         flow {
             table.about(id).executeAsOneOrNull()?.let { emit(it) }
-            val account = current.value?.takeIf { it.signedIn } ?: return@flow
-            val text = runCatching { server(account).about(id).withoutTags() }.getOrNull() ?: return@flow
+            val text =
+                try {
+                    if (id < 0) audiobook(-id).description.orEmpty() else server(signedIn()).about(id)
+                } catch (_: Refused) {
+                    return@flow
+                }.withoutTags()
             table.setAbout(id, text)
             emit(text)
         }.distinctUntilChanged().flowOn(Dispatchers.IO)
@@ -385,9 +418,9 @@ class Catalog internal constructor(
         withContext(Dispatchers.IO) {
             val file = Path(covers, entry.coverName(width))
             if (!SystemFileSystem.exists(file)) {
-                val account = current.value?.takeIf { it.signedIn && entry.hasCover } ?: return@withContext null
+                val account = current.value?.takeIf { it.signedIn && entry.pictured } ?: return@withContext null
                 try {
-                    server(account).save("/api/covers/${entry.id}?w=$width", file)
+                    server(account).save("/api/covers/${entry.cover}?w=$width", file)
                 } catch (_: Refused) {
                     return@withContext null
                 }
@@ -396,12 +429,144 @@ class Catalog internal constructor(
         }
 
     suspend fun download(entry: Entry): String? {
-        start(entry)?.join()
+        start(entry.id) { save(entry, it) }?.join()
         return entries.value?.find { it.id == entry.id }?.file
     }
 
     fun cancelDownload(id: Long) {
-        jobs[id]?.cancel()
+        val job = jobs[id] ?: return
+        job.cancel()
+        if (id < 0) {
+            jobs[id] =
+                scope.launch(Dispatchers.IO) {
+                    job.join()
+                    forgetAudio(-id)
+                }
+        }
+    }
+
+    fun downloadAudio(entry: Entry) {
+        val id = entry.audiobookId ?: return
+        start(-id) { saveAudio(id, it) }
+    }
+
+    suspend fun removeAudio(entry: Entry) {
+        val id = entry.audiobookId ?: return
+        if (player.playing.value
+                ?.entry
+                ?.audiobookId == id
+        ) {
+            player.close()
+        }
+        withContext(Dispatchers.IO) { forgetAudio(id) }
+    }
+
+    private suspend fun forgetAudio(id: Long) =
+        changing.withLock {
+            table.removeAudiobook(id)
+            SystemFileSystem
+                .list(Path(books))
+                .filter { it.name.startsWith(Audiobook.prefix(id)) }
+                .forEach { SystemFileSystem.delete(it, mustExist = false) }
+            load()
+        }
+
+    private suspend fun audiobook(id: Long): Audiobook {
+        val before = table.audiobook(id).executeAsOneOrNull()
+        if (before?.saved == 1L) return json.decodeFromString(before.answer)
+        val account = signedIn()
+        val answer =
+            try {
+                server(account).audiobook(id)
+            } catch (refused: Refused) {
+                before?.answer ?: throw refused
+            }
+        val found = json.decodeFromString<Audiobook>(answer)
+        changing.withLock {
+            if (current.value?.user == account.user) table.setAudiobook(before?.copy(answer = answer) ?: Tape(id, answer, 0, 0))
+        }
+        return found
+    }
+
+    private suspend fun saveAudio(
+        id: Long,
+        account: Account,
+    ) {
+        val book = audiobook(id)
+        val wanted = table.audiobook(id).executeAsOne().copy(wanted = 1)
+        table.setAudiobook(wanted)
+        val total = book.sounds.sumOf { it.size }.toFloat()
+        var done = 0L
+        var shown = 0f
+        try {
+            book.sounds.forEachIndexed { n, sound ->
+                val target = Path(books, book.name(n))
+                if (!SystemFileSystem.exists(target)) {
+                    server(account).save(book.path(n), target, sound.size) { part ->
+                        val progress = (done + part * sound.size) / total
+                        if (progress - shown >= STEP) {
+                            shown = progress
+                            running.update { it + (-id to progress) }
+                        }
+                    }
+                }
+                done += sound.size
+            }
+        } catch (refused: Refused) {
+            if (refused.problem == Problem.Failed) table.setAudiobook(wanted.copy(wanted = 0))
+            throw refused
+        }
+        changing.withLock {
+            if (current.value?.user != account.user) return
+            table.setAudiobook(wanted.copy(saved = if (book.sounds.isEmpty()) 0 else 1))
+            load()
+        }
+    }
+
+    private fun recorder() =
+        object : Recorder {
+            override suspend fun sound(entry: Entry): Sound {
+                var found: Sound? = null
+                this@Catalog.run { found = load(entry) }?.let { throw Refused(it) }
+                return found ?: throw Refused(Problem.Failed)
+            }
+
+            override suspend fun refresh() = settle()
+
+            override fun heard(audiobook: Long) = listenings.heard.value[audiobook]
+
+            override fun save(
+                listening: SentListening,
+                entry: Entry,
+                send: Boolean,
+            ) = write(send) {
+                listenings.save(listening)
+                begin(entry.id, listening.start)
+            }
+
+            override fun finish(entry: Entry) {
+                if (find(entry.id)?.state != Status.Read) setStatus(entry, Status.Read)
+            }
+
+            override var speed
+                get() = pace
+                set(speed) {
+                    pace = speed
+                    scope.launch(Dispatchers.IO) { table.setSetting(SPEED, speed.toString()) }
+                }
+        }
+
+    private suspend fun load(entry: Entry): Sound {
+        val book = audiobook(entry.audiobookId ?: throw Refused(Problem.Failed))
+        if (book.sounds.isEmpty()) throw Refused(Problem.Failed)
+        val account = current.value
+        val tracks =
+            book.tracks { n ->
+                val file = Path(books, book.name(n))
+                if (SystemFileSystem.exists(file)) file.toString() else account?.address + book.path(n)
+            }
+        val cookie = account?.token?.let { "$COOKIE=$it" }
+        return Sound(entry.title, entry.byline, cover(entry, 800), cookie, tracks, book.sections(), book.duration)
     }
 
     suspend fun removeDownload(id: Long) =
@@ -414,18 +579,20 @@ class Catalog internal constructor(
             }
         }
 
-    private fun start(entry: Entry): Job? {
-        if (entry.id in running.value) return jobs[entry.id]
-        running.update { it + (entry.id to 0f) }
+    private fun start(
+        id: Long,
+        work: suspend (Account) -> Unit,
+    ): Job? {
+        if (id in running.value) return jobs[id]
+        running.update { it + (id to 0f) }
+        val before = jobs[id]
         val job =
             scope.launch(Dispatchers.IO) {
-                try {
-                    attempt { save(entry, signedIn()) }
-                } finally {
-                    running.update { it - entry.id }
-                }
+                before?.join()
+                attempt { work(signedIn()) }
             }
-        jobs[entry.id] = job
+        job.invokeOnCompletion { running.update { it - id } }
+        jobs[id] = job
         return job
     }
 
@@ -459,6 +626,7 @@ class Catalog internal constructor(
         filtering.value.pick
             ?.takeIf { it.kind == Kind.Saved }
             ?.let { find(it.name, account) }
+        table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
     }
 
     private suspend fun find(
@@ -533,12 +701,19 @@ class Catalog internal constructor(
 
     private fun load() {
         if (known() == null) return
-        entries.value =
-            journal.rated(
-                table.entries().executeAsList().map { (answer, file) ->
-                    json.decodeFromString<Entry>(answer).copy(file = file?.let { Path(books, it).toString() })
-                },
-            )
+        val saved =
+            table
+                .audiobooks()
+                .executeAsList()
+                .filter { it.saved == 1L }
+                .mapTo(mutableSetOf()) { it.id }
+        val found =
+            table.entries().executeAsList().map { (answer, file) ->
+                val entry = json.decodeFromString<Entry>(answer)
+                entry.copy(file = file?.let { Path(books, it).toString() }, audioSaved = entry.audiobookId in saved)
+            }
+        val paired = found.mapNotNullTo(mutableSetOf()) { entry -> entry.audiobookId.takeIf { !entry.isAudiobook } }
+        entries.value = journal.rated(found.filter { !it.isAudiobook || it.playable && it.audiobookId !in paired })
     }
 
     private fun wipe() {
@@ -554,6 +729,7 @@ class Catalog internal constructor(
         }
         journal.clear()
         vocabulary.clear()
+        listenings.clear()
         entries.value = null
         searches.value = emptyList()
         figures.value = null
@@ -581,6 +757,8 @@ class Catalog internal constructor(
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SKIPPED = "skipped"
+        const val PATIENCE = 3_000L
+        const val SPEED = "speed"
         const val STATS = "stats"
         const val TAG = "tag"
         const val STEP = 0.01f

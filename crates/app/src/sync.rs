@@ -722,7 +722,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             && open.audio.visible(user, -read.book).map_err(e)?
         {
             listened.push(json!({
-                "audiobook": -read.book, "at": read.at, "position": position, "fraction": read.progress,
+                "audiobook": -read.book, "at": read.at, "position": position as i64, "fraction": read.progress,
             }));
         }
     }

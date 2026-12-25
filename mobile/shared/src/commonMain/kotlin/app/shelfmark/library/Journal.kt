@@ -35,6 +35,8 @@ internal data class Sent(
     val books: List<Long>,
     val annotations: List<Annotation>,
     val words: List<SentWord>,
+    val audio: Boolean,
+    val listened: List<SentListening>,
 )
 
 @Serializable
@@ -75,6 +77,7 @@ internal data class News(
     val annotations: List<Annotation> = emptyList(),
     val statuses: List<SentStatus> = emptyList(),
     val words: List<SentWord>? = null,
+    val listened: List<FoundListening>? = null,
 )
 
 @Serializable

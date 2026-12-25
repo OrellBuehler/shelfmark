@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import zipfile
 from datetime import date, timedelta
@@ -8,7 +9,7 @@ from pathlib import Path
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files")
+NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
 BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
@@ -110,6 +111,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def play(self, file):
+        sound = file.read_bytes()
+        wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if not wanted:
+            return self.answer(200, sound, "audio/mp4", Accept_Ranges="bytes")
+        start, end = int(wanted[1]), min(int(wanted[2] or len(sound)), len(sound) - 1)
+        headers = {"Accept_Ranges": "bytes", "Content_Range": f"bytes {start}-{end}/{len(sound)}"}
+        self.answer(206, sound[start : end + 1], "audio/mp4", **headers)
+
     def respond(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self.path.split("?")[0]
@@ -147,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                 at = time.time_ns() // 1_000_000
                 news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
             elif json.loads(body)["cursor"]:
-                news = {**news, "positions": [], "annotations": [], "statuses": [], "words": []}
+                news = {**news, "positions": [], "annotations": [], "statuses": [], "words": [], "listened": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/set_reading_goals":
             Handler.goals = {**Handler.goals, **json.loads(body)["goals"]}
@@ -164,6 +174,10 @@ class Handler(BaseHTTPRequestHandler):
             wanted = json.loads(body)["id"]
             found = next(book for book in [ANSWERS["book"], *ANSWERS["books"]] if book["id"] == wanted)
             return self.answer(200, json.dumps(found).encode())
+        if path == "/api/rpc/audiobook":
+            return self.answer(200, json.dumps(ANSWERS["audiobooks"][str(json.loads(body)["id"])]).encode())
+        if path.startswith("/api/audiobooks/"):
+            return self.play(FOLDER / f"Songs of the Estuary {int(path.rsplit('/', 1)[1]) + 1}.m4a")
         if path == "/api/rpc/discover_shelves":
             return self.answer(200, json.dumps(ANSWERS["ideas"]).encode())
         if path == "/api/rpc/discover_countries":
