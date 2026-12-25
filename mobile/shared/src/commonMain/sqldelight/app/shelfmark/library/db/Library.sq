@@ -73,6 +73,19 @@ CREATE TABLE status (
   waiting INTEGER NOT NULL
 );
 
+CREATE TABLE word (
+  word TEXT NOT NULL PRIMARY KEY COLLATE NOCASE,
+  entry INTEGER,
+  before TEXT NOT NULL,
+  after TEXT NOT NULL,
+  looked INTEGER NOT NULL,
+  streak INTEGER NOT NULL,
+  due INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  gone INTEGER NOT NULL,
+  waiting INTEGER NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -191,3 +204,27 @@ DELETE FROM status WHERE waiting = 0;
 
 removeStatuses:
 DELETE FROM status;
+
+words:
+SELECT * FROM word WHERE gone = 0 ORDER BY looked DESC;
+
+word:
+SELECT * FROM word WHERE word = ?;
+
+waitingWords:
+SELECT * FROM word WHERE waiting = 1 LIMIT 200;
+
+setWord:
+INSERT OR REPLACE INTO word VALUES ?;
+
+wordSent:
+UPDATE word SET waiting = 0 WHERE word = ? AND updated = ?;
+
+removeWord:
+DELETE FROM word WHERE word = ?;
+
+removeGoneWords:
+DELETE FROM word WHERE gone = 1 AND waiting = 0;
+
+removeWords:
+DELETE FROM word;

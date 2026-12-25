@@ -38,7 +38,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private const val NOTHING_NEW = """{"cursor":"9","more":false,"positions":[]}"""
+private const val NOTHING_NEW = """{"cursor":"9","more":false,"positions":[],"words":[]}"""
 
 class CatalogTest {
     private val sample = File("../sample")
@@ -356,6 +356,8 @@ class CatalogTest {
             assertEquals("the poor little thing" to "Mind the baby.", marks[1].text to marks[1].note)
             assertTrue(marks[0].text.startsWith("against the roof"))
 
+            assertEquals(listOf("hookah" to 1L), catalog.words.value.map { it.word to it.book })
+
             online = false
             val reading = catalog.reading(2)
             reading.reached(Place("c1.xhtml", 0.0, 0.0))
@@ -371,6 +373,12 @@ class CatalogTest {
                     .single()
             assertEquals(id to Ink.Yellow, mark.id to catalog.ink)
             catalog.change(mark.copy(ink = Ink.Blue, note = " Sand\n"))
+            catalog.lookedUp(2, Quote(here, "One ", "Arrakis.", " The spice", "One"))
+            catalog.lookedUp(2, Quote(here, "", "One Arrakis. The spice", "", "One"))
+            val word = catalog.words.first { it.size == 2 }.first()
+            assertEquals("Arrakis", word.word)
+            assertEquals(listOf("hookah", "Arrakis"), catalog.due().map { it.word })
+            catalog.answer(word, known = true)
             reading.setCounts(listOf(Chapter("Two", "c2.xhtml", 0)), 0, on = false)
             catalog.sync()
             assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
@@ -380,6 +388,7 @@ class CatalogTest {
             assertEquals(setOf(1L, 2L), catalog.marks.value.keys)
             assertEquals(setOf(1L, 2L), catalog.spots.value.keys)
             assertEquals(setOf("c2.xhtml Two"), catalog.reading(2).skipped)
+            assertEquals(listOf("hookah"), catalog.due().map { it.word })
 
             online = true
             clock += 5_000
@@ -387,7 +396,7 @@ class CatalogTest {
             catalog.sync()
             val expected = json.parseToJsonElement(answer("sent")).jsonObject
             val first = sent.single()
-            for (part in listOf("sentAt", "positions", "statuses", "books")) assertEquals(expected[part], first[part], part)
+            for (part in listOf("sentAt", "positions", "statuses", "books", "words")) assertEquals(expected[part], first[part], part)
             val named = { body: JsonObject ->
                 listOf("spans", "annotations").map { part ->
                     body.getValue(part).jsonArray.map {
@@ -399,8 +408,8 @@ class CatalogTest {
             assertEquals(named(expected), named(first))
             catalog.sync()
             assertEquals(
-                listOf(0, 0, 0),
-                listOf("positions", "spans", "annotations").map {
+                listOf(0, 0, 0, 0),
+                listOf("positions", "spans", "annotations", "words").map {
                     sent
                         .last()
                         .getValue(it)
@@ -419,6 +428,10 @@ class CatalogTest {
                     .single()
                     .jsonObject
             assertEquals(JsonPrimitive(mark.id) to JsonPrimitive(true), removal["id"] to removal["deleted"])
+            catalog.remove(word)
+            catalog.sync()
+            assertEquals(listOf("hookah"), catalog.words.value.map { it.word })
+            assertTrue("\"Arrakis\"" in sent.last()["words"].toString() && "\"deleted\":true" in sent.last()["words"].toString())
 
             val dune = assertNotNull(catalog.entry(2).first())
             assertEquals(Status.Reading, dune.state)
@@ -693,5 +706,6 @@ class CatalogTest {
             assertTrue("/api/logout" in requests)
             withTimeout(10_000) { catalog.shown.first { it == null } }
             assertEquals(emptyList(), saved.entries().executeAsList())
+            assertEquals(emptyList(), catalog.words.value)
         }
 }

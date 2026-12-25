@@ -65,6 +65,7 @@ class Catalog internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val table = Database(driver).libraryQueries
     private val journal = Journal(table)
+    private val vocabulary = Vocabulary(table)
     private val changing = Mutex()
     private val syncing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
@@ -85,6 +86,7 @@ class Catalog internal constructor(
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val spots: StateFlow<Map<Long, Spot>> = journal.spots
     val marks: StateFlow<Map<Long, List<Marking>>> = journal.marks
+    val words: StateFlow<List<Vocable>> = vocabulary.words
     val stats: StateFlow<Stats?> = figures.asStateFlow()
     val downloads: StateFlow<Map<Long, Float>> = running.asStateFlow()
     val shown: StateFlow<List<Entry>?> =
@@ -114,6 +116,7 @@ class Catalog internal constructor(
                 table.setting(SKIPPED).executeAsOneOrNull()?.let { skipped.value = json.decodeFromString(it) }
                 devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
+                vocabulary.load()
                 load()
             }
         }
@@ -258,6 +261,20 @@ class Catalog internal constructor(
 
     fun remove(mark: Marking) = write { journal.change(mark, gone = true, now()) }
 
+    fun lookedUp(
+        book: Long,
+        quote: Quote,
+    ) = write { vocabulary.add(book, quote, now()) }
+
+    fun answer(
+        word: Vocable,
+        known: Boolean,
+    ) = write { vocabulary.answer(word, known, now()) }
+
+    fun remove(word: Vocable) = write { vocabulary.remove(word, now()) }
+
+    fun due(): List<Vocable> = words.value.due(now())
+
     suspend fun newer(
         id: Long,
         known: Spot?,
@@ -306,6 +323,7 @@ class Catalog internal constructor(
             val id = table.setting(DEVICE).executeAsOneOrNull() ?: Uuid.random().toHexString().also { table.setSetting(DEVICE, it) }
             val spans = journal.spans()
             val annotations = journal.annotations()
+            val words = vocabulary.waiting()
             val sent =
                 Sent(
                     device = Device(id, phone),
@@ -315,16 +333,18 @@ class Catalog internal constructor(
                     spans = spans,
                     statuses = journal.statuses(),
                     annotations = annotations,
+                    words = words,
                     books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
             val news = server(account).sync(sent)
             changing.withLock {
                 if (current.value != account) return
                 journal.keep(sent, news)
+                vocabulary.keep(words, news.words)
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
-        } while (news.more || spans.size == 500 || annotations.size == 200)
+        } while (news.more || spans.size == 500 || annotations.size == 200 || words.size == 200 && news.words != null)
     }
 
     suspend fun refreshStats(): Problem? {
@@ -530,6 +550,7 @@ class Catalog internal constructor(
             SystemFileSystem.list(Path(folder)).forEach { SystemFileSystem.delete(it, mustExist = false) }
         }
         journal.clear()
+        vocabulary.clear()
         entries.value = null
         searches.value = emptyList()
         figures.value = null
