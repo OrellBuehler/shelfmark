@@ -77,7 +77,7 @@
     <string name="download">Download</string>
     <string name="cancel">Cancel</string>
     <string name="remove_download">Remove download</string>
-    <string name="no_epub">The app can only read EPUB for now. This book exists as %1$s.</string>
+    <string name="cannot_read">The app reads EPUB, PDF and CBZ. This book exists as %1$s.</string>
     <string name="cannot_open">This book can\'t be opened.</string>
     <string name="percent">%1$d%%</string>
     <string name="back">Back to books</string>
@@ -100,6 +100,7 @@
     <string name="off">Off</string>
     <string name="seconds">%1$d s</string>
     <string name="minutes_part">%1$s min</string>
+    <string name="no_contents">This book has no contents.</string>
     <string name="leave_out">Leave sections out</string>
     <string name="leave_out_hint">Untick what you don\'t want to read, such as an appendix. It then doesn\'t count for the pages and the time left.</string>
     <plurals name="time_up">

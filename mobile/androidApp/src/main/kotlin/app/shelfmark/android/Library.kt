@@ -16,6 +16,7 @@ import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.epub.EpubParser
 import java.io.File
+import java.io.IOException
 
 sealed interface OpenBook {
     val book: Book
@@ -40,10 +41,21 @@ class Library(
 
     suspend fun open(book: Book): OpenBook? =
         withContext(Dispatchers.IO) {
-            when (shelf.look().engine) {
-                Engine.Readium -> openWithReadium(book)
-                Engine.Rust -> openWithRust(book)
+            when (File(book.path).extension) {
+                "pdf" -> openSheets(book) { PdfSource(it) }
+                "cbz" -> openSheets(book) { ComicSource(it) }
+                else -> if (shelf.look().engine == Engine.Rust) openWithRust(book) else openWithReadium(book)
             }
+        }
+
+    private fun openSheets(
+        book: Book,
+        read: (File) -> Source,
+    ): OpenBook? =
+        try {
+            SheetBook(book, read(File(book.path))).takeIf { it.sheets.count > 0 }
+        } catch (_: IOException) {
+            null
         }
 
     private suspend fun openWithReadium(book: Book): OpenBook? {

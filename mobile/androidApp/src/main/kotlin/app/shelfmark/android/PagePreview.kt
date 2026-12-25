@@ -22,11 +22,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.Locator
@@ -73,18 +76,43 @@ fun PagePreview(
             reader?.close()
         }
     }
-    picture?.let {
-        val shape = RoundedCornerShape(8.dp)
-        Image(
-            it,
-            null,
-            modifier
-                .width((window.width / density / 3).dp)
-                .shadow(8.dp, shape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-            contentScale = ContentScale.FillWidth,
-        )
+    picture?.let { Preview(it, (window.width / density / 3).dp, modifier) }
+}
+
+@Composable
+fun SheetPreview(
+    open: SheetBook,
+    look: Look,
+    progress: Double?,
+    modifier: Modifier = Modifier,
+) {
+    val window = LocalWindowInfo.current.containerSize
+    val wanted by rememberUpdatedState(progress)
+    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(open, window) {
+        snapshotFlow { wanted?.let { open.sheets.index(it) } }.conflate().collect { index ->
+            picture = index?.let { open.picture(it, IntSize(window.width / 3, window.height / 3)) }
+        }
     }
+    val filter = remember(look.paper) { look.paper.filter().takeIf { open.isText } }
+    picture?.let { Preview(it, with(LocalDensity.current) { it.width.toDp() }, modifier, filter) }
+}
+
+@Composable
+private fun Preview(
+    picture: ImageBitmap,
+    width: Dp,
+    modifier: Modifier,
+    filter: ColorFilter? = null,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Image(
+        picture,
+        null,
+        modifier.width(width).shadow(8.dp, shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        contentScale = ContentScale.FillWidth,
+        colorFilter = filter,
+    )
 }
 
 private fun EpubReader.picture(

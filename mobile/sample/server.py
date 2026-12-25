@@ -194,8 +194,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, b"null")
         if path == "/api/covers/1":
             return self.answer(200, COVER, "image/jpeg")
-        if path.startswith("/api/books/") and path.endswith("/EPUB"):
-            return self.answer(200, EPUB.read_bytes(), "application/epub+zip")
+        if path.startswith("/api/books/") and path.count("/") == 4:
+            kind = path.rsplit("/", 1)[1].lower()
+            return self.answer(200, next(FOLDER.glob(f"*.{kind}")).read_bytes(), "application/octet-stream")
         self.answer(404, b'{"error":"not found"}')
 
     do_GET = do_POST = respond

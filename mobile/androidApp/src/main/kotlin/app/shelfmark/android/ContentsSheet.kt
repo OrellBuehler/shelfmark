@@ -70,6 +70,8 @@ class Found(
 )
 
 interface Pages : ReaderEngine {
+    val hasText: Boolean get() = true
+
     fun search(text: String): Flow<List<Found>>
 
     fun show(found: Found)
@@ -126,8 +128,10 @@ fun ContentsSheet(
     LaunchedEffect(finder.text, pages) { finder.find(pages) }
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.padding(horizontal = 8.dp)) {
-                SearchField(finder.text, stringResource(R.string.search_book)) { finder.text = it }
+            if (pages.hasText) {
+                Box(Modifier.padding(horizontal = 8.dp)) {
+                    SearchField(finder.text, stringResource(R.string.search_book)) { finder.text = it }
+                }
             }
             when {
                 !finder.active -> {
@@ -160,6 +164,10 @@ private fun Chapters(
     onSkip: () -> Unit,
     onOpen: (Chapter) -> Unit,
 ) {
+    if (chapters.isEmpty()) {
+        Text(stringResource(R.string.no_contents), Modifier.padding(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     var chooses by remember { mutableStateOf(false) }
     var counts by remember(chapters) { mutableStateOf(reading.counts(chapters)) }
     TextButton({ chooses = !chooses }, Modifier.padding(horizontal = 4.dp)) {

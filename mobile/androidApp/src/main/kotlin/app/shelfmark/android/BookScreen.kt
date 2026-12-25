@@ -179,7 +179,7 @@ private fun Actions(
         when {
             !entry.readable && entry.file == null -> {
                 Text(
-                    stringResource(R.string.no_epub, entry.formats.joinToString()),
+                    stringResource(R.string.cannot_read, entry.formats.joinToString()),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )

@@ -145,7 +145,7 @@ fun ReaderScreen(
     }
     val look = chosen.shown(isSystemInDarkTheme(), minute)
     val opened = remember { catalog.spots.value[book.id] }
-    val reading = remember { catalog.reading(book.id) }
+    val reading = remember { catalog.reading(book.id).also { if (open is SheetBook) it.count(open.sheets.count) } }
     val messages = remember { SnackbarHostState() }
     var known by remember { mutableStateOf(opened) }
     var place by remember { mutableStateOf(opened?.place) }
@@ -279,6 +279,7 @@ fun ReaderScreen(
         when (open) {
             is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap, onMark)
             is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
@@ -325,7 +326,7 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(book.path, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
+                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
                     jump { pages -> pages.goTo(it) }
                 }
             }
@@ -374,7 +375,7 @@ fun ReaderScreen(
                 }
                 Unit
             }
-            LookSheet(chosen, onDismiss = { sheet = null }, onTest = test) {
+            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }, onTest = test) {
                 val switched = it.engine != chosen.engine
                 chosen = it
                 if (switched) sheet = null
@@ -483,7 +484,7 @@ private fun Action(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BottomControls(
-    path: String,
+    open: OpenBook,
     look: Look,
     place: Place?,
     chapters: List<Chapter>,
@@ -504,7 +505,9 @@ private fun BottomControls(
     val ribbon = MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.place)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PagePreview(path, look, sliding.takeIf { skims }, Modifier.padding(bottom = 16.dp))
+        val at = sliding.takeIf { skims }
+        val above = Modifier.padding(bottom = 16.dp)
+        if (open is SheetBook) SheetPreview(open, look, at, above) else PagePreview(open.book.path, look, at, above)
         Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Info(
@@ -623,18 +626,20 @@ private fun TimerSheet(
 @Composable
 private fun LookSheet(
     look: Look,
+    flows: Boolean,
     onDismiss: () -> Unit,
     onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
-        LookSettings(look, onTest, onChange)
+        LookSettings(look, flows, onTest, onChange)
     }
 }
 
 @Composable
 private fun LookSettings(
     look: Look,
+    flows: Boolean,
     onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
@@ -642,13 +647,15 @@ private fun LookSettings(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Setting(R.string.text_size) {
-            val smaller = stringResource(R.string.smaller)
-            val larger = stringResource(R.string.larger)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton({ onChange(look.smaller()) }, Modifier.semantics { contentDescription = smaller }) { Text("−") }
-                Text(stringResource(R.string.percent, (look.size * 100).roundToInt()))
-                OutlinedButton({ onChange(look.larger()) }, Modifier.semantics { contentDescription = larger }) { Text("+") }
+        if (flows) {
+            Setting(R.string.text_size) {
+                val smaller = stringResource(R.string.smaller)
+                val larger = stringResource(R.string.larger)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton({ onChange(look.smaller()) }, Modifier.semantics { contentDescription = smaller }) { Text("−") }
+                    Text(stringResource(R.string.percent, (look.size * 100).roundToInt()))
+                    OutlinedButton({ onChange(look.larger()) }, Modifier.semantics { contentDescription = larger }) { Text("+") }
+                }
             }
         }
         Setting(R.string.paper) {
@@ -667,23 +674,27 @@ private fun LookSettings(
                 TimeButton(R.string.to, night.to) { onChange(look.copy(night = night.copy(to = it))) }
             }
         }
-        Setting(R.string.font) {
-            Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
-        }
-        Setting(R.string.lines) {
-            Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) {
-                onChange(look.copy(lines = it))
+        if (flows) {
+            Setting(R.string.font) {
+                Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
+            }
+            Setting(R.string.lines) {
+                Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) {
+                    onChange(look.copy(lines = it))
+                }
+            }
+            Setting(R.string.margins) {
+                Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
+            }
+            Setting(R.string.align) {
+                Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
             }
         }
-        Setting(R.string.margins) {
-            Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
-        }
-        Setting(R.string.align) {
-            Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
-        }
         Setting(R.string.slide) { Switch(look.slide, { onChange(look.copy(slide = it)) }) }
-        Setting(R.string.engine) {
-            Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
+        if (flows) {
+            Setting(R.string.engine) {
+                Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
+            }
         }
         TextButton(onTest) { Text(stringResource(R.string.test)) }
     }

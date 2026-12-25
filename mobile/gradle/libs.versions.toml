@@ -13,6 +13,7 @@ sqldelight = "2.4.1"
 skie = "0.10.17"
 coil = "3.7.0"
 readium = "3.4.0"
+pdfium = "2.0.3"
 desugar = "2.1.5"
 test-runner = "1.7.0"
 uiautomator = "2.4.1"
@@ -41,6 +42,7 @@ coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", versi
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
 readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
 readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
+pdfium = { module = "io.legere:pdfiumandroid", version.ref = "pdfium" }
 readium-navigator = { group = "org.readium.kotlin-toolkit", name = "readium-navigator", version.ref = "readium" }
 desugar = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugar" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
