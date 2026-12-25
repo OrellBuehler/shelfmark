@@ -285,6 +285,62 @@ fn finds_the_touched_word() {
 }
 
 #[test]
+fn selects_from_a_word_to_the_finger() {
+    let reader = sample();
+    let (page, x, y) = center(&reader, 0, "quick");
+    let word = reader.word(page, x, y).unwrap().unwrap();
+    let text = |range: &std::ops::Range<usize>| reader.text(0, range.clone()).unwrap();
+    let to = |range: &std::ops::Range<usize>, word: &str| {
+        let found = reader.search(0, word).unwrap().remove(0).range;
+        let area = reader.areas(page, found).unwrap()[0];
+        let (x, y) = (area.x + area.width - 1.0, area.y + area.height / 2.0);
+        reader.extend(page, x, y, 0, range.clone()).unwrap()
+    };
+    let range = to(&word, "fox");
+    assert_eq!(text(&range), "quick brown fox");
+    assert_eq!(to(&word, "The"), word.start - 1..word.end);
+    assert_eq!(to(&(range.end..range.end), "brown"), range.end - 4..range.end);
+
+    let shade = reader.shade(page, range.clone()).unwrap();
+    let (first, last) = (shade.areas[0], shade.areas[shade.areas.len() - 1]);
+    let (start, end) = (shade.start.unwrap(), shade.end.unwrap());
+    assert_eq!((start.x, start.y, start.width), (first.x, first.y, 0.0));
+    assert_eq!((end.x, end.height), (last.x + last.width, last.height));
+
+    let next = reader.next(page).unwrap().unwrap();
+    let range = reader.extend(next, 200.0, 300.0, 0, range).unwrap();
+    assert!(range.end > next.start);
+    let (here, there) = (reader.shade(page, range.clone()), reader.shade(next, range.clone()));
+    let (here, there) = (here.unwrap(), there.unwrap());
+    assert!(here.start.is_some() && here.end.is_none());
+    assert!(there.start.is_none() && there.end.is_some());
+    assert!(here.areas.len() > 5 && there.areas.len() > 2);
+    let other = reader.page_of(Place { section: 2, offset: 0 }).unwrap();
+    let whole = reader.extend(other, 200.0, 300.0, 0, range).unwrap();
+    assert!(text(&whole).ends_with("understanding."));
+}
+
+#[test]
+fn edges_of_a_selection_follow_the_direction_of_the_text() {
+    let edges = |body: &str, word: &str| {
+        let reader = single(body);
+        let (page, x, y) = center(&reader, 0, word);
+        let word = reader.word(page, x, y).unwrap().unwrap();
+        let shade = reader.shade(page, word).unwrap();
+        (shade.areas[0], shade.start.unwrap(), shade.end.unwrap())
+    };
+    let (area, start, end) = edges(r#"<p dir="rtl">שלום עולם טוב</p>"#, "עולם");
+    assert_eq!((start.x, end.x), (area.x + area.width, area.x));
+    assert_eq!((start.width, end.width), (0.0, 0.0));
+    let (area, start, end) = edges(
+        r#"<div style="writing-mode: vertical-rl"><p>海は静かだった。</p></div>"#,
+        "静か",
+    );
+    assert_eq!((start.y, end.y), (area.y, area.y + area.height));
+    assert_eq!((start.height, start.width), (0.0, area.width));
+}
+
+#[test]
 fn changes_for_drawing_do_not_move_positions() {
     let body = r#"<table><caption>Title</caption><tr><td>cell</td></tr></table>
 <p>One <q>two <ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby> three</q> four</p>
@@ -519,4 +575,14 @@ fn large_text_stays_in_one_column() {
     });
     let first = reader.first_page().unwrap();
     assert_eq!(reader.spread(first).unwrap(), [first]);
+}
+
+#[test]
+fn reads_a_sentence_with_ruby_as_one() {
+    let reader = single("<p lang=\"ja\"><ruby>灯台<rt>とうだい</rt></ruby>の明かりが、海を照らしていた。</p>");
+    let parts: Vec<String> = reader.speech(0).unwrap().iter().map(|part| part.text.clone()).collect();
+    assert_eq!(parts, ["灯台の明かりが、海を照らしていた。"]);
+    let blocks = reader.page_blocks(reader.first_page().unwrap()).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].1, parts[0]);
 }

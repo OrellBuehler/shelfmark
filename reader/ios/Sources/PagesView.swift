@@ -6,22 +6,23 @@ private let pull = 0.25
 private let linkSlop = 8.0
 private let middle = 1_000_000.0
 private let farthest = 500_000.0
+private let nudge = 6.0
+private let nook = 0.15
+private let border = 0.08
 
 private struct Sheet {
     let page: Page
     let place: Locator
     let image: UIImage
     let links: [CGRect]
+    let marks: [(mark: Mark, areas: [Area])]
     let blocks: [Block]
     let spread: [Page]
     let part: Part?
 
     func touches(_ range: TextRange?) -> Bool {
         guard let range else { return false }
-        return spread.contains { page in
-            let (first, last) = (Int(page.start), max(Int(page.start), Int(page.end) - 1))
-            return page.section == range.section && Int(range.start) <= last && max(Int(range.start), Int(range.end) - 1) >= first
-        }
+        return spread.contains { $0.touches(range) }
     }
 
     func suits(_ part: Part?) -> Bool {
@@ -32,6 +33,11 @@ private struct Sheet {
 private extension Page {
     func isSame(_ other: Page) -> Bool {
         section == other.section && index == other.index
+    }
+
+    func touches(_ range: TextRange) -> Bool {
+        let (first, last) = (Int(start), max(Int(start), Int(end) - 1))
+        return section == range.section && Int(range.start) <= last && max(Int(range.start), Int(range.end) - 1) >= first
     }
 }
 
@@ -65,7 +71,17 @@ public final class PagesView: UIView {
     public var onPage: (Page, Locator) -> Void = { _, _ in }
     public var onTap: () -> Void = {}
     public var onHit: (Hit) -> Void = { _ in }
-    public var onWord: (TextRange) -> Void = { _ in }
+    public var onMark: (Int, [CGRect]) -> Void = { _, _ in }
+    public var onSelect: (Selection?) -> Void {
+        get { selector.onSelect }
+        set { selector.onSelect = newValue }
+    }
+
+    public var selectionColor: UInt32 {
+        get { selector.color }
+        set { selector.color = newValue }
+    }
+
     public var onError: (Error) -> Void = { _ in }
     public var marks: [Mark] = [] {
         didSet { startOver() }
@@ -74,6 +90,8 @@ public final class PagesView: UIView {
     private let worker = DispatchQueue(label: "app.shelfmark.reader", qos: .userInitiated)
     private let row = UIView()
     private let scroller = UIScrollView()
+    private(set) lazy var selector = TextSelector(self)
+    private lazy var grab = UILongPressGestureRecognizer(target: self, action: #selector(grabbed))
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(dragged))
     private lazy var swipes: [UISwipeGestureRecognizer] = [UISwipeGestureRecognizer.Direction.left, .right, .up, .down].map { direction in
         let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
@@ -113,7 +131,7 @@ public final class PagesView: UIView {
     private var wandered = false
     private var arrivals = 0
 
-    private var scrolls: Bool {
+    var scrolls: Bool {
         scrolling != .no
     }
 
@@ -146,7 +164,8 @@ public final class PagesView: UIView {
         addSubview(scroller)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
-        for gesture in [tap, press] {
+        grab.minimumPressDuration = 0
+        for gesture in [tap, press, grab] {
             gesture.delegate = self
             addGestureRecognizer(gesture)
         }
@@ -204,6 +223,7 @@ public final class PagesView: UIView {
     private func turn(to index: Int, byHand: Bool = false) {
         let next = min(max(index, first), last)
         guard next != target else { return }
+        if byHand { selector.clear() }
         wandered = wandered || byHand
         target = next
         moved()
@@ -241,7 +261,7 @@ public final class PagesView: UIView {
     }
 
     private func bring(_ page: Page, at index: Int?, orStartAt place: @escaping (EpubReader) throws -> Page?) {
-        guard drag.state != .changed, !scroller.isTracking else { return }
+        guard drag.state != .changed, !scroller.isTracking, !selector.isActive else { return }
         guard !fresh, let index else { return startOver(moveTo: place) }
         guard scrolls else { return turn(to: index) }
         guard let top = strip.tops[index] else { return startOver(moveTo: place) }
@@ -280,16 +300,15 @@ public final class PagesView: UIView {
 
     private func apply(_ style: Style) {
         self.style = style
-        let color = style.background
-        backgroundColor = UIColor(
-            red: CGFloat(color >> 16 & 0xFF) / 255,
-            green: CGFloat(color >> 8 & 0xFF) / 255,
-            blue: CGFloat(color & 0xFF) / 255,
-            alpha: 1
-        )
+        backgroundColor = UIColor(style.background)
+    }
+
+    public func clearSelection() {
+        selector.clear()
     }
 
     private func startOver(moveTo: ((EpubReader) throws -> Page?)? = nil) {
+        selector.clear()
         if let moveTo {
             anchor = moveTo
             shift = nil
@@ -378,10 +397,15 @@ public final class PagesView: UIView {
             findPlace()
         }
         load()
+        selector.settle()
     }
 
     private var rests: Bool {
         goal == nil && !scroller.isTracking && !scroller.isDecelerating
+    }
+
+    var isStill: Bool {
+        !scrolls || goal == nil && !scroller.isDragging && !scroller.isDecelerating
     }
 
     private func findPlace() {
@@ -535,6 +559,7 @@ public final class PagesView: UIView {
             strip.place(pages)
         }
         for (index, sheet) in loaded.sheets { show(sheet, at: index) }
+        selector.refresh()
         if scrolls { return finishStrip(top: restarted ? loaded.top : nil) }
         fresh = false
         if target < first || target > last {
@@ -551,12 +576,26 @@ public final class PagesView: UIView {
     private func show(_ sheet: Sheet, at index: Int) {
         sheets[index] = sheet
         let view = UIImageView(image: sheet.image)
-        view.frame = CGRect(origin: scrolls ? corner(of: index) : CGPoint(x: x(of: index), y: 0), size: sheet.image.size)
-        (scrolls ? scroller : row).addSubview(view)
+        view.frame = CGRect(origin: corner(of: index), size: sheet.image.size)
+        container.addSubview(view)
         views.updateValue(view, forKey: index)?.removeFromSuperview()
     }
 
+    var container: UIView {
+        scrolls ? scroller : row
+    }
+
+    func inContainer(_ area: Area, on index: Int) -> CGRect {
+        let corner = corner(of: index)
+        return CGRect(area, scale: scale).offsetBy(dx: corner.x, dy: corner.y)
+    }
+
+    func fromContainer(_ area: CGRect) -> CGRect {
+        convert(area, from: container)
+    }
+
     private func corner(of index: Int) -> CGPoint {
+        guard scrolls else { return CGPoint(x: x(of: index), y: 0) }
         let (top, bottom) = (strip.tops[index] ?? 0, strip.bottoms[index] ?? 0)
         return switch axis {
         case .down: CGPoint(x: 0, y: middle + CGFloat(top) / scale)
@@ -626,6 +665,7 @@ public final class PagesView: UIView {
     @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
+            selector.clear()
             dragFrom = position
             row.layer.removeAllAnimations()
             fallthrough
@@ -663,7 +703,9 @@ public final class PagesView: UIView {
     }
 
     func tap(at point: CGPoint) {
+        if selector.tap(at: point) { return }
         let (index, inPage) = place(of: point)
+        let marked = sheets[index]?.marks.last { $0.areas.contains { CGRect($0, scale: scale).contains(inPage) } }
         if let sheet = sheets[index], sheet.links.contains(where: { $0.insetBy(dx: -linkSlop, dy: -linkSlop).contains(inPage) }) {
             let (x, y) = pixels(inPage)
             ask({ try $0.hit(page: sheet.page, x: x, y: y) }) { hit in
@@ -675,6 +717,8 @@ public final class PagesView: UIView {
                     self.onHit(hit)
                 }
             }
+        } else if let marked, let at = marks.lastIndex(of: marked.mark) {
+            onMark(at, marked.areas.map { fromContainer(inContainer($0, on: index)) })
         } else if point.x < bounds.width * edge {
             turn(forward: ahead < 0)
         } else if point.x > bounds.width * (1 - edge) {
@@ -685,11 +729,49 @@ public final class PagesView: UIView {
     }
 
     @objc private func pressed(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
-        let (index, point) = place(of: gesture.location(in: self))
-        guard let page = sheets[index]?.page else { return }
-        let (x, y) = pixels(point)
-        ask({ try $0.word(page: page, x: x, y: y) }, then: onWord)
+        let point = gesture.location(in: self)
+        if gesture.state == .began { selector.press(at: point) } else { follow(gesture, to: point) }
+    }
+
+    @objc private func grabbed(_ gesture: UILongPressGestureRecognizer) {
+        let point = gesture.location(in: self)
+        if gesture.state == .began { selector.grab(at: point) } else { follow(gesture, to: point) }
+    }
+
+    private func follow(_ gesture: UIGestureRecognizer, to point: CGPoint) {
+        if gesture.state == .changed { selector.move(to: point) } else { selector.letGo() }
+    }
+
+    func touched(_ point: CGPoint) -> (Page, Float, Float)? {
+        let (index, inPage) = place(of: point)
+        let (x, y) = pixels(inPage)
+        return sheets[index].map { ($0.page, x, y) }
+    }
+
+    var shownPages: [Int: Page] {
+        sheets.mapValues(\.page)
+    }
+
+    func way(at point: CGPoint) -> Int {
+        let across = ahead > 0 ? point.x / bounds.width : 1 - point.x / bounds.width
+        let along = point.y / bounds.height
+        let shares = !scrolls ? [across, along] : axis == .down ? [along] : [across]
+        let room = scrolls ? border : nook
+        return shares.allSatisfy { $0 > 1 - room } ? 1 : shares.allSatisfy { $0 < room } ? -1 : 0
+    }
+
+    func push(forward: Bool, in section: UInt32) -> Bool {
+        if !scrolls {
+            let next = target + (forward ? 1 : -1)
+            guard pages[next]?.section == section else { return false }
+            turn(to: next)
+            return true
+        }
+        let (least, most) = strip.limits(first: first, last: last)
+        guard forward ? offset < most - 1 : offset > least + 1 else { return false }
+        let step = nudge * Double(forward ? scale : -scale)
+        scroll(to: min(max(offset + step, least), most), animated: false)
+        return true
     }
 
     private func place(of point: CGPoint) -> (Int, CGPoint) {
@@ -711,7 +793,7 @@ public final class PagesView: UIView {
         guard let reader else { return }
         worker.async {
             let found = try? question(reader)
-            DispatchQueue.main.async { answer(found) }
+            DispatchQueue.main.async { withExtendedLifetime(self) { answer(found) } }
         }
     }
 
@@ -775,8 +857,9 @@ extension PagesView: UIScrollViewDelegate {
 }
 
 extension PagesView: UIGestureRecognizerDelegate {
-    public func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
-        !scroller.isDecelerating
+    public func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard !scroller.isDecelerating else { return false }
+        return gesture !== grab || selector.canGrab(at: touch.location(in: self))
     }
 }
 
@@ -873,13 +956,16 @@ private func makeSheet(_ reader: EpubReader, _ page: Page, _ marks: [Mark], _ pa
         )
     else { throw CocoaError(.coderInvalidValue) }
     let image = UIImage(cgImage: picture, scale: canvas.scale, orientation: .up)
+    let spread = try reader.spread(page: page)
+    let touched = marks.filter { mark in spread.contains { $0.touches(mark.range) } }
     return try Sheet(
         page: page,
         place: reader.locator(range: TextRange(section: page.section, start: page.start, end: page.start)),
         image: image.preparingForDisplay() ?? image,
         links: reader.links(page: page).map { CGRect($0, scale: canvas.scale) },
+        marks: touched.map { try (mark: $0, areas: reader.areas(page: page, range: $0.range)) },
         blocks: reader.blocks(page: page),
-        spread: reader.spread(page: page),
+        spread: spread,
         part: part
     )
 }
