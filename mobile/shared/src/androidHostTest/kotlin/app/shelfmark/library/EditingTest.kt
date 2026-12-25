@@ -86,11 +86,8 @@ class EditingTest {
             assertEquals(emptyList(), asked)
 
             assertNull(editing.save(draft.copy(title = " Alice ", number = "1,5", published = "1866", tags = draft.tags + "Dreams")))
-            assertEquals(
-                """update_book {"id":1,"patch":{"title":"Alice","seriesIndex":1.5,"tags":["Fantasy","Classics","Dreams"],""" +
-                    """"pubdate":"1866-01-01T00:00:00+00:00"}}""",
-                asked.single(),
-            )
+            val patch = json.parseToJsonElement(File("../sample/patch.json").readText())
+            assertEquals("""update_book {"id":1,"patch":$patch}""", asked.single())
             assertEquals(1, refreshed)
         }
 

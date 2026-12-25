@@ -1,6 +1,67 @@
 {
-  "8": {
-    "id": 8,
+  "2": {
+    "id": 2,
+    "rootId": 1,
+    "state": "present",
+    "title": "Songs of the Estuary",
+    "subtitle": null,
+    "authors": [
+      "Nora Lindqvist"
+    ],
+    "narrators": [
+      "Tom Reyes"
+    ],
+    "series": null,
+    "seriesIndex": null,
+    "publisher": "Tideline Audio",
+    "language": "english",
+    "genres": [],
+    "description": "<p>Two walks along the water, told in sound.</p>",
+    "asin": null,
+    "isbn": null,
+    "releaseDate": "2025-05-01",
+    "durationMs": 120092,
+    "size": 254397,
+    "format": "M4A",
+    "fileCount": 2,
+    "hasCover": false,
+    "added": "2026-12-24T18:00:00Z",
+    "modified": "2026-12-24T18:00:00Z",
+    "accounts": [],
+    "dir": "Songs of the Estuary",
+    "files": [
+      {
+        "relPath": "Songs of the Estuary/Songs of the Estuary 1.m4a",
+        "kind": "audio",
+        "size": 127182,
+        "durationMs": 60046,
+        "track": 1,
+        "title": null
+      },
+      {
+        "relPath": "Songs of the Estuary/Songs of the Estuary 2.m4a",
+        "kind": "audio",
+        "size": 127215,
+        "durationMs": 60046,
+        "track": 2,
+        "title": null
+      },
+      {
+        "relPath": "Songs of the Estuary/book.metadata.json",
+        "kind": "meta",
+        "size": 259,
+        "durationMs": null,
+        "track": null,
+        "title": null
+      }
+    ],
+    "chapters": [],
+    "location": "/srv/media/Audiobooks",
+    "link": null,
+    "candidates": []
+  },
+  "1": {
+    "id": 1,
     "rootId": 1,
     "state": "present",
     "title": "The Quiet Orchard",
@@ -13,19 +74,37 @@
     ],
     "series": null,
     "seriesIndex": null,
-    "durationMs": 60000,
-    "size": 127249,
+    "publisher": null,
+    "language": null,
+    "genres": [],
+    "description": null,
+    "asin": null,
+    "isbn": null,
+    "releaseDate": null,
+    "durationMs": 60046,
+    "size": 127182,
     "format": "M4A",
     "fileCount": 1,
     "hasCover": false,
-    "description": null,
+    "added": "2026-12-24T18:00:00Z",
+    "modified": "2026-12-24T18:00:00Z",
+    "accounts": [],
+    "dir": "The Quiet Orchard",
     "files": [
       {
-        "relPath": "Songs of the Estuary/Songs of the Estuary 1.m4a",
+        "relPath": "The Quiet Orchard/The Quiet Orchard.m4a",
         "kind": "audio",
-        "size": 127249,
-        "durationMs": 60000,
-        "track": 1,
+        "size": 127182,
+        "durationMs": 60046,
+        "track": null,
+        "title": null
+      },
+      {
+        "relPath": "The Quiet Orchard/book.metadata.json",
+        "kind": "meta",
+        "size": 290,
+        "durationMs": null,
+        "track": null,
         "title": null
       }
     ],
@@ -42,54 +121,43 @@
         "title": "The Last Row",
         "startMs": 40000
       }
-    ]
-  },
-  "9": {
-    "id": 9,
-    "rootId": 1,
-    "state": "present",
-    "title": "Songs of the Estuary",
-    "subtitle": null,
-    "authors": [
-      "Nora Lindqvist"
     ],
-    "narrators": [
-      "Tom Reyes"
-    ],
-    "series": null,
-    "seriesIndex": null,
-    "durationMs": 120000,
-    "size": 254531,
-    "format": "M4A",
-    "fileCount": 2,
-    "hasCover": false,
-    "description": "<p>Two walks along the water, told in sound.</p>",
-    "files": [
-      {
-        "relPath": "Songs of the Estuary/cover.jpg",
-        "kind": "cover",
-        "size": 1000,
-        "durationMs": null,
-        "track": null,
-        "title": null
+    "location": "/srv/media/Audiobooks",
+    "link": {
+      "book": {
+        "id": 2,
+        "title": "The Quiet Orchard",
+        "sort": "Quiet Orchard, The",
+        "authors": [
+          "Ines Albrecht"
+        ],
+        "authorSort": "Albrecht, Ines",
+        "series": "The Coast Road",
+        "seriesIndex": 1.0,
+        "tags": [
+          "Fiction"
+        ],
+        "publisher": null,
+        "languages": [],
+        "rating": null,
+        "formats": [
+          "EPUB"
+        ],
+        "identifiers": {},
+        "hasCover": false,
+        "size": 1217,
+        "timestamp": "2026-12-24T18:00:00+00:00",
+        "pubdate": null,
+        "lastModified": "2026-12-24T18:00:00+00:00",
+        "kind": "ebook",
+        "audiobookId": null,
+        "audio": null,
+        "pairedBookId": null,
+        "status": null,
+        "myRating": null
       },
-      {
-        "relPath": "Songs of the Estuary/Songs of the Estuary 1.m4a",
-        "kind": "audio",
-        "size": 127249,
-        "durationMs": 60000,
-        "track": 1,
-        "title": null
-      },
-      {
-        "relPath": "Songs of the Estuary/Songs of the Estuary 2.m4a",
-        "kind": "audio",
-        "size": 127282,
-        "durationMs": 60000,
-        "track": 2,
-        "title": null
-      }
-    ],
-    "chapters": []
+      "manual": false
+    },
+    "candidates": []
   }
 }

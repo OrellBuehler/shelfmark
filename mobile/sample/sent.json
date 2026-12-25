@@ -75,5 +75,17 @@
       "due": 1798086460000,
       "updated": 1798000060001
     }
+  ],
+  "audio": true,
+  "listened": [
+    {
+      "id": "listening",
+      "audiobook": 1,
+      "start": 1798000000000,
+      "at": 1798000060000,
+      "seconds": 60,
+      "position": 42000,
+      "fraction": 0.7
+    }
   ]
 }

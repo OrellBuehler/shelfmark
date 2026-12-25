@@ -1,5 +1,5 @@
 {
-  "cursor": "11",
+  "cursor": "13",
   "more": false,
   "positions": [
     {
@@ -123,6 +123,14 @@
       "deleted": false
     }
   ],
+  "listened": [
+    {
+      "audiobook": 2,
+      "at": 1798000000000,
+      "position": 42000,
+      "fraction": 0.35
+    }
+  ],
   "books": [
     {
       "book": 1,
@@ -141,14 +149,6 @@
       "pages": 1,
       "seconds": 0,
       "fraction": 0.0
-    }
-  ],
-  "listened": [
-    {
-      "audiobook": 9,
-      "at": 1798135200000,
-      "position": 42000,
-      "fraction": 0.35
     }
   ],
   "refused": []

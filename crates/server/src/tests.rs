@@ -8448,9 +8448,12 @@ fn settle(value: &mut Value) {
                     "uuid" => *value = json!("7f7bb0a5-6ab9-4c5c-9a5d-3f0f4c6a2f11"),
                     "version" => *value = json!("1.0.0"),
                     "queued" if value.is_string() => *value = json!("2026-12-24T18:00:00.000Z"),
+                    "updated" if *value == 0 => {}
                     "at" | "updated" | "looked" | "due" | "lastSeen" | "stateAt" | "filesAt" | "reported" => {
                         *value = json!(1_798_000_000_000i64)
                     }
+                    "created" if value.is_i64() => *value = json!(1_798_000_000_000i64),
+                    "lastScan" if value.is_string() => *value = json!("2026-12-24T18:00:00+00:00"),
                     "today" | "day" if value.is_i64() => *value = json!(20_811),
                     "year" if value.as_i64().is_some_and(|year| year > 2025) => *value = json!(2026),
                     "month" if value.is_string() => *value = json!("2026-12"),
@@ -8466,10 +8469,9 @@ fn settle(value: &mut Value) {
 
 #[tokio::test]
 async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/sample");
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;
-    let alice = std::fs::read(sample.join("Alice's Adventures in Wonderland.epub")).unwrap();
+    let alice = std::fs::read(sample("Alice's Adventures in Wonderland.epub")).unwrap();
     let id = add_file(&f, "Alice.epub", alice).await;
     let edit = async |id: i64, patch: Value| {
         let args = json!({"id": id, "patch": patch});
@@ -8492,14 +8494,23 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     }
     let scan = add_file(&f, "Scan.fb2", fb2()).await;
     edit(scan, json!({"title": "A Distant Almanac", "authors": ["Marek Lund", "Ada Birk"]})).await;
-    let walks = std::fs::read(sample.join("Harbour Walks.pdf")).unwrap();
+    let walks = std::fs::read(sample("Harbour Walks.pdf")).unwrap();
     let walks = add_file(&f, "Harbour Walks.pdf", walks).await;
     edit(walks, json!({"title": "Harbour Walks", "authors": ["Nora Feld"]})).await;
-    let cat = std::fs::read(sample.join("The Lighthouse Cat.cbz")).unwrap();
+    let cat = std::fs::read(sample("The Lighthouse Cat.cbz")).unwrap();
     let cat = add_file(&f, "The Lighthouse Cat.cbz", cat).await;
     edit(cat, json!({"title": "The Lighthouse Cat", "authors": ["Nora Feld"]})).await;
     let status = json!({"id": id, "status": "reading", "rating": 5});
     assert_eq!(rpc(&f.app, &cookie, "set_book_status", status).await.status, StatusCode::OK);
+
+    add_audiobooks(&f, &cookie).await;
+    let query = json!({"query": {"scope": "all", "sortBy": "title"}});
+    let books = rpc(&f.app, &cookie, "list_books", query.clone()).await.json();
+    let audiobook = |title: &str| {
+        let books = books.as_array().unwrap();
+        books.iter().find(|book| book["title"] == title).unwrap()["audiobookId"].clone()
+    };
+    let (songs, orchard) = (audiobook("Songs of the Estuary"), audiobook("The Quiet Orchard"));
 
     let firefox = json!({
         "device": {"id": "firefox", "name": "Firefox on Linux"}, "sentAt": 1_000, "positions": [{
@@ -8530,13 +8541,16 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "created": "2026-12-22T08:00:00.000Z", "cfi": "epubcfi(/6/12)",
             },
         ],
+        "listened": [{
+            "id": "l1", "audiobook": songs, "start": 1_000, "at": 1_000, "seconds": 42, "position": 42_000, "fraction": 0.35,
+        }],
         "words": [{
             "word": "hookah", "book": id, "before": "quietly smoking a long", "after": ", and taking not the smallest notice of her",
             "looked": 1_000, "due": 1_000, "updated": 1_000,
         }],
     });
     assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
-    let sent = std::fs::read(sample.join("sent.json")).unwrap();
+    let sent = std::fs::read(sample("sent.json")).unwrap();
     let sent = serde_json::from_slice(&sent).unwrap();
 
     let by_the_coast = "series:\"=The Coast Road\"";
@@ -8593,7 +8607,6 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     let sync = send(&f.app, device("POST", "/api/device/sync", &token, sync)).await;
     assert!(sync.status.is_success(), "{:?}", sync.status);
 
-    let query = json!({"query": {"scope": "ebooks", "sortBy": "title"}});
     let search = json!({"query": {"scope": "ebooks", "search": by_the_coast}});
     let stats = async {
         for (op, args) in [
@@ -8623,17 +8636,129 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         ("stats", stats.await),
     ] {
         assert_eq!(reply.status, StatusCode::OK, "{name}");
-        let mut answer = reply.json();
-        settle(&mut answer);
-        let text = serde_json::to_string_pretty(&answer).unwrap() + "\n";
-        let file = sample.join(format!("{name}.json"));
-        if std::env::var_os("UPDATE_SAMPLES").is_some() {
-            std::fs::write(&file, &text).unwrap();
+        check_sample(name, reply.json());
+    }
+    let patch: Value = serde_json::from_slice(&std::fs::read(sample("patch.json")).unwrap()).unwrap();
+    edit(id, patch.clone()).await;
+    let mut edited = rpc(&f.app, &cookie, "get_book", json!({"id": id})).await.json();
+    edited["pubdate"] = json!(edited["pubdate"].as_str().unwrap().replace(".000000", ""));
+    for (name, value) in patch.as_object().unwrap() {
+        assert_eq!(&edited[name], value, "{name}");
+    }
+    let mut audiobooks = serde_json::Map::new();
+    for id in [songs, orchard] {
+        let mut book = rpc(&f.app, &cookie, "audiobook", json!({"id": id})).await.json();
+        for name in ["added", "modified"] {
+            book[name] = json!("2026-12-24T18:00:00Z");
         }
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap_or_default(),
-            text,
-            "{name}.json is out of date: run this test with UPDATE_SAMPLES=1 and check the app"
-        );
+        book["location"] = json!("/srv/media/Audiobooks");
+        audiobooks.insert(id.to_string(), book);
+    }
+    check_sample("audiobooks", Value::Object(audiobooks));
+}
+
+fn check_sample(name: &str, mut answer: Value) {
+    settle(&mut answer);
+    let text = serde_json::to_string_pretty(&answer).unwrap() + "\n";
+    let file = sample(&format!("{name}.json"));
+    if std::env::var_os("UPDATE_SAMPLES").is_some() {
+        std::fs::write(&file, &text).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap_or_default(),
+        text,
+        "{name}.json is out of date: run this test with UPDATE_SAMPLES=1 and check the app"
+    );
+}
+
+fn sample(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/sample").join(name)
+}
+
+async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
+    let audiobooks = f.dir.path().join("media/Audiobooks");
+    let [one, two] = [1, 2].map(|n| format!("Songs of the Estuary {n}.m4a"));
+    for (folder, files, about) in [
+        ("Songs of the Estuary", vec![(&one, &one), (&two, &two)], json!({
+            "title": "Songs of the Estuary", "authors": [{"name": "Nora Lindqvist"}], "narrators": [{"name": "Tom Reyes"}],
+            "publisher_name": "Tideline Audio", "release_date": "2025-05-01", "language": "english",
+            "publisher_summary": "<p>Two walks along the water, told in sound.</p>",
+        })),
+        ("The Quiet Orchard", vec![(&one, &"The Quiet Orchard.m4a".to_string())], json!({
+            "title": "The Quiet Orchard", "authors": [{"name": "Ines Albrecht"}], "narrators": [{"name": "Ida Holm"}],
+            "ChapterInfo": {"runtime_length_ms": 60_000, "chapters": [
+                {"title": "The Gate", "start_offset_ms": 0},
+                {"title": "Windfall", "start_offset_ms": 20_000},
+                {"title": "The Last Row", "start_offset_ms": 40_000},
+            ]},
+        })),
+    ] {
+        let folder = audiobooks.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        for (from, to) in files {
+            let sound = std::fs::File::create(folder.join(to)).unwrap();
+            (&sound).write_all(&std::fs::read(sample(from)).unwrap()).unwrap();
+            let earlier = std::time::SystemTime::now() - Duration::from_secs(3600);
+            sound.set_modified(earlier).unwrap();
+        }
+        std::fs::write(folder.join("book.metadata.json"), about.to_string()).unwrap();
+    }
+    let path = std::fs::canonicalize(&audiobooks).unwrap();
+    let root = json!({"path": path, "inLibrary": false});
+    let root = rpc(&f.app, cookie, "audio_add_root", root).await;
+    assert_eq!(root.status, StatusCode::OK, "{}", root.json());
+    let root = root.json()["id"].clone();
+    let managed = json!({"id": root, "patch": {"managed": true}});
+    let managed = rpc(&f.app, cookie, "audio_update_root", managed).await;
+    assert_eq!(managed.status, StatusCode::OK);
+    let scan = json!({"rootIds": [root]}).to_string();
+    let scan = send(&f.app, post("/api/jobs/audio_scan", Some(cookie), scan)).await.json()["id"]
+        .as_u64()
+        .unwrap();
+    finished(f, cookie, scan).await;
+    let scan = send(&f.app, get(&format!("/api/jobs/{scan}"), Some(cookie))).await;
+    (root, scan.json())
+}
+
+#[tokio::test]
+async fn the_answers_the_settings_of_the_mobile_app_are_tested_with_are_up_to_date() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let mia = json!({"name": "mia", "password": PASSWORD, "role": "member"});
+    let mia = send(&f.app, api("POST", "/api/users", &cookie, mia)).await.json();
+    let patch = json!({"disabled": true});
+    let mia = format!("/api/users/{}", mia["id"]);
+    let changed = send(&f.app, api("PATCH", &mia, &cookie, patch)).await;
+    assert_eq!(changed.status, StatusCode::OK);
+    let users = send(&f.app, get("/api/users", Some(&cookie))).await;
+
+    let (root, scan) = add_audiobooks(&f, &cookie).await;
+    let top = rpc(&f.app, &cookie, "browse_dirs", json!({"path": null})).await.json();
+    let browse = json!({"path": top["dirs"][0]["path"]});
+    let directory = rpc(&f.app, &cookie, "browse_dirs", browse).await;
+    connect_audible(&f, &cookie, "ann@example.com").await;
+    let target = json!({"rootId": root});
+    let target = rpc(&f.app, &cookie, "audible_set_download_target", target).await;
+    let start = json!({"locale": "germany"});
+    let start = rpc(&f.app, &cookie, "audible_login_start", start).await.json();
+    assert!(start["url"].as_str().unwrap().starts_with("https://www.amazon.de/"));
+    assert_eq!(start["landing"], "https://www.audible.de/ap/maplanding");
+
+    let mut logins = send(&f.app, get("/api/account/sessions", Some(&cookie))).await.json();
+    logins[0]["id"] = json!("0123456789abcdef");
+    let audio = rpc(&f.app, &cookie, "audio_status", json!({})).await;
+    let audible = rpc(&f.app, &cookie, "audible_status", json!({})).await;
+    let folder = std::fs::canonicalize(f.dir.path()).unwrap();
+    for (name, answer) in [
+        ("users", users.json()),
+        ("logins", logins),
+        ("directory", directory.json()),
+        ("audio", audio.json()),
+        ("scan", scan),
+        ("audible", audible.json()),
+        ("target", target.json()),
+    ] {
+        let text = answer.to_string().replace(folder.to_str().unwrap(), "/srv");
+        check_sample(name, serde_json::from_str(&text).unwrap());
     }
 }

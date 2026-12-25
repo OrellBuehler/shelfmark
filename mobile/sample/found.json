@@ -24,9 +24,22 @@
     "timestamp": "2026-12-24T18:00:00+00:00",
     "pubdate": null,
     "lastModified": "2026-12-24T18:00:00+00:00",
-    "kind": "ebook",
-    "audiobookId": null,
-    "audio": null,
+    "kind": "both",
+    "audiobookId": 1,
+    "audio": {
+      "narrators": [
+        "Ida Holm"
+      ],
+      "durationMs": 60046,
+      "format": "M4A",
+      "fileCount": 1,
+      "size": 127182,
+      "asin": null,
+      "state": "present",
+      "count": 1,
+      "hasCover": false,
+      "accounts": []
+    },
     "pairedBookId": null,
     "status": null,
     "myRating": null

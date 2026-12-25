@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -206,7 +207,7 @@ class CatalogTest {
                         )
                     }
 
-                    path.startsWith("/api/audiobooks/9/files/") -> {
+                    path.startsWith("/api/audiobooks/2/files/") -> {
                         val song = File(sample, "Songs of the Estuary ${path.takeLast(1).toInt() + 1}.m4a").readBytes()
                         val range = request.headers[HttpHeaders.Range]
                         val start = range?.filter { it.isDigit() }?.toInt() ?: 0
@@ -419,7 +420,16 @@ class CatalogTest {
             catalog.sync()
             val expected = json.parseToJsonElement(answer("sent")).jsonObject
             val first = sent.single()
-            for (part in listOf("sentAt", "positions", "statuses", "books", "words")) assertEquals(expected[part], first[part], part)
+            for (part in listOf(
+                "sentAt",
+                "positions",
+                "statuses",
+                "books",
+                "words",
+                "audio",
+            )) {
+                assertEquals(expected[part], first[part], part)
+            }
             val named = { body: JsonObject ->
                 listOf("spans", "annotations").map { part ->
                     body.getValue(part).jsonArray.map {
@@ -429,6 +439,8 @@ class CatalogTest {
                 }
             }
             assertEquals(named(expected), named(first))
+            val listening = SentListening("listening", 1, 1_798_000_000_000, 1_798_000_060_000, 60, 42_000, 0.7)
+            assertEquals(expected["listened"], json.encodeToJsonElement(listOf(listening)))
             catalog.sync()
             assertEquals(
                 listOf(0, 0, 0, 0),
@@ -549,12 +561,12 @@ class CatalogTest {
         runBlocking<Unit> {
             signIn()
             val songs = shown { it.size == 8 }.first { it.isAudiobook }
-            assertEquals(listOf(-9L, 2L), shown().filter { it.playable }.map { it.id }.sorted())
+            assertEquals(listOf(-2L, 2L), shown().filter { it.playable }.map { it.id }.sorted())
             catalog.show(Filter(audio = true, search = "reyes"))
-            assertEquals(listOf(-9L), shown { it.size == 1 }.map { it.id })
+            assertEquals(listOf(-2L), shown { it.size == 1 }.map { it.id })
             catalog.show(Filter())
-            assertEquals("Two walks along the water, told in sound.", catalog.about(-9).first())
-            assertEquals(42_000, catalog.heard.value[9]?.position)
+            assertEquals("Two walks along the water, told in sound.", catalog.about(-2).first())
+            assertEquals(42_000, catalog.heard.value[2]?.position)
 
             catalog.downloadAudio(songs)
             shown { all -> all.any { it.audioSaved } }
@@ -563,10 +575,10 @@ class CatalogTest {
             catalog = open()
             val saved = shown { it.size == 8 }.first { it.isAudiobook }
             assertTrue(saved.audioSaved)
-            assertEquals(42_000, catalog.heard.value[9]?.position)
+            assertEquals(42_000, catalog.heard.value[2]?.position)
             online = true
             catalog.show(Filter(downloaded = true))
-            assertEquals(listOf(-9L), shown { it.size == 1 }.map { it.id })
+            assertEquals(listOf(-2L), shown { it.size == 1 }.map { it.id })
             catalog.removeAudio(saved)
             assertEquals(emptyList(), files("books"))
         }
@@ -586,12 +598,12 @@ class CatalogTest {
             catalog.removeAudio(songs)
             assertEquals(emptyList(), files("books"))
 
-            File(folder, "books/audio-9-1-${second.size}.m4a.part").writeBytes(second.copyOf(1000))
+            File(folder, "books/audio-2-1-${second.size}.m4a.part").writeBytes(second.copyOf(1000))
             shown { all -> all.none { it.audioSaved } }
             catalog.downloadAudio(songs)
             shown { all -> all.any { it.audioSaved } }
             assertEquals(listOf(1000), continued)
-            assertContentEquals(second, File(folder, "books/audio-9-1-${second.size}.m4a").readBytes())
+            assertContentEquals(second, File(folder, "books/audio-2-1-${second.size}.m4a").readBytes())
         }
 
     @Test
