@@ -4470,6 +4470,69 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
 }
 
 #[tokio::test]
+async fn an_audiobook_goes_on_where_another_device_stopped() {
+    use audio_gen::M4b;
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let dune = M4b::new(60_000).text(b"\xa9nam", "Dune").text(b"\xa9ART", "Frank Herbert").build();
+    shelve(&f, &ann, &[("Frank Herbert/Dune.m4b", dune)]).await;
+    let all = rpc(&f.app, &ann, "list_books", json!({"query": {"scope": "all"}})).await.json();
+    let id = all[0]["audiobookId"].as_i64().unwrap();
+    assert_eq!(all[0]["id"], -id);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let sync = async |device: &str, more: Value| {
+        let mut body = json!({"device": {"id": device, "name": device}, "sentAt": now, "audio": true});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let reply = rpc(&f.app, &ann, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let heard = |session: &str, at: i64, seconds: i64, position: i64| {
+        json!({
+            "id": session, "audiobook": id, "start": now - 90_000, "at": at,
+            "seconds": seconds, "position": position, "fraction": position as f64 / 60_000.0,
+        })
+    };
+
+    let reading = json!([{"book": -id, "status": "reading", "at": now - 50_000}]);
+    let first = sync("phone", json!({"listened": [heard("l1", now - 60_000, 10, 10_000)], "statuses": reading})).await;
+    assert_eq!((&first["listened"], &first["refused"]), (&json!([]), &json!([])));
+    sync("phone", json!({"listened": [heard("l1", now - 40_000, 25, 25_000)]})).await;
+    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id})).await.json();
+    assert_eq!((&web["position"], &web["format"]), (&json!("25000"), &json!("AUDIO")));
+
+    let tablet = sync("tablet", json!({})).await;
+    let there = &tablet["listened"][0];
+    assert_eq!((&there["audiobook"], &there["position"]), (&json!(id), &json!(25_000.0)));
+    assert_eq!(tablet["statuses"][0]["book"], -id);
+    assert_eq!(tablet["positions"], json!([]));
+    let old = sync("tablet", json!({"cursor": tablet["cursor"], "listened": [heard("l2", now - 80_000, 5, 5_000)]})).await;
+    assert_eq!(old["listened"], json!([]));
+    let web = rpc(&f.app, &ann, "reading_state", json!({"id": -id})).await.json();
+    assert_eq!(web["position"], "25000");
+
+    let quiet = sync("reader", json!({"audio": false})).await;
+    assert_eq!((&quiet["listened"], &quiet["statuses"]), (&json!([]), &json!([])));
+
+    let mut wrong = heard("l3", now, 5, 5_000);
+    wrong["audiobook"] = json!(id + 1);
+    let mut late = heard("l4", now, 5, 5_000);
+    late["fraction"] = json!(1.5);
+    let refused = sync("phone", json!({"listened": [wrong, late, heard("no spaces", now, 5, 5_000)]})).await;
+    assert_eq!(refused["refused"].as_array().unwrap().len(), 3);
+
+    let token = player(&f, ADMIN).await["user"]["token"].as_str().unwrap().to_string();
+    let sessions = send(&f.app, plain("GET", "/api/me/listening-sessions", &token, json!(null))).await.json();
+    let mut times: Vec<_> =
+        sessions["sessions"].as_array().unwrap().iter().map(|s| s["timeListening"].as_f64().unwrap()).collect();
+    times.sort_by(f64::total_cmp);
+    assert_eq!(times, [5.0, 25.0]);
+}
+
+#[tokio::test]
 async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     let f = fixture(password, 1 << 20);
     let book = add_book(&f, "Dune.epub").await;

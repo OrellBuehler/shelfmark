@@ -5,9 +5,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use shelfmark_convert::{Places, Spot};
 use shelfmark_model::*;
-use shelfmark_reading::{Changes, ReadAt, Session, Word};
+use shelfmark_reading::{Changes, ListenSession, ReadAt, Session, Word};
 
 use crate::kindle;
+use crate::library::status_id;
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
@@ -18,6 +19,8 @@ const MAX_ID: usize = 64;
 const MAX_NAME: usize = 60;
 const MAX_AGE: i64 = 10 * 365 * 86_400_000;
 const MAX_SECONDS: i64 = 86_400;
+const MAX_LISTENED: f64 = 30.0 * 86_400.0;
+const AUDIO: &str = "AUDIO";
 const PAGE_CHARACTERS: usize = 1500;
 const PAGE_SECONDS: i64 = 5;
 const PAGE_EDGE: f64 = 1e-6;
@@ -49,6 +52,10 @@ pub struct Sync {
     words: Vec<SentWord>,
     #[serde(default)]
     books: Vec<BookId>,
+    #[serde(default)]
+    audio: bool,
+    #[serde(default)]
+    listened: Vec<SentListening>,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +165,18 @@ struct SentWord {
     updated: i64,
     #[serde(default)]
     deleted: bool,
+}
+
+#[derive(Deserialize)]
+struct SentListening {
+    id: String,
+    audiobook: AudiobookId,
+    start: i64,
+    at: i64,
+    #[serde(default)]
+    seconds: f64,
+    position: f64,
+    fraction: f64,
 }
 
 pub(crate) fn is_word(word: &str) -> bool {
@@ -411,6 +430,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         sent.statuses.len(),
         sent.words.len(),
         sent.books.len(),
+        sent.listened.len(),
     ];
     if counts.iter().any(|count| *count > MAX_ENTRIES) {
         return Err(format!("At most {MAX_ENTRIES} entries of a kind at a time"));
@@ -532,8 +552,16 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     }
 
     let mut set = HashSet::new();
-    for s in sent.statuses {
-        if !books.known(s.book)? {
+    for mut s in sent.statuses {
+        let known = if s.book < 0 {
+            open.audio.visible(user, -s.book).map_err(e)?
+        } else {
+            books.known(s.book)?
+        };
+        if known {
+            s.book = status_id(&open, user, s.book)?;
+        }
+        if !known {
             refused.push(json!({ "kind": "status", "book": s.book, "reason": "no such book" }));
         } else if s.rating.is_some_and(|r| r > MAX_RATING) {
             refused.push(
@@ -550,6 +578,42 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
             .map_err(e)?
         {
             set.insert(s.book);
+        }
+    }
+
+    let mut heard = HashSet::new();
+    for l in sent.listened {
+        let reason = if !is_id(&l.id) || reading.listen_session_taken(user, &l.id).map_err(e)? {
+            Some("the id is not valid")
+        } else if !(0.0..=MAX_LISTENED).contains(&l.seconds) {
+            Some("the time is not valid")
+        } else if !l.position.is_finite() || !(0.0..=1.0).contains(&l.fraction) {
+            Some("the position is not valid")
+        } else if !open.audio.visible(user, l.audiobook).map_err(e)? {
+            Some("no such audiobook")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            refused.push(json!({ "kind": "listened", "id": l.id, "reason": reason }));
+            continue;
+        }
+        let updated = on_time(l.at);
+        let session = ListenSession {
+            id: l.id,
+            audiobook: l.audiobook,
+            client: name.to_string(),
+            started: on_time(l.start).min(updated),
+            updated,
+            seconds: l.seconds,
+            position: l.position.max(0.0) / 1000.0,
+        };
+        reading.save_listen_session(user, &session).map_err(e)?;
+        if reading
+            .listen(user, l.audiobook, l.position, l.fraction, updated, true)
+            .map_err(e)?
+        {
+            heard.insert(l.audiobook);
         }
     }
 
@@ -643,13 +707,25 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     let statuses: Vec<Value> = found
         .statuses
         .iter()
-        .filter(|change| change.book > 0 && !set.contains(&change.book))
+        .filter(|change| (change.book > 0 || sent.audio) && !set.contains(&change.book))
         .map(|change| {
             json!({
                 "book": change.book, "status": change.status, "rating": change.rating, "at": change.at,
             })
         })
         .collect();
+    let mut listened = Vec::new();
+    for read in found.positions.iter().filter(|read| sent.audio && read.book < 0) {
+        let place = read.position.as_deref().and_then(|p| p.parse::<f64>().ok());
+        if let Some(position) = place.filter(|_| read.format == AUDIO)
+            && !heard.contains(&-read.book)
+            && open.audio.visible(user, -read.book).map_err(e)?
+        {
+            listened.push(json!({
+                "audiobook": -read.book, "at": read.at, "position": position, "fraction": read.progress,
+            }));
+        }
+    }
     let words: Vec<Value> = found
         .words
         .iter()
@@ -668,6 +744,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         "annotations": annotations,
         "statuses": statuses,
         "words": words,
+        "listened": listened,
         "books": reads,
         "refused": refused,
     }))

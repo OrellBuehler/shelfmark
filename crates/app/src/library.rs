@@ -302,7 +302,7 @@ fn known(open: &OpenLibrary, user: i64, id: BookId) -> R<()> {
     }
 }
 
-fn status_id(open: &OpenLibrary, user: i64, id: BookId) -> R<BookId> {
+pub(crate) fn status_id(open: &OpenLibrary, user: i64, id: BookId) -> R<BookId> {
     if id >= 0 {
         return Ok(id);
     }
