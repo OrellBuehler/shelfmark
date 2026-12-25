@@ -63,6 +63,7 @@ pagesView.open(reader, style, savedPlace)
 - `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * page.height * 4` bytes and stay valid until the call returns.
 - With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
+- Vertical Chinese and Japanese text scrolls sideways. `scrollDirection()` tells `DOWN`, `LEFT` or `RIGHT`. Then the strips are `page.width` pixels wide and go beside each other, and `page.at` counts from the edge where the strip starts.
 
 ## Read aloud
 
@@ -86,4 +87,4 @@ Books can't run scripts and can't reach the network or other files. Links to the
 
 ## Not supported yet
 
-Video and scripts (their fallback is shown), and vertical and horizontal text in the same chapter (the whole chapter is vertical or horizontal). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.
+Video and scripts (their fallback is shown), and vertical and horizontal text in the same chapter (all of it goes in one direction). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

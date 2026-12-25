@@ -426,6 +426,7 @@ requirements = [
   { text = "Text from right to left", tests = ["css/direction"] },
   { text = "Reversed text", tests = ["css/direction-override"] },
   { text = "Vertical text", tests = ["css/vertical-writing", "css/vertical-boxes", "css/vertical-places"] },
+  { text = "Vertical and horizontal text in the same chapter", tests = ["css/vertical-mixed"] },
   { text = "Pictures in vertical text", tests = ["css/vertical-pictures"] },
   { text = "Position of ruby", tests = ["css/ruby"] },
   { text = "First letter and first line", tests = ["css/first-letter", "css/first-line"] },

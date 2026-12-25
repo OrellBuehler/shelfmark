@@ -30,13 +30,17 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 14 | 14 |  |  |  |  |  |
 | [Drawings in detail](#drawings-in-detail) | 11 | 11 |  |  |  |  |  |
-| [CSS in detail](#css-in-detail) | 47 | 47 |  |  |  |  |  |
+| [CSS in detail](#css-in-detail) | 48 | 47 |  | 1 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 330 | 292 |  |  | 20 | 6 | 12 |
+| **All** | 331 | 292 |  | 1 | 20 | 6 | 12 |
 | **Only MUST and MUST NOT** | 111 | 99 |  |  | 12 |  |  |
 
 ## What is missing or left out
+
+❌ missing:
+
+- A whole chapter is either vertical or horizontal: `css/vertical-mixed`
 
 🚫 left out on purpose:
 
@@ -512,6 +516,7 @@ Spec: <https://www.w3.org/TR/CSS/>
 | ✅ | Text from right to left | `css/direction` |
 | ✅ | Reversed text | `css/direction-override` |
 | ✅ | Vertical text | `css/vertical-writing`, `css/vertical-boxes`, `css/vertical-places` |
+| ❌ | Vertical and horizontal text in the same chapter | `css/vertical-mixed` |
 | ✅ | Pictures in vertical text | `css/vertical-pictures` |
 | ✅ | Position of ruby | `css/ruby` |
 | ✅ | First letter and first line | `css/first-letter`, `css/first-line` |

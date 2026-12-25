@@ -1,3 +1,7 @@
+[[missing]]
+why = "A whole chapter is either vertical or horizontal"
+tests = ["css/vertical-mixed"]
+
 [[off]]
 why = "Scripts never run, for safety"
 tests = [

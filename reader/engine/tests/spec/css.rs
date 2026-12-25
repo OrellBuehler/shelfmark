@@ -824,6 +824,14 @@ pub const CASES: &[Case] = &[
         assert!(first.x > second.x && view.area("本").y > first.y);
         assert!(close(first.width, first.height * 1.45, 1.0) && close(first.y, 20.0, 1.0));
     }),
+    ("css/vertical-mixed", |_| {
+        let view = view(
+            ".v{writing-mode:vertical-rl;height:200px}",
+            r#"<p>one two</p><div class="v">日本語</div>"#,
+        );
+        assert!(close(view.area("one").y, view.area("two").y, 1.0));
+        assert!(view.area("本").y > view.area("日").y);
+    }),
     ("css/vertical-boxes", |_| {
         for mode in ["vertical-rl", "vertical-lr"] {
             let css = format!(
