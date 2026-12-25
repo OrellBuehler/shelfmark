@@ -5,7 +5,14 @@ import android.view.ActionMode
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -61,6 +68,8 @@ class MainActivity : FragmentActivity() {
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
+        var listens by remember { mutableStateOf(false) }
+        val playing by catalog.player.playing.collectAsState()
         val book = open
 
         LaunchedEffect(catalog) {
@@ -112,17 +121,44 @@ class MainActivity : FragmentActivity() {
                         learns -> WORDS
                         else -> page
                     }
-                Crossfade(chosen ?: files ?: top) { shown ->
-                    pages.SaveableStateProvider(shown) {
-                        when (shown) {
-                            is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back)
-                            BROWSE -> BrowseScreen(catalog, pick, back)
-                            WORDS -> WordsScreen(catalog, choose, back)
-                            is String -> FilesScreen(catalog, shown, back)
-                            Page.Discover -> DiscoverScreen(catalog, choose, signIn) { Bar(page) { page = it } }
-                            Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn) { Bar(page) { page = it } }
-                            Page.Devices -> DevicesScreen(catalog, { files = it }, signIn) { Bar(page) { page = it } }
-                            else -> LibraryScreen(catalog, choose, { browses = true }, signIn) { Bar(page) { page = it } }
+                val mini = @Composable { MiniPlayer(catalog.player, onOpen = { listens = true }) }
+                val bar =
+                    @Composable {
+                        Column {
+                            mini()
+                            Bar(page) { page = it }
+                        }
+                    }
+                BackHandler(listens && playing != null) { listens = false }
+                LaunchedEffect(playing == null) { if (playing == null) listens = false }
+                AnimatedContent(
+                    listens && playing != null,
+                    transitionSpec = {
+                        if (targetState) {
+                            ContentTransform(slideInVertically { it }, ExitTransition.KeepUntilTransitionsFinished, 1f)
+                        } else {
+                            ContentTransform(EnterTransition.None, slideOutVertically { it }, -1f)
+                        }
+                    },
+                ) { listening ->
+                    if (listening) {
+                        val now = remember { mutableStateOf(playing) }
+                        playing?.let { now.value = it }
+                        now.value?.let { PlayerScreen(catalog.player, it, onClose = { listens = false }) }
+                    } else {
+                        Crossfade(chosen ?: files ?: top) { shown ->
+                            pages.SaveableStateProvider(shown) {
+                                when (shown) {
+                                    is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back, mini)
+                                    BROWSE -> BrowseScreen(catalog, pick, back)
+                                    WORDS -> WordsScreen(catalog, choose, back)
+                                    is String -> FilesScreen(catalog, shown, back)
+                                    Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
+                                    Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn, bar)
+                                    Page.Devices -> DevicesScreen(catalog, { files = it }, signIn, bar)
+                                    else -> LibraryScreen(catalog, choose, { browses = true }, signIn, bar)
+                                }
+                            }
                         }
                     }
                 }

@@ -164,6 +164,47 @@ class ReaderTest {
         find(By.text("Read on, 75%"))
     }
 
+    @Test
+    fun anAudiobookPlaysOnTheLockScreen() {
+        openLibrary()
+        find(By.text("Audiobooks")).click()
+        find(By.text("Songs of the Estuary")).click()
+        find(By.text("Listen on, 1 min left")).click()
+        find(By.desc("Pause"))
+        shot("audio-1-book")
+        find(By.text("Songs of the Estuary 1")).click()
+        find(By.desc("Speed 1×")).click()
+        find(By.text("3×")).click()
+        find(By.text("Songs of the Estuary 2"))
+        shot("audio-2-player")
+        find(By.desc("Contents")).click()
+        find(By.text("Songs of the Estuary 1")).click()
+        find(By.desc("Speed 3×")).click()
+        find(By.text("1×")).click()
+        device.sleep()
+        device.wakeUp()
+        shot("audio-3-locked")
+        device.executeShellCommand("wm dismiss-keyguard")
+        device.openNotification()
+        val pause = find(By.pkg("com.android.systemui").desc("Pause"))
+        shot("audio-4-notification")
+        pause.click()
+        find(By.pkg("com.android.systemui").desc("Play"))
+        device.pressBack()
+        find(By.pkg("app.shelfmark.android").desc("Play"))
+        find(By.desc("Close")).click()
+        find(By.textStartsWith("Download audiobook")).click()
+        find(By.text("Remove download"))
+        find(By.desc("Stop listening")).click()
+
+        server("offline")
+        find(By.textStartsWith("Listen")).click()
+        find(By.desc("Pause")).click()
+        find(By.desc("Play"))
+        shot("audio-5-offline")
+        server("online")
+    }
+
     private fun words() {
         find(By.text("Words")).click()
         find(By.text("hookah")).click()

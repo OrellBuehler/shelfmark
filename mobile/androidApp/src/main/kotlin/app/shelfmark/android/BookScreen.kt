@@ -61,6 +61,7 @@ import app.shelfmark.library.Entry
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
 import app.shelfmark.library.Status
+import app.shelfmark.library.duration
 import app.shelfmark.reader.Book
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -74,6 +75,7 @@ fun BookScreen(
     onOpen: (OpenBook) -> Unit,
     onBrowse: (Pick) -> Unit,
     onBack: () -> Unit,
+    bar: @Composable () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(id) { catalog.sync() }
@@ -90,6 +92,7 @@ fun BookScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
+        bottomBar = bar,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val entry = found ?: return@Scaffold
@@ -105,9 +108,10 @@ fun BookScreen(
         ) {
             Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
             Heading(entry, browse)
-            Actions(catalog, library, entry, snackbar, onOpen)
+            if (!entry.isAudiobook) Actions(catalog, library, entry, snackbar, onOpen)
+            if (entry.playable) Listening(catalog, library, entry)
             Opinion(catalog, entry)
-            Deliveries(catalog, entry, snackbar)
+            if (!entry.isAudiobook) Deliveries(catalog, entry, snackbar)
             Highlights(catalog, entry)
             Tags(entry.tags) { browse(Kind.Tags, it) }
             SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(about) }
@@ -135,7 +139,7 @@ private fun Heading(
             )
         }
         Text(
-            listOfNotNull(entry.year, entry.publisher, entry.formats.joinToString(), size).joinToString(" · "),
+            listOfNotNull(entry.year, entry.publisher, entry.formats.joinToString().ifEmpty { null }, size).joinToString(" · "),
             Modifier.padding(top = 4.dp),
             muted,
             style = MaterialTheme.typography.bodySmall,
@@ -209,6 +213,46 @@ private fun Actions(
                     TextButton({ scope.launch { catalog.removeDownload(entry.id) } }) { Text(stringResource(R.string.remove_download)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun Listening(
+    catalog: Catalog,
+    library: Library,
+    entry: Entry,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val scope = rememberCoroutineScope()
+    val downloads by catalog.downloads.collectAsState()
+    val places by catalog.heard.collectAsState()
+    val progress = downloads[entry.audioKey]
+    val audio = entry.audio
+    val heard = places[entry.audiobookId]?.takeIf { it.position > 0 }
+    val length = audio?.durationMs ?: 0
+    val left = heard?.takeIf { length > it.position }?.let { duration((length - it.position) / 1000) }
+    val label = if (left == null) stringResource(R.string.listen) else stringResource(R.string.listen_on, left)
+    val wide = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+    val listen = { library.listen(entry) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (entry.isAudiobook) Button(listen, wide) { Text(label) } else OutlinedButton(listen, wide) { Text(label) }
+        val narrators = audio?.narrators?.joinToString()?.ifEmpty { null }
+        Text(
+            listOfNotNull(narrators?.let { stringResource(R.string.narrated_by, it) }, duration(length / 1000)).joinToString(" · "),
+            Modifier.padding(top = 4.dp),
+            muted,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+        if (progress != null) {
+            LinearProgressIndicator({ progress }, wide.padding(vertical = 12.dp))
+            TextButton({ catalog.cancelDownload(entry.audioKey) }) { Text(stringResource(R.string.cancel)) }
+        } else if (entry.audioSaved) {
+            TextButton({ scope.launch { catalog.removeAudio(entry) } }) { Text(stringResource(R.string.remove_download)) }
+        } else {
+            val size = Formatter.formatShortFileSize(LocalContext.current, audio?.size ?: 0)
+            TextButton({ catalog.downloadAudio(entry) }) { Text(stringResource(R.string.download_audio, size)) }
         }
     }
 }

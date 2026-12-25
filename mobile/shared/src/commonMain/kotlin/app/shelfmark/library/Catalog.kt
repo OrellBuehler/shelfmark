@@ -101,6 +101,9 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val hasAudio: StateFlow<Boolean> =
+        entries.map { all -> all.orEmpty().any { it.playable } }.stateIn(scope, SharingStarted.Eagerly, false)
+
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
 

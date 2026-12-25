@@ -59,6 +59,8 @@ dependencies {
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
     implementation(libs.pdfium)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
     implementation("app.shelfmark:reader")
 
     androidTestImplementation(libs.test.runner)

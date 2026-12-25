@@ -88,6 +88,7 @@ fun LibraryScreen(
     val downloads by catalog.downloads.collectAsState()
     val problem by catalog.problem.collectAsState()
     val account by catalog.account.collectAsState()
+    val hasAudio by catalog.hasAudio.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     var showsAccount by remember { mutableStateOf(false) }
 
@@ -144,7 +145,15 @@ fun LibraryScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Controls(filter, catalog::show, onBrowse = { if (filter.pick == null) onBrowse() else catalog.browse(null) })
+                        Controls(filter, hasAudio, catalog::show, onBrowse = {
+                            if (filter.pick ==
+                                null
+                            ) {
+                                onBrowse()
+                            } else {
+                                catalog.browse(null)
+                            }
+                        })
                         Notice(problem, account, onSignIn)
                     }
                 }
@@ -154,7 +163,7 @@ fun LibraryScreen(
                 if (shown == null && problem == null) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
                 if (shown?.isEmpty() == true && !refreshing) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        val filtered = filter.search.isNotBlank() || filter.downloaded || filter.pick != null
+                        val filtered = filter != Filter(order = filter.order)
                         Text(
                             stringResource(if (filtered) R.string.no_matches else R.string.no_books),
                             Modifier.padding(vertical = 48.dp),
@@ -221,6 +230,7 @@ fun SearchField(
 @Composable
 private fun Controls(
     filter: Filter,
+    hasAudio: Boolean,
     onChange: (Filter) -> Unit,
     onBrowse: () -> Unit,
 ) {
@@ -269,6 +279,13 @@ private fun Controls(
             onClick = { onChange(filter.copy(downloaded = !filter.downloaded)) },
             label = { Text(stringResource(R.string.downloaded)) },
         )
+        if (hasAudio) {
+            FilterChip(
+                selected = filter.audio,
+                onClick = { onChange(filter.copy(audio = !filter.audio)) },
+                label = { Text(stringResource(R.string.audiobooks)) },
+            )
+        }
     }
 }
 
@@ -315,7 +332,13 @@ private fun BookCell(
     Column(modifier.clickable(onClick = onClick), Arrangement.spacedBy(2.dp)) {
         Box(Modifier.padding(bottom = 4.dp)) {
             Cover(entry)
-            Badge(entry, progress, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            Row(Modifier.align(Alignment.BottomEnd).padding(6.dp), Arrangement.spacedBy(4.dp)) {
+                if (entry.playable) {
+                    val spot = Modifier.size(24.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    Icon(painterResource(R.drawable.ic_audio), stringResource(R.string.audiobook), spot.padding(5.dp), Color.White)
+                }
+                Badge(entry, progress)
+            }
         }
         Text(
             entry.title,
@@ -337,10 +360,9 @@ private fun BookCell(
 private fun Badge(
     entry: Entry,
     progress: Float?,
-    modifier: Modifier,
 ) {
-    if (progress == null && entry.file == null) return
-    Box(modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) {
+    if (progress == null && entry.file == null && !(entry.isAudiobook && entry.audioSaved)) return
+    Box(Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) {
         if (progress != null) {
             CircularProgressIndicator({ progress }, Modifier.size(16.dp), MaterialTheme.colorScheme.onPrimary, 2.dp)
         } else {

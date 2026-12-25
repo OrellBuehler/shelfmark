@@ -114,7 +114,7 @@ fun QuoteCard(
             style = if (text.length > LONG) quote.copy(fontSize = 17.sp, lineHeight = 25.sp) else quote.copy(lineHeight = 32.sp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(entry, Modifier.width(48.dp))
+            Cover(entry, Modifier.width(48.dp), titled = false)
             Column {
                 Text(entry.title, color = ink, fontWeight = FontWeight.SemiBold)
                 Text(entry.byline, color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)

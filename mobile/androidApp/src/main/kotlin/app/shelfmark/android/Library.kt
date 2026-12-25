@@ -4,6 +4,8 @@ import android.content.Context
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Screen
+import app.shelfmark.library.Catalog
+import app.shelfmark.library.Entry
 import app.shelfmark.reader.Book
 import app.shelfmark.reader.Engine
 import app.shelfmark.reader.Shelf
@@ -34,10 +36,17 @@ class RustBook(
 
 class Library(
     private val context: Context,
+    private val catalog: Catalog,
 ) {
+    val speaker by lazy { PhoneSpeaker(context, catalog.player).also { catalog.player.speaker = it } }
     val shelf = Shelf(context.filesDir.resolve("books").path)
     private val assets = AssetRetriever(context.contentResolver, DefaultHttpClient())
     private val opener = PublicationOpener(EpubParser())
+
+    fun listen(entry: Entry) {
+        speaker
+        catalog.player.open(entry)
+    }
 
     suspend fun open(book: Book): OpenBook? =
         withContext(Dispatchers.IO) {

@@ -27,6 +27,7 @@ fun ShelfmarkTheme(content: @Composable () -> Unit) {
                 onSurface = Color(palette.ink),
                 onSurfaceVariant = Color(palette.muted),
                 surfaceContainerLow = Color(palette.surface),
+                surfaceContainer = Color(palette.surface),
                 surfaceContainerHigh = Color(palette.surface),
                 surfaceContainerHighest = Color(palette.line),
                 inverseSurface = Color(palette.ink),

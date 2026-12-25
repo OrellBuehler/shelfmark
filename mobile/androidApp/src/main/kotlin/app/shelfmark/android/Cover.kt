@@ -75,9 +75,10 @@ fun Cover(
     entry: Entry,
     modifier: Modifier = Modifier,
     width: Int = 400,
+    titled: Boolean = true,
 ) {
-    val image = remember(entry.id, entry.lastModified, width) { if (entry.hasCover) CoverImage(entry, width) else null }
-    Cover(image, entry.title, entry.byline, entry.paint, modifier)
+    val image = remember(entry.id, entry.lastModified, width) { if (entry.pictured) CoverImage(entry, width) else null }
+    Cover(image, entry.title, entry.byline, entry.paint, modifier, whole = entry.isAudiobook, titled)
 }
 
 @Composable
@@ -94,6 +95,7 @@ private fun Cover(
     paint: Long,
     modifier: Modifier,
     whole: Boolean = false,
+    titled: Boolean = true,
 ) {
     var missing by remember(image) { mutableStateOf(image == null) }
     Box(
@@ -103,7 +105,7 @@ private fun Cover(
             .background(Color(paint))
             .clearAndSetSemantics {},
     ) {
-        if (missing) {
+        if (missing && titled) {
             Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.SpaceBetween) {
                 Text(
                     title,
