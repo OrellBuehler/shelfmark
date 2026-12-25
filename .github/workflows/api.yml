@@ -1,0 +1,44 @@
+name: api
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/openapi.json, .github/workflows/api.yml]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths: [docs/openapi.json, .github/workflows/api.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatible:
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'api-breaking-change')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: installed apps still understand the server
+        run: |
+          git cat-file -e HEAD^1:docs/openapi.json || exit 0
+          mkdir "$RUNNER_TEMP/api"
+          git show HEAD^1:docs/openapi.json > "$RUNNER_TEMP/api/before.json"
+          cp docs/openapi.json "$RUNNER_TEMP/api/after.json"
+          docker run --rm -v "$RUNNER_TEMP/api:/api:ro" tufin/oasdiff:v1.32.1 breaking --fail-on ERR /api/before.json /api/after.json
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew :shared:testAndroidHostTest
+        working-directory: mobile

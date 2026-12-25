@@ -39,6 +39,12 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
 - `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
 
+## Server API
+
+`docs/openapi.json` describes the server's API. It is written from the server's code, and the server's tests fail when it is out of date or when an answer does not match it. After a change, run `cargo run -p shelfmark-server openapi > docs/openapi.json` in the main folder.
+
+The build generates the Kotlin client in `shared` from this file, so the app does not compile when the two do not fit. The `api` workflow fails a pull request that would break apps already installed. If that is intended, give the pull request the label `api-breaking-change`.
+
 ## Page turn test
 
 Open a book, tap the middle of the page, then choose *Look* and *Test page turns*. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
