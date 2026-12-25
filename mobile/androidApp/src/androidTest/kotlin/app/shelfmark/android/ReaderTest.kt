@@ -345,6 +345,7 @@ class ReaderTest {
         device.wait(Until.gone(By.textStartsWith("CHAPTER X.")), 10_000)
         shot("$engine-5-chapter")
         showControls()
+        if (!device.wait(Until.hasObject(By.textContains(" of 200")), 5_000)) count(true, "$engine-5-sections")
         find(By.textContains(" of 200"))
         tap(By.desc("Reading timer"))
         tap(By.text("End of chapter"))
@@ -359,7 +360,9 @@ class ReaderTest {
         Thread.sleep(3_000)
         shot("$engine-9-match")
         highlight(engine)
-        leaveOut(engine)
+        showControls()
+        count(false, "$engine-96-sections")
+        find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
         turnByItself(engine)
         tap(By.desc("Back to books"))
         find(By.textStartsWith("Read on"))
@@ -407,20 +410,21 @@ class ReaderTest {
         device.wait(Until.gone(By.text("Highlights")), 10_000)
     }
 
-    private fun leaveOut(engine: String) {
-        showControls()
+    private fun count(
+        all: Boolean,
+        name: String,
+    ) {
         tap(By.desc("Contents"))
         tap(By.text("Leave sections out"))
         listOf("CHAPTER XII.", "THE FULL PROJECT GUTENBERG").forEach { section ->
             reach(By.textStartsWith(section))
-            val counted = By.checked(true).hasDescendant(By.textStartsWith(section))
-            if (device.wait(Until.hasObject(counted), 3_000)) tap(counted)
+            val other = By.checked(!all).hasDescendant(By.textStartsWith(section))
+            if (device.wait(Until.hasObject(other), 3_000)) tap(other)
         }
-        shot("$engine-96-sections")
+        shot(name)
         tap(By.text("Done"))
         device.pressBack()
         assertTrue(device.wait(Until.gone(By.textStartsWith("CHAPTER XII.")), 10_000))
-        find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
     }
 
     private fun turnByItself(engine: String) {
