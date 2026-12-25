@@ -87,8 +87,13 @@ class ReaderTest {
     }
 
     private fun server(state: String) {
-        val connection = URL("$SERVER/$state").openConnection() as HttpURLConnection
-        assertEquals(204, connection.responseCode)
+        val answer =
+            generateSequence {
+                runCatching { (URL("$SERVER/$state").openConnection() as HttpURLConnection).responseCode }
+                    .onFailure { SystemClock.sleep(1_000) }
+                    .getOrDefault(0)
+            }.take(60).firstOrNull { it != 0 }
+        assertEquals(204, answer)
     }
 
     private fun showControls() {
