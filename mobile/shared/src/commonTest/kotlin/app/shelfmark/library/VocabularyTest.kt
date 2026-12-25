@@ -16,6 +16,14 @@ class VocabularyTest {
     }
 
     @Test
+    fun aWordStandsInItsSentence() {
+        val sentence = { start: String, end: String -> Vocable("cat", 1, start, end, 0, 0, 0).around.run { "$before|$after" } }
+        assertEquals("The | sat", sentence("The", "sat"))
+        assertEquals("“|,” it said", sentence("“", ",” it said"))
+        assertEquals("|", sentence("", ""))
+    }
+
+    @Test
     fun wordsComeBackWhenTheyAreDue() {
         val words = listOf(5L, 3L, 9L).map { Vocable("$it", 1, "", "", 0, 0, it) }
         assertEquals(listOf("3", "5"), words.due(5).map { it.word })

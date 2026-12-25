@@ -56,6 +56,7 @@ class MainActivity : FragmentActivity() {
         val pages = rememberSaveableStateHolder()
         var chosen by remember { mutableStateOf<Long?>(null) }
         var browses by remember { mutableStateOf(false) }
+        var learns by remember { mutableStateOf(false) }
         var files by remember { mutableStateOf<String?>(null) }
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
@@ -90,6 +91,7 @@ class MainActivity : FragmentActivity() {
                     page = Page.Library
                     browses = false
                     files = null
+                    learns = false
                     chosen = null
                 }
                 val choose = { id: Long -> chosen = id }
@@ -99,18 +101,26 @@ class MainActivity : FragmentActivity() {
                         chosen != null -> chosen = null
                         browses -> browses = false
                         files != null -> files = null
+                        learns -> learns = false
                         else -> page = Page.Library
                     }
                 }
-                BackHandler(chosen != null || browses || files != null || page != Page.Library, back)
-                Crossfade(chosen ?: files ?: if (browses) BROWSE else page) { shown ->
+                BackHandler(chosen != null || browses || files != null || learns || page != Page.Library, back)
+                val top =
+                    when {
+                        browses -> BROWSE
+                        learns -> WORDS
+                        else -> page
+                    }
+                Crossfade(chosen ?: files ?: top) { shown ->
                     pages.SaveableStateProvider(shown) {
                         when (shown) {
                             is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back)
                             BROWSE -> BrowseScreen(catalog, pick, back)
+                            WORDS -> WordsScreen(catalog, choose, back)
                             is String -> FilesScreen(catalog, shown, back)
                             Page.Discover -> DiscoverScreen(catalog, choose, signIn) { Bar(page) { page = it } }
-                            Page.Stats -> StatsScreen(catalog, choose, signIn) { Bar(page) { page = it } }
+                            Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn) { Bar(page) { page = it } }
                             Page.Devices -> DevicesScreen(catalog, { files = it }, signIn) { Bar(page) { page = it } }
                             else -> LibraryScreen(catalog, choose, { browses = true }, signIn) { Bar(page) { page = it } }
                         }
@@ -122,6 +132,7 @@ class MainActivity : FragmentActivity() {
 }
 
 private const val BROWSE = "browse"
+private const val WORDS = "words"
 
 private enum class Page(
     val icon: Int,

@@ -67,7 +67,7 @@ import app.shelfmark.library.toMarkdown
 import app.shelfmark.library.wikipedia
 import kotlinx.coroutines.launch
 
-private fun Context.lookUp(
+fun Context.lookUp(
     text: String,
     languages: List<String>,
 ) {
@@ -125,6 +125,7 @@ fun SelectionBar(
     onInk: (Ink) -> Unit,
     onNote: () -> Unit,
     onShare: () -> Unit,
+    onLookUp: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -144,7 +145,10 @@ fun SelectionBar(
                     }
                 }) { Text(stringResource(R.string.copy)) }
                 TextButton(onShare) { Text(stringResource(R.string.share)) }
-                TextButton({ context.lookUp(text, entry?.languages.orEmpty()) }) { Text(stringResource(R.string.look_up)) }
+                TextButton({
+                    onLookUp()
+                    context.lookUp(text, entry?.languages.orEmpty())
+                }) { Text(stringResource(R.string.look_up)) }
             }
         }
     }

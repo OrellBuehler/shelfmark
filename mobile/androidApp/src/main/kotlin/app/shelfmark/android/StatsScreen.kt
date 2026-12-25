@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +88,7 @@ import java.util.Locale
 fun StatsScreen(
     catalog: Catalog,
     onChoose: (Long) -> Unit,
+    onWords: () -> Unit,
     onSignIn: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
@@ -95,6 +97,7 @@ fun StatsScreen(
     val stats by catalog.stats.collectAsState()
     val problem by catalog.problem.collectAsState()
     val account by catalog.account.collectAsState()
+    val words by catalog.words.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.background
@@ -131,6 +134,7 @@ fun StatsScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (problem != null || account?.signedIn == false) wide { Notice(problem, account, onSignIn) }
+                if (words.isNotEmpty()) wide { Words(words.size, remember(words) { catalog.due().size }, onWords) }
                 val shown = stats
                 if (shown != null) {
                     numbers(shown, catalog, onChoose)
@@ -193,6 +197,24 @@ private fun Panel(content: @Composable () -> Unit) =
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surface) {
         Box(Modifier.padding(16.dp), Alignment.TopCenter) { Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) { content() } }
     }
+
+@Composable
+private fun Words(
+    all: Int,
+    due: Int,
+    onOpen: () -> Unit,
+) = Panel {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Title(stringResource(R.string.words))
+            Muted(
+                pluralStringResource(R.plurals.words_kept, all, all) +
+                    if (due > 0) " · " + stringResource(R.string.words_due, due) else "",
+            )
+        }
+        Icon(painterResource(R.drawable.ic_next), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 private fun Goals(goals: List<Goal>) =

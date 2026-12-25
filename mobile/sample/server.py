@@ -147,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
                 at = time.time_ns() // 1_000_000
                 news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
             elif json.loads(body)["cursor"]:
-                news = {**news, "positions": [], "annotations": [], "statuses": []}
+                news = {**news, "positions": [], "annotations": [], "statuses": [], "words": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/set_reading_goals":
             Handler.goals = {**Handler.goals, **json.loads(body)["goals"]}

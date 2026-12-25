@@ -58,6 +58,7 @@ class ReaderTest {
         shot("library-5-goals")
         find(By.text("Save")).click()
         find(By.text("of 20 pages"))
+        words()
         discover()
         devices()
         find(By.text("Library")).click()
@@ -88,6 +89,23 @@ class ReaderTest {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    private fun words() {
+        find(By.text("Words")).click()
+        find(By.text("hookah")).click()
+        find(By.text("Open book"))
+        shot("words-1")
+        find(By.textStartsWith("Practise ")).click()
+        find(By.text("Forgot"))
+        shot("words-2-practice")
+        generateSequence { device.wait(Until.findObject(By.text("Got it")), 3_000) }.forEach {
+            it.click()
+            Thread.sleep(1_000)
+        }
+        find(By.textStartsWith("Nothing to practise now"))
+        find(By.desc("Go back")).click()
+        find(By.text("Discover"))
     }
 
     private fun discover() {
@@ -179,6 +197,11 @@ class ReaderTest {
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
         shot("$engine-98-progress")
+        device.pressBack()
+        find(By.text("Statistics")).click()
+        find(By.textContains(" words looked up")).click()
+        find(By.text("hookah"))
+        shot("$engine-99-words")
     }
 
     private fun highlight(engine: String) {

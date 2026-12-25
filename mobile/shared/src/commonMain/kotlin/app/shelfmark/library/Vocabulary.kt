@@ -23,7 +23,11 @@ data class Vocable(
     val streak: Int,
     val due: Long,
 ) {
-    val known get() = minOf(streak.toFloat() / pauses.size, 1f)
+    val around get() =
+        Snippet(
+            if (before.lastOrNull()?.isLetterOrDigit() == true) "$before " else before,
+            if (after.firstOrNull()?.isLetterOrDigit() == true) " $after" else after,
+        )
 }
 
 @Serializable

@@ -178,6 +178,23 @@
     <string name="bookmark">Bookmark</string>
     <string name="remove_bookmark">Remove bookmark</string>
     <string name="stats">Statistics</string>
+    <string name="words">Words</string>
+    <plurals name="words_kept">
+        <item quantity="one">%1$d word looked up</item>
+        <item quantity="other">%1$d words looked up</item>
+    </plurals>
+    <string name="words_due">%1$d to practise</string>
+    <plurals name="practise">
+        <item quantity="one">Practise %1$d word</item>
+        <item quantity="other">Practise %1$d words</item>
+    </plurals>
+    <string name="practice">Practice</string>
+    <string name="practice_at">%1$d of %2$d</string>
+    <string name="practised">Nothing to practise now. Words come back after a while.</string>
+    <string name="no_words">Words you look up while reading appear here.</string>
+    <string name="open_book">Open book</string>
+    <string name="forgot">Forgot</string>
+    <string name="got_it">Got it</string>
     <string name="goals">Goals</string>
     <string name="edit_goals">Edit goals</string>
     <string name="no_goals">No goals yet. Set a time, pages, days or books.</string>

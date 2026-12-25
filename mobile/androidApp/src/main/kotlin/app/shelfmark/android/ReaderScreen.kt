@@ -313,6 +313,7 @@ fun ReaderScreen(
                     engine?.clearSelection()
                     sharing = selected.quote.text
                 },
+                onLookUp = { catalog.lookedUp(book.id, selected.quote) },
                 onDone = { engine?.clearSelection() },
                 modifier =
                     Modifier
