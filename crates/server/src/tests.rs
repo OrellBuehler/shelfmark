@@ -4377,6 +4377,9 @@ async fn readers_sync_what_they_did_while_offline() {
     assert_eq!(note["locator"]["text"]["highlight"], "rakis.");
     assert_eq!(tablet["statuses"][0]["status"], "reading");
     assert_eq!((&tablet["more"], &tablet["refused"]), (&json!(false), &json!([])));
+    let read = json!([{"book": book, "pages": 1, "seconds": 60, "fraction": 1.0}]);
+    assert_eq!(tablet["books"], read);
+    assert_eq!(sync("phone", json!({"books": [book, 999]})).await["books"], read);
 
     let cursor = tablet["cursor"].clone();
     let later = sync("tablet", json!({"cursor": cursor})).await;

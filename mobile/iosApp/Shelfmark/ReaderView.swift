@@ -157,9 +157,9 @@ struct ReaderView<Pages: ReaderPages>: View {
                 sliding = target
                 jump { $0.goTo(progress: target) }
             }
-            info(percent(progress), outlook.bookMinutes.map { "\(duration($0)) left in book" })
+            info(place(progress, outlook), outlook.bookMinutes.map { "\(duration($0)) left in book" })
             if let back {
-                Button("Back to \(percent(back.totalProgression))") { goBack(to: back) }
+                Button("Back to \(page(at: back.totalProgression).map { "page \($0)" } ?? percent(back.totalProgression))") { goBack(to: back) }
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)
@@ -179,6 +179,13 @@ struct ReaderView<Pages: ReaderPages>: View {
         .monospacedDigit()
     }
 
+    private func place(_ progress: Double, _ outlook: Outlook) -> String {
+        guard let page = outlook.page, let pages = outlook.pages else { return percent(progress) }
+        return "Page \(page) of \(pages) · \(percent(progress))"
+    }
+
+    private func page(at progress: Double) -> Int? { reading.page(at: progress)?.intValue }
+
     private func percent(_ progress: Double) -> String {
         progress.formatted(.percent.precision(.fractionLength(0)))
     }
@@ -191,7 +198,8 @@ struct ReaderView<Pages: ReaderPages>: View {
         ContentsView(
             engine: engine,
             current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
-            finder: finder
+            finder: finder,
+            page: page
         ) { go in
             jump(go)
             showsContents = false

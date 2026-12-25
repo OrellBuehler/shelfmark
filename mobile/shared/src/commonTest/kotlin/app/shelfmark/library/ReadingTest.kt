@@ -21,7 +21,7 @@ class ReadingTest {
     private fun reading(
         opened: Place? = null,
         pace: Pace = Pace(),
-    ) = Reading(opened, pace, { clock }, { place, _ -> places += place.progression }, { reads += it })
+    ) = Reading(opened, { pace }, { clock }, { place, _ -> places += place.progression }, { reads += it })
 
     @Test
     fun everyPageIsSavedAndTimed() {
@@ -82,17 +82,19 @@ class ReadingTest {
     @Test
     fun theTimeLeftFollowsYourPace() {
         val chapters = listOf(Chapter("One", "one.xhtml", 0, 0.0), Chapter("Two", "two.xhtml", 0, 0.5), Chapter("Note", "note.xhtml", 0))
-        val reading = reading()
-        reading.reached(place(1.0))
-        assertEquals(Outlook(chapters[0], null, null), reading.outlook(chapters, 0.1))
-        clock += 60_000
-        reading.reached(place(1.1))
-        assertNull(reading.outlook(chapters, 0.11).bookMinutes)
-        clock += 60_000
-        reading.reached(place(1.2))
-        assertEquals(Outlook(chapters[0], 38, 88), reading.outlook(chapters, 0.12))
-        assertEquals(Outlook(chapters[1], 5, 5), reading(pace = Pace(600.0, 1.0)).outlook(chapters, 0.5))
-        assertEquals(Outlook(null, null, 5), reading(pace = Pace(600.0, 1.0)).outlook(emptyList(), 0.5))
+        assertEquals(Outlook(chapters[0], null, null, null, null), reading().outlook(chapters, 0.1))
+        assertNull(reading(pace = Pace(119.0, 0.02)).outlook(chapters, 0.12).bookMinutes)
+        assertEquals(Outlook(chapters[0], 38, 88, null, null), reading(pace = Pace(120.0, 0.02)).outlook(chapters, 0.12))
+        val fast = reading(pace = Pace(600.0, 1.0, 200))
+        assertEquals(Outlook(chapters[1], 5, 5, 101, 200), fast.outlook(chapters, 0.5))
+        assertEquals(Outlook(null, null, 5, 101, 200), fast.outlook(emptyList(), 0.5))
+    }
+
+    @Test
+    fun pagesAreThoseOfTheServer() {
+        assertNull(reading().page(0.4))
+        val reading = reading(pace = Pace(pages = 200))
+        assertEquals(listOf(1, 1, 81, 200, 200), listOf(0.0, 0.004, 80 / 200.0, 0.996, 1.0).map { reading.page(it) })
     }
 
     @Test

@@ -89,9 +89,10 @@ class ReaderTest {
         device.wait(Until.gone(By.textStartsWith("CHAPTER X.")), 10_000)
         shot("$engine-5-chapter")
         showControls()
+        find(By.textContains(" of 200"))
         find(By.desc("Reading timer")).click()
         find(By.text("End of chapter")).click()
-        find(By.textStartsWith("Back to"))
+        find(By.textStartsWith("Back to page"))
         shot("$engine-6-controls")
         find(By.desc("Contents")).click()
         find(By.clazz("android.widget.EditText")).text = "gryphon"

@@ -22,5 +22,6 @@ CREATE TABLE span (
 CREATE TABLE pace (
   entry INTEGER NOT NULL PRIMARY KEY,
   seconds REAL NOT NULL,
-  fraction REAL NOT NULL
+  fraction REAL NOT NULL,
+  pages INTEGER
 );

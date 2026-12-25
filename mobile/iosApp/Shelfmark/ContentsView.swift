@@ -8,6 +8,7 @@ struct ContentsView<Pages: ReaderPages>: View {
     let engine: Pages
     let current: Chapter?
     @ObservedObject var finder: Finder
+    let page: (Double) -> Int?
     let onJump: ((Pages) -> Void) -> Void
 
     var body: some View {
@@ -30,9 +31,16 @@ struct ContentsView<Pages: ReaderPages>: View {
     private var chapters: some View {
         ScrollViewReader { list in
             List(Array(engine.chapters.enumerated()), id: \.offset) { _, chapter in
-                Button(chapter.title) { onJump { $0.goTo(chapter: chapter) } }
-                    .fontWeight(chapter == current ? .bold : .regular)
-                    .padding(.leading, CGFloat(chapter.level) * 16)
+                Button { onJump { $0.goTo(chapter: chapter) } } label: {
+                    HStack(spacing: 16) {
+                        Text(chapter.title).fontWeight(chapter == current ? .bold : .regular)
+                        Spacer(minLength: 0)
+                        if let number = chapter.start.flatMap({ page($0.doubleValue) }) {
+                            Text("\(number)").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.leading, CGFloat(chapter.level) * 16)
             }
             .onAppear {
                 if let index = engine.chapters.firstIndex(where: { $0 == current }) { list.scrollTo(index, anchor: .center) }
@@ -47,7 +55,7 @@ struct ContentsView<Pages: ReaderPages>: View {
                     HStack(spacing: 16) {
                         Text(found.chapter ?? "").lineLimit(1)
                         Spacer(minLength: 0)
-                        Text(found.progress, format: .percent.precision(.fractionLength(0)))
+                        Text(page(found.progress).map { "\($0)" } ?? found.progress.formatted(.percent.precision(.fractionLength(0))))
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)

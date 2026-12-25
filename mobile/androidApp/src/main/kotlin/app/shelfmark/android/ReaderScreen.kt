@@ -226,6 +226,7 @@ fun ReaderScreen(
                 pages = pages,
                 current = current,
                 finder = finder,
+                pageAt = reading::page,
                 onDismiss = { sheet = null },
                 onOpen = { leave { pages -> pages.goTo(it) } },
                 onShow = { leave { pages -> pages.show(it) } },
@@ -378,8 +379,22 @@ private fun BottomControls(
                     )
                 },
             )
-            Info(percent(progress), outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) })
-            if (back != null) TextButton({ onBack(back) }) { Text(stringResource(R.string.back_to, percent(back.totalProgression))) }
+            Info(
+                outlook.page?.let { stringResource(R.string.page_of, it, outlook.pages ?: it, percent(progress)) } ?: percent(progress),
+                outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) },
+            )
+            if (back != null) {
+                val page = reading.page(back.totalProgression)
+                TextButton({ onBack(back) }) {
+                    Text(
+                        if (page == null) {
+                            stringResource(R.string.back_to, percent(back.totalProgression))
+                        } else {
+                            stringResource(R.string.back_to_page, page)
+                        },
+                    )
+                }
+            }
         }
     }
 }

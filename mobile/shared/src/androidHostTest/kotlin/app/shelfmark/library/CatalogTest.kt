@@ -19,8 +19,10 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -287,7 +289,7 @@ class CatalogTest {
             catalog.sync()
             val expected = json.parseToJsonElement(answer("sent")).jsonObject
             val first = sent.single()
-            for (part in listOf("sentAt", "positions", "statuses")) assertEquals(expected[part], first[part], part)
+            for (part in listOf("sentAt", "positions", "statuses", "books")) assertEquals(expected[part], first[part], part)
             val span = { body: JsonObject -> body.getValue("spans").jsonArray.map { it.jsonObject - "id" } }
             assertEquals(span(expected), span(first))
             catalog.sync()
@@ -309,6 +311,12 @@ class CatalogTest {
             alice.reached(Place("one.xhtml", 0.5, 0.1))
             catalog.sync()
             assertEquals(Spot(Place("one.xhtml", 0.5, 0.1), clock), catalog.spots.value[1])
+            assertEquals(Outlook(null, null, 120, 81, 200), alice.outlook(emptyList(), 0.4))
+            clock += 60_000
+            alice.reached(Place("one.xhtml", 0.6, 0.11))
+            catalog.sync()
+            assertEquals(110, alice.outlook(emptyList(), 0.4).bookMinutes)
+            assertEquals(JsonArray(listOf(JsonPrimitive(1))), sent.last()["books"])
         }
 
     @Test

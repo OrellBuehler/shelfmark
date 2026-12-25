@@ -95,7 +95,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["End of chapter"].waitForExistence(timeout: 10))
         shot("\(engine)-6-timer")
         app.buttons["End of chapter"].tap()
-        let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Back to", "%")).firstMatch
+        let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Back to page")).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         shot("\(engine)-7-controls")
         app.buttons["Contents"].tap()

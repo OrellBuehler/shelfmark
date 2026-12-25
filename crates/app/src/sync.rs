@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::SystemTime;
 
 use serde::Deserialize;
@@ -42,6 +42,8 @@ pub struct Sync {
     annotations: Vec<SentAnnotation>,
     #[serde(default)]
     statuses: Vec<SentStatus>,
+    #[serde(default)]
+    books: Vec<BookId>,
 }
 
 #[derive(Deserialize)]
@@ -369,6 +371,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         sent.spans.len(),
         sent.annotations.len(),
         sent.statuses.len(),
+        sent.books.len(),
     ];
     if counts.iter().any(|count| *count > MAX_ENTRIES) {
         return Err(format!("At most {MAX_ENTRIES} entries of a kind at a time"));
@@ -521,12 +524,21 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     };
     let names = names(state, &open, user)?;
     let mut positions = Vec::new();
+    let mut asked: BTreeSet<_> = sent.books.into_iter().collect();
     for read in found.positions.iter().filter(|read| read.device != own) {
         if books.known(read.book)? {
-            let mut position = told(&mut books, &names, read)?;
-            let (seconds, fraction) = reading.book_read(user, read.book).map_err(e)?;
-            position["read"] = json!({ "seconds": seconds, "fraction": fraction });
-            positions.push(position);
+            positions.push(told(&mut books, &names, read)?);
+            asked.insert(read.book);
+        }
+    }
+    let mut reads = Vec::new();
+    for book in asked {
+        if books.known(book)? {
+            let (seconds, fraction) = reading.book_read(user, book).map_err(e)?;
+            let pages = books.pages(user, book, None)?;
+            reads.push(
+                json!({ "book": book, "pages": pages, "seconds": seconds, "fraction": fraction }),
+            );
         }
     }
     let mut annotations = Vec::new();
@@ -574,6 +586,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
         "positions": positions,
         "annotations": annotations,
         "statuses": statuses,
+        "books": reads,
         "refused": refused,
     }))
 }

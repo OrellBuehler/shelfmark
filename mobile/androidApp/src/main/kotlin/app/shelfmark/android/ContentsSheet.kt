@@ -93,6 +93,7 @@ fun ContentsSheet(
     pages: Pages,
     current: Chapter?,
     finder: Finder,
+    pageAt: (Double) -> Int?,
     onDismiss: () -> Unit,
     onOpen: (Chapter) -> Unit,
     onShow: (Found) -> Unit,
@@ -107,13 +108,13 @@ fun ContentsSheet(
                 !finder.active -> {
                     val chapters = pages.chapters
                     LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
-                        items(chapters) { SheetRow(it.title, it.level, chosen = it == current) { onOpen(it) } }
+                        items(chapters) { SheetRow(it.title, it.level, it == current, it.start?.let(pageAt)) { onOpen(it) } }
                     }
                 }
 
                 finder.searches || finder.found.isNotEmpty() -> {
                     if (finder.searches) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-                    LazyColumn { items(finder.found) { FoundRow(it) { onShow(it) } } }
+                    LazyColumn { items(finder.found) { FoundRow(it, pageAt(it.progress)) { onShow(it) } } }
                 }
 
                 else -> {
@@ -129,22 +130,26 @@ fun SheetRow(
     text: String,
     level: Int = 0,
     chosen: Boolean = false,
+    page: Int? = null,
     onClick: () -> Unit,
 ) {
-    Text(
-        text,
+    Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .semantics { selected = chosen }
             .padding(start = (16 + 16 * level).dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified,
-    )
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(text, Modifier.weight(1f), color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified)
+        if (page != null) Text("$page", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
 private fun FoundRow(
     found: Found,
+    page: Int?,
     onClick: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -158,7 +163,7 @@ private fun FoundRow(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text(percent(found.progress), color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(page?.toString() ?: percent(found.progress), color = muted, style = MaterialTheme.typography.bodySmall)
         }
         Text(
             buildAnnotatedString {

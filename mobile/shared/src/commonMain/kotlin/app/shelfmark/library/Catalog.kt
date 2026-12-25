@@ -167,7 +167,7 @@ class Catalog internal constructor(
     fun reading(id: Long) =
         Reading(
             place = spots.value[id]?.place,
-            pace = journal.paces.value[id] ?: Pace(),
+            pace = { journal.paces.value[id] ?: Pace() },
             now = now,
             onPlace = { place, at -> write { journal.save(id, place, at) } },
             onRead = { read -> write { journal.save(id, read) } },
@@ -177,7 +177,7 @@ class Catalog internal constructor(
         id: Long,
         known: Spot?,
     ): Spot? {
-        sync()
+        sync(id)
         return spots.value[id]?.takeIf { it.device != null && it.at != known?.at }
     }
 
@@ -185,12 +185,14 @@ class Catalog internal constructor(
         scope.launch { sync() }
     }
 
-    suspend fun sync() {
+    suspend fun sync() = sync(null)
+
+    private suspend fun sync(opened: Long?) {
         withContext(writing) {}
         withContext(Dispatchers.IO) {
             syncing.withLock {
                 try {
-                    exchange(signedIn())
+                    exchange(signedIn(), opened)
                 } catch (_: Refused) {
                 }
             }
@@ -210,7 +212,10 @@ class Catalog internal constructor(
     }
 
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun exchange(account: Account) {
+    private suspend fun exchange(
+        account: Account,
+        opened: Long?,
+    ) {
         do {
             val known = entries.value ?: return
             val id = table.setting(DEVICE).executeAsOneOrNull() ?: Uuid.random().toHexString().also { table.setSetting(DEVICE, it) }
@@ -227,6 +232,7 @@ class Catalog internal constructor(
                     positions = journal.positions(),
                     spans = spans,
                     statuses = started.map { SentStatus(it.book, "reading", it.start) },
+                    books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
             val news = server(account).sync(sent)
             changing.withLock {

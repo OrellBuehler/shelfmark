@@ -22,11 +22,7 @@
           "highlight": "the poor little thing howled so, that Alice coul"
         }
       },
-      "page": null,
-      "read": {
-        "seconds": 600,
-        "fraction": 0.05
-      }
+      "page": null
     }
   ],
   "annotations": [],
@@ -36,6 +32,20 @@
       "status": "reading",
       "rating": 5,
       "at": 1798000000000
+    }
+  ],
+  "books": [
+    {
+      "book": 1,
+      "pages": 200,
+      "seconds": 600,
+      "fraction": 0.05
+    },
+    {
+      "book": 2,
+      "pages": 1,
+      "seconds": 60,
+      "fraction": 1.0
     }
   ],
   "refused": []

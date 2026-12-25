@@ -24,6 +24,8 @@ data class Outlook(
     val chapter: Chapter?,
     val chapterMinutes: Int?,
     val bookMinutes: Int?,
+    val page: Int?,
+    val pages: Int?,
 )
 
 data class Reminder(
@@ -35,6 +37,7 @@ data class Reminder(
 internal data class Pace(
     val seconds: Double = 0.0,
     val fraction: Double = 0.0,
+    val pages: Int? = null,
 )
 
 internal data class Read(
@@ -46,7 +49,7 @@ internal data class Read(
 
 class Reading internal constructor(
     private var place: Place?,
-    private var pace: Pace,
+    private val pace: () -> Pace,
     private val now: () -> Long,
     private val onPlace: (Place, Long) -> Unit,
     private val onRead: (Read) -> Unit,
@@ -83,7 +86,12 @@ class Reading internal constructor(
         at: Double,
     ): Outlook {
         val chapter = chapters.lastOrNull { it.start != null && it.start <= at + CLOSE }
-        return Outlook(chapter, chapter?.let { minutes(chapters.end(at) - at) }, minutes(1 - at))
+        return Outlook(chapter, chapter?.let { minutes(chapters.end(at) - at) }, minutes(1 - at), page(at), pace().pages)
+    }
+
+    fun page(at: Double): Int? {
+        val pages = pace().pages ?: return null
+        return ((at + CLOSE) * pages).toInt().coerceIn(0, pages - 1) + 1
     }
 
     fun remind(minutes: Int) {
@@ -107,6 +115,7 @@ class Reading internal constructor(
     private fun List<Chapter>.end(at: Double) = mapNotNull { it.start }.filter { it > at + CLOSE }.minOrNull() ?: 1.0
 
     private fun minutes(fraction: Double): Int? {
+        val pace = pace()
         if (pace.seconds < ENOUGH || pace.fraction <= 0) return null
         return (fraction * pace.seconds / pace.fraction / 60).roundToInt().coerceAtLeast(1)
     }
@@ -146,7 +155,6 @@ class Reading internal constructor(
         val seconds = ((now() - start) / 1000).coerceAtMost(LONGEST)
         val to = next?.totalProgression?.takeIf { it - from in 0.0..NEAR } ?: from
         if (seconds < SHORTEST) return
-        if (to > from) pace = Pace(pace.seconds + seconds, pace.fraction + to - from)
         onRead(Read(start, seconds, from, to))
     }
 }

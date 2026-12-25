@@ -26,6 +26,7 @@ internal data class Sent(
     val positions: List<SentPosition>,
     val spans: List<SentSpan>,
     val statuses: List<SentStatus>,
+    val books: List<Long>,
 )
 
 @Serializable
@@ -59,6 +60,7 @@ internal data class News(
     val cursor: String,
     val more: Boolean,
     val positions: List<Position>,
+    val books: List<Total> = emptyList(),
 )
 
 @Serializable
@@ -69,11 +71,12 @@ internal data class Position(
     val at: Long,
     val fraction: Double,
     val locator: Locator? = null,
-    val read: Total? = null,
 )
 
 @Serializable
 internal data class Total(
+    val book: Long,
+    val pages: Long,
     val seconds: Double,
     val fraction: Double,
 )
@@ -99,7 +102,7 @@ internal class Journal(
     val paces: StateFlow<Map<Long, Pace>> = measured.asStateFlow()
 
     fun load() {
-        measured.value = table.paces().executeAsList().associate { it.entry to Pace(it.seconds, it.fraction) }
+        measured.value = table.paces().executeAsList().associate { it.entry to Pace(it.seconds, it.fraction, it.pages?.toInt()) }
         newest.value =
             table.places().executeAsList().groupBy { it.entry }.mapValues { (_, places) ->
                 val last = places.maxBy { it.at }
@@ -128,8 +131,8 @@ internal class Journal(
         table.addSpan(Uuid.random().toHexString(), id, read.start, read.seconds, read.from, read.to)
         if (read.to <= read.from) return
         val before = measured.value[id] ?: Pace()
-        val pace = Pace(before.seconds + read.seconds, before.fraction + read.to - read.from)
-        table.setPace(id, pace.seconds, pace.fraction)
+        val pace = before.copy(seconds = before.seconds + read.seconds, fraction = before.fraction + read.to - read.from)
+        table.setPace(id, pace.seconds, pace.fraction, pace.pages?.toLong())
         measured.update { it + (id to pace) }
     }
 
@@ -148,12 +151,13 @@ internal class Journal(
             sent.positions.forEach { table.placeSent(it.book, OWN, it.at) }
             sent.spans.forEach { table.removeSpan(it.id) }
             news.positions.forEach { found ->
-                found.read
-                    ?.takeIf { it.seconds >= (measured.value[found.book]?.seconds ?: 0.0) }
-                    ?.let { table.setPace(found.book, it.seconds, it.fraction) }
                 val at = found.locator ?: return@forEach
                 val device = found.device ?: "another device"
                 table.setPlace(found.book, found.source, device, at.href, at.locations.progression, found.fraction, found.at, 0)
+            }
+            news.books.forEach { found ->
+                val pace = measured.value[found.book]?.takeIf { it.seconds > found.seconds } ?: Pace(found.seconds, found.fraction)
+                table.setPace(found.book, pace.seconds, pace.fraction, found.pages)
             }
         }
         load()

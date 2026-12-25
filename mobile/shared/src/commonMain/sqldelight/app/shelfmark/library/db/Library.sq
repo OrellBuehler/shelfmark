@@ -42,7 +42,8 @@ CREATE TABLE span (
 CREATE TABLE pace (
   entry INTEGER NOT NULL PRIMARY KEY,
   seconds REAL NOT NULL,
-  fraction REAL NOT NULL
+  fraction REAL NOT NULL,
+  pages INTEGER
 );
 
 entries:
@@ -117,7 +118,7 @@ paces:
 SELECT * FROM pace;
 
 setPace:
-INSERT OR REPLACE INTO pace (entry, seconds, fraction) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO pace (entry, seconds, fraction, pages) VALUES (?, ?, ?, ?);
 
 removePaces:
 DELETE FROM pace;
