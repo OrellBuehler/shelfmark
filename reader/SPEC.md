@@ -24,7 +24,7 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [Styles (CSS)](#styles-css) | 18 | 10 | 1 | 7 |  |  |  |
 | [Scripts](#scripts) | 18 | 5 |  |  | 10 |  | 3 |
 | [Table of contents](#table-of-contents) | 10 | 10 |  |  |  |  |  |
-| [Reading aloud](#reading-aloud) | 22 | 1 |  | 20 |  |  | 1 |
+| [Reading aloud](#reading-aloud) | 22 | 20 |  | 1 |  |  | 1 |
 | [Meaning of text parts (epub:type)](#meaning-of-text-parts-epubtype) | 7 | 5 |  |  |  |  | 2 |
 | [Safety and privacy](#safety-and-privacy) | 6 | 3 |  |  |  | 3 |  |
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
@@ -33,15 +33,15 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [CSS in detail](#css-in-detail) | 46 | 44 |  | 2 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 328 | 256 | 2 | 33 | 20 | 5 | 12 |
-| **Only MUST and MUST NOT** | 111 | 86 |  | 13 | 12 |  |  |
+| **All** | 328 | 275 | 2 | 14 | 20 | 5 | 12 |
+| **Only MUST and MUST NOT** | 111 | 96 |  | 3 | 12 |  |  |
 
 ## What is missing or left out
 
 ❌ missing:
 
 - Vertical writing and marks for Chinese and Japanese: `css-epub-line-break`, `css-epub-text-combine-horizontal`, `css-epub-text-emphasis`, `css-epub-text-orientation`, `css-epub-text-transform`, `css-epub-text-underline-position`, `css-epub-writing-mode`, `css/ruby`, `css/vertical-writing`, `layout/scroll-direction`
-- Recorded speech (media overlays), sound and computer voices: `mol-audio`, `mol-audio-exceeding-clipend`, `mol-audio-no-clipbegin`, `mol-audio-no-clipend`, `mol-css`, `mol-navigation`, `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl`, `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-tts_multi`, `mol-tts_single`, `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/leaving`, `speech/pronunciation`, `speech/skipping`, `speech/speed`, `speech/voice`
+- Playing sound: `pub-cmt-mp3`, `pub-cmt-mp4`, `pub-cmt-opus`, `speech/speed`
 - Single features: `lay-reflow-align-x-center`
 
 🚫 left out on purpose:
@@ -66,22 +66,22 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | App | Test books | App passes | This engine passes | Left out here on purpose |
 | --- | ---: | ---: | ---: | ---: |
-| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 100 | 17 |
-| Apple Books, iOS | 161 | 110 | 114 | 16 |
-| Apple Books, macOS (Books 4.4) | 148 | 93 | 101 | 18 |
-| Colibrio Reader, Web Platform | 146 | 130 | 98 | 17 |
+| ACCESS/BPS PUBLUS Reader, Android OS | 146 | 87 | 115 | 17 |
+| Apple Books, iOS | 161 | 110 | 132 | 16 |
+| Apple Books, macOS (Books 4.4) | 148 | 93 | 119 | 18 |
+| Colibrio Reader, Web Platform | 146 | 130 | 117 | 17 |
 | Google Play Books, Android | 62 | 40 | 59 | 0 |
-| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 124 | 17 |
+| Kobo, Android v11-2-1 sideloaded | 174 | 140 | 144 | 17 |
 | Kobo, EPD Qt5 v4.46.23852 sideloaded | 149 | 69 | 122 | 15 |
-| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 123 | 18 |
-| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 123 | 18 |
+| Kobo, iOS v. 11.5.4 sideloaded | 175 | 132 | 143 | 18 |
+| Thorium Reader, Desktop 3.6 macOS 27 | 174 | 131 | 143 | 18 |
 | Thorium Reader, Mobile 1.6 iPadOS 27 | 131 | 91 | 109 | 16 |
-| Tolino, Web Reader (Chrome) | 124 | 84 | 82 | 13 |
-| VitalSource Bookshelf, Android | 112 | 74 | 86 | 13 |
-| VitalSource Bookshelf, iOS | 112 | 77 | 86 | 13 |
-| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 90 | 13 |
-| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 81 | 13 |
-| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 87 | 13 |
+| Tolino, Web Reader (Chrome) | 124 | 84 | 100 | 13 |
+| VitalSource Bookshelf, Android | 112 | 74 | 88 | 13 |
+| VitalSource Bookshelf, iOS | 112 | 77 | 88 | 13 |
+| VitalSource Bookshelf, Mac Desktop | 116 | 75 | 92 | 13 |
+| VitalSource Bookshelf, Web (Chrome) | 107 | 62 | 83 | 13 |
+| VitalSource Bookshelf, Windows Desktop | 113 | 72 | 89 | 13 |
 | VOYAGER BinB, v1.7510 (EPUB 3.4 Config Enabled / Dev) | 94 | 56 | 81 | 3 |
 
 ## Files of a book
@@ -358,28 +358,28 @@ The W3C collects [results of other apps](https://github.com/w3c/epub-tests/tree/
 
 | | Level | Requirement | Tests |
 | --- | --- | --- | --- |
-| ❌ | MAY | Read text with a computer voice ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-tts)) | `speech/voice` |
-| ❌ | SHOULD | Skip, leave and mark text while the computer voice reads ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-tts)) | `speech/voice` |
-| ❌ | SHOULD | Play recorded speech along with the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-mo), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-mo)) | `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-css` |
+| ✅ | MAY | Read text with a computer voice ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-tts)) | `speech/voice` |
+| ✅ | SHOULD | Skip, leave and mark text while the computer voice reads ([3.4](https://www.w3.org/TR/epub-rs-34/#sec-tts)) | `speech/voice` |
+| ✅ | SHOULD | Play recorded speech along with the text ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-mo), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-mo)) | `mol-support_xhtml`, `mol-support_xhtml-fxl`, `mol-css` |
 | ✅ | MUST | Ignore recorded speech when it isn't supported ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-epub3-mo-ignore), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-epub3-mo-ignore)) | `mol-ignore` |
-| ❌ | MUST | Find the recordings of a chapter ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-loading-mol), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-loading-mol)) | `mol-support_xhtml`, `mol-support_xhtml-fxl` |
-| ❌ | MUST | Play recordings of XHTML chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xhtml-svg), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xhtml-svg)) | `mol-support_xhtml`, `mol-support_xhtml-fxl` |
-| ❌ | MUST | Start at the right place and go on with the next chapter ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-behaviors-loading), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-behaviors-loading)) | `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl` |
-| ❌ | MUST | Play the parts in the right order ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-timing-sync), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-timing-sync)) | `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl` |
-| ❌ | MUST | Play from the start to the end of a part ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio)) | `mol-audio` |
-| ❌ | MUST | Start at zero when no start is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipbegin), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipbegin)) | `mol-audio-no-clipbegin` |
-| ❌ | MUST | Play to the end when no end is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipend)) | `mol-audio-no-clipend` |
-| ❌ | MUST | Stop at the end of the recording ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-exceeding-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-exceeding-clipend)) | `mol-audio-exceeding-clipend` |
+| ✅ | MUST | Find the recordings of a chapter ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-loading-mol), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-loading-mol)) | `mol-support_xhtml`, `mol-support_xhtml-fxl` |
+| ✅ | MUST | Play recordings of XHTML chapters ([3.3](https://www.w3.org/TR/epub-rs-33/#confreq-rs-xhtml-svg), [3.4](https://www.w3.org/TR/epub-rs-34/#confreq-rs-xhtml-svg)) | `mol-support_xhtml`, `mol-support_xhtml-fxl` |
+| ✅ | MUST | Start at the right place and go on with the next chapter ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-behaviors-loading), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-behaviors-loading)) | `mol-support_xhtml-load`, `mol-support_xhtml-load-fxl`, `mol-support_xhtml-load-next`, `mol-support_xhtml-load-next-fxl` |
+| ✅ | MUST | Play the parts in the right order ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-timing-sync), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-timing-sync)) | `mol-timing-synchronization`, `mol-timing-synchronization_fxl`, `mol-timing-synchronization_svg`, `mol-timing-synchronization_svg-fxl`, `mol-timing-synchronization_multiple_audio`, `mol-timing-synchronization_multiple_audio-fxl` |
+| ✅ | MUST | Play from the start to the end of a part ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio)) | `mol-audio` |
+| ✅ | MUST | Start at zero when no start is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipbegin), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipbegin)) | `mol-audio-no-clipbegin` |
+| ✅ | MUST | Play to the end when no end is named ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-no-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-no-clipend)) | `mol-audio-no-clipend` |
+| ✅ | MUST | Stop at the end of the recording ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-audio-exceeding-clipend), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-audio-exceeding-clipend)) | `mol-audio-exceeding-clipend` |
 | ❌ | SHOULD | Change the speed without changing the pitch ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-audio), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-audio)) | `speech/speed` |
-| ❌ | SHOULD | Read parts without a recording with a computer voice ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-tts), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-tts)) | `mol-tts_single`, `mol-tts_multi` |
-| ❌ | SHOULD | Use the pronunciation hints of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-text-to-speech), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-mo-tts)) | `speech/pronunciation` |
-| ❌ | SHOULD | Keep the spoken text on the screen ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-text), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-text)) | `mol-support_xhtml` |
-| ❌ | SHOULD | Mark the spoken text in the style of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-rendering-with-styling), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-rendering-with-styling)) | `mol-css`, `mol-timing-synchronization_svg` |
+| ✅ | SHOULD | Read parts without a recording with a computer voice ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-tts), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-tts)) | `mol-tts_single`, `mol-tts_multi` |
+| ✅ | SHOULD | Use the pronunciation hints of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-text-to-speech), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-mo-tts)) | `speech/pronunciation` |
+| ✅ | SHOULD | Keep the spoken text on the screen ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-text), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-text)) | `mol-support_xhtml` |
+| ✅ | SHOULD | Mark the spoken text in the style of the book ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-rendering-with-styling), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-rendering-with-styling)) | `mol-css`, `mol-timing-synchronization_svg` |
 | ➖ | MAY | Choose a style when the book has none ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-rsconf-rendering-text), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-rsconf-rendering-text)) | permission only |
-| ❌ | MUST | Go on at the new place after a jump ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-navigation), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-navigation)) | `mol-navigation` |
-| ❌ | SHOULD | Offer to skip footnotes and page numbers ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-skipping-support), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-skipping-support)) | `speech/skipping` |
-| ❌ | MUST | Really skip them ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-skipping-structure), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-skipping-structure)) | `speech/skipping` |
-| ❌ | SHOULD | Offer to leave tables and lists ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-escapability), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-escapability)) | `speech/leaving` |
+| ✅ | MUST | Go on at the new place after a jump ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-navigation), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-navigation)) | `mol-navigation` |
+| ✅ | SHOULD | Offer to skip footnotes and page numbers ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-skipping-support), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-skipping-support)) | `speech/skipping` |
+| ✅ | MUST | Really skip them ([3.3](https://www.w3.org/TR/epub-rs-33/#mol-skipping-structure), [3.4](https://www.w3.org/TR/epub-rs-34/#mol-skipping-structure)) | `speech/skipping` |
+| ✅ | SHOULD | Offer to leave tables and lists ([3.3](https://www.w3.org/TR/epub-rs-33/#sec-escapability), [3.4](https://www.w3.org/TR/epub-rs-34/#sec-escapability)) | `speech/leaving` |
 
 ## Meaning of text parts (epub:type)
 

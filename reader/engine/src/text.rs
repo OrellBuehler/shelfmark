@@ -6,7 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 const SOFT_HYPHEN: &str = "\u{ad}";
-const OBJECT: char = '\u{fffc}';
+pub const OBJECT: char = '\u{fffc}';
 
 #[derive(Debug)]
 pub struct Segment {
@@ -261,6 +261,21 @@ impl ChapterText {
         }
         text.breaks.dedup();
         text
+    }
+
+    pub fn blocks(&self) -> Vec<Range<usize>> {
+        let mut edges = self.breaks.clone();
+        edges.push(0);
+        edges.push(self.raw.len());
+        edges.sort_unstable();
+        edges.dedup();
+        edges.windows(2).map(|edge| edge[0]..edge[1]).collect()
+    }
+
+    pub fn breaks_in(&self, range: &Range<usize>) -> &[usize] {
+        let start = self.breaks.partition_point(|b| *b <= range.start);
+        let end = self.breaks.partition_point(|b| *b < range.end);
+        &self.breaks[start.min(end)..end]
     }
 
     pub fn at_progress(&self, progress: f64) -> usize {

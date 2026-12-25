@@ -24,6 +24,8 @@ const RENAMED: &[(&str, &str)] = &[
     ("-webkit-shape-margin", "--shape-margin"),
     ("shape-image-threshold", "--shape-image-threshold"),
     ("-webkit-shape-image-threshold", "--shape-image-threshold"),
+    ("speak", "--speak"),
+    ("-epub-speak", "--speak"),
     ("-epub-writing-mode", "writing-mode"),
     ("-epub-word-break", "word-break"),
     ("-epub-text-transform", "text-transform"),
@@ -47,6 +49,7 @@ pub const PROPERTIES: &str = "\
 @property --shape-image-threshold{syntax:'*';inherits:false}\
 @property --orphans{syntax:'*';inherits:true}\
 @property --widows{syntax:'*';inherits:true}\
+@property --speak{syntax:'*';inherits:true}\
 @property --hyphens{syntax:'*';inherits:true}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +89,7 @@ const WORDS: &[&str] = &[
     ":lang(",
     ":first-l",
     "shape-",
+    "speak",
 ];
 
 pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {

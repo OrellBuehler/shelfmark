@@ -14,37 +14,8 @@ tests = [
 ]
 
 [[missing]]
-why = "Recorded speech (media overlays), sound and computer voices"
-tests = [
-  "mol-audio",
-  "mol-audio-exceeding-clipend",
-  "mol-audio-no-clipbegin",
-  "mol-audio-no-clipend",
-  "mol-css",
-  "mol-navigation",
-  "mol-support_xhtml",
-  "mol-support_xhtml-fxl",
-  "mol-support_xhtml-load",
-  "mol-support_xhtml-load-fxl",
-  "mol-support_xhtml-load-next",
-  "mol-support_xhtml-load-next-fxl",
-  "mol-timing-synchronization",
-  "mol-timing-synchronization_fxl",
-  "mol-timing-synchronization_multiple_audio",
-  "mol-timing-synchronization_multiple_audio-fxl",
-  "mol-timing-synchronization_svg",
-  "mol-timing-synchronization_svg-fxl",
-  "mol-tts_multi",
-  "mol-tts_single",
-  "pub-cmt-mp3",
-  "pub-cmt-mp4",
-  "pub-cmt-opus",
-  "speech/leaving",
-  "speech/pronunciation",
-  "speech/skipping",
-  "speech/speed",
-  "speech/voice",
-]
+why = "Playing sound"
+tests = ["pub-cmt-mp3", "pub-cmt-mp4", "pub-cmt-opus", "speech/speed"]
 
 [[missing]]
 why = "Single features"

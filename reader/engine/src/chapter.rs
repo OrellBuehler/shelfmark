@@ -32,7 +32,8 @@ use crate::pages::{Atom, Flow, Head, Page, Strip};
 use crate::pictures::{self, Pictures};
 use crate::settings::{self, Screen, Settings};
 use crate::shapes;
-use crate::text::ChapterText;
+use crate::speech::{self, Part};
+use crate::text::{ChapterText, Segment};
 use crate::tint::Tinted;
 use crate::xml;
 
@@ -40,6 +41,22 @@ const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
 const LONGEST_LINE: f32 = 45.0;
 const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
+
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub screen: Screen,
+    pub align: f32,
+    pub broken: bool,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spoken {
+    pub section: usize,
+    pub range: Range<usize>,
+    pub element: Option<String>,
+    pub color: u32,
+}
 
 pub struct Chapter {
     doc: HtmlDocument,
@@ -54,6 +71,9 @@ pub struct Chapter {
     book: Arc<Book>,
     pictures: Pictures,
     drawings: Drawings,
+    spoken: Option<Spoken>,
+    spoken_mark: Option<Mark>,
+    spoken_node: Option<(NodeId, Option<String>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -273,15 +293,8 @@ pub fn read_size(book: &Arc<Book>, index: usize, screen: Screen) -> Result<(f32,
 }
 
 impl Chapter {
-    pub fn load(
-        book: &Arc<Book>,
-        index: usize,
-        screen: Screen,
-        align: f32,
-        settings: &Settings,
-        fonts: FontContext,
-        broken: bool,
-    ) -> Result<Self> {
+    pub fn load(book: &Arc<Book>, index: usize, frame: Frame, settings: &Settings, fonts: FontContext) -> Result<Self> {
+        let Frame { screen, align, .. } = frame;
         let section = &book.package.sections[index];
         let fixed = section.fixed || section.kind == SectionKind::Image;
         let files = Arc::new(Files {
@@ -327,7 +340,13 @@ impl Chapter {
             ..Default::default()
         };
         stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
-        let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
+        let (mut doc, uses) = parse(book, index, config, files.align, frame.broken)?;
+        if let Some(class) = book.package.playing_class.as_deref().filter(|_| frame.playing) {
+            let drawing = fixes::all(&doc, "body > svg").first().copied();
+            let drawing = drawing.filter(|_| section.kind == SectionKind::Svg);
+            let root = drawing.unwrap_or(doc.root_element().id);
+            add_class(&mut doc, root, class);
+        }
         *files.uses.lock().unwrap_or_else(PoisonError::into_inner) = uses;
         let mut chapter_scale = scale;
         let mut origin = match scrolls {
@@ -488,7 +507,58 @@ impl Chapter {
             book: book.clone(),
             pictures,
             drawings,
+            spoken: None,
+            spoken_mark: None,
+            spoken_node: None,
         })
+    }
+
+    pub fn parts(&self, section: usize) -> Vec<Part> {
+        let shown = |segment: &Segment| {
+            segment.drawn
+                || InlineBox::around(&self.doc, segment.node).is_some_and(|line_box| {
+                    let start = segment.to_layout(segment.start);
+                    let map = &line_box.text.offset_map;
+                    map.layout_offset(segment.node.as_u64(), start).is_some()
+                })
+        };
+        speech::read(&self.book, section, &self.doc, &self.text, &shown)
+    }
+
+    pub fn speak(&mut self, spoken: Option<Spoken>) {
+        if self.spoken == spoken {
+            return;
+        }
+        if let Some((node, class)) = self.spoken_node.take() {
+            let name = fixes::name("class");
+            match class {
+                Some(class) => self.doc.mutate().set_attribute(node, name, &class),
+                None => self.doc.mutate().clear_attribute(node, name),
+            }
+            self.doc.resolve_stylist(0.0);
+        }
+        self.spoken_mark = spoken.as_ref().map(|spoken| Mark {
+            section: spoken.section,
+            range: spoken.range.clone(),
+            color: spoken.color,
+        });
+        let element = spoken.as_ref().and_then(|spoken| spoken.element.as_deref());
+        let node = element.and_then(|id| target(&self.doc, id));
+        if let (Some(node), Some(class)) = (node, self.book.package.spoken_class.clone()) {
+            let before = look(&self.doc, node);
+            self.spoken_node = Some((node, add_class(&mut self.doc, node, &class)));
+            self.doc.resolve_stylist(0.0);
+            let after = look(&self.doc, node);
+            let drawn = self.text.segments_in(&self.text.element(node).unwrap_or_default());
+            if drawn.iter().any(|segment| segment.drawn) {
+                if let (Some(mark), Some([_, [r, g, b, 255]])) = (&mut self.spoken_mark, after) {
+                    mark.color = u32::from_be_bytes([0, r, g, b]);
+                }
+            } else if before != after {
+                self.spoken_mark = None;
+            }
+        }
+        self.spoken = spoken;
     }
 
     pub fn document(&self) -> &BaseDocument {
@@ -769,6 +839,7 @@ impl Chapter {
         let slice = self.pages[page].clone();
         let areas: Vec<(Vec<Area>, u32)> = marks
             .iter()
+            .chain(&self.spoken_mark)
             .filter(|mark| mark.range.start < slice.end && mark.range.end > slice.start)
             .map(|mark| (self.areas(page, &mark.range), mark.color))
             .collect();
@@ -1031,17 +1102,43 @@ fn text_color(node: &Node) -> Option<Color> {
     Some(Color::new(*color.raw_components()))
 }
 
+fn look(doc: &BaseDocument, node: NodeId) -> Option<[[u8; 4]; 2]> {
+    let node = doc.get_node(node)?;
+    let styles = node.primary_styles()?;
+    let text = styles.clone_color();
+    let background = styles.get_background_color().resolve_to_absolute(&text);
+    Some([text, background].map(|color| {
+        let color = color.into_srgb_legacy();
+        color
+            .raw_components()
+            .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }))
+}
+
+fn add_class(doc: &mut BaseDocument, node: NodeId, class: &str) -> Option<String> {
+    let before = doc
+        .get_node(node)
+        .and_then(|node| node.attr(blitz_dom::local_name!("class")))
+        .map(str::to_string);
+    let classes = format!("{} {class}", before.as_deref().unwrap_or_default());
+    doc.mutate().set_attribute(node, fixes::name("class"), classes.trim());
+    before
+}
+
 fn color(rgb: u32) -> Color {
     let [_, r, g, b] = rgb.to_be_bytes();
     Color::from_rgb8(r, g, b)
 }
 
-pub fn fragment(doc: &BaseDocument, text: &ChapterText, id: &str) -> Option<usize> {
-    let node = doc.get_fragment_target(id).or_else(|| {
+pub fn target(doc: &BaseDocument, id: &str) -> Option<NodeId> {
+    doc.get_fragment_target(id).or_else(|| {
         let id = percent_encoding::percent_decode_str(id).decode_utf8().ok()?;
         doc.get_fragment_target(&id)
-    })?;
-    text.element(node).map(|range| range.start)
+    })
+}
+
+pub fn fragment(doc: &BaseDocument, text: &ChapterText, id: &str) -> Option<usize> {
+    text.element(target(doc, id)?).map(|range| range.start)
 }
 
 fn join(areas: &mut Vec<Area>, area: Area) {
@@ -1311,7 +1408,7 @@ fn settle(doc: &mut HtmlDocument, files: &Files, skip: &HashSet<String>) {
     }
 }
 
-fn language(doc: &BaseDocument, node: NodeId, known: &mut HashMap<NodeId, Option<String>>) -> Option<String> {
+pub fn language(doc: &BaseDocument, node: NodeId, known: &mut HashMap<NodeId, Option<String>>) -> Option<String> {
     let mut path = Vec::new();
     let mut current = Some(node);
     let mut found = None;

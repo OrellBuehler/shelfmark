@@ -2453,6 +2453,7 @@ dependencies = [
  "encoding_rs",
  "html-escape",
  "hypher",
+ "icu_segmenter",
  "image",
  "imgref",
  "jxl-oxide",

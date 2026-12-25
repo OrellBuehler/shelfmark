@@ -4,6 +4,7 @@ use roxmltree::Node;
 
 use crate::container::{Container, path, resolve};
 use crate::error::{Error, Result};
+use crate::speech;
 use crate::xml::{self, child, children, epub_types};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +125,7 @@ pub struct Section {
     pub(crate) step: usize,
     pub(crate) id: Option<String>,
     pub(crate) replaces: Vec<String>,
+    pub(crate) overlay: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -158,6 +160,7 @@ pub struct Item {
     pub path: String,
     pub media_type: String,
     fallback: Option<String>,
+    overlay: Option<String>,
     properties: Vec<String>,
 }
 
@@ -176,6 +179,9 @@ pub struct Package {
     pub lists: Vec<List>,
     pub direction: Direction,
     pub cover: Option<String>,
+    pub narration: Option<f64>,
+    pub(crate) spoken_class: Option<String>,
+    pub(crate) playing_class: Option<String>,
     pub(crate) viewport: Option<String>,
     pub(crate) spine_step: usize,
     pub(crate) spine_id: Option<String>,
@@ -385,6 +391,7 @@ impl Package {
                     .trim()
                     .to_ascii_lowercase(),
                 fallback: node.attribute("fallback").map(str::to_string),
+                overlay: node.attribute("media-overlay").map(|id| id.trim().to_string()),
                 properties: node
                     .attribute("properties")
                     .unwrap_or_default()
@@ -467,6 +474,10 @@ impl Package {
                 scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
                 media_type: item.media_type.clone(),
+                overlay: [item, original]
+                    .into_iter()
+                    .find_map(|item| items.get(item.overlay.as_deref()?))
+                    .map(|overlay| overlay.path.clone()),
                 step: 2 * (index + 1),
                 id: node.attribute("id").map(str::to_string),
                 replaces: chain(original, &items)
@@ -506,6 +517,11 @@ impl Package {
                 _ => reading_direction(&metadata.languages),
             },
             cover,
+            narration: property("media:duration")
+                .and_then(|duration| speech::clock(&duration))
+                .filter(|_| sections.iter().any(|section| section.overlay.is_some())),
+            spoken_class: property("media:active-class").filter(|class| !class.is_empty()),
+            playing_class: property("media:playback-active-class").filter(|class| !class.is_empty()),
             viewport: property("rendition:viewport").or_else(|| {
                 named("original-resolution").and_then(|size| {
                     let (width, height) = size.split_once('x')?;

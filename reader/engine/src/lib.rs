@@ -18,6 +18,7 @@ mod pictures;
 mod reader;
 mod settings;
 mod shapes;
+mod speech;
 mod spreads;
 mod text;
 mod tint;
@@ -32,3 +33,4 @@ pub use package::{
 };
 pub use reader::{Locator, Match, Page, Place, Position, Reader, Target};
 pub use settings::{Margins, Screen, Settings, Theme};
+pub use speech::{Clip, Part, Role, Skip, Sound};
