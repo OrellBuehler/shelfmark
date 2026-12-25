@@ -24,6 +24,8 @@ val generateClient =
         importMappings = mapOf("JsonElement" to "kotlinx.serialization.json.JsonElement")
     }
 
+tasks.named { it == "prepareAndroidMainArtProfile" }.configureEach { dependsOn(generateClient) }
+
 kotlin {
     android {
         namespace = "app.shelfmark.shared"
