@@ -46,16 +46,14 @@ class ReaderTest {
         start()
         find(By.textStartsWith("No connection"))
         shot("library-4-offline")
-        find(title).click()
-        find(By.textStartsWith("Read")).click()
+        openBook()
         showControls()
         server("online")
     }
 
     private fun readWith(engine: String) {
         openLibrary()
-        find(title).click()
-        find(By.textStartsWith("Read")).click()
+        openBook()
         choose(engine)
         if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
@@ -87,6 +85,12 @@ class ReaderTest {
         start()
         if (device.wait(Until.findObject(title), 10_000) == null) signIn()
         find(title)
+    }
+
+    private fun openBook() {
+        find(title).click()
+        find(By.textStartsWith("Read")).click()
+        assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
     }
 
     private fun start() {

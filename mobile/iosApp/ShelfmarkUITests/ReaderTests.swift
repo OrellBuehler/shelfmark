@@ -103,6 +103,7 @@ final class ReaderTests: XCTestCase {
         button("Alice's Adventures").tap()
         XCTAssertTrue(button("Read").waitForExistence(timeout: 10))
         button("Read").tap()
+        XCTAssertTrue(button("Read").waitForNonExistence(timeout: 60))
     }
 
     private func signIn(_ address: XCUIElement) {
