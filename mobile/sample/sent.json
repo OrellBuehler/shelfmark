@@ -40,6 +40,15 @@
   ],
   "annotations": [
     {
+      "id": "heard",
+      "book": -1,
+      "updated": 1798000060000,
+      "kind": "bookmark",
+      "position": 42000,
+      "text": "",
+      "created": "2026-12-23T04:27:40Z"
+    },
+    {
       "id": "mark",
       "book": 2,
       "updated": 1798000060001,

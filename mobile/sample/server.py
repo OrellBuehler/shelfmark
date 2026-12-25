@@ -28,12 +28,18 @@ def stats(goals):
             continue
         seconds = 600 + back * 37 % 50 * 60 * (1 + back // 40 % 3)
         day = today - timedelta(days=back)
-        met = seconds >= goals["secondsDay"] if goals["secondsDay"] else None
-        days.append({"day": (day - epoch).days, "date": str(day), "seconds": seconds, "pages": seconds // 80, "met": met})
+        listened = 1500 if back % 5 == 0 else 0
+        met = seconds + listened >= goals["secondsDay"] if goals["secondsDay"] else None
+        found = {"day": (day - epoch).days, "date": str(day), "seconds": seconds, "listened": listened, "pages": seconds // 80, "met": met}
+        days.append(found)
 
     def total(start):
         found = [day for day in days if day["date"].startswith(start)]
-        return {"seconds": sum(day["seconds"] for day in found), "pages": sum(day["pages"] for day in found), "days": len(found)}
+        return {**{part: sum(day[part] for day in found) for part in ("seconds", "listened", "pages")}, "days": len(found)}
+
+    def reached(start, **more):
+        found = total(start)
+        return {"seconds": found["seconds"] + found["listened"], "pages": found["pages"], "days": found["days"], **more}
 
     months = [divmod(today.year * 12 + today.month - 1 - back, 12) for back in range(11, -1, -1)]
     week = [day for day in days if day["day"] >= (today - epoch).days - today.weekday()]
@@ -41,13 +47,13 @@ def stats(goals):
     read = {str(year): total(str(year)) for year in (today.year, today.year - 1)}
     return {
         **ANSWERS["stats"],
-        **{"seconds": sum(day["seconds"] for day in days), "pages": sum(day["pages"] for day in days)},
+        **{part: sum(day[part] for day in days) for part in ("seconds", "listened", "pages")},
         **{"streak": 3, "longestStreak": 4, "goalStreak": 1, "today": (today - epoch).days, "days": days, "goals": goals},
         "progress": {
-            "today": total(str(today)),
-            "week": {"days": len(week), "seconds": sum(day["seconds"] for day in week)},
-            "month": total(str(today)[:7]),
-            "year": {**total(str(today.year)), "books": 3},
+            "today": reached(str(today)),
+            "week": {"days": len(week), "seconds": sum(day["seconds"] + day["listened"] for day in week)},
+            "month": reached(str(today)[:7]),
+            "year": reached(str(today.year), books=3),
         },
         "months": [{"month": f"{year}-{month + 1:02}", **total(f"{year}-{month + 1:02}")} for year, month in months],
         "years": [{"year": int(year), **found, "books": 3} for year, found in read.items() if found["days"]],
@@ -58,6 +64,11 @@ def stats(goals):
         "books": [
             {"bookId": book["id"], "title": book["title"], "seconds": 30000 - back * 7000, "pages": 380 - back * 90}
             for back, book in enumerate(books)
+        ],
+        "audiobooks": [
+            {"audiobookId": book["audiobookId"], "title": book["title"], "listened": 41000}
+            for book in ANSWERS["books"]
+            if book["audiobookId"]
         ],
     }
 

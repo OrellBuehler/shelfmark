@@ -196,6 +196,9 @@
     </plurals>
     <string name="bookmark">Bookmark</string>
     <string name="remove_bookmark">Remove bookmark</string>
+    <string name="remove_bookmark_at">Remove bookmark at %1$s</string>
+    <string name="add_bookmark">Add bookmark</string>
+    <string name="bookmarks">Bookmarks</string>
     <string name="stats">Statistics</string>
     <string name="words">Words</string>
     <plurals name="words_kept">
@@ -231,7 +234,9 @@
     <string name="time_per_month">Time per month</string>
     <string name="most_in">Most in %1$s: %2$s</string>
     <string name="finished_books">Finished books</string>
+    <string name="listened">Listened</string>
     <string name="most_read">Most read books</string>
+    <string name="most_heard">Most listened audiobooks</string>
     <string name="years">Years</string>
     <string name="devices">Devices</string>
     <string name="no_devices">No e-reader yet. Add your Kindle or KOReader device in Shelfmark in the browser, under Devices. Then you can send books to it from here.</string>

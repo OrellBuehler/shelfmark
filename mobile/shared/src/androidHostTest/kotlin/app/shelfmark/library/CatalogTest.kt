@@ -379,6 +379,11 @@ class CatalogTest {
             val marks = catalog.marks.value.getValue(1)
             assertEquals(listOf("b1" to null, "a1" to Ink.Green), marks.map { it.id to it.ink })
             assertEquals("the poor little thing" to "Mind the baby.", marks[1].text to marks[1].note)
+            val song =
+                catalog.marks.value
+                    .getValue(-2)
+                    .single()
+            assertEquals(20_000L to "Songs of the Estuary 1", song.position to song.title)
             assertTrue(marks[0].text.startsWith("against the roof"))
 
             assertEquals(listOf("hookah" to 1L), catalog.words.value.map { it.word to it.book })
@@ -397,6 +402,14 @@ class CatalogTest {
                     .getValue(2)
                     .single()
             assertEquals(id to Ink.Yellow, mark.id to catalog.ink)
+            val orchard = Playing(assertNotNull(catalog.find(2)), position = 42_000, duration = 60_000)
+            catalog.mark(orchard.book, orchard.here, null)
+            val heard =
+                catalog.marks
+                    .first { -1L in it }
+                    .getValue(-1)
+                    .single()
+            assertEquals(Triple(42_000L, "Bookmark", 0.7), Triple(heard.position, heard.title, heard.place?.totalProgression))
             catalog.change(mark.copy(ink = Ink.Blue, note = " Sand\n"))
             catalog.lookedUp(2, Quote(here, "One ", "Arrakis.", " The spice", "One"))
             catalog.lookedUp(2, Quote(here, "", "One Arrakis. The spice", "", "One"))
@@ -410,7 +423,7 @@ class CatalogTest {
             assertEquals(Spot(here, clock), catalog.spots.value[2])
             catalog = open()
             shown { it.size == 8 }
-            assertEquals(setOf(1L, 2L, 6L), catalog.marks.value.keys)
+            assertEquals(setOf(-2L, -1L, 1L, 2L, 6L), catalog.marks.value.keys)
             assertEquals(setOf(1L, 2L, 6L), catalog.spots.value.keys)
             assertEquals(setOf("c2.xhtml Two"), catalog.reading(2).skipped)
             assertEquals(listOf("hookah"), catalog.due().map { it.word })
@@ -455,7 +468,7 @@ class CatalogTest {
             assertEquals(first["device"], sent.last()["device"])
             catalog.remove(mark)
             catalog.sync()
-            assertEquals(setOf(1L, 6L), catalog.marks.value.keys)
+            assertEquals(setOf(-2L, -1L, 1L, 6L), catalog.marks.value.keys)
             val removal =
                 sent
                     .last()
@@ -615,7 +628,8 @@ class CatalogTest {
             assertNull(catalog.refreshStats())
             val stats = assertNotNull(catalog.stats.value)
             assertEquals(listOf("30 min", "Off", "5 days", "Off", "12 books"), stats.aims.map { it.text })
-            assertEquals(listOf("11 min", "11 pages", "1 day", "11 min", "1 book"), stats.aims.map { it.doneText })
+            assertEquals(listOf("13 min", "11 pages", "1 day", "13 min", "1 book"), stats.aims.map { it.doneText })
+            assertEquals("2 min", stats.totals.first { it.name == "Time listened" }.value)
             assertNull(catalog.setGoals(listOf(stats.aims.first().more())))
             online = false
             catalog = open()

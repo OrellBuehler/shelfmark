@@ -74,14 +74,16 @@ internal fun ReadingStats.stats() =
         longestStreak = longestStreak.toInt(),
         goalStreak = goalStreak.toInt(),
         today = today,
-        days = days.map { Day(it.day, it.seconds, it.pages, it.met) },
+        days = days.map { Day(it.day, it.seconds, it.pages, it.met, it.listened) },
         goals = goals,
         progress = with(progress) { Achieved(today.amount(), week.amount(), month.amount(), year.amount()) },
-        months = months.map { MonthRead(it.month, it.seconds, it.pages, it.days) },
+        months = months.map { MonthRead(it.month, it.seconds, it.pages, it.days, it.listened) },
         devices = devices.map { DeviceRead(it.device, it.seconds, it.pages) },
-        years = years.map { YearRead(it.year.toInt(), it.seconds, it.pages, it.days, it.books) },
+        years = years.map { YearRead(it.year.toInt(), it.seconds, it.pages, it.days, it.books, it.listened) },
         finished = finished.map { Finished(it.bookId, it.title, it.authors, it.date) },
         books = books.map { BookRead(it.bookId, it.title, it.seconds, it.pages) },
+        listened = listened,
+        audiobooks = audiobooks.map { AudiobookHeard(it.audiobookId, it.title, it.listened) },
     )
 
 private fun Reached.amount() = Amount(seconds, pages ?: 0, days ?: 0, books ?: 0)

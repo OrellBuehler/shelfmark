@@ -204,7 +204,7 @@ class MainActivity : FragmentActivity() {
                     if (listening) {
                         val now = remember { mutableStateOf(playing) }
                         playing?.let { now.value = it }
-                        now.value?.let { PlayerScreen(catalog.player, it, onClose = { listens = false }) }
+                        now.value?.let { PlayerScreen(catalog, it, onClose = { listens = false }) }
                     } else {
                         Crossfade(edits ?: chosen ?: files ?: top) { shown ->
                             pages.SaveableStateProvider(if (shown is Entry) EDIT else shown) {

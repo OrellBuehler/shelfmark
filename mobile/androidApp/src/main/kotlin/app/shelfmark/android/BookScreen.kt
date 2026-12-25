@@ -344,7 +344,7 @@ private fun Highlights(
     entry: Entry,
 ) {
     val all by catalog.marks.collectAsState()
-    val marks = all[entry.id] ?: return
+    val marks = all[entry.id]?.takeIf { entry.id > 0 } ?: return
     val reading = remember { catalog.reading(entry.id) }
     var shows by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }

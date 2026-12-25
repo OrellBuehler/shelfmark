@@ -205,7 +205,7 @@ struct BookView: View {
     }
 
     @ViewBuilder private func highlights(_ entry: Entry) -> some View {
-        if let marks = model.marks[KotlinLong(value: id)] {
+        if id > 0, let marks = model.marks[KotlinLong(value: id)] {
             let reading = model.catalog.reading(id: id)
             Button(marks.count == 1 ? "1 highlight or bookmark" : "\(marks.count) highlights and bookmarks") { showsMarks = true }
                 .sheet(isPresented: $showsMarks) {

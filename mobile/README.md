@@ -4,7 +4,7 @@ Sign in to your Shelfmark server, search your library or browse it by author, se
 
 It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
-Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward and a sleep timer. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place is shared like the place in a book.
+Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 

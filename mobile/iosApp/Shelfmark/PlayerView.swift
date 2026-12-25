@@ -81,16 +81,21 @@ struct PlayerView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State private var chooses = false
+    @State private var returns = false
 
     var body: some View {
         let palette = scheme.palette
         NavigationStack {
             Group {
                 if let now = speaker.playing {
+                    let marks = model.marks[KotlinLong(value: now.book)] ?? []
                     controls(now)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button("Close", systemImage: "chevron.down") { dismiss() }
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Bookmarks", systemImage: marks.isEmpty ? "bookmark" : "bookmark.fill") { returns = true }
                             }
                             if !now.sections.isEmpty {
                                 ToolbarItem(placement: .topBarTrailing) {
@@ -102,6 +107,13 @@ struct PlayerView: View {
                             ChaptersView(now: now) {
                                 model.catalog.player.seek(position: $0.start)
                                 chooses = false
+                            }
+                            .presentationDetents([.medium, .large])
+                        }
+                        .sheet(isPresented: $returns) {
+                            BookmarksView(catalog: model.catalog, now: now, marks: marks) {
+                                model.catalog.player.seek(position: $0)
+                                returns = false
                             }
                             .presentationDetents([.medium, .large])
                         }
@@ -235,6 +247,44 @@ private struct SleepMenu: View {
             .frame(minWidth: 60, minHeight: 44)
         }
         .accessibilityLabel("Sleep timer")
+    }
+}
+
+private struct BookmarksView: View {
+    let catalog: Catalog
+    let now: Playing
+    let marks: [Marking]
+    let onChoose: (Int64) -> Void
+
+    var body: some View {
+        List {
+            Button { _ = catalog.mark(book: now.book, quote: now.here, ink: nil) } label: {
+                HStack {
+                    Label("Add bookmark", systemImage: "plus")
+                    Spacer()
+                    Text(AudioKt.clock(time: now.position)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .contentShape(.rect)
+            }
+            ForEach(marks, id: \.id) { mark in
+                let at = mark.position?.int64Value ?? 0
+                HStack {
+                    Button { onChoose(at) } label: {
+                        HStack {
+                            Text(mark.title).lineLimit(2)
+                            Spacer()
+                            Text(AudioKt.clock(time: at)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    Button("Remove bookmark at \(AudioKt.clock(time: at))", systemImage: "xmark") { catalog.remove(mark: mark) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 

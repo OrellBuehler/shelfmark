@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.shelfmark.library.AudioChapter
+import app.shelfmark.library.Catalog
+import app.shelfmark.library.Marking
 import app.shelfmark.library.Player
 import app.shelfmark.library.Playing
 import app.shelfmark.library.clock
@@ -147,15 +149,26 @@ private fun Skip(
 
 @Composable
 fun PlayerScreen(
-    player: Player,
+    catalog: Catalog,
     now: Playing,
     onClose: () -> Unit,
 ) {
+    val player = catalog.player
+    val marks by catalog.marks.collectAsState()
+    val bookmarks = marks[now.book].orEmpty()
     var chooses by remember { mutableStateOf(false) }
+    var returns by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding().padding(24.dp, 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth()) {
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_down), stringResource(R.string.close)) }
+                Spacer(Modifier.weight(1f))
+                IconButton({ returns = true }) {
+                    Icon(
+                        painterResource(if (bookmarks.isEmpty()) R.drawable.ic_bookmark else R.drawable.ic_bookmarked),
+                        stringResource(R.string.bookmarks),
+                    )
+                }
                 if (now.sections.isNotEmpty()) {
                     IconButton({ chooses = true }) { Icon(painterResource(R.drawable.ic_contents), stringResource(R.string.contents)) }
                 }
@@ -197,6 +210,18 @@ fun PlayerScreen(
         Sections(now, onDismiss = { chooses = false }) {
             player.seek(it.start)
             chooses = false
+        }
+    }
+    if (returns) {
+        Bookmarks(
+            now,
+            bookmarks,
+            onDismiss = { returns = false },
+            onAdd = { catalog.mark(now.book, now.here, null) },
+            onRemove = catalog::remove,
+        ) {
+            player.seek(it)
+            returns = false
         }
     }
 }
@@ -297,6 +322,41 @@ private fun Nap(
             }
             naps.forEach { minutes ->
                 DropdownMenuItem({ Text(stringResource(R.string.minutes, minutes)) }, { choose { player.sleepIn(minutes) } })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Bookmarks(
+    now: Playing,
+    marks: List<Marking>,
+    onDismiss: () -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (Marking) -> Unit,
+    onChoose: (Long) -> Unit,
+) {
+    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
+        LazyColumn {
+            item {
+                ListItem(
+                    onClick = onAdd,
+                    leadingContent = { Icon(painterResource(R.drawable.ic_add), null) },
+                    trailingContent = { Text(clock(now.position)) },
+                ) { Text(stringResource(R.string.add_bookmark)) }
+            }
+            items(marks, { it.id }) { mark ->
+                val at = mark.position ?: 0
+                ListItem(
+                    onClick = { onChoose(at) },
+                    supportingContent = { Text(clock(at)) },
+                    trailingContent = {
+                        IconButton({ onRemove(mark) }) {
+                            Icon(painterResource(R.drawable.ic_clear), stringResource(R.string.remove_bookmark_at, clock(at)))
+                        }
+                    },
+                ) { Text(mark.title, overflow = TextOverflow.Ellipsis, maxLines = 2) }
             }
         }
     }

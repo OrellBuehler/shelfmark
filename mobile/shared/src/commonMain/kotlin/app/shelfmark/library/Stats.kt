@@ -23,12 +23,15 @@ data class Stats(
     val years: List<YearRead>,
     val finished: List<Finished>,
     val books: List<BookRead>,
+    val listened: Long = 0,
+    val audiobooks: List<AudiobookHeard> = emptyList(),
 ) {
     val aims get() = GoalKind.entries.map { Goal(it, goals[it.sent] ?: 0, it.done(progress)) }
     val hasDailyGoal get() = aims.any { it.kind.isDaily && it.amount > 0 }
     val totals get() =
         listOfNotNull(
             Fact("Time read", duration(seconds)),
+            Fact("Time listened", duration(listened)).takeIf { listened > 0 },
             Fact("Pages", grouped(pages)),
             Fact("Current streak", count(streak.toLong(), "day")),
             Fact("Longest streak", count(longestStreak.toLong(), "day")),
@@ -57,6 +60,7 @@ data class Day(
     val seconds: Long,
     val pages: Long,
     val met: Boolean? = null,
+    val listened: Long = 0,
 )
 
 @Serializable
@@ -81,9 +85,11 @@ data class MonthRead(
     val seconds: Long,
     val pages: Long,
     val days: Long,
+    val listened: Long = 0,
 ) {
     val first get() = day("$month-01")
-    val text get() = "${duration(seconds)}, ${count(pages, "page")}, ${count(days, "day")}"
+    val total get() = seconds + listened
+    val text get() = "${spent(seconds, pages, listened)}, ${count(days, "day")}"
 }
 
 @Serializable
@@ -102,8 +108,9 @@ data class YearRead(
     val pages: Long,
     val days: Long,
     val books: Long,
+    val listened: Long = 0,
 ) {
-    val fact get() = Fact(if (year == 0) "Unknown" else "$year", "${count(books, "book")}, ${duration(seconds)}, ${count(pages, "page")}")
+    val fact get() = Fact(if (year == 0) "Unknown" else "$year", "${count(books, "book")}, ${spent(seconds, pages, listened)}")
 }
 
 @Serializable
@@ -128,6 +135,15 @@ data class BookRead(
     val fact get() = Fact(title, "${duration(seconds)}, ${count(pages, "page")}")
 }
 
+@Serializable
+data class AudiobookHeard(
+    val audiobookId: Long,
+    val title: String,
+    val listened: Long,
+) {
+    val fact get() = Fact(title, duration(listened))
+}
+
 data class Fact(
     val name: String,
     val value: String,
@@ -141,7 +157,8 @@ data class Sheet(
     val text: String
         get() {
             val read = cells.mapNotNull { it.read }
-            return if (read.isEmpty()) "Nothing read" else "${count(read.size.toLong(), "day")}, ${duration(read.sumOf { it.seconds })}"
+            if (read.isEmpty()) return "Nothing read"
+            return "${count(read.size.toLong(), "day")}, ${spent(read.sumOf { it.seconds }, null, read.sumOf { it.listened })}"
         }
 }
 
@@ -154,17 +171,8 @@ data class Cell(
 ) {
     val text: String
         get() {
-            val time =
-                read?.let {
-                    listOfNotNull(
-                        duration(it.seconds),
-                        count(it.pages, "page"),
-                        "goal reached".takeIf { _ ->
-                            it.met == true
-                        },
-                    )
-                }
-            return (listOf(time?.joinToString() ?: "Nothing read") + finished.map { "Finished: ${it.name}" }).joinToString("\n")
+            val time = read?.let { spent(it.seconds, it.pages, it.listened) + if (it.met == true) ", goal reached" else "" }
+            return (listOf(time ?: "Nothing read") + finished.map { "Finished: ${it.name}" }).joinToString("\n")
         }
 }
 
@@ -232,6 +240,16 @@ fun duration(seconds: Long): String {
         else -> "${minutes / 60} h ${minutes % 60} min"
     }
 }
+
+private fun spent(
+    seconds: Long,
+    pages: Long?,
+    listened: Long,
+) = listOfNotNull(
+    duration(seconds).takeIf { seconds > 0 || listened == 0L },
+    pages?.takeIf { it > 0 || listened == 0L }?.let { count(it, "page") },
+    "${duration(listened)} listened".takeIf { listened > 0 },
+).joinToString()
 
 internal fun count(
     number: Long,

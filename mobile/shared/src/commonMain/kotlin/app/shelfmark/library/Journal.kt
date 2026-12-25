@@ -82,7 +82,7 @@ internal class Journal(
                         chapter = row.chapter,
                         created = row.created,
                     )
-                }.sortedWith(compareBy({ it.place?.totalProgression ?: 1.0 }, { it.created }))
+                }.sortedWith(compareBy({ it.position }, { it.place?.totalProgression ?: 1.0 }, { it.created }))
                 .groupBy { it.book }
     }
 
@@ -140,7 +140,8 @@ internal class Journal(
         table.waitingMarks().executeAsList().map { row ->
             if (row.gone == 1L) return@map SentAnnotation(row.id, row.entry, row.updated, deleted = true)
             val around = Around(row.text, row.after)
-            val own = row.href?.takeIf { row.own == 1L }
+            val heard = row.href?.toLongOrNull()?.takeIf { row.entry < 0 }
+            val own = row.href?.takeIf { row.own == 1L && heard == null }
             val page = own?.toLongOrNull()
             SentAnnotation(
                 id = row.id,
@@ -149,6 +150,7 @@ internal class Journal(
                 kind = if (row.color == null) AnnotationKind.bookmark else AnnotationKind.highlight,
                 cfi = page?.let { "$SHEET${2 * it})" },
                 locator = own?.takeIf { page == null }?.let { Locator(it, Locations(row.progression), around) },
+                position = heard,
                 text = row.text,
                 note = row.note,
                 color = row.color,
@@ -167,7 +169,7 @@ internal class Journal(
             Row(
                 id = found.id,
                 entry = found.book,
-                href = at?.href ?: page?.toString(),
+                href = at?.href ?: page?.toString() ?: found.position?.toString(),
                 progression = at?.locations?.progression ?: 0.0,
                 total = at?.locations?.totalProgression ?: if (page != null && pages != null) page.toDouble() / pages else 1.0,
                 before = at?.text?.before.orEmpty(),

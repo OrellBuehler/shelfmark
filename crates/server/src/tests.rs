@@ -9500,6 +9500,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "id": "b2", "book": walks, "updated": 1_000, "kind": "bookmark", "chapter": "Along the Breakwater",
                 "created": "2026-12-22T08:00:00.000Z", "cfi": "epubcfi(/6/12)",
             },
+            {
+                "id": "b3", "book": -songs.as_i64().unwrap(), "updated": 1_000, "kind": "bookmark",
+                "chapter": "Songs of the Estuary 1", "created": "2026-12-23T08:00:00.000Z", "position": 20_000,
+            },
         ],
         "listened": [{
             "id": "l1", "audiobook": songs, "start": 1_000, "at": 1_000, "seconds": 42, "position": 42_000, "fraction": 0.35,

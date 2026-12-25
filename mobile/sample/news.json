@@ -1,5 +1,5 @@
 {
-  "cursor": "13",
+  "cursor": "15",
   "more": false,
   "positions": [
     {
@@ -103,6 +103,21 @@
       "color": null,
       "chapter": "Along the Breakwater",
       "created": "2026-12-22T08:00:00.000Z"
+    },
+    {
+      "id": "b3",
+      "book": -2,
+      "updated": 1798000000000,
+      "deleted": false,
+      "kind": "bookmark",
+      "cfi": null,
+      "locator": null,
+      "position": 20000,
+      "text": null,
+      "note": null,
+      "color": null,
+      "chapter": "Songs of the Estuary 1",
+      "created": "2026-12-23T08:00:00.000Z"
     }
   ],
   "statuses": [

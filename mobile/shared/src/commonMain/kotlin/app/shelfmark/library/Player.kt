@@ -1,6 +1,7 @@
 package app.shelfmark.library
 
 import app.shelfmark.library.db.Listening
+import app.shelfmark.reader.Place
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -78,6 +79,8 @@ data class Playing(
 ) {
     val fraction get() = if (duration > 0) (position.toDouble() / duration).coerceIn(0.0, 1.0) else 0.0
     val left get() = ((duration - position) / speed).toLong().coerceAtLeast(0)
+    val book get() = -(entry.audiobookId ?: 0)
+    val here get() = Quote(Place("$position", 0.0, fraction), "", "", "", section?.title)
 }
 
 data class Sleep(

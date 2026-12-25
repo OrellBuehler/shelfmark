@@ -72,6 +72,7 @@ struct StatsView: View {
             MonthsPanel(months: stats.months)
         }
         FactsPanel(title: "Most read books", facts: stats.books.map { $0.fact })
+        FactsPanel(title: "Most listened audiobooks", facts: stats.audiobooks.map { $0.fact })
         FactsPanel(title: "Years", facts: stats.years.map { $0.fact })
         FactsPanel(title: "Devices", facts: stats.devices.map { $0.fact })
         if !stats.finished.isEmpty { finished(stats.finished) }
@@ -357,12 +358,12 @@ private struct MonthsPanel: View {
 
     var body: some View {
         let shown = months.first { $0.first == chosen }
-        if let most = months.max(by: { $0.seconds < $1.seconds }), most.seconds > 0 {
+        if let most = months.max(by: { $0.total < $1.total }), most.total > 0 {
             Panel {
                 Text("Time per month").font(.headline).accessibilityAddTraits(.isHeader)
-                Muted(text: shown.map { "\($0.title): \($0.text)" } ?? "Most in \(most.title): \(StatsKt.duration(seconds: most.seconds))")
+                Muted(text: shown.map { "\($0.title): \($0.text)" } ?? "Most in \(most.title): \(StatsKt.duration(seconds: most.total))")
                 HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(months, id: \.first) { month in bar(month, Double(month.seconds) / Double(most.seconds)) }
+                    ForEach(months, id: \.first) { month in bar(month, Double(month.total) / Double(most.total)) }
                 }
                 .frame(height: 112)
                 .padding(.top, 16)
@@ -374,23 +375,62 @@ private struct MonthsPanel: View {
                 }
                 .padding(.top, 4)
                 .accessibilityHidden(true)
+                if months.contains(where: { $0.listened > 0 }) {
+                    HStack(spacing: 16) {
+                        sign("Read") { Color(argb: scheme.palette.accent) }
+                        sign("Listened") { Stripes(color: Color(argb: scheme.palette.accent)) }
+                    }
+                    .padding(.top, 10)
+                    .accessibilityHidden(true)
+                }
             }
+        }
+    }
+
+    private func sign(_ text: String, @ViewBuilder _ fill: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            fill().frame(width: 12, height: 12).clipShape(.rect(cornerRadius: 3))
+            Muted(text: text)
         }
     }
 
     private func bar(_ month: MonthRead, _ part: Double) -> some View {
         let isFaded = chosen != nil && chosen != month.first
         return Button { chosen = chosen == month.first ? nil : month.first } label: {
-            UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                .fill(Color(argb: scheme.palette.accent).opacity(isFaded ? 0.45 : 1))
-                .frame(maxWidth: 24)
-                .frame(height: part > 0 ? max(4, 112 * part) : 0)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .contentShape(.rect)
+            let height = part > 0 ? max(4, 112 * part) : 0
+            let color = Color(argb: scheme.palette.accent)
+            VStack(spacing: 2) {
+                if month.listened > 0 {
+                    Stripes(color: color).frame(height: month.seconds > 0 ? max(2, height * Double(month.listened) / Double(month.total)) : height)
+                }
+                if month.seconds > 0 { color }
+            }
+            .frame(maxWidth: 24)
+            .frame(height: height)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+            .opacity(isFaded ? 0.45 : 1)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(month.title): \(month.text)")
+    }
+}
+
+private struct Stripes: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color.opacity(0.35)))
+            var lines = Path()
+            for start in stride(from: -size.height, to: size.width, by: 6) {
+                lines.move(to: CGPoint(x: start, y: size.height))
+                lines.addLine(to: CGPoint(x: start + size.height, y: 0))
+            }
+            context.stroke(lines, with: .color(color), lineWidth: 2)
+        }
     }
 }
 
