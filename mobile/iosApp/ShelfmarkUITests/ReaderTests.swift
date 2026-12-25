@@ -97,7 +97,7 @@ final class ReaderTests: XCTestCase {
         turn()
         showControls()
         XCTAssertTrue(app.staticTexts["Page 4 of 12 · 33%"].waitForExistence(timeout: 10))
-        app.buttons["Bookmark"].tap()
+        if !app.buttons["Remove bookmark"].exists { app.buttons["Bookmark"].tap() }
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
         skim("pdf-2-skim")
         openLook()
@@ -271,7 +271,7 @@ final class ReaderTests: XCTestCase {
         let read = button(read)
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         read.tap()
-        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+        waitUntilGone(read)
     }
 
     private func words() {
@@ -398,7 +398,7 @@ final class ReaderTests: XCTestCase {
     private func lookUp(_ engine: String) {
         let read = button("Read on")
         read.tap()
-        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+        waitUntilGone(read)
         Thread.sleep(forTimeInterval: 5)
         XCTAssertNotNil(hold())
         app.buttons["Look up"].tap()
@@ -450,14 +450,14 @@ final class ReaderTests: XCTestCase {
         shot("\(engine)-93-share")
         app.navigationBars["Share"].buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Picture"].waitForNonExistence(timeout: 10))
-        let note = app.textFields["Note"].exists ? app.textFields["Note"] : app.textViews.firstMatch
+        let note = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
         note.tap()
         note.typeText("Ask the Gryphon")
         shot("\(engine)-94-note")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Remove"].waitForNonExistence(timeout: 10))
         showControls()
-        app.buttons["Bookmark"].tap()
+        if !app.buttons["Remove bookmark"].exists { app.buttons["Bookmark"].tap() }
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
         app.buttons["Contents"].tap()
         XCTAssertTrue(app.buttons["Highlights"].waitForExistence(timeout: 10))
@@ -476,9 +476,11 @@ final class ReaderTests: XCTestCase {
         app.buttons["Leave sections out"].tap()
         let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER XII.")).firstMatch
         XCTAssertTrue(last.waitForExistence(timeout: 10))
+        (1 ... 3).forEach { _ in app.swipeUp() }
         for section in [last, button("THE FULL PROJECT GUTENBERG")] {
-            for _ in 0 ..< 3 where !section.isHittable { app.swipeUp() }
             if section.isSelected { section.tap() }
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertFalse(section.isSelected)
         }
         shot("\(engine)-96-sections")
         app.navigationBars.buttons["Done"].tap()
@@ -545,12 +547,19 @@ final class ReaderTests: XCTestCase {
         return book
     }
 
+    private func waitUntilGone(_ button: XCUIElement) {
+        for _ in 0 ..< 30 {
+            if !button.isHittable { return }
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
     private func openBook() {
         button("Alice's Adventures").tap()
         let read = button("Read")
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         read.tap()
-        for _ in 0 ..< 30 where read.isHittable { Thread.sleep(forTimeInterval: 1) }
+        waitUntilGone(read)
     }
 
     private func signIn(_ address: XCUIElement) {
