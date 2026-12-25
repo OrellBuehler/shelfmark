@@ -78,6 +78,7 @@ final class NarratorTests: XCTestCase {
 
         narrator.pause()
         XCTAssertFalse(narrator.isPlaying)
+        view.speak(narrator.part, color: 0)
         view.go(to: "OPS/one.xhtml")
         wait("the first chapter") { self.shown?.section == 0 }
         narrator.play()

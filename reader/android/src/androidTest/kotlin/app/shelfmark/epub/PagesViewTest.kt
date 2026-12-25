@@ -307,7 +307,10 @@ class PagesViewTest {
 
             tools.runOnMainSync { narrator.pause() }
             assertFalse(narrator.isPlaying)
-            tools.runOnMainSync { view.goTo("OPS/one.xhtml") }
+            tools.runOnMainSync {
+                view.speak(narrator.part, 0u)
+                view.goTo("OPS/one.xhtml")
+            }
             wait("the first chapter") { shown?.section == 0u }
             tools.runOnMainSync { narrator.play() }
             wait("the first part again") { heard.last().range.section == 0u }

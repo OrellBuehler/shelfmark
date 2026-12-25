@@ -112,6 +112,7 @@ class PagesView(
     private var spoken: Part? = null
     private var color = 0u
     private var wandered = false
+    private var arrivals = 0
 
     private var position = 0f
     private var velocity = 0f
@@ -166,9 +167,8 @@ class PagesView(
     fun goTo(href: String) = wander { it.openHref(href) }
 
     fun turn(forward: Boolean) {
-        wandered = true
         if (scrolls) return scrollOn(forward)
-        turnTo(target + if (forward) 1 else -1)
+        turnTo(target + if (forward) 1 else -1, byHand = true)
     }
 
     private fun wander(to: (EpubReader) -> Page?) {
@@ -176,9 +176,13 @@ class PagesView(
         startOver(to)
     }
 
-    private fun turnTo(index: Int) {
+    private fun turnTo(
+        index: Int,
+        byHand: Boolean = false,
+    ) {
         val next = index.coerceIn(first, last)
         if (next == target) return
+        wandered = wandered || byHand
         target = next
         moved()
         if (slide) glide() else jumpToTarget()
@@ -209,6 +213,7 @@ class PagesView(
     ) {
         val known = if (scrolls) pages.toMap() else pages.filterKeys { abs(it - target) < 2 }
         val inSpreads = !scrolls
+        val before = arrivals
         ask({ book ->
             val page = book.page(section, offset)
             val holds = { other: Page -> page.isSame(other) || inSpreads && book.spread(other).any(page::isSame) }
@@ -216,7 +221,9 @@ class PagesView(
         }) { (page, index) ->
             val top = index?.let(strip::top)
             when {
-                dragFrom != null || index == target && !scrolls && !fresh -> Unit
+                wandered || arrivals != before || dragFrom != null -> Unit
+
+                index == target && !scrolls && !fresh -> Unit
 
                 fresh || index == null || scrolls && top == null -> startOver { it.page(section, offset) }
 
@@ -289,6 +296,7 @@ class PagesView(
             if (scrolling == Scrolling.CHAPTER) turnChapter(forward, fromStart = forward)
             return
         }
+        wandered = true
         strip.turn(forward)
         settle()
     }
@@ -313,12 +321,13 @@ class PagesView(
                 page = if (forward) book.nextPage(page) else book.previousPage(page)
             }
             if (fromStart) page?.let { book.page(it.section, 0u) } else page
-        }) { page -> startOver { it.page(page.section, if (fromStart) 0u else page.end) } }
+        }) { page -> wander { it.page(page.section, if (fromStart) 0u else page.end) } }
     }
 
     private fun arrive() {
         if (!wandered) return
         wandered = false
+        arrivals++
         narrator?.moved()
     }
 
@@ -344,7 +353,11 @@ class PagesView(
         val book = reader ?: return
         val offset = strip.offset
         val spot = strip.line(margin.toFloat()) ?: return
-        if (asking || fresh || offset == asked) return
+        if (asking || fresh) return
+        if (offset == asked) {
+            if (rests) arrive()
+            return
+        }
         val current = generation
         asking = true
         worker.execute {

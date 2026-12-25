@@ -111,6 +111,7 @@ public final class PagesView: UIView {
     private var spoken: Part?
     private var color: UInt32 = 0
     private var wandered = false
+    private var arrivals = 0
 
     private var scrolls: Bool {
         scrolling != .no
@@ -184,9 +185,8 @@ public final class PagesView: UIView {
     }
 
     public func turn(forward: Bool) {
-        wandered = true
         if scrolls { return scrollOn(forward: forward) }
-        turn(to: target + (forward ? 1 : -1))
+        turn(to: target + (forward ? 1 : -1), byHand: true)
     }
 
     private func wander(to place: @escaping (EpubReader) throws -> Page?) {
@@ -197,12 +197,14 @@ public final class PagesView: UIView {
     private func arrive() {
         guard wandered else { return }
         wandered = false
+        arrivals += 1
         narrator?.moved()
     }
 
-    private func turn(to index: Int) {
+    private func turn(to index: Int, byHand: Bool = false) {
         let next = min(max(index, first), last)
         guard next != target else { return }
+        wandered = wandered || byHand
         target = next
         moved()
         settle(velocity: 0, animated: slides)
@@ -224,7 +226,7 @@ public final class PagesView: UIView {
     }
 
     private func reach(section: UInt32, offset: UInt32) {
-        let scrolls = scrolls
+        let (scrolls, before) = (scrolls, arrivals)
         let known = scrolls ? pages : pages.filter { abs($0.key - target) < 2 }
         ask({ book -> (Page, Int?) in
             let page = try book.page(section: section, offset: offset)
@@ -233,6 +235,7 @@ public final class PagesView: UIView {
             }
             return (page, near?.key)
         }, then: { page, index in
+            guard !self.wandered, self.arrivals == before else { return }
             self.bring(page, at: index) { try $0.page(section: section, offset: offset) }
         })
     }
@@ -347,6 +350,7 @@ public final class PagesView: UIView {
             if scrolling == .chapter { turnChapter(forward: forward, fromStart: forward) }
             return
         }
+        wandered = true
         let next = min(max(strip.turned(from: goal ?? offset, forward: forward), least), most)
         goal = slides ? next : nil
         scroll(to: next, animated: slides)
@@ -361,7 +365,7 @@ public final class PagesView: UIView {
             }
             return page
         }, then: { page in
-            self.startOver { try $0.page(section: page.section, offset: fromStart ? 0 : page.end) }
+            self.wander { try $0.page(section: page.section, offset: fromStart ? 0 : page.end) }
         })
     }
 
@@ -382,7 +386,11 @@ public final class PagesView: UIView {
 
     private func findPlace() {
         let offset = offset
-        guard !asking, !fresh, offset != asked else { return }
+        guard !asking, !fresh else { return }
+        guard offset != asked else {
+            if rests { arrive() }
+            return
+        }
         guard let reader, let page = pages[target], let spot = strip.line(at: Double(margin), from: offset) else { return }
         let current = generation
         asking = true
@@ -757,8 +765,7 @@ extension PagesView: UIScrollViewDelegate {
     }
 
     public func scrollViewDidEndDecelerating(_: UIScrollView) {
-        findPlace()
-        load()
+        DispatchQueue.main.async { self.scrolled() }
     }
 
     public func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
