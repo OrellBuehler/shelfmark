@@ -234,6 +234,7 @@ class CatalogTest {
             },
         )
 
+    private val opened = mutableListOf<Catalog>()
     private var catalog = open()
     private var devices = answer("devices")
     private var removing = "false"
@@ -256,7 +257,7 @@ class CatalogTest {
             "ch",
             { 60 },
             { clock },
-        )
+        ).also { opened += it }
     }
 
     private val saved get() = Database(JdbcSqliteDriver(database)).libraryQueries
@@ -275,6 +276,7 @@ class CatalogTest {
 
     @AfterTest
     fun tidy() {
+        runBlocking { opened.forEach { it.close() } }
         folder.deleteRecursively()
     }
 
