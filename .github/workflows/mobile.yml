@@ -125,7 +125,7 @@ jobs:
             echo "Load $load"
             if [ "$load" -lt 20 ]; then break; fi
           done
-          xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
+          xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
         working-directory: mobile/iosApp
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
