@@ -33,7 +33,7 @@ data class Heard(
     val at: Long,
 )
 
-data class Section(
+data class AudioChapter(
     val index: Int,
     val title: String,
     val start: Long,
@@ -82,14 +82,14 @@ internal data class Audiobook(
 
     fun tracks(source: (Int) -> String) = sounds.zip(starts).mapIndexed { n, (file, start) -> Track(source(n), start, length(file)) }
 
-    fun sections(): List<Section> {
+    fun sections(): List<AudioChapter> {
         val marks =
             when {
                 chapters.isNotEmpty() -> chapters.map { it.title to it.startMs }
                 sounds.size > 1 -> sounds.zip(starts).map { (file, start) -> (file.title ?: file.name()) to start }
                 else -> emptyList()
             }.filter { (_, start) -> start < duration }
-        return marks.mapIndexed { n, (title, start) -> Section(n, title, start, marks.getOrNull(n + 1)?.second ?: duration) }
+        return marks.mapIndexed { n, (title, start) -> AudioChapter(n, title, start, marks.getOrNull(n + 1)?.second ?: duration) }
     }
 
     private fun File.name() = relPath.substringAfterLast('/').substringBeforeLast('.')

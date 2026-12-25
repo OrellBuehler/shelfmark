@@ -27,7 +27,7 @@ struct LibraryView: View {
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
                         ForEach(model.books ?? [], id: \.id) { entry in
-                            NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id)) }
+                            NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id) ?? model.progress(of: entry.audioKey)) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -39,7 +39,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(model.search.isEmpty && !model.filter.downloaded && model.filter.pick == nil ? "Your library is empty." : "No books found.")
+                    Text(model.search.isEmpty && !model.filter.downloaded && !model.filter.audio && model.filter.pick == nil ? "Your library is empty." : "No books found.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -66,6 +66,9 @@ struct LibraryView: View {
                         }
                     }
                     Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
+                    if model.hasAudio {
+                        Toggle("Audiobooks", isOn: Binding(get: { model.filter.audio }, set: { model.show(audio: $0) }))
+                    }
                 }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
@@ -138,7 +141,7 @@ private struct BookCell: View {
         let palette = scheme.palette
         VStack(alignment: .leading, spacing: 2) {
             CoverView(entry: entry)
-                .overlay(alignment: .bottomTrailing) { badge.padding(6) }
+                .overlay(alignment: .bottomTrailing) { badges.padding(6) }
                 .padding(.bottom, 4)
             Text(entry.title)
                 .font(.subheadline.weight(.semibold))
@@ -151,8 +154,22 @@ private struct BookCell: View {
         .contentShape(.rect)
     }
 
+    private var badges: some View {
+        HStack(spacing: 4) {
+            if entry.playable {
+                Image(systemName: "headphones")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(.black.opacity(0.55), in: .circle)
+                    .accessibilityLabel("Audiobook")
+            }
+            badge
+        }
+    }
+
     @ViewBuilder private var badge: some View {
-        if progress != nil || entry.file != nil {
+        if progress != nil || entry.file != nil || (entry.isAudiobook && entry.audioSaved) {
             ZStack {
                 if let progress {
                     Circle()

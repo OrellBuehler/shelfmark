@@ -4,6 +4,7 @@ import SwiftUI
 struct CoverView: View {
     let entry: Entry
     var width: Int32 = 400
+    var titled = true
     @EnvironmentObject private var model: Model
 
     var body: some View {
@@ -11,7 +12,9 @@ struct CoverView: View {
             title: entry.title,
             byline: entry.byline,
             paint: entry.paint,
-            image: entry.hasCover ? model.key(entry, width) : nil,
+            image: entry.pictured ? model.key(entry, width) : nil,
+            whole: entry.isAudiobook,
+            titled: titled,
             load: { await model.cover(entry, width: width) }
         )
     }
@@ -39,6 +42,7 @@ private struct Sleeve: View {
     let paint: Int64
     let image: String?
     var whole = false
+    var titled = true
     let load: () async -> UIImage?
     @EnvironmentObject private var model: Model
     @State private var loaded: UIImage?
@@ -50,7 +54,7 @@ private struct Sleeve: View {
             .overlay {
                 if let ready {
                     Image(uiImage: ready).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
-                } else if missing || image == nil {
+                } else if titled, missing || image == nil {
                     VStack(alignment: .leading) {
                         Text(title).font(.system(.headline, design: .serif)).lineLimit(4)
                         Spacer(minLength: 0)

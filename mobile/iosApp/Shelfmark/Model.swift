@@ -23,9 +23,12 @@ final class Model: ObservableObject {
     @Published private(set) var readers: [EReader]?
     @Published private(set) var parcels: [Parcel] = []
     @Published private(set) var folder: Folder?
+    @Published private(set) var heard: [KotlinLong: Heard] = [:]
+    @Published private(set) var hasAudio = false
     @Published var search = ""
     let catalog: Catalog
     let library: Library
+    let speaker: PhoneSpeaker
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -41,6 +44,7 @@ final class Model: ObservableObject {
         )
         self.catalog = catalog
         library = Library(folder: folder)
+        speaker = PhoneSpeaker(player: catalog.player)
         filter = catalog.filter.value
         account = catalog.account.value
         covers.countLimit = 200
@@ -62,15 +66,18 @@ final class Model: ObservableObject {
         Task { for await readers in catalog.devices.readers { self.readers = readers } }
         Task { for await parcels in catalog.devices.parcels { self.parcels = parcels } }
         Task { for await folder in catalog.devices.folder { self.folder = folder } }
+        Task { for await heard in catalog.heard { self.heard = heard } }
+        Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
     }
 
-    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil) {
+    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil, audio: Bool? = nil) {
         let filter = catalog.filter.value
         catalog.show(filter: Filter(
             search: search ?? filter.search,
             order: order ?? filter.order,
             downloaded: downloaded ?? filter.downloaded,
-            pick: filter.pick
+            pick: filter.pick,
+            audio: audio ?? filter.audio
         ))
     }
 

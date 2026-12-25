@@ -10,23 +10,29 @@ struct PagesView: View {
     @State private var page = Page.library
     @State private var opened: [Int64] = []
     @State private var signsIn = false
+    @State private var listens = false
 
     var body: some View {
         TabView(selection: $page) {
             Tab("Library", systemImage: "books.vertical", value: Page.library) {
-                LibraryView(opened: $opened, onBrowse: browse, onSignIn: signIn)
+                withPlayer(LibraryView(opened: $opened, onBrowse: browse, onSignIn: signIn))
             }
             Tab("Discover", systemImage: "safari", value: Page.discover) {
-                DiscoverView(onBrowse: browse, onSignIn: signIn)
+                withPlayer(DiscoverView(onBrowse: browse, onSignIn: signIn))
             }
             Tab("Statistics", systemImage: "chart.bar", value: Page.stats) {
-                StatsView(onBrowse: browse, onSignIn: signIn)
+                withPlayer(StatsView(onBrowse: browse, onSignIn: signIn))
             }
             Tab("Devices", systemImage: "ipad", value: Page.devices) {
-                DevicesView(onSignIn: signIn)
+                withPlayer(DevicesView(onSignIn: signIn))
             }
         }
         .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
+        .sheet(isPresented: $listens) { PlayerView() }
+    }
+
+    private func withPlayer(_ page: some View) -> some View {
+        page.safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer { listens = true } }
     }
 
     private func browse(_ pick: Pick) {

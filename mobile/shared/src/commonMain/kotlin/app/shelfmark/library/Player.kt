@@ -35,7 +35,7 @@ class Sound(
     val cover: String?,
     val cookie: String?,
     val tracks: List<Track>,
-    internal val sections: List<Section>,
+    internal val sections: List<AudioChapter>,
     internal val duration: Long,
 )
 
@@ -68,8 +68,8 @@ data class Playing(
     val entry: Entry,
     val position: Long = 0,
     val duration: Long = 0,
-    val sections: List<Section> = emptyList(),
-    val section: Section? = null,
+    val sections: List<AudioChapter> = emptyList(),
+    val section: AudioChapter? = null,
     val plays: Boolean = false,
     val loads: Boolean = true,
     val speed: Float = 1f,

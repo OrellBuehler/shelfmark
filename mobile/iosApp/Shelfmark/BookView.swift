@@ -22,9 +22,10 @@ struct BookView: View {
                         .frame(width: 200)
                         .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
                     heading(entry)
-                    actions(entry)
+                    if !entry.isAudiobook { actions(entry) }
+                    if entry.playable { listening(entry) }
                     opinion(entry)
-                    deliveries(entry)
+                    if !entry.isAudiobook { deliveries(entry) }
                     highlights(entry)
                     tags(entry.tags)
                     Text(about)
@@ -51,7 +52,7 @@ struct BookView: View {
 
     private func heading(_ entry: Entry) -> some View {
         let size = entry.size.formatted(.byteCount(style: .file))
-        let facts: [String?] = [entry.year, entry.publisher, entry.formats.joined(separator: ", "), size]
+        let facts: [String?] = [entry.year, entry.publisher, entry.formats.isEmpty ? nil : entry.formats.joined(separator: ", "), size]
         return VStack(spacing: 6) {
             Text(entry.title)
                 .font(.title2.bold())
@@ -104,6 +105,48 @@ struct BookView: View {
             }
         }
         .frame(maxWidth: 480)
+    }
+
+    private func listening(_ entry: Entry) -> some View {
+        let length = entry.audio?.durationMs ?? 0
+        let heard = entry.audiobookId.flatMap { model.heard[$0] }.flatMap { $0.position > 0 && $0.position < length ? $0 : nil }
+        let label = heard.map { "Listen on, \(StatsKt.duration(seconds: (length - $0.position) / 1000)) left" } ?? "Listen"
+        let narrators = entry.audio?.narrators.joined(separator: ", ") ?? ""
+        let facts: [String?] = [narrators.isEmpty ? nil : "Narrated by \(narrators)", StatsKt.duration(seconds: length / 1000)]
+        return VStack(spacing: 12) {
+            if entry.isAudiobook {
+                Button { listen(entry) } label: {
+                    Text(label)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            } else {
+                Button { listen(entry) } label: { Text(label).fontWeight(.semibold).frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+            }
+            Text(facts.compactMap { $0 }.joined(separator: " · "))
+                .font(.footnote)
+                .foregroundStyle(Color(argb: scheme.palette.muted))
+                .multilineTextAlignment(.center)
+            if let progress = model.progress(of: entry.audioKey) {
+                ProgressView(value: progress).padding(.vertical, 8)
+                Button("Cancel") { model.catalog.cancelDownload(id: entry.audioKey) }
+            } else if entry.audioSaved {
+                Button("Remove download") { Task { try? await model.catalog.removeAudio(entry: entry) } }
+            } else {
+                let size = (entry.audio?.size ?? 0).formatted(.byteCount(style: .file))
+                Button("Download audiobook, \(size)") { model.catalog.downloadAudio(entry: entry) }
+            }
+        }
+        .frame(maxWidth: 480)
+    }
+
+    private func listen(_ entry: Entry) {
+        model.catalog.player.open(entry: entry, at: nil)
     }
 
     private func opinion(_ entry: Entry) -> some View {

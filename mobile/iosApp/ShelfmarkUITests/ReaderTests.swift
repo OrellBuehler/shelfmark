@@ -150,6 +150,67 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(button("Read on, 75%").waitForExistence(timeout: 30))
     }
 
+    func testAnAudiobookPlaysInTheBackground() {
+        openLibrary()
+        app.buttons["Sort and filter"].tap()
+        XCTAssertTrue(app.buttons["Audiobooks"].waitForExistence(timeout: 10))
+        app.buttons["Audiobooks"].tap()
+        XCTAssertTrue(button("Alice's Adventures").waitForNonExistence(timeout: 10))
+        shot("audio-1-library")
+        button("Songs of the Estuary").tap()
+        XCTAssertTrue(app.buttons["Listen on, 1 min left"].waitForExistence(timeout: 10))
+        app.buttons["Listen on, 1 min left"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30))
+        shot("audio-2-book")
+        button("Songs of the Estuary 1").tap()
+        XCTAssertTrue(app.buttons["Speed 1×"].waitForExistence(timeout: 10))
+        app.buttons["Speed 1×"].tap()
+        app.buttons["3×"].tap()
+        XCTAssertTrue(app.staticTexts["Songs of the Estuary 2"].waitForExistence(timeout: 60))
+        shot("audio-3-player")
+        app.buttons["Speed 3×"].tap()
+        app.buttons["1×"].tap()
+        app.buttons["Contents"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Songs of the Estuary 1")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        shot("audio-4-chapters")
+        first.tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 10))
+        let before = heard()
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 15)
+        app.activate()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(heard(), before + 10)
+        last("Pause").tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        shot("audio-5-paused")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 10))
+        button("Download audiobook").tap()
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+        app.buttons["Stop listening"].tap()
+
+        server("offline")
+        button("Listen").tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30))
+        shot("audio-6-offline")
+        app.buttons["Pause"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 10))
+        server("online")
+    }
+
+    private func heard() -> Int {
+        let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9]+")).firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 10))
+        return clock.label.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+    }
+
+    private func last(_ label: String) -> XCUIElement {
+        let found = app.buttons.matching(identifier: label)
+        return found.element(boundBy: max(found.count - 1, 0))
+    }
+
     private func turn() {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         Thread.sleep(forTimeInterval: 1)

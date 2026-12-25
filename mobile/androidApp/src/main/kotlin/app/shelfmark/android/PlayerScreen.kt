@@ -55,9 +55,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.shelfmark.library.AudioChapter
 import app.shelfmark.library.Player
 import app.shelfmark.library.Playing
-import app.shelfmark.library.Section
 import app.shelfmark.library.clock
 import app.shelfmark.library.duration
 import kotlin.math.roundToInt
@@ -307,7 +307,7 @@ private fun Nap(
 private fun Sections(
     now: Playing,
     onDismiss: () -> Unit,
-    onChoose: (Section) -> Unit,
+    onChoose: (AudioChapter) -> Unit,
 ) {
     val list = rememberLazyListState(maxOf(0, (now.section?.index ?: 0) - 3))
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
