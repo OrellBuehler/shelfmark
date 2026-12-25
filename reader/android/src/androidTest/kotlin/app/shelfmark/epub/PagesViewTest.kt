@@ -39,6 +39,8 @@ private val paper =
         link = 0x1F5FBFu,
     )
 
+private const val HEADING = 2
+
 private val container =
     """
     <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -206,7 +208,7 @@ class PagesViewTest {
         val reader = EpubReader.open(sample().path, Screen(1080u, 2400u, 2.6f), style)
         show(reader, style) { view ->
             assertEquals(Scrolling.BOOK, reader.scrolling())
-            assertEquals(0, start(reader))
+            assertEquals(HEADING, start(reader))
             shot("6-scroll")
 
             view.swipe(view.height * 0.8f, view.height * 0.4f)
@@ -229,7 +231,7 @@ class PagesViewTest {
 
             tools.runOnMainSync { view.goTo("OPS/two.xhtml") }
             wait("the second chapter") { shown?.section == 1u }
-            assertEquals(0, start(reader))
+            assertEquals(HEADING, start(reader))
             SystemClock.sleep(1000)
             shot("8-chapter")
             view.swipe(view.height * 0.4f, view.height * 0.8f)

@@ -573,6 +573,10 @@ class PagesView(
         loaded.sheets.forEach { (index, sheet) -> sheets.put(index, sheet)?.let { spare.addLast(it.bitmap) } }
         if (loaded.wanted.last !in pages && loaded.wanted.last > 0) last = pages.keys.max()
         if (loaded.wanted.first !in pages && loaded.wanted.first < 0) first = pages.keys.min()
+        if (scrolling == Scrolling.CHAPTER) {
+            pages.entries.find { it.value.index == 0u }?.let { first = it.key }
+            pages.entries.find { it.value.index + 1u == it.value.count }?.let { last = it.key }
+        }
         if (scrolls) return finishStrip(loaded.top.takeIf { restarted })
         if (target !in first..last) {
             target = target.coerceIn(first, last)

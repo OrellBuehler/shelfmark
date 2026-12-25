@@ -515,6 +515,10 @@ public final class PagesView: UIView {
         pages = loaded.pages
         if loaded.wanted.upperBound > 0, pages[loaded.wanted.upperBound] == nil { last = pages.keys.max() ?? 0 }
         if loaded.wanted.lowerBound < 0, pages[loaded.wanted.lowerBound] == nil { first = pages.keys.min() ?? 0 }
+        if scrolling == .chapter {
+            if let start = pages.first(where: { $0.value.index == 0 }) { first = start.key }
+            if let end = pages.first(where: { $0.value.index + 1 == $0.value.count }) { last = end.key }
+        }
         if scrolls {
             if restarted {
                 let room = axis == .down ? bounds.height : bounds.width

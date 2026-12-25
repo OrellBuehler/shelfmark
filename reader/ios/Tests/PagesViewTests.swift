@@ -15,6 +15,7 @@ let paper = Style(
 @MainActor
 final class PagesViewTests: XCTestCase {
     private let size = CGSize(width: 402, height: 874)
+    private let heading: UInt32 = 2
 
     private func book(_ size: CGSize, name: String = "sample") throws -> EpubReader {
         let file = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "epub"))
@@ -120,7 +121,7 @@ final class PagesViewTests: XCTestCase {
         view.layoutIfNeeded()
         wait("the first page") { shown != nil }
         XCTAssertEqual(view.scrolling, .book)
-        XCTAssertEqual(start, 0)
+        XCTAssertEqual(start, heading)
         shot(view, "6-scroll")
 
         for _ in 0 ..< 4 {
@@ -142,7 +143,7 @@ final class PagesViewTests: XCTestCase {
 
         view.go(to: "OPS/two.xhtml")
         wait("the second chapter") { shown?.section == 1 }
-        XCTAssertEqual(start, 0)
+        XCTAssertEqual(start, heading)
         shot(view, "8-chapter")
         view.turn(forward: false)
         wait("the end of the first chapter") { shown?.section == 0 }
