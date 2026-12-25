@@ -16,9 +16,9 @@ final class ReaderTests: XCTestCase {
         search.tap()
         search.typeText("zund")
         XCTAssertTrue(book.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(button("Émile").exists)
+        XCTAssertTrue(button("Émile").waitForExistence(timeout: 10))
         shot("1-search")
-        app.buttons["Clear text"].tap()
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         book.tap()
         let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
@@ -80,9 +80,11 @@ final class ReaderTests: XCTestCase {
         app.secureTextFields["Password"].tap()
         app.secureTextFields["Password"].typeText("correct horse")
         shot("0-sign-in")
-        app.buttons["Sign in"].tap()
-        let later = app.buttons["Not Now"]
-        if later.waitForExistence(timeout: 10) { later.tap() }
+        app.typeText("\n")
+        for owner in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+            let later = owner.buttons["Not Now"]
+            if later.waitForExistence(timeout: 5) { later.tap() }
+        }
     }
 
     private func button(_ text: String) -> XCUIElement {

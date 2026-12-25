@@ -38,6 +38,7 @@ struct SignInView: View {
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .focused($focus, equals: .address)
+                    .accessibilityLabel("Server address")
                     .onSubmit { focus = .name }
                 TextField("Name", text: $name)
                     .textContentType(.username)
