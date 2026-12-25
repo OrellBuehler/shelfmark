@@ -190,9 +190,6 @@ private fun Title(
 ) = Text(text, modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
 
 @Composable
-private fun Muted(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-
-@Composable
 private fun Panel(content: @Composable () -> Unit) =
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surface) {
         Box(Modifier.padding(16.dp), Alignment.TopCenter) { Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) { content() } }

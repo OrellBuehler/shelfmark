@@ -35,6 +35,8 @@ internal expect fun String.folded(): String
 
 internal fun String.words() = folded().split(' ').filter { it.isNotEmpty() }
 
+fun List<Entry>.matching(search: String) = Index(this).find(Filter(search, Order.Title)).orEmpty()
+
 internal class Index(
     entries: List<Entry>,
 ) {

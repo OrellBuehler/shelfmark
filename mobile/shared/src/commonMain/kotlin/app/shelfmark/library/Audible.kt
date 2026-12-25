@@ -39,6 +39,21 @@ enum class Market(
 
     internal companion object {
         fun of(locale: String) = entries.find { it.key == locale.removePrefix(OLD) }
+
+        fun near(country: String) =
+            when (country) {
+                "gb", "ie" -> UnitedKingdom
+                "de", "at", "ch", "li" -> Germany
+                "fr", "be", "lu" -> France
+                "ca" -> Canada
+                "au", "nz" -> Australia
+                "it" -> Italy
+                "es" -> Spain
+                "in" -> India
+                "jp" -> Japan
+                "br" -> Brazil
+                else -> UnitedStates
+            }
     }
 }
 
@@ -58,6 +73,11 @@ data class AudibleAccount(
                 market + if (locale.startsWith(OLD)) " (pre-Amazon)" else "",
             ).joinToString(" · ")
         }
+    val removal get() =
+        Fact(
+            "Remove $name?",
+            "Its titles that are not downloaded are removed from Shelfmark. Your downloaded audiobooks and your files are not touched.",
+        )
 }
 
 @Serializable
@@ -72,7 +92,12 @@ data class AudibleStatus(
     val isConnected get() = source != null
     val synced get() = lastSync?.let(Instant::parseOrNull)?.toEpochMilliseconds()
     val facts get() = "${count(titles, "title")} in your Audible library, ${grouped(notDownloaded)} not downloaded"
-    val market get() = accounts.firstNotNullOfOrNull { Market.of(it.locale) } ?: Market.UnitedStates
+    internal val market get() = accounts.firstNotNullOfOrNull { Market.of(it.locale) }
+    val disconnecting get() =
+        Fact(
+            "Disconnect from Audible?",
+            "Titles that are not downloaded are removed from Shelfmark. Your downloaded audiobooks and your files are not touched.",
+        )
 }
 
 @Serializable
@@ -163,6 +188,7 @@ private data class Added(
 }
 
 class Audible internal constructor(
+    private val country: String,
     private val scope: CoroutineScope,
     private val reach: suspend (suspend (Server) -> Unit) -> Refused?,
     private val refresh: suspend () -> Unit,
@@ -180,6 +206,7 @@ class Audible internal constructor(
     val signIn: StateFlow<SignIn?> = login.asStateFlow()
     val waiting: StateFlow<List<Long>> = queue.asStateFlow()
     val failed: StateFlow<Map<Long, String>> = failures.asStateFlow()
+    val market get() = known.value?.market ?: Market.near(country)
 
     val syncing = Errand("audible_sync", reach, ::reading, { json.decodeFromJsonElement<Synced>(it).text }, ::renew)
     val adding = Errand("audible_download", reach, ::moving, ::added, ::arrived)

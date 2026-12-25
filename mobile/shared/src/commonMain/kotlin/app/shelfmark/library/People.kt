@@ -51,6 +51,11 @@ data class Member(
             "Disabled".takeIf { disabled },
             "No password set".takeIf { !hasPassword },
         ).joinToString(" · ")
+    val deletion get() =
+        Fact(
+            "Delete $name?",
+            "They can no longer sign in and their Audible sign-in is removed from the server. Their reading progress and notes are kept.",
+        )
 }
 
 fun passwordProblem(

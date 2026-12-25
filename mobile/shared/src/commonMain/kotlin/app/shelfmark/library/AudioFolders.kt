@@ -32,6 +32,9 @@ data class AudioFolder(
     val scanFailed get() = lastScanOk == false
     val facts get() =
         listOfNotNull(count(audiobooks, "audiobook"), "${grouped(missing)} missing".takeIf { missing > 0 }).joinToString(" · ")
+    val removal get() = Fact("Remove $name?", "Its audiobooks disappear from the library. Your files are not deleted.")
+    val forgetting get() =
+        Fact("Forget ${count(missing, "missing audiobook")}?", "They are removed from Shelfmark's list. Your files are never touched.")
 }
 
 @Serializable

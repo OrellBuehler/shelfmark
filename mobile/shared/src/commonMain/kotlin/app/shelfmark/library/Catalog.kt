@@ -115,7 +115,7 @@ class Catalog internal constructor(
 
     val imports = Imports(scope, ::tell) { refresh() }
     val people = People(::tell)
-    val audible = Audible(child(), ::ask) { refresh() }
+    val audible = Audible(country, child(), ::ask) { refresh() }
     val audioFolders = AudioFolders(child(), ::ask) { refresh() }
 
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)

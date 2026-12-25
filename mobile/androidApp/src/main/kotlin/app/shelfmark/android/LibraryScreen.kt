@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,6 +81,7 @@ fun LibraryScreen(
     catalog: Catalog,
     onChoose: (Long) -> Unit,
     onBrowse: () -> Unit,
+    onSettings: () -> Unit,
     onSignIn: () -> Unit,
     onAdd: (List<Uri>) -> Unit,
     onImports: () -> Unit,
@@ -98,7 +98,6 @@ fun LibraryScreen(
     val account by catalog.account.collectAsState()
     val hasAudio by catalog.hasAudio.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
-    var showsAccount by remember { mutableStateOf(false) }
 
     BackHandler(filter.pick != null) { catalog.browse(null) }
     LaunchedEffect(catalog) { snapshotFlow { filter }.drop(1).collect { grid.scrollToItem(0) } }
@@ -124,8 +123,8 @@ fun LibraryScreen(
                             Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_books))
                         }
                     }
-                    IconButton({ showsAccount = true }) {
-                        Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
+                    IconButton(onSettings) {
+                        Icon(painterResource(R.drawable.ic_person), stringResource(R.string.settings))
                     }
                 },
                 colors =
@@ -187,12 +186,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-    }
-    account?.takeIf { showsAccount }?.let {
-        AccountDialog(it, onDismiss = { showsAccount = false }) {
-            showsAccount = false
-            scope.launch { catalog.signOut() }
         }
     }
 }
@@ -388,19 +381,4 @@ private fun Badge(
             )
         }
     }
-}
-
-@Composable
-private fun AccountDialog(
-    account: Account,
-    onDismiss: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onSignOut) { Text(stringResource(R.string.sign_out)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
-        title = { Text(account.name) },
-        text = { Text(account.address + "\n\n" + stringResource(R.string.sign_out_hint)) },
-    )
 }

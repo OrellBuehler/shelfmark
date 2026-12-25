@@ -126,14 +126,14 @@ fun DevicesScreen(
                     Reader(devices, reader, parcels.filter { it.target == reader.target }, snackbar) { onFiles(reader.target) }
                 }
                 if (readers == null && problem == null) item { Loading() }
-                if (readers?.isEmpty() == true) item { Hint(stringResource(R.string.no_devices)) }
+                if (readers?.isEmpty() == true) item { Remark(stringResource(R.string.no_devices)) }
             }
         }
     }
 }
 
 @Composable
-private fun Hint(text: String) =
+fun Remark(text: String) =
     Text(
         text,
         Modifier.fillMaxWidth().padding(24.dp, 48.dp),
@@ -142,7 +142,7 @@ private fun Hint(text: String) =
     )
 
 @Composable
-private fun Muted(
+fun Muted(
     text: String,
     modifier: Modifier = Modifier,
 ) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -208,7 +208,7 @@ private fun Reader(
 }
 
 @Composable
-private fun Setting(
+fun Setting(
     name: String,
     hint: String?,
     on: Boolean,
@@ -319,7 +319,7 @@ fun FilesScreen(
             when {
                 shown?.isEmpty() == true ->
                     item {
-                        Hint(
+                        Remark(
                             stringResource(if (search.isEmpty()) R.string.no_files else R.string.nothing_found),
                         )
                     }

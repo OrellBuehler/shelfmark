@@ -100,6 +100,7 @@ class MainActivity : FragmentActivity() {
         var edits by remember { mutableStateOf<Entry?>(null) }
         var browses by remember { mutableStateOf(false) }
         var learns by remember { mutableStateOf(false) }
+        var settles by remember { mutableStateOf(false) }
         var files by remember { mutableStateOf<String?>(null) }
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
@@ -140,6 +141,7 @@ class MainActivity : FragmentActivity() {
                     browses = false
                     files = null
                     learns = false
+                    settles = false
                     chosen = null
                 }
                 val choose = { id: Long -> chosen = id }
@@ -150,14 +152,19 @@ class MainActivity : FragmentActivity() {
                         browses -> browses = false
                         files != null -> files = null
                         learns -> learns = false
+                        settles -> settles = false
                         else -> page = Page.Library
                     }
                 }
-                BackHandler(edits == null && (chosen != null || browses || files != null || learns || page != Page.Library), back)
+                BackHandler(
+                    edits == null && (chosen != null || browses || files != null || learns || settles || page != Page.Library),
+                    back,
+                )
                 val top =
                     when {
                         browses -> BROWSE
                         learns -> WORDS
+                        settles -> SETTINGS
                         else -> page
                     }
                 val mini = @Composable { MiniPlayer(catalog.player, onOpen = { listens = true }) }
@@ -216,11 +223,24 @@ class MainActivity : FragmentActivity() {
 
                                     BROWSE -> BrowseScreen(catalog, pick, back)
                                     WORDS -> WordsScreen(catalog, choose, back)
+                                    SETTINGS -> SettingsScreen(catalog, signIn, back)
                                     is String -> FilesScreen(catalog, shown, back)
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
                                     Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn, bar)
                                     Page.Devices -> DevicesScreen(catalog, { files = it }, signIn, bar)
-                                    else -> LibraryScreen(catalog, choose, { browses = true }, signIn, library::add, { adds = true }, bar)
+                                    else -> {
+                                        val browse = { browses = true }
+                                        LibraryScreen(
+                                            catalog,
+                                            choose,
+                                            browse,
+                                            { settles = true },
+                                            signIn,
+                                            library::add,
+                                            { adds = true },
+                                            bar,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -233,6 +253,7 @@ class MainActivity : FragmentActivity() {
 
 private const val BROWSE = "browse"
 private const val WORDS = "words"
+private const val SETTINGS = "settings"
 private const val EDIT = "edit"
 
 private enum class Page(

@@ -61,7 +61,7 @@ class SettingsTest {
         }
     }
 
-    private val audible = Audible(CoroutineScope(Dispatchers.Default), reach) { refreshed++ }
+    private val audible = Audible("ch", CoroutineScope(Dispatchers.Default), reach) { refreshed++ }
     private val folders = AudioFolders(CoroutineScope(Dispatchers.Default), reach) { refreshed++ }
     private val people = People { reach(it)?.text }
 
@@ -81,11 +81,12 @@ class SettingsTest {
             answers["audible_login_finish"] = sample("audible")
             steps.send("""{"event":"done","result":{"accounts":1,"titles":1200,"added":3,"removed":0,"failed":[]}}""")
 
+            assertEquals(Market.Germany, audible.market)
             assertNull(audible.load())
             val status = assertNotNull(audible.status.value)
             assertTrue(status.isConnected)
             assertEquals("United States", status.accounts.single().facts)
-            assertEquals(Market.UnitedStates, status.market)
+            assertEquals(Market.UnitedStates, audible.market)
             assertEquals(
                 "Audiobooks",
                 audible.folders.value
