@@ -167,6 +167,7 @@ class Catalog internal constructor(
     fun reading(id: Long) =
         Reading(
             place = spots.value[id]?.place,
+            pace = journal.paces.value[id] ?: Pace(),
             now = now,
             onPlace = { place, at -> write { journal.save(id, place, at) } },
             onRead = { read -> write { journal.save(id, read) } },

@@ -25,7 +25,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
         chapters = reader.contents().compactMap { entry in
-            entry.href.map { Chapter(title: entry.title, href: $0, level: Int32(entry.level)) }
+            entry.href.map { Chapter(title: entry.title, href: $0, level: Int32(entry.level), start: nil) }
         }
         self.place = place
         self.look = look
@@ -46,6 +46,10 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 
     func goTo(chapter: Chapter) {
         host.pages.go(to: chapter.href)
+    }
+
+    func goTo(progress: Double) {
+        host.pages.go(to: Locator(href: nil, totalProgress: progress))
     }
 
     func apply(look: Look) {

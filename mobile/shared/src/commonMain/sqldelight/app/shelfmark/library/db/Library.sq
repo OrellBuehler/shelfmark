@@ -39,6 +39,12 @@ CREATE TABLE span (
   last REAL NOT NULL
 );
 
+CREATE TABLE pace (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  seconds REAL NOT NULL,
+  fraction REAL NOT NULL
+);
+
 entries:
 SELECT entry.answer, download.file
 FROM entry
@@ -106,3 +112,12 @@ DELETE FROM span WHERE id = ?;
 
 removeSpans:
 DELETE FROM span;
+
+paces:
+SELECT * FROM pace;
+
+setPace:
+INSERT OR REPLACE INTO pace (entry, seconds, fraction) VALUES (?, ?, ?);
+
+removePaces:
+DELETE FROM pace;

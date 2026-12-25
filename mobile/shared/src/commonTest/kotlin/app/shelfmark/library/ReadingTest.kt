@@ -1,8 +1,12 @@
 package app.shelfmark.library
 
+import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Place
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ReadingTest {
     private var clock = 0L
@@ -14,7 +18,10 @@ class ReadingTest {
         href: String = "one.xhtml",
     ) = Place(href, at, at / 10)
 
-    private fun reading(opened: Place? = null) = Reading(opened, { clock }, { place, _ -> places += place.progression }, { reads += it })
+    private fun reading(
+        opened: Place? = null,
+        pace: Pace = Pace(),
+    ) = Reading(opened, pace, { clock }, { place, _ -> places += place.progression }, { reads += it })
 
     @Test
     fun everyPageIsSavedAndTimed() {
@@ -50,6 +57,62 @@ class ReadingTest {
         clock += 10_000
         reading.reached(place(0.0, "one.xhtml"))
         assertEquals(listOf(0.6, 0.0), places)
+    }
+
+    @Test
+    fun aJumpHasAWayBack() {
+        val start = place(0.1)
+        val reading = reading(start)
+        clock += 20_000
+        reading.reached(place(0.2))
+        assertNull(reading.back)
+        reading.reached(place(0.0, "nine.xhtml").copy(totalProgression = 0.9))
+        reading.reached(place(0.5, "nine.xhtml").copy(totalProgression = 0.95))
+        assertEquals(place(0.2), reading.back)
+        reading.choose(place(0.2))
+        assertNull(reading.back)
+        reading.leave()
+        reading.reached(place(0.25))
+        assertEquals(place(0.2), reading.back)
+        clock += 20_000
+        reading.reached(place(0.3))
+        assertEquals(place(0.2), reading.back)
+    }
+
+    @Test
+    fun theTimeLeftFollowsYourPace() {
+        val chapters = listOf(Chapter("One", "one.xhtml", 0, 0.0), Chapter("Two", "two.xhtml", 0, 0.5), Chapter("Note", "note.xhtml", 0))
+        val reading = reading()
+        reading.reached(place(1.0))
+        assertEquals(Outlook(chapters[0], null, null), reading.outlook(chapters, 0.1))
+        clock += 60_000
+        reading.reached(place(1.1))
+        assertNull(reading.outlook(chapters, 0.11).bookMinutes)
+        clock += 60_000
+        reading.reached(place(1.2))
+        assertEquals(Outlook(chapters[0], 38, 88), reading.outlook(chapters, 0.12))
+        assertEquals(Outlook(chapters[1], 5, 5), reading(pace = Pace(600.0, 1.0)).outlook(chapters, 0.5))
+        assertEquals(Outlook(null, null, 5), reading(pace = Pace(600.0, 1.0)).outlook(emptyList(), 0.5))
+    }
+
+    @Test
+    fun theTimerEndsAfterItsTimeOrTheChapter() {
+        val chapters = listOf(Chapter("One", "one.xhtml", 0, 0.0), Chapter("Two", "two.xhtml", 0, 0.5))
+        val reading = reading(place(1.0))
+        assertFalse(reading.isTimeUp())
+        reading.remind(15)
+        clock += 15 * 60_000 - 1
+        assertFalse(reading.isTimeUp())
+        clock += 1
+        assertTrue(reading.isTimeUp())
+        reading.remindAfterChapter(chapters)
+        assertFalse(reading.isTimeUp())
+        reading.reached(place(4.9))
+        assertFalse(reading.isTimeUp())
+        reading.reached(place(5.0))
+        assertTrue(reading.isTimeUp())
+        reading.forgetReminder()
+        assertFalse(reading.isTimeUp())
     }
 
     @Test

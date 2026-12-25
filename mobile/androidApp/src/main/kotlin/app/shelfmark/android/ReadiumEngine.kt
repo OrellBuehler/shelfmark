@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
+import app.shelfmark.library.Note
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Paper
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.HyperlinkNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
@@ -36,6 +38,9 @@ import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.locateProgression
+import org.readium.r2.shared.publication.services.positionsByReadingOrder
+import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import kotlin.math.abs
 import kotlin.math.sign
@@ -52,7 +57,8 @@ class ReadiumEngine(
 ) : ReaderEngine,
     InputListener {
     private val links = publication.tableOfContents.flatMap { it.flatten(0) }
-    override val chapters = links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) }
+    override var chapters by mutableStateOf(links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) })
+        private set
     override val place get() = navigator.currentLocator.value.toPlace()
     private var turns = 0
     private var heading = 0
@@ -61,6 +67,13 @@ class ReadiumEngine(
 
     init {
         navigator.addInputListener(this)
+        navigator.lifecycleScope.launch {
+            val starts =
+                publication.positionsByReadingOrder().mapNotNull { it.firstOrNull() }.associate {
+                    it.href.removeFragment() to it.locations.totalProgression
+                }
+            chapters = chapters.zip(links) { chapter, (link) -> chapter.copy(start = starts[link.url().removeFragment()]) }
+        }
     }
 
     override fun turn(forward: Boolean) {
@@ -76,6 +89,12 @@ class ReadiumEngine(
 
     override fun goTo(chapter: Chapter) {
         links.getOrNull(chapters.indexOf(chapter))?.let { (link) -> jump { navigator.go(link) } }
+    }
+
+    override fun goTo(progress: Double) {
+        navigator.lifecycleScope.launch {
+            publication.locateProgression(progress)?.let { jump { navigator.go(it) } }
+        }
     }
 
     private fun jump(go: () -> Unit) {
@@ -134,11 +153,13 @@ fun ReadiumPages(
     onMiddleTap: () -> Unit,
 ) {
     var engine by remember { mutableStateOf<ReadiumEngine?>(null) }
+    var hit by remember { mutableStateOf<Hint?>(null) }
     DisposableEffect(publication) {
         activity.supportFragmentManager.fragmentFactory =
             EpubNavigatorFactory(publication).createFragmentFactory(
                 initialLocator = place?.let { publication.locator(it) },
                 initialPreferences = look.toPreferences(),
+                listener = LinkListener { hit = it },
             )
         onDispose { publication.close() }
     }
@@ -148,6 +169,24 @@ fun ReadiumPages(
             engine = opened
             onEngine(opened)
         }
+    }
+    hit?.let { HintDialog(it, onDismiss = { hit = null }) }
+}
+
+@OptIn(ExperimentalReadiumApi::class)
+private class LinkListener(
+    private val onHint: (Hint) -> Unit,
+) : EpubNavigatorFragment.Listener {
+    override fun onExternalLinkActivated(url: AbsoluteUrl) = onHint(Hint(url.toString(), url.toString()))
+
+    override fun shouldFollowInternalLink(
+        link: Link,
+        context: HyperlinkNavigator.LinkContext?,
+    ): Boolean {
+        val note = (context as? HyperlinkNavigator.FootnoteContext)?.noteContent?.let { Note(it).text }
+        if (note.isNullOrEmpty()) return true
+        onHint(Hint(note))
+        return false
     }
 }
 
@@ -164,7 +203,7 @@ private fun Look.toPreferences() =
         textColor = Color(paper.ink.toInt()),
         theme =
             when (paper) {
-                Paper.Light -> Theme.LIGHT
+                Paper.Phone, Paper.Light -> Theme.LIGHT
                 Paper.Sepia -> Theme.SEPIA
                 Paper.Dark -> Theme.DARK
             },

@@ -17,12 +17,14 @@ data class Chapter(
     val title: String,
     val href: String,
     val level: Int,
+    val start: Double? = null,
 )
 
 enum class Paper(
     val background: Long,
     val ink: Long,
 ) {
+    Phone(0xFFFCFEFD, 0xFF111E18),
     Light(0xFFFCFEFD, 0xFF111E18),
     Sepia(0xFFF6ECD9, 0xFF3B2F20),
     Dark(0xFF111916, 0xFFEBF2EF),
@@ -33,7 +35,7 @@ enum class Engine { Readium, Rust }
 @Serializable
 data class Look(
     val size: Double = 1.0,
-    val paper: Paper = Paper.Light,
+    val paper: Paper = Paper.Phone,
     val serif: Boolean = true,
     val slide: Boolean = true,
     val engine: Engine = Engine.Readium,
@@ -41,6 +43,8 @@ data class Look(
     fun larger() = copy(size = (size + STEP).coerceAtMost(MAX))
 
     fun smaller() = copy(size = (size - STEP).coerceAtLeast(MIN))
+
+    fun shown(dark: Boolean) = if (paper == Paper.Phone) copy(paper = if (dark) Paper.Dark else Paper.Light) else this
 }
 
 interface ReaderEngine {
@@ -52,6 +56,8 @@ interface ReaderEngine {
     fun goTo(place: Place)
 
     fun goTo(chapter: Chapter)
+
+    fun goTo(progress: Double)
 
     fun apply(look: Look)
 }

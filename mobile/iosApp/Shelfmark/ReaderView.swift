@@ -8,15 +8,19 @@ struct ReaderView<Pages: ReaderPages>: View {
     @ObservedObject var engine: Pages
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
     @StateObject private var clock = FrameClock()
-    @State private var look: Look
+    @State private var chosen: Look
     @State private var reading: Reading
     @State private var known: Spot?
-    @State private var follows: Follow?
+    @State private var notice: Notice?
+    @State private var back: Place?
+    @State private var reminder: Reminder?
+    @State private var sliding: Double?
     @State private var controls = false
     @State private var showsContents = false
     @State private var showsLook = false
-    @State private var switched = false
+    @State private var afterLook: (() -> Void)?
     @State private var testing = false
     @State private var showsReport = false
     @State private var report: PageTurnReport?
@@ -27,10 +31,20 @@ struct ReaderView<Pages: ReaderPages>: View {
         self.onReopen = onReopen
         self.engine = engine
         let spot = model.spots[KotlinLong(value: book.id)]
-        _look = State(initialValue: model.library.shelf.look())
+        _chosen = State(initialValue: model.library.shelf.look())
         _reading = State(initialValue: model.catalog.reading(id: book.id))
         _known = State(initialValue: spot)
-        _follows = State(initialValue: spot?.device.map { Follow(device: $0, back: spot?.back) })
+        _notice = State(initialValue: spot?.device.map { Notice(text: "Continued from \($0)", back: spot?.back) })
+    }
+
+    private var look: Look { chosen.shown(dark: scheme == .dark) }
+
+    private var colors: ColorScheme? {
+        switch chosen.paper {
+        case .phone: nil
+        case .dark: .dark
+        default: .light
+        }
     }
 
     var body: some View {
@@ -38,12 +52,16 @@ struct ReaderView<Pages: ReaderPages>: View {
             .ignoresSafeArea()
             .background(Color(argb: look.paper.background).ignoresSafeArea())
             .overlay(alignment: .top) { if controls, !testing { top } }
-            .overlay(alignment: .bottom) { if controls, !testing { bottom } }
-            .overlay(alignment: .bottom) { if let follows { notice(follows) } }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if let notice { banner(notice) }
+                    if controls, !testing { bottom }
+                }
+            }
             .animation(.easeOut(duration: 0.15), value: controls)
             .statusBarHidden(!controls)
             .persistentSystemOverlays(controls ? .automatic : .hidden)
-            .preferredColorScheme(look.paper == .dark ? .dark : .light)
+            .preferredColorScheme(colors)
             .onAppear { engine.onMiddleTap = { controls.toggle() } }
             .onDisappear(perform: leave)
             .onChange(of: phase, initial: true) { _, phase in
@@ -52,9 +70,16 @@ struct ReaderView<Pages: ReaderPages>: View {
             }
             .onChange(of: engine.place) { _, place in
                 if let place, !testing { reading.reached(next: place) }
+                back = reading.back
+                sliding = nil
             }
+            .onChange(of: look) { _, look in engine.apply(look: look) }
+            .task(id: reminder) { await remind() }
             .sheet(isPresented: $showsContents) { contents }
-            .sheet(isPresented: $showsLook, onDismiss: { if switched { onReopen() } }) {
+            .sheet(isPresented: $showsLook, onDismiss: {
+                afterLook?()
+                afterLook = nil
+            }) {
                 lookSettings.presentationDetents([.medium])
             }
             .alert("Test page turns", isPresented: $showsReport) {
@@ -71,7 +96,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 .font(.headline)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Test page turns", systemImage: "gauge.with.dots.needle.67percent", action: test)
+            timer
             Button("Look", systemImage: "textformat.size") { showsLook = true }
             Button("Contents", systemImage: "list.bullet") { showsContents = true }
         }
@@ -80,38 +105,111 @@ struct ReaderView<Pages: ReaderPages>: View {
         .background(.bar)
     }
 
-    private var bottom: some View {
-        let progress = engine.place?.totalProgression ?? 0
-        return HStack(spacing: 16) {
-            ProgressView(value: progress)
-            Text(progress, format: .percent.precision(.fractionLength(0)))
-                .monospacedDigit()
+    private var timer: some View {
+        Menu {
+            Group {
+                ForEach([15, 30, 45, 60], id: \.self) { (minutes: Int32) in
+                    timerButton("\(minutes) min", chosen: reminder?.minutes?.int32Value == minutes) {
+                        reading.remind(minutes: minutes)
+                    }
+                }
+                timerButton("End of chapter", chosen: reminder != nil && reminder?.minutes == nil) {
+                    reading.remindAfterChapter(chapters: engine.chapters)
+                }
+                if reminder != nil {
+                    timerButton("Turn off", chosen: false) { reading.forgetReminder() }
+                }
+            }
+            .labelStyle(.titleAndIcon)
+        } label: {
+            Label("Reading timer", systemImage: reminder == nil ? "timer" : "timer.circle.fill")
         }
+    }
+
+    private func timerButton(_ title: String, chosen: Bool, change: @escaping () -> Void) -> some View {
+        Button {
+            change()
+            reminder = reading.reminder
+        } label: {
+            if chosen {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    private var bottom: some View {
+        let progress = sliding ?? engine.place?.totalProgression ?? 0
+        let outlook = reading.outlook(chapters: engine.chapters, at: progress)
+        let starts: [Double] = engine.chapters.filter { $0.level == 0 }.compactMap { $0.start?.doubleValue }
+        return VStack(spacing: 4) {
+            info(outlook.chapter?.title ?? "", outlook.chapterMinutes.map { "\(duration($0)) left in chapter" })
+            PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted()) {
+                sliding = $0
+            } onEnd: { target in
+                sliding = target
+                jump { $0.goTo(progress: target) }
+            }
+            info(percent(progress), outlook.bookMinutes.map { "\(duration($0)) left in book" })
+            if let back {
+                Button("Back to \(percent(back.totalProgression))") { goBack(to: back) }
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            }
+        }
+        .font(.footnote)
         .padding()
         .background(.bar)
     }
 
+    private func info(_ start: String, _ end: String?) -> some View {
+        HStack(spacing: 16) {
+            Text(start).lineLimit(1)
+            Spacer(minLength: 0)
+            if let end { Text(end).foregroundStyle(.secondary) }
+        }
+        .monospacedDigit()
+    }
+
+    private func percent(_ progress: Double) -> String {
+        progress.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private func duration(_ minutes: KotlinInt) -> String {
+        Duration.seconds(minutes.intValue * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+
     private var contents: some View {
-        List(Array(engine.chapters.enumerated()), id: \.offset) { _, chapter in
-            Button(chapter.title) {
-                engine.goTo(chapter: chapter)
-                showsContents = false
-                controls = false
+        let current = reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter
+        return ScrollViewReader { list in
+            List(Array(engine.chapters.enumerated()), id: \.offset) { _, chapter in
+                Button(chapter.title) {
+                    jump { $0.goTo(chapter: chapter) }
+                    showsContents = false
+                    controls = false
+                }
+                .fontWeight(chapter == current ? .bold : .regular)
+                .padding(.leading, CGFloat(chapter.level) * 16)
             }
-            .padding(.leading, CGFloat(chapter.level) * 16)
+            .onAppear {
+                if let index = engine.chapters.firstIndex(where: { $0 == current }) { list.scrollTo(index, anchor: .center) }
+            }
         }
     }
 
     private var lookSettings: some View {
         Form {
             Stepper {
-                LabeledContent("Text size", value: look.size, format: .percent.precision(.fractionLength(0)))
+                LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
             } onIncrement: {
-                change(look.larger())
+                change(chosen.larger())
             } onDecrement: {
-                change(look.smaller())
+                change(chosen.smaller())
             }
             Picker("Paper", selection: binding(\.paper) { look, paper in look.with(paper: paper) }) {
+                Text("Auto").tag(Paper.phone)
                 Text("Light").tag(Paper.light)
                 Text("Sepia").tag(Paper.sepia)
                 Text("Dark").tag(Paper.dark)
@@ -124,22 +222,47 @@ struct ReaderView<Pages: ReaderPages>: View {
                 Text("Rust").tag(Engine.rust)
             }
             .pickerStyle(.segmented)
+            Button("Test page turns") {
+                afterLook = test
+                showsLook = false
+            }
         }
     }
 
     private func binding<Value>(_ value: KeyPath<Look, Value>, set: @escaping (Look, Value) -> Look) -> Binding<Value> {
-        Binding(get: { look[keyPath: value] }, set: { change(set(look, $0)) })
+        Binding(get: { chosen[keyPath: value] }, set: { change(set(chosen, $0)) })
     }
 
     private func change(_ next: Look) {
-        switched = next.engine != look.engine
-        look = next
         model.library.shelf.saveLook(look: next)
-        if switched {
+        if next.engine != chosen.engine {
+            afterLook = onReopen
             showsLook = false
-        } else {
-            engine.apply(look: next)
         }
+        chosen = next
+    }
+
+    private func jump(_ go: (Pages) -> Void) {
+        reading.leave()
+        back = reading.back
+        go(engine)
+    }
+
+    private func goBack(to place: Place) {
+        reading.choose(place: place)
+        back = nil
+        engine.goTo(place: place)
+    }
+
+    private func remind() async {
+        guard let set = reminder else { return }
+        while !reading.isTimeUp() {
+            try? await Task.sleep(for: .seconds(1))
+            if Task.isCancelled { return }
+        }
+        reading.forgetReminder()
+        reminder = nil
+        notice = Notice(text: set.minutes.map { "You have read for \($0) minutes." } ?? "The chapter is over.", back: nil)
     }
 
     private func enter() {
@@ -150,7 +273,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             known = spot
             reading.follow(place: spot.place)
             engine.goTo(place: spot.place)
-            follows = Follow(device: spot.device ?? "", back: back)
+            notice = Notice(text: "Continued from \(spot.device ?? "")", back: back)
         }
     }
 
@@ -163,14 +286,13 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
     }
 
-    private func notice(_ follow: Follow) -> some View {
+    private func banner(_ shown: Notice) -> some View {
         HStack(spacing: 16) {
-            Text("Continued from \(follow.device)")
-            if let back = follow.back {
+            Text(shown.text)
+            if let back = shown.back {
                 Button("Go back") {
-                    reading.choose(place: back)
-                    engine.goTo(place: back)
-                    follows = nil
+                    goBack(to: back)
+                    notice = nil
                 }
                 .fontWeight(.semibold)
             }
@@ -181,9 +303,9 @@ struct ReaderView<Pages: ReaderPages>: View {
         .background(.regularMaterial, in: .capsule)
         .padding()
         .transition(.opacity)
-        .task(id: follow.id) {
+        .task(id: shown.id) {
             try? await Task.sleep(for: .seconds(8))
-            follows = nil
+            if !Task.isCancelled { notice = nil }
         }
     }
 
@@ -201,9 +323,9 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 }
 
-private struct Follow: Identifiable {
+private struct Notice: Identifiable {
     let id = UUID()
-    let device: String
+    let text: String
     let back: Place?
 }
 

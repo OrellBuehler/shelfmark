@@ -523,7 +523,10 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Value> {
     let mut positions = Vec::new();
     for read in found.positions.iter().filter(|read| read.device != own) {
         if books.known(read.book)? {
-            positions.push(told(&mut books, &names, read)?);
+            let mut position = told(&mut books, &names, read)?;
+            let (seconds, fraction) = reading.book_read(user, read.book).map_err(e)?;
+            position["read"] = json!({ "seconds": seconds, "fraction": fraction });
+            positions.push(position);
         }
     }
     let mut annotations = Vec::new();

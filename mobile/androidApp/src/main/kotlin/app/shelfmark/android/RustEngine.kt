@@ -69,6 +69,8 @@ class RustEngine(
 
     override fun goTo(chapter: Chapter) = view.goTo(chapter.href)
 
+    override fun goTo(progress: Double) = view.goTo(Locator(null, totalProgress = progress))
+
     override fun apply(look: Look) {
         this.look = look
         view.slide = look.slide
@@ -116,16 +118,20 @@ fun RustPages(
         update = { engine?.apply(edges) },
     )
     when (val found = hit) {
-        is Hit.Note -> HitDialog(found.text, onDismiss = { hit = null })
-        is Hit.Web -> HitDialog(found.url, found.url, onDismiss = { hit = null })
+        is Hit.Note -> HintDialog(Hint(found.text), onDismiss = { hit = null })
+        is Hit.Web -> HintDialog(Hint(found.url, found.url), onDismiss = { hit = null })
         else -> {}
     }
 }
 
+class Hint(
+    val text: String,
+    val link: String? = null,
+)
+
 @Composable
-private fun HitDialog(
-    text: String,
-    link: String? = null,
+fun HintDialog(
+    hint: Hint,
     onDismiss: () -> Unit,
 ) {
     val browser = LocalUriHandler.current
@@ -133,14 +139,14 @@ private fun HitDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
         dismissButton = {
-            if (link != null) {
+            if (hint.link != null) {
                 TextButton({
-                    runCatching { browser.openUri(link) }
+                    runCatching { browser.openUri(hint.link) }
                     onDismiss()
                 }) { Text(stringResource(R.string.open_link)) }
             }
         },
-        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
+        text = { Text(hint.text, Modifier.verticalScroll(rememberScrollState())) },
     )
 }
 

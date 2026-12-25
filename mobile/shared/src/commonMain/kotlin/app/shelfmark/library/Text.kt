@@ -28,6 +28,12 @@ internal fun String.withoutTags(): String =
         }.filter { it.isNotEmpty() }
         .joinToString("\n\n")
 
+class Note(
+    html: String,
+) {
+    val text = html.withoutTags()
+}
+
 private fun String.character(): String? {
     if (!startsWith('#')) return names[this]
     val code = if (startsWith("#x", ignoreCase = true)) drop(2).toIntOrNull(16) else drop(1).toIntOrNull()

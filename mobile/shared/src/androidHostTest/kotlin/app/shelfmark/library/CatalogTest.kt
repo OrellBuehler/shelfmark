@@ -396,7 +396,7 @@ class CatalogTest {
             assertNull(vault.text)
             assertEquals(emptyList(), files("books") + files("covers"))
             assertTrue("/api/logout" in requests)
-            assertNull(catalog.shown.value)
+            withTimeout(10_000) { catalog.shown.first { it == null } }
             assertEquals(emptyList(), saved.entries().executeAsList())
         }
 }

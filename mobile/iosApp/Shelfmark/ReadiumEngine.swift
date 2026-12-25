@@ -53,8 +53,15 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         Task {
             let contents = await (try? publication.tableOfContents().get()) ?? []
             let entries = contents.flatMap { $0.flattened(level: 0) }
+            let positions = await (try? publication.positionsByReadingOrder().get()) ?? []
+            let starts = positions.compactMap(\.first).reduce(into: [String: Double]()) { starts, position in
+                starts[position.href.string.withoutFragment] = position.locations.totalProgression
+            }
             links = entries.map(\.link)
-            chapters = entries.map { Chapter(title: $0.link.title ?? "", href: $0.link.href, level: $0.level) }
+            chapters = entries.map { entry in
+                let start = starts[entry.link.href.withoutFragment].map { KotlinDouble(value: $0) }
+                return Chapter(title: entry.link.title ?? "", href: entry.link.href, level: entry.level, start: start)
+            }
         }
     }
 
@@ -72,6 +79,13 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         guard let index = chapters.firstIndex(of: chapter) else { return }
         Task {
             target = await publication.locate(links[index])
+            move()
+        }
+    }
+
+    func goTo(progress: Double) {
+        Task {
+            target = await publication.locate(progression: progress)
             move()
         }
     }
@@ -179,6 +193,24 @@ extension ReadiumEngine: EPUBNavigatorDelegate {
     }
 
     func navigator(_: Navigator, presentError _: NavigatorError) {}
+
+    func navigator(
+        _: Navigator,
+        shouldNavigateToNoteAt _: ReadiumShared.Link,
+        content: String,
+        referrer _: String?
+    ) -> Bool {
+        let text = Shared.Note(html: content).text
+        guard !text.isEmpty else { return true }
+        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+        navigator.present(alert, animated: true)
+        return false
+    }
+}
+
+private extension String {
+    var withoutFragment: String { String(prefix { $0 != "#" }) }
 }
 
 private extension Place {

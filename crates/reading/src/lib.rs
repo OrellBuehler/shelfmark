@@ -943,6 +943,17 @@ impl ReadingStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn book_read(&self, user: i64, book: BookId) -> Result<(i64, f64)> {
+        Ok(self.conn()?.query_row(
+            "SELECT COALESCE(SUM(seconds), 0), COALESCE(SUM(1.0 / total_pages), 0.0)
+             FROM (SELECT SUM(duration) AS seconds, total_pages
+                   FROM reading_session WHERE user_id = ?1 AND book_id = ?2 AND total_pages > 0
+                   GROUP BY total_pages, page)",
+            params![user, book],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
     pub fn reading_targets(&self, user: i64) -> Result<Vec<String>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare("SELECT DISTINCT target FROM reading_session WHERE user_id = ?1")?;
@@ -2279,6 +2290,8 @@ mod tests {
         assert!(!s.add_span(1, "reader:x", "none", &[]).unwrap());
         assert_eq!(s.books_read(1, 5).unwrap(), [(7, 120, 2)]);
         assert_eq!(s.total_pages(1, 7).unwrap(), Some(40));
+        assert_eq!(s.book_read(1, 7).unwrap(), (120, 0.05));
+        assert_eq!(s.book_read(2, 7).unwrap(), (0, 0.0));
         s.add_sessions(1, "device:1", &[page(-900, 300)]).unwrap();
         assert_eq!(s.total_pages(1, 7).unwrap(), Some(300));
         s.name_reader(1, "x", "Phone").unwrap();

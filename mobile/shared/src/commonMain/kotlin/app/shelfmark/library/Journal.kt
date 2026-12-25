@@ -5,6 +5,7 @@ import app.shelfmark.reader.Place
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -68,6 +69,13 @@ internal data class Position(
     val at: Long,
     val fraction: Double,
     val locator: Locator? = null,
+    val read: Total? = null,
+)
+
+@Serializable
+internal data class Total(
+    val seconds: Double,
+    val fraction: Double,
 )
 
 @Serializable
@@ -86,9 +94,12 @@ internal class Journal(
     private val table: LibraryQueries,
 ) {
     private val newest = MutableStateFlow(emptyMap<Long, Spot>())
+    private val measured = MutableStateFlow(emptyMap<Long, Pace>())
     val spots: StateFlow<Map<Long, Spot>> = newest.asStateFlow()
+    val paces: StateFlow<Map<Long, Pace>> = measured.asStateFlow()
 
     fun load() {
+        measured.value = table.paces().executeAsList().associate { it.entry to Pace(it.seconds, it.fraction) }
         newest.value =
             table.places().executeAsList().groupBy { it.entry }.mapValues { (_, places) ->
                 val last = places.maxBy { it.at }
@@ -115,6 +126,11 @@ internal class Journal(
         read: Read,
     ) {
         table.addSpan(Uuid.random().toHexString(), id, read.start, read.seconds, read.from, read.to)
+        if (read.to <= read.from) return
+        val before = measured.value[id] ?: Pace()
+        val pace = Pace(before.seconds + read.seconds, before.fraction + read.to - read.from)
+        table.setPace(id, pace.seconds, pace.fraction)
+        measured.update { it + (id to pace) }
     }
 
     fun positions() =
@@ -132,6 +148,9 @@ internal class Journal(
             sent.positions.forEach { table.placeSent(it.book, OWN, it.at) }
             sent.spans.forEach { table.removeSpan(it.id) }
             news.positions.forEach { found ->
+                found.read
+                    ?.takeIf { it.seconds >= (measured.value[found.book]?.seconds ?: 0.0) }
+                    ?.let { table.setPace(found.book, it.seconds, it.fraction) }
                 val at = found.locator ?: return@forEach
                 val device = found.device ?: "another device"
                 table.setPlace(found.book, found.source, device, at.href, at.locations.progression, found.fraction, found.at, 0)
@@ -143,6 +162,8 @@ internal class Journal(
     fun clear() {
         table.removePlaces()
         table.removeSpans()
+        table.removePaces()
         newest.value = emptyMap()
+        measured.value = emptyMap()
     }
 }

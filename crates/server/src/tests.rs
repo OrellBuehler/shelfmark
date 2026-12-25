@@ -8378,6 +8378,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
                 "locations": {"progression": 0.5},
             },
         }],
+        "spans": [{"id": "s1", "book": id, "start": 1_000, "seconds": 600, "from": 0.35, "to": 0.4, "pages": 200}],
     });
     assert_eq!(rpc(&f.app, &cookie, "sync", firefox).await.status, StatusCode::OK);
     let sent = std::fs::read(sample.join("sent.json")).unwrap();

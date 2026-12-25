@@ -124,7 +124,7 @@ struct BookView: View {
             var file = entry.file
             if file == nil { file = try? await model.catalog.download(entry: entry) }
             if let file {
-                open = await model.open(Book(id: id, title: entry.title, path: file))
+                open = await model.open(Book(id: id, title: entry.title, path: file), dark: scheme == .dark)
                 failed = open == nil
             }
             opens = false

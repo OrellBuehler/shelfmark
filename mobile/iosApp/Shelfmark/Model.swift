@@ -58,8 +58,8 @@ final class Model: ObservableObject {
         downloads[KotlinLong(value: id)]?.doubleValue
     }
 
-    func open(_ book: Book) async -> OpenBook? {
-        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place)
+    func open(_ book: Book, dark: Bool) async -> OpenBook? {
+        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, dark: dark)
     }
 
     func readyCover(_ entry: Entry, width: Int32) -> UIImage? {

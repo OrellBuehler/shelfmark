@@ -71,7 +71,6 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Sepia"].waitForExistence(timeout: 10))
         app.buttons["Sepia"].tap()
         shot("\(engine)-3-look")
-        closeLook()
         app.buttons["Test page turns"].tap()
         Thread.sleep(forTimeInterval: 90)
         let report = app.alerts.firstMatch
@@ -90,12 +89,19 @@ final class ReaderTests: XCTestCase {
         _ = app.staticTexts.matching(heading).firstMatch.waitForExistence(timeout: 60)
         shot("\(engine)-5-chapter")
         showControls()
-        let moved = expectation(for: NSPredicate(format: "value != %@", "0%"), evaluatedWith: app.progressIndicators.firstMatch)
+        let moved = expectation(for: NSPredicate(format: "value != %@", "0%"), evaluatedWith: app.sliders.firstMatch)
         wait(for: [moved], timeout: 60)
+        app.buttons["Reading timer"].tap()
+        XCTAssertTrue(app.buttons["End of chapter"].waitForExistence(timeout: 10))
+        shot("\(engine)-6-timer")
+        app.buttons["End of chapter"].tap()
+        let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Back to", "%")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        shot("\(engine)-7-controls")
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-6-progress")
+        shot("\(engine)-8-progress")
     }
 
     @discardableResult private func openLibrary() -> XCUIElement {

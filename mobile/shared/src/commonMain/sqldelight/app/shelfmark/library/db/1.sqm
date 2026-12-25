@@ -18,3 +18,9 @@ CREATE TABLE span (
   first REAL NOT NULL,
   last REAL NOT NULL
 );
+
+CREATE TABLE pace (
+  entry INTEGER NOT NULL PRIMARY KEY,
+  seconds REAL NOT NULL,
+  fraction REAL NOT NULL
+);

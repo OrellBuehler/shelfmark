@@ -48,6 +48,8 @@ private class FakeEngine(
 
     override fun goTo(chapter: Chapter) = Unit
 
+    override fun goTo(progress: Double) = Unit
+
     override fun apply(look: Look) = Unit
 }
 
