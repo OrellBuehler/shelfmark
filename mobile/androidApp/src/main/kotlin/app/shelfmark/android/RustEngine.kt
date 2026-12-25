@@ -28,14 +28,21 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.Hit
 import app.shelfmark.epub.Locator
+import app.shelfmark.epub.Mark
+import app.shelfmark.epub.Match
 import app.shelfmark.epub.PagesView
+import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Style
+import app.shelfmark.epub.TextRange
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Palette
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.ReaderEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 
 private const val FONT_SIZE = 16
 
@@ -45,7 +52,7 @@ class RustEngine(
     private var look: Look,
     private var edges: PaddingValues,
     private val onPlace: (Place) -> Unit,
-) : ReaderEngine {
+) : Pages {
     override val chapters =
         reader.contents().mapNotNull { entry -> entry.href?.let { Chapter(entry.title, it, entry.level.toInt()) } }
     override var place: Place? = null
@@ -71,6 +78,28 @@ class RustEngine(
 
     override fun goTo(progress: Double) = view.goTo(Locator(null, totalProgress = progress))
 
+    override fun search(text: String) =
+        flow {
+            for (section in reader.info().sections.indices) {
+                emit(reader.search(section.toUInt(), text).map { found(it) })
+            }
+        }.catch { if (it !is ReaderException && it !is IllegalStateException) throw it }.flowOn(Dispatchers.Default)
+
+    private fun found(match: Match): Found {
+        val place = reader.locator(match.range)
+        return Found(place.title, match.before, match.text, match.after, place.totalProgress ?: 0.0, Spot(match.range, place))
+    }
+
+    override fun show(found: Found) {
+        val spot = found.spot as Spot
+        view.marks = listOf(Mark(spot.range, MARK.toUInt()))
+        view.goTo(spot.place)
+    }
+
+    override fun clearFound() {
+        if (view.marks.isNotEmpty()) view.marks = emptyList()
+    }
+
     override fun apply(look: Look) {
         this.look = look
         view.slide = look.slide
@@ -90,7 +119,7 @@ fun RustPages(
     reader: EpubReader,
     place: Place?,
     look: Look,
-    onEngine: (ReaderEngine) -> Unit,
+    onEngine: (Pages) -> Unit,
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
 ) {
@@ -123,6 +152,11 @@ fun RustPages(
         else -> {}
     }
 }
+
+private class Spot(
+    val range: TextRange,
+    val place: Locator,
+)
 
 class Hint(
     val text: String,

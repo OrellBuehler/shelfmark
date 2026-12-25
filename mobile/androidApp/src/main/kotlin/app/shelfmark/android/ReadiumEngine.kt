@@ -13,17 +13,19 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
 import app.shelfmark.library.Note
+import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.ReaderEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.HyperlinkNavigator
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -40,6 +42,7 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locateProgression
 import org.readium.r2.shared.publication.services.positionsByReadingOrder
+import org.readium.r2.shared.publication.services.search.search
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import kotlin.math.abs
@@ -47,6 +50,7 @@ import kotlin.math.sign
 
 private const val EDGE = 0.3f
 private const val TURN = 10_000L
+const val MARK = 0x80F5B83D
 
 @OptIn(ExperimentalReadiumApi::class)
 class ReadiumEngine(
@@ -54,7 +58,7 @@ class ReadiumEngine(
     private val navigator: EpubNavigatorFragment,
     private var slide: Boolean,
     private val onMiddleTap: () -> Unit,
-) : ReaderEngine,
+) : Pages,
     InputListener {
     private val links = publication.tableOfContents.flatMap { it.flatten(0) }
     override var chapters by mutableStateOf(links.map { (link, level) -> Chapter(link.title.orEmpty(), link.url().toString(), level) })
@@ -95,6 +99,31 @@ class ReadiumEngine(
         navigator.lifecycleScope.launch {
             publication.locateProgression(progress)?.let { jump { navigator.go(it) } }
         }
+    }
+
+    override fun search(text: String) =
+        flow {
+            val results = publication.search(text) ?: return@flow
+            try {
+                while (true) {
+                    val page = results.next().getOrNull() ?: break
+                    emit(page.locators.map { it.toFound() })
+                }
+            } finally {
+                results.close()
+            }
+        }
+
+    override fun show(found: Found) {
+        val locator = found.spot as Locator
+        mark(listOf(Decoration("found", locator, Decoration.Style.Highlight(MARK.toInt()))))
+        jump { navigator.go(locator) }
+    }
+
+    override fun clearFound() = mark(emptyList())
+
+    private fun mark(decorations: List<Decoration>) {
+        navigator.lifecycleScope.launch { navigator.applyDecorations(decorations, "found") }
     }
 
     private fun jump(go: () -> Unit) {
@@ -148,7 +177,7 @@ fun ReadiumPages(
     publication: Publication,
     place: Place?,
     look: Look,
-    onEngine: (ReaderEngine) -> Unit,
+    onEngine: (Pages) -> Unit,
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
 ) {
@@ -212,5 +241,10 @@ private fun Look.toPreferences() =
     )
 
 private fun Locator.toPlace() = Place(href.toString(), locations.progression ?: 0.0, locations.totalProgression ?: 0.0)
+
+private fun Locator.toFound() =
+    Snippet(text.before.orEmpty(), text.after.orEmpty()).let {
+        Found(title, it.before, text.highlight.orEmpty(), it.after, locations.totalProgression ?: 0.0, this)
+    }
 
 private fun Link.flatten(level: Int): List<Pair<Link, Int>> = listOf(this to level) + children.flatMap { it.flatten(level + 1) }

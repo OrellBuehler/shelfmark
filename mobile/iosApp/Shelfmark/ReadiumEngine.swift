@@ -90,6 +90,30 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
         }
     }
 
+    func search(_ text: String) -> AsyncStream<[Found]> {
+        AsyncStream { found in
+            let work = Task {
+                defer { found.finish() }
+                guard case let .success(results) = await publication.search(query: text) else { return }
+                while !Task.isCancelled, case let .success(page?) = await results.next() {
+                    found.yield(page.locators.map(\.found))
+                }
+            }
+            found.onTermination = { _ in work.cancel() }
+        }
+    }
+
+    func show(_ found: Found) {
+        guard let locator = found.spot as? Locator else { return }
+        navigator.apply(decorations: [Decoration(id: "found", locator: locator, style: .highlight(tint: .systemYellow))], in: "found")
+        target = locator
+        move()
+    }
+
+    func clearFound() {
+        navigator.apply(decorations: [], in: "found")
+    }
+
     private func move() {
         guard !moving else { return }
         moving = true
@@ -206,6 +230,20 @@ extension ReadiumEngine: EPUBNavigatorDelegate {
         alert.addAction(UIAlertAction(title: "Close", style: .cancel))
         navigator.present(alert, animated: true)
         return false
+    }
+}
+
+private extension Locator {
+    var found: Found {
+        let snippet = Snippet(before: text.before ?? "", after: text.after ?? "")
+        return Found(
+            chapter: title,
+            before: snippet.before,
+            text: text.highlight ?? "",
+            after: snippet.after,
+            progress: locations.totalProgression ?? 0,
+            spot: self
+        )
     }
 }
 

@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,9 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,7 +79,6 @@ import app.shelfmark.reader.PageTurnReport
 import app.shelfmark.reader.PageTurnTest
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.ReaderEngine
 import app.shelfmark.reader.Shelf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,9 +89,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val TIMES = listOf(15, 30, 45, 60)
-
-@OptIn(ExperimentalMaterial3Api::class)
-private val FULL = setOf(SheetValue.Hidden, SheetValue.Expanded)
 
 private enum class Sheet { Contents, Look, Timer }
 
@@ -119,11 +111,12 @@ fun ReaderScreen(
     val messages = remember { SnackbarHostState() }
     var known by remember { mutableStateOf(opened) }
     var place by remember { mutableStateOf(opened?.place) }
-    var engine by remember { mutableStateOf<ReaderEngine?>(null) }
+    var engine by remember { mutableStateOf<Pages?>(null) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var testing by remember { mutableStateOf(false) }
     var back by remember { mutableStateOf<Place?>(null) }
+    val finder = remember { Finder() }
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
 
@@ -135,7 +128,7 @@ fun ReaderScreen(
     val backLabel = stringResource(R.string.go_back)
     val timeUp = reminder?.minutes?.let { pluralStringResource(R.plurals.time_up, it, it) } ?: stringResource(R.string.chapter_over)
 
-    fun jump(go: (ReaderEngine) -> Unit) {
+    fun jump(go: (Pages) -> Unit) {
         reading.leave()
         back = reading.back
         engine?.let(go)
@@ -190,13 +183,16 @@ fun ReaderScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color(look.paper.background))) {
-        val onEngine = { opened: ReaderEngine -> engine = opened }
+        val onEngine = { opened: Pages -> engine = opened }
         val onPlace = { reached: Place ->
             place = reached
             if (!testing) reading.reached(reached)
             back = reading.back
         }
-        val onMiddleTap = { controls = !controls }
+        val onMiddleTap = {
+            engine?.clearFound()
+            controls = !controls
+        }
         when (open) {
             is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap)
             is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap)
@@ -219,12 +215,21 @@ fun ReaderScreen(
 
     when (sheet) {
         Sheet.Contents -> {
-            val chapters = engine?.chapters.orEmpty()
-            ContentsSheet(chapters, reading.outlook(chapters, place?.totalProgression ?: 0.0).chapter, onDismiss = { sheet = null }) {
-                jump { pages -> pages.goTo(it) }
+            val pages = engine ?: return
+            val current = reading.outlook(pages.chapters, place?.totalProgression ?: 0.0).chapter
+            val leave = { go: (Pages) -> Unit ->
+                jump(go)
                 sheet = null
                 controls = false
             }
+            ContentsSheet(
+                pages = pages,
+                current = current,
+                finder = finder,
+                onDismiss = { sheet = null },
+                onOpen = { leave { pages -> pages.goTo(it) } },
+                onShow = { leave { pages -> pages.show(it) } },
+            )
         }
 
         Sheet.Look -> {
@@ -391,7 +396,7 @@ private fun Info(
 }
 
 @Composable
-private fun percent(progress: Double) = stringResource(R.string.percent, (progress * 100).roundToInt())
+fun percent(progress: Double) = stringResource(R.string.percent, (progress * 100).roundToInt())
 
 @Composable
 private fun duration(minutes: Int) =
@@ -416,39 +421,6 @@ private fun TimerSheet(
                 SheetRow(stringResource(R.string.minutes, minutes), chosen = reminder?.minutes == minutes) { onChoose(minutes) }
             }
             SheetRow(stringResource(R.string.end_of_chapter), chosen = reminder != null && reminder.minutes == null) { onChoose(0) }
-        }
-    }
-}
-
-@Composable
-private fun SheetRow(
-    text: String,
-    level: Int = 0,
-    chosen: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Text(
-        text,
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .semantics { selected = chosen }
-            .padding(start = (16 + 16 * level).dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified,
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ContentsSheet(
-    chapters: List<Chapter>,
-    current: Chapter?,
-    onDismiss: () -> Unit,
-    onOpen: (Chapter) -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
-            items(chapters) { SheetRow(it.title, it.level, chosen = it == current) { onOpen(it) } }
         }
     }
 }

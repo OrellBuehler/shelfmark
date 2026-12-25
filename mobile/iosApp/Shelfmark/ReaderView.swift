@@ -10,6 +10,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @StateObject private var clock = FrameClock()
+    @StateObject private var finder = Finder()
     @State private var chosen: Look
     @State private var reading: Reading
     @State private var known: Spot?
@@ -62,7 +63,12 @@ struct ReaderView<Pages: ReaderPages>: View {
             .statusBarHidden(!controls)
             .persistentSystemOverlays(controls ? .automatic : .hidden)
             .preferredColorScheme(colors)
-            .onAppear { engine.onMiddleTap = { controls.toggle() } }
+            .onAppear {
+                engine.onMiddleTap = {
+                    engine.clearFound()
+                    controls.toggle()
+                }
+            }
             .onDisappear(perform: leave)
             .onChange(of: phase, initial: true) { _, phase in
                 if phase == .active { enter() }
@@ -182,20 +188,14 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var contents: some View {
-        let current = reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter
-        return ScrollViewReader { list in
-            List(Array(engine.chapters.enumerated()), id: \.offset) { _, chapter in
-                Button(chapter.title) {
-                    jump { $0.goTo(chapter: chapter) }
-                    showsContents = false
-                    controls = false
-                }
-                .fontWeight(chapter == current ? .bold : .regular)
-                .padding(.leading, CGFloat(chapter.level) * 16)
-            }
-            .onAppear {
-                if let index = engine.chapters.firstIndex(where: { $0 == current }) { list.scrollTo(index, anchor: .center) }
-            }
+        ContentsView(
+            engine: engine,
+            current: reading.outlook(chapters: engine.chapters, at: engine.place?.totalProgression ?? 0).chapter,
+            finder: finder
+        ) { go in
+            jump(go)
+            showsContents = false
+            controls = false
         }
     }
 

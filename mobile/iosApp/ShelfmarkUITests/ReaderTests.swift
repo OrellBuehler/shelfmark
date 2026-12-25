@@ -98,10 +98,22 @@ final class ReaderTests: XCTestCase {
         let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Back to", "%")).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         shot("\(engine)-7-controls")
+        app.buttons["Contents"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("gryphon")
+        XCTAssertTrue(button("upon a Gryphon").waitForExistence(timeout: 60))
+        shot("\(engine)-8-found")
+        button("upon a Gryphon").tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        shot("\(engine)-9-match")
+        showControls()
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("\(engine)-8-progress")
+        shot("\(engine)-91-progress")
     }
 
     @discardableResult private func openLibrary() -> XCUIElement {

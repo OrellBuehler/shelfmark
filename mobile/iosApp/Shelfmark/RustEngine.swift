@@ -52,6 +52,30 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         host.pages.go(to: Locator(href: nil, totalProgress: progress))
     }
 
+    func search(_ text: String) -> AsyncStream<[Found]> {
+        let reader = reader
+        return AsyncStream { found in
+            let work = Task.detached {
+                for section in reader.info().sections.indices where !Task.isCancelled {
+                    let matches = (try? reader.search(section: UInt32(section), query: text)) ?? []
+                    found.yield(matches.compactMap { reader.found($0) })
+                }
+                found.finish()
+            }
+            found.onTermination = { _ in work.cancel() }
+        }
+    }
+
+    func show(_ found: Found) {
+        guard let spot = found.spot as? Spot else { return }
+        host.pages.marks = [Mark(range: spot.range, color: 0x80F5_B83D)]
+        host.pages.go(to: spot.place)
+    }
+
+    func clearFound() {
+        if !host.pages.marks.isEmpty { host.pages.marks = [] }
+    }
+
     func apply(look: Look) {
         self.look = look
         host.pages.slides = look.slide
@@ -103,6 +127,25 @@ private final class PagesController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         onLayout(view.safeAreaInsets)
+    }
+}
+
+private struct Spot {
+    let range: TextRange
+    let place: Locator
+}
+
+private extension EpubReader {
+    func found(_ match: Match) -> Found? {
+        guard let place = try? locator(range: match.range) else { return nil }
+        return Found(
+            chapter: place.title,
+            before: match.before,
+            text: match.text,
+            after: match.after,
+            progress: place.totalProgress ?? 0,
+            spot: Spot(range: match.range, place: place)
+        )
     }
 }
 

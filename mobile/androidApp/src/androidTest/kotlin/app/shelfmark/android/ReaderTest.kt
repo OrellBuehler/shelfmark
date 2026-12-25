@@ -93,9 +93,17 @@ class ReaderTest {
         find(By.text("End of chapter")).click()
         find(By.textStartsWith("Back to"))
         shot("$engine-6-controls")
+        find(By.desc("Contents")).click()
+        find(By.clazz("android.widget.EditText")).text = "gryphon"
+        find(By.textContains("upon a Gryphon"))
+        shot("$engine-7-found")
+        find(By.textContains("upon a Gryphon")).click()
+        Thread.sleep(3_000)
+        shot("$engine-8-match")
+        showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
-        shot("$engine-7-progress")
+        shot("$engine-9-progress")
     }
 
     private fun openLibrary() {

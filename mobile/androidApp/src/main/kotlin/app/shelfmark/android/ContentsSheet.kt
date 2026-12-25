@@ -1,0 +1,173 @@
+package app.shelfmark.android
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.ReaderEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.takeWhile
+
+private const val SHORTEST = 2
+private const val MOST = 500
+private const val PAUSE = 300L
+
+@OptIn(ExperimentalMaterial3Api::class)
+val FULL = setOf(SheetValue.Hidden, SheetValue.Expanded)
+
+class Found(
+    val chapter: String?,
+    val before: String,
+    val text: String,
+    val after: String,
+    val progress: Double,
+    val spot: Any,
+)
+
+interface Pages : ReaderEngine {
+    fun search(text: String): Flow<List<Found>>
+
+    fun show(found: Found)
+
+    fun clearFound()
+}
+
+class Finder {
+    var text by mutableStateOf("")
+    var found by mutableStateOf(emptyList<Found>())
+        private set
+    var searches by mutableStateOf(false)
+        private set
+    private var last: String? = null
+    val active get() = text.trim().length >= SHORTEST
+
+    suspend fun find(pages: Pages) {
+        if (text == last) return
+        found = emptyList()
+        searches = active
+        last = null
+        if (!active) return
+        delay(PAUSE)
+        pages.search(text.trim()).takeWhile { found.size < MOST }.collect { found += it }
+        searches = false
+        last = text
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContentsSheet(
+    pages: Pages,
+    current: Chapter?,
+    finder: Finder,
+    onDismiss: () -> Unit,
+    onOpen: (Chapter) -> Unit,
+    onShow: (Found) -> Unit,
+) {
+    LaunchedEffect(finder.text, pages) { finder.find(pages) }
+    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.padding(horizontal = 8.dp)) {
+                SearchField(finder.text, stringResource(R.string.search_book)) { finder.text = it }
+            }
+            when {
+                !finder.active -> {
+                    val chapters = pages.chapters
+                    LazyColumn(state = rememberLazyListState((chapters.indexOf(current) - 2).coerceAtLeast(0))) {
+                        items(chapters) { SheetRow(it.title, it.level, chosen = it == current) { onOpen(it) } }
+                    }
+                }
+
+                finder.searches || finder.found.isNotEmpty() -> {
+                    if (finder.searches) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                    LazyColumn { items(finder.found) { FoundRow(it) { onShow(it) } } }
+                }
+
+                else -> {
+                    Text(stringResource(R.string.nothing_found), Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SheetRow(
+    text: String,
+    level: Int = 0,
+    chosen: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Text(
+        text,
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .semantics { selected = chosen }
+            .padding(start = (16 + 16 * level).dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Unspecified,
+    )
+}
+
+@Composable
+private fun FoundRow(
+    found: Found,
+    onClick: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                found.chapter.orEmpty(),
+                Modifier.weight(1f),
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(percent(found.progress), color = muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            buildAnnotatedString {
+                append(found.before)
+                withStyle(SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)) { append(found.text) }
+                append(found.after)
+            },
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

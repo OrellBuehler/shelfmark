@@ -51,6 +51,7 @@
     <string name="percent">%1$d%%</string>
     <string name="back">Back to books</string>
     <string name="contents">Contents</string>
+    <string name="search_book">Search in this book</string>
     <string name="place">Place in the book</string>
     <string name="back_to">Back to %1$s</string>
     <string name="minutes">%1$d min</string>
