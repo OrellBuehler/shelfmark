@@ -266,8 +266,8 @@ class ReaderTest {
         tap(By.textStartsWith("Practise "))
         find(By.text("Forgot"))
         shot("words-2-practice")
-        generateSequence { device.wait(Until.findObject(By.text("Got it")), 3_000) }.forEach {
-            it.click()
+        while (device.wait(Until.hasObject(By.text("Got it")), 3_000)) {
+            tap(By.text("Got it"))
             Thread.sleep(1_000)
         }
         find(By.textStartsWith("Nothing to practise now"))
@@ -470,7 +470,7 @@ class ReaderTest {
     private fun openLibrary() {
         server("online")
         start()
-        device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click()
+        if (device.wait(Until.hasObject(By.desc("Clear search")), 3_000)) tap(By.desc("Clear search"))
         if (device.wait(Until.findObject(title), 10_000) == null) {
             if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
         }
@@ -556,7 +556,7 @@ class ReaderTest {
         repeat(20) {
             val found = find(what)
             val bounds = runCatching { found.visibleBounds }.getOrNull()
-            if (bounds != null && bounds == before) return found.click()
+            if (bounds != null && bounds == before && runCatching { found.click() }.isSuccess) return
             before = bounds
             Thread.sleep(200)
         }
