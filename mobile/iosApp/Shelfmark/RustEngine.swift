@@ -1,0 +1,139 @@
+import Combine
+import Shared
+import ShelfmarkReader
+import UIKit
+
+private let fontSize = 16.0
+
+@MainActor
+final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine {
+    @Published private(set) var place: Place?
+    let chapters: [Chapter]
+    var controller: UIViewController { host }
+    var onMiddleTap: () -> Void {
+        get { host.pages.onTap }
+        set { host.pages.onTap = newValue }
+    }
+
+    private let reader: EpubReader
+    private let host = PagesController()
+    private var look: Look
+    private var edges: UIEdgeInsets?
+
+    init(path: String, place: Place?, look: Look) throws {
+        let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
+        let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
+        reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
+        chapters = reader.contents().compactMap { entry in
+            entry.href.map { Chapter(title: entry.title, href: $0, level: Int32(entry.level)) }
+        }
+        self.place = place
+        self.look = look
+        super.init()
+        host.pages.slides = look.slide
+        host.pages.onPage = { [weak self] _, locator in self?.place = locator.place }
+        host.pages.onHit = { [weak self] hit in self?.show(hit) }
+        host.onLayout = { [weak self] edges in self?.fit(edges) }
+    }
+
+    func turn(forward: Bool) {
+        host.pages.turn(forward: forward)
+    }
+
+    func goTo(place: Place) {
+        host.pages.go(to: place.locator)
+    }
+
+    func goTo(chapter: Chapter) {
+        host.pages.go(to: chapter.href)
+    }
+
+    func apply(look: Look) {
+        self.look = look
+        host.pages.slides = look.slide
+        host.pages.restyle(look.style(edges: edges ?? .zero))
+    }
+
+    private func fit(_ next: UIEdgeInsets) {
+        guard next != edges else { return }
+        let opened = edges != nil
+        edges = next
+        if opened {
+            apply(look: look)
+        } else {
+            host.pages.open(reader, style: look.style(edges: next), at: place?.locator)
+        }
+    }
+
+    private func show(_ hit: Hit) {
+        let alert: UIAlertController
+        switch hit {
+        case let .note(text, _):
+            alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        case let .web(address):
+            alert = UIAlertController(title: nil, message: address, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Open in browser", style: .default) { _ in
+                if let url = URL(string: address) { UIApplication.shared.open(url) }
+            })
+        default:
+            return
+        }
+        alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+        host.present(alert, animated: true)
+    }
+}
+
+private final class PagesController: UIViewController {
+    let pages = PagesView(frame: .zero)
+    var onLayout: (UIEdgeInsets) -> Void = { _ in }
+
+    override func loadView() {
+        view = pages
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        onLayout(view.safeAreaInsets)
+    }
+}
+
+private extension Look {
+    func style(edges: UIEdgeInsets) -> Style {
+        let sides = Float(max(edges.left, edges.right)) + 24
+        return Style(
+            fontSize: Float(fontSize * size),
+            fontFamily: serif ? "serif" : "sans-serif",
+            marginTop: Float(max(edges.top, 20)) + 16,
+            marginRight: sides,
+            marginBottom: Float(edges.bottom) + 16,
+            marginLeft: sides,
+            background: UInt32(truncatingIfNeeded: paper.background),
+            ink: UInt32(truncatingIfNeeded: paper.ink),
+            link: UInt32(truncatingIfNeeded: (paper == .dark ? Palette.dark : Palette.light).accent),
+            bookColors: paper == .light
+        )
+    }
+}
+
+private extension Locator {
+    var place: Place? {
+        href.map {
+            Place(
+                href: $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0,
+                progression: progress ?? 0,
+                totalProgression: totalProgress ?? 0
+            )
+        }
+    }
+}
+
+private extension Place {
+    var locator: Locator {
+        Locator(href: href, progress: progression, totalProgress: totalProgression)
+    }
+}

@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "Shelfmark"
 include(":shared")
 include(":androidApp")
+includeBuild("../reader/android")

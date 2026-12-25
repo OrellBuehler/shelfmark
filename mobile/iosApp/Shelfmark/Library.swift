@@ -5,7 +5,7 @@ import Shared
 
 struct OpenBook: Identifiable {
     let book: Book
-    let engine: ReadiumEngine
+    let engine: any ReaderPages
     var id: String { book.path }
 }
 
@@ -29,11 +29,15 @@ final class Library {
     }
 
     func open(_ book: Book) async -> OpenBook? {
+        let (place, look) = (shelf.place(book: book), shelf.look())
+        if look.engine == .rust {
+            return (try? RustEngine(path: book.path, place: place, look: look)).map { OpenBook(book: book, engine: $0) }
+        }
         guard
             let url = Foundation.URL(filePath: book.path).anyURL.absoluteURL,
             case let .success(asset) = await assets.retrieve(url: url),
             case let .success(publication) = await opener.open(asset: asset, allowUserInteraction: false, sender: nil),
-            let engine = try? ReadiumEngine(publication: publication, place: shelf.place(book: book), look: shelf.look())
+            let engine = try? ReadiumEngine(publication: publication, place: place, look: look)
         else { return nil }
         return OpenBook(book: book, engine: engine)
     }

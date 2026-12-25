@@ -10,13 +10,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +35,7 @@ class MainActivity : FragmentActivity() {
         library: Library,
     ) {
         val account by catalog.account.collectAsState()
+        val scope = rememberCoroutineScope()
         val grid = rememberLazyGridState()
         var chosen by remember { mutableStateOf<Long?>(null) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
@@ -43,7 +47,15 @@ class MainActivity : FragmentActivity() {
         }
         when {
             book != null -> {
-                ReaderScreen(this, library.shelf, book, onClose = { open = null })
+                key(book) {
+                    ReaderScreen(
+                        activity = this,
+                        shelf = library.shelf,
+                        open = book,
+                        onReopen = { scope.launch { open = library.open(book.book) } },
+                        onClose = { open = null },
+                    )
+                }
             }
 
             account == null || signsIn -> {

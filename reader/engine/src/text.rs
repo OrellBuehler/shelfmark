@@ -228,7 +228,7 @@ impl ChapterText {
     }
 
     pub fn at_progress(&self, progress: f64) -> usize {
-        let at = (progress.clamp(0.0, 1.0) * self.raw.len() as f64) as usize;
+        let at = (progress.clamp(0.0, 1.0) * self.raw.len() as f64).round() as usize;
         self.clamp(at..at).start
     }
 

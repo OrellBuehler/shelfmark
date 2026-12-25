@@ -167,6 +167,20 @@ fn keeps_the_place_when_the_layout_changes() {
 }
 
 #[test]
+fn finds_a_page_by_its_progress() {
+    let reader = sample();
+    for page in all_pages(&reader) {
+        let position = reader.position(page.section, page.start..page.start).unwrap();
+        let locator = Locator {
+            href: Some(position.href),
+            progress: Some(position.progress),
+            ..Default::default()
+        };
+        assert_eq!(reader.locate(&locator), Some(page.place()));
+    }
+}
+
+#[test]
 fn follows_links_only_inside_the_book_or_to_the_web() {
     let reader = sample();
     let (page, x, y) = center(&reader, 2, "[1]");

@@ -57,6 +57,7 @@ dependencies {
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
+    implementation("app.shelfmark:reader")
 
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.uiautomator)

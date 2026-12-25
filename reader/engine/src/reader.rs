@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
 use blitz_dom::{BaseDocument, FontContext};
+use parley::fontique::GenericFamily;
 use url::Url;
 
 use crate::book::Book;
@@ -167,6 +168,18 @@ fn large_stack() -> thread::Builder {
     thread::Builder::new().stack_size(STACK_SIZE)
 }
 
+fn system_fonts() -> FontContext {
+    let mut fonts = FontContext::new();
+    let collection = &mut fonts.collection;
+    if collection.generic_families(GenericFamily::Monospace).next().is_none() {
+        let family = ["Droid Sans Mono", "Roboto Mono", "Cutive Mono"]
+            .into_iter()
+            .find_map(|name| collection.family_id(name));
+        collection.set_generic_families(GenericFamily::Monospace, family.into_iter());
+    }
+    fonts
+}
+
 impl Reader {
     pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
         Self {
@@ -175,7 +188,7 @@ impl Reader {
             layout: Mutex::new(Layout {
                 screen,
                 settings,
-                fonts: FontContext::new(),
+                fonts: system_fonts(),
                 workers: HashMap::new(),
                 seats: HashMap::new(),
                 broken: HashSet::new(),

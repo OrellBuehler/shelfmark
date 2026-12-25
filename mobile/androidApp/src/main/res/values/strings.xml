@@ -53,6 +53,8 @@
     <string name="dark">Dark</string>
     <string name="serif">Serif font</string>
     <string name="slide">Slide pages</string>
+    <string name="engine">Reader</string>
+    <string name="open_link">Open in browser</string>
     <string name="turns">Pages turned</string>
     <string name="lost">Lost taps</string>
     <string name="not_measured">not measured</string>

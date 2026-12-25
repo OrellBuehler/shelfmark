@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
 private val paper =
@@ -32,6 +34,35 @@ private val paper =
         background = 0xFCFEFDu,
         ink = 0x111E18u,
         link = 0x1F5FBFu,
+    )
+
+private val code =
+    listOf(
+        "META-INF/container.xml" to
+            """
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+            </container>
+            """.trimIndent(),
+        "book.opf" to
+            """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="id">code</dc:identifier><dc:title>Code</dc:title><dc:language>en</dc:language>
+            </metadata>
+            <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+            <spine><itemref idref="a"/></spine>
+            </package>
+            """.trimIndent(),
+        "a.xhtml" to
+            """
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Code</title></head><body><pre>
+            <a href="#a">iiiiiiii</a>
+            <a href="#b">MMMMMMMM</a>
+            <i><a href="#c">iiiiiiii</a></i>
+            <i><a href="#d">MMMMMMMM</a></i>
+            </pre></body></html>
+            """.trimIndent(),
     )
 
 class PagesActivity : Activity() {
@@ -84,12 +115,12 @@ class PagesViewTest {
                 view.open(reader, paper)
             }
             wait("the first page") { shown != null }
-            wait("the paper on the screen") { tools.uiAutomation.takeScreenshot()?.getPixel(8, 8) == 0xFFFCFEFD.toInt() }
+            wait("the paper on the screen") { tools.uiAutomation.takeScreenshot()?.getPixel(8, view.height / 2) == 0xFFFCFEFD.toInt() }
             shot("1-first")
 
             val first = reader.firstPage()
             val link = reader.links(first).first()
-            tap(link.x + link.width / 2, link.y + link.height / 2)
+            view.tap(link.x + link.width / 2, link.y + link.height / 2)
             wait("the footnote") { hit != null }
             assertEquals("a tap at $link got $hit", "Footnotes are shown without leaving the page.", (hit as? Hit.Note)?.text)
 
@@ -108,7 +139,7 @@ class PagesViewTest {
             }
             var expected = first
             repeat(10) {
-                tap(view.width * 0.95f, view.height / 2f)
+                view.tap(view.width * 0.95f, view.height / 2f)
                 expected = reader.nextPage(expected)!!
             }
             wait("ten pages later") { shown == expected }
@@ -118,11 +149,11 @@ class PagesViewTest {
             SystemClock.sleep(600)
             shot("2-later")
 
-            swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
+            view.swipe(view.width * 0.3f, view.width * 0.8f, view.height / 2f)
             expected = reader.previousPage(expected)!!
             wait("one page back") { shown == expected }
             repeat(2) {
-                swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
+                view.swipe(view.width * 0.8f, view.width * 0.3f, view.height / 2f)
                 expected = reader.nextPage(expected)!!
             }
             wait("two pages forward") { shown == expected }
@@ -174,47 +205,62 @@ class PagesViewTest {
         }
     }
 
+    @Test
+    fun codeUsesAFixedWidthFont() {
+        val file = File(tools.targetContext.cacheDir, "code.epub")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            code.forEach { (name, text) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+            }
+        }
+        EpubReader.open(file.path, Screen(1080u, 2400u, 2.6f), paper).use { reader ->
+            val widths = reader.links(reader.firstPage()).map { it.width }
+            assertEquals(4, widths.size)
+            widths.forEach { assertEquals("$widths", widths[0], it, 0.5f) }
+        }
+    }
+
     private fun wait(
         what: String,
         done: () -> Boolean,
     ) {
         val end = SystemClock.elapsedRealtime() + 30_000
         while (!done()) {
-            check(SystemClock.elapsedRealtime() < end) { "still waiting for $what, at $shown" }
+            if (SystemClock.elapsedRealtime() > end) {
+                shot("missing")
+                error("still waiting for $what, at $shown")
+            }
             SystemClock.sleep(10)
         }
     }
 
-    private fun touch(
-        action: Int,
-        down: Long,
+    private fun PagesView.touch(points: List<Pair<Float, Float>>) =
+        tools.runOnMainSync {
+            val down = SystemClock.uptimeMillis()
+            points.forEachIndexed { step, (x, y) ->
+                val action =
+                    when (step) {
+                        0 -> MotionEvent.ACTION_DOWN
+                        points.lastIndex -> MotionEvent.ACTION_UP
+                        else -> MotionEvent.ACTION_MOVE
+                    }
+                val event = MotionEvent.obtain(down, down + step * 16, action, x, y, 0)
+                dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+
+    private fun PagesView.tap(
         x: Float,
         y: Float,
-    ) {
-        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
-        tools.sendPointerSync(event)
-        event.recycle()
-    }
+    ) = touch(listOf(x to y, x to y))
 
-    private fun tap(
-        x: Float,
-        y: Float,
-    ) {
-        val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, down, x, y)
-        touch(MotionEvent.ACTION_UP, down, x, y)
-    }
-
-    private fun swipe(
+    private fun PagesView.swipe(
         from: Float,
         to: Float,
         y: Float,
-    ) {
-        val down = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, down, from, y)
-        for (step in 1..10) touch(MotionEvent.ACTION_MOVE, down, from + (to - from) * step / 10, y)
-        touch(MotionEvent.ACTION_UP, down, to, y)
-    }
+    ) = touch((0..10).map { from + (to - from) * it / 10 to y } + (to to y))
 
     private fun note(text: String) {
         Log.i("PagesViewTest", text)

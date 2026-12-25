@@ -19,56 +19,74 @@ import java.net.URL
 class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
+    private val title = By.text("Alice's Adventures in Wonderland")
 
     @Test
-    fun aBookIsFoundDownloadedAndReadWithoutAConnection() {
-        server("online")
-        start()
-        signIn()
-        val title = By.text("Alice's Adventures in Wonderland")
-        find(title)
-        shot("1-library")
+    fun readiumTurnsPages() = readWith("Readium")
+
+    @Test
+    fun rustTurnsPages() = readWith("Rust")
+
+    @Test
+    fun aBookIsFoundAndOpensWithoutAConnection() {
+        openLibrary()
+        shot("library-1")
         find(By.clazz("android.widget.EditText")).text = "zund"
         find(By.text("Émile und die Brücke"))
         assertTrue(device.wait(Until.gone(title), 10_000))
-        shot("1-search")
+        shot("library-2-search")
         find(By.desc("Clear search")).click()
         find(title).click()
         find(By.textStartsWith("Alice follows"))
-        shot("1-book")
-        find(By.text("Read")).click()
-        find(By.clazz("android.webkit.WebView"))
+        shot("library-3-book")
+        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
+        find(By.text("Remove download"))
+
+        server("offline")
+        start()
+        find(By.textStartsWith("No connection"))
+        shot("library-4-offline")
+        find(title).click()
+        find(By.textStartsWith("Read")).click()
         showControls()
-        shot("2-controls")
+        server("online")
+    }
+
+    private fun readWith(engine: String) {
+        openLibrary()
+        find(title).click()
+        find(By.textStartsWith("Read")).click()
+        choose(engine)
+        if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
+        showControls()
+        shot("$engine-2-controls")
         find(By.desc("Look")).click()
         find(By.text("Sepia")).click()
-        shot("3-look")
+        shot("$engine-3-look")
         device.pressBack()
         find(By.desc("Test page turns")).click()
         Thread.sleep(40_000)
         find(By.text("Pages turned"), 120_000)
-        shot("4-report")
+        shot("$engine-4-report")
         val report = device.findObjects(By.textContains("")).map { it.text }
-        Log.i("ReaderTest", "$report")
+        Log.i("ReaderTest", "$engine $report")
         assertTrue("$report", "20" in report)
         find(By.text("Close")).click()
         find(By.desc("Contents")).click()
         find(By.textStartsWith("CHAPTER II.")).click()
         device.wait(Until.gone(By.textStartsWith("CHAPTER III.")), 10_000)
-        shot("5-chapter")
+        shot("$engine-5-chapter")
         showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))
-        shot("6-progress")
+        shot("$engine-6-progress")
+    }
 
-        server("offline")
-        start()
-        find(By.textStartsWith("No connection"))
-        shot("7-offline")
-        find(title).click()
-        find(By.textStartsWith("Read on")).click()
-        find(By.clazz("android.webkit.WebView"))
+    private fun openLibrary() {
         server("online")
+        start()
+        if (device.wait(Until.findObject(title), 10_000) == null) signIn()
+        find(title)
     }
 
     private fun start() {
@@ -96,8 +114,17 @@ class ReaderTest {
         assertEquals(204, answer)
     }
 
+    private fun choose(engine: String) {
+        showControls()
+        find(By.desc("Look")).click()
+        find(By.text(engine)).click()
+        if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
+        device.wait(Until.gone(By.desc("Contents")), 5_000)
+    }
+
     private fun showControls() {
         repeat(10) {
+            if (device.hasObject(By.desc("Contents"))) return
             device.click(device.displayWidth / 2, device.displayHeight / 2)
             if (device.wait(Until.hasObject(By.desc("Contents")), 3_000)) return
         }

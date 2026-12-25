@@ -40,7 +40,7 @@ struct BookView: View {
         .task { for await text in model.catalog.about(id: id) { about = text } }
         .onChange(of: entry?.file, initial: true) { findPlace() }
         .fullScreenCover(item: $open, onDismiss: findPlace) { open in
-            ReaderView(shelf: model.library.shelf, book: open.book, engine: open.engine)
+            OpenBookView(library: model.library, open: open)
                 .tint(Color(argb: palette.accent))
         }
         .alert("This book can't be opened.", isPresented: $failed) {}

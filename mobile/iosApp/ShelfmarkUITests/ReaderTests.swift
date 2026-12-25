@@ -4,43 +4,66 @@ final class ReaderTests: XCTestCase {
     private static let server = "http://localhost:8765"
     private let app = XCUIApplication()
 
-    func testABookIsFoundDownloadedAndReadWithoutAConnection() {
-        continueAfterFailure = false
-        server("online")
-        app.launch()
-        signIn()
-        let book = button("Alice's Adventures")
-        XCTAssertTrue(book.waitForExistence(timeout: 30))
-        shot("1-library")
+    func testReadiumTurnsPages() {
+        read(with: "Readium")
+    }
+
+    func testRustTurnsPages() {
+        read(with: "Rust")
+    }
+
+    func testABookIsFoundAndOpensWithoutAConnection() {
+        let book = openLibrary()
+        shot("library-1")
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("zund")
         XCTAssertTrue(book.waitForNonExistence(timeout: 10))
         XCTAssertTrue(button("Émile").waitForExistence(timeout: 10))
-        shot("1-search")
+        shot("library-2-search")
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         book.tap()
         let about = NSPredicate(format: "label BEGINSWITH %@", "Alice follows")
         XCTAssertTrue(app.descendants(matching: .any).matching(about).firstMatch.waitForExistence(timeout: 10))
-        shot("1-book")
-        app.buttons["Read"].tap()
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
+        shot("library-3-book")
+        if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
+        XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
+
+        server("offline")
+        app.terminate()
+        app.launch()
+        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No connection")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 60))
+        shot("library-4-offline")
+        openBook()
         showControls()
-        shot("2-controls")
+        server("online")
+    }
+
+    private func read(with engine: String) {
+        openLibrary()
+        openBook()
+        choose(engine)
+        if engine == "Readium" {
+            XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
+        } else {
+            XCTAssertFalse(app.webViews.firstMatch.exists)
+        }
+        showControls()
+        shot("\(engine)-2-controls")
         app.buttons["Look"].tap()
         XCTAssertTrue(app.buttons["Sepia"].waitForExistence(timeout: 10))
         app.buttons["Sepia"].tap()
-        shot("3-look")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-        XCTAssertTrue(app.buttons["Sepia"].waitForNonExistence(timeout: 10))
+        shot("\(engine)-3-look")
+        closeLook()
         app.buttons["Test page turns"].tap()
         Thread.sleep(forTimeInterval: 90)
         let report = app.alerts.firstMatch
         XCTAssertTrue(report.waitForExistence(timeout: 300))
-        shot("4-report")
+        shot("\(engine)-4-report")
         let text = report.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n")
-        print(text)
+        print(engine, text)
         XCTAssertTrue(text.contains("Pages turned: 20"), text)
         report.buttons["Close"].tap()
         app.buttons["Contents"].tap()
@@ -49,30 +72,35 @@ final class ReaderTests: XCTestCase {
         chapter.tap()
         XCTAssertTrue(chapter.waitForNonExistence(timeout: 10))
         let heading = NSPredicate(format: "label CONTAINS %@", "Pool of Tears")
-        _ = app.webViews.staticTexts.matching(heading).firstMatch.waitForExistence(timeout: 60)
-        shot("5-chapter")
+        _ = app.staticTexts.matching(heading).firstMatch.waitForExistence(timeout: 60)
+        shot("\(engine)-5-chapter")
         showControls()
-        XCTAssertTrue(app.staticTexts["0%"].waitForNonExistence(timeout: 60))
+        let moved = expectation(for: NSPredicate(format: "value != %@", "0%"), evaluatedWith: app.progressIndicators.firstMatch)
+        wait(for: [moved], timeout: 60)
         app.buttons["Back to books"].tap()
         XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        shot("6-progress")
-
-        server("offline")
-        app.terminate()
-        app.launch()
-        let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No connection")).firstMatch
-        XCTAssertTrue(notice.waitForExistence(timeout: 60))
-        shot("7-offline")
-        book.tap()
-        XCTAssertTrue(button("Read on").waitForExistence(timeout: 10))
-        button("Read on").tap()
-        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 30))
-        server("online")
+        shot("\(engine)-6-progress")
     }
 
-    private func signIn() {
+    @discardableResult private func openLibrary() -> XCUIElement {
+        continueAfterFailure = false
+        server("online")
+        app.launch()
+        let book = button("Alice's Adventures")
         let address = app.textFields["Server address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 30))
+        for _ in 0 ..< 60 where !book.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
+        if address.exists { signIn(address) }
+        XCTAssertTrue(book.waitForExistence(timeout: 30))
+        return book
+    }
+
+    private func openBook() {
+        button("Alice's Adventures").tap()
+        XCTAssertTrue(button("Read").waitForExistence(timeout: 10))
+        button("Read").tap()
+    }
+
+    private func signIn(_ address: XCUIElement) {
         address.tap()
         address.typeText(Self.server + "\n")
         app.textFields["Name"].tap()
@@ -97,6 +125,25 @@ final class ReaderTests: XCTestCase {
             if (response as? HTTPURLResponse)?.statusCode == 204 { answered.fulfill() }
         }.resume()
         wait(for: [answered], timeout: 30)
+    }
+
+    private func choose(_ engine: String) {
+        showControls()
+        app.buttons["Look"].tap()
+        let option = app.buttons[engine]
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        if option.isSelected {
+            closeLook()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            option.tap()
+        }
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 30))
+    }
+
+    private func closeLook() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(app.buttons["Sepia"].waitForNonExistence(timeout: 10))
     }
 
     private func showControls() {
