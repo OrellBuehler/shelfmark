@@ -119,7 +119,7 @@ class ReaderTest {
         find(By.textContains("upon a Gryphon")).click()
         Thread.sleep(3_000)
         shot("$engine-9-match")
-        if (engine == "Readium") highlight(engine)
+        highlight(engine)
         showControls()
         find(By.desc("Back to books")).click()
         find(By.textStartsWith("Read on"))

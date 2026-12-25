@@ -242,9 +242,10 @@ fun ReaderScreen(
             engine?.clearFound()
             controls = !controls
         }
+        val onMark = { id: String -> editing = id }
         when (open) {
-            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap) { editing = it }
-            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap)
+            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
         }
         AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             val bookmark = place?.let { marks.bookmark(it, end) }

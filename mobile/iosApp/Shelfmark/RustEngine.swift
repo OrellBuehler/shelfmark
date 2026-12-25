@@ -25,7 +25,8 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private let sections: Int
     private var page: Page?
     private var ranges: [String: TextRange] = [:]
-    private var drawn: [Mark] = []
+    private var drawn: [(id: String, mark: Mark)] = []
+    private var asking: Task<Void, Never>?
     private var shown: Mark?
 
     init(path: String, place: Place?, look: Look) throws {
@@ -42,6 +43,8 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
             self?.page = page
             self?.place = locator.place
         }
+        host.pages.onSelect = { [weak self] selection in self?.select(selection) }
+        host.pages.onMark = { [weak self] index, _ in self?.open(index) }
         host.pages.onHit = { [weak self] hit in self?.show(hit) }
         host.onLayout = { [weak self] edges in self?.fit(edges) }
         measure()
@@ -99,10 +102,39 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     }
 
     private func paint() {
-        host.pages.marks = drawn + (shown.map { [$0] } ?? [])
+        host.pages.marks = drawn.map { $0.mark } + (shown.map { [$0] } ?? [])
     }
 
-    func clearSelection() {}
+    func clearSelection() {
+        host.pages.clearSelection()
+    }
+
+    private func open(_ index: Int) {
+        if index < drawn.count { onMark(drawn[index].id) } else { onMiddleTap() }
+    }
+
+    private func select(_ selection: ShelfmarkReader.Selection?) {
+        asking?.cancel()
+        guard let selection else {
+            selected = nil
+            return
+        }
+        let reader = reader
+        let range = selection.range
+        let middle = selection.areas.map(\.midY).reduce(0, +) / CGFloat(max(selection.areas.count, 1))
+        asking = Task {
+            let found = await Task.detached { try? reader.locator(range: range) }.value
+            guard !Task.isCancelled, let found, let place = found.place else { return }
+            let quote = Quote(
+                place: place,
+                before: found.textBefore ?? "",
+                text: selection.text,
+                after: found.textAfter ?? "",
+                chapter: found.title
+            )
+            selected = Selected(quote: quote, isLow: middle > host.pages.bounds.midY)
+        }
+    }
 
     func pageEnd() async -> Double {
         guard let page else { return 0 }
@@ -127,9 +159,9 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
             )
             ranges[mark.id] = await Task.detached { reader.findLocator(locator: quote) }.value
         }
-        drawn = marks.compactMap { mark in
+        drawn = marks.compactMap { mark -> (id: String, mark: Mark)? in
             guard let ink = mark.ink, let range = ranges[mark.id] else { return nil }
-            return Mark(range: range, color: UInt32(truncatingIfNeeded: ink.color) - 0x9900_0000)
+            return (id: mark.id, mark: Mark(range: range, color: UInt32(truncatingIfNeeded: ink.color) - 0x9900_0000))
         }
         paint()
     }

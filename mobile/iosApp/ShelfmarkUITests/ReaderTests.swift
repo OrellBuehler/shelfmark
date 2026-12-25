@@ -130,7 +130,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         shot("\(engine)-91-match")
-        if engine == "Readium" { highlight(engine) }
+        highlight(engine)
         showControls()
         app.buttons["Back to books"].tap()
         XCTAssertTrue(app.buttons["Back to books"].waitForNonExistence(timeout: 30))
