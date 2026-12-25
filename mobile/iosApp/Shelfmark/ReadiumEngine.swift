@@ -146,12 +146,13 @@ final class ReadiumEngine: NSObject, ObservableObject, @preconcurrency ReaderEng
     private func select(_ selection: Selection) {
         let locator = selection.locator
         guard let text = locator.text.highlight, text.contains(where: { !$0.isWhitespace }) else { return }
+        let place = locator.place
         let quote = Quote(
-            place: locator.place,
+            place: place,
             before: locator.text.before ?? "",
             text: text,
             after: locator.text.after ?? "",
-            chapter: locator.title
+            chapter: locator.title ?? ReadingKt.chapterAt(chapters, progress: place.totalProgression)?.title
         )
         selected = Selected(quote: quote, isLow: (selection.frame?.midY ?? 0) > navigator.view.bounds.midY)
         watch?.cancel()

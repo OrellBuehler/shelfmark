@@ -34,7 +34,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var end: Place?
     @State private var finished = false
     @State private var paging: Int?
-    @State private var editing: Editing?
+    @State private var editing: MarkRef?
     @State private var sharing: Sharing?
     @State private var word: Word?
     @State private var translation: String?
@@ -120,7 +120,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                     engine.clearFound()
                     controls.toggle()
                 }
-                engine.onMark = { editing = Editing(id: $0) }
+                engine.onMark = { editing = MarkRef(id: $0) }
             }
             .onAppear {
                 if let continued, let device = continued.device { tell(device, back: continued.back) }
@@ -201,7 +201,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             SelectionBar(text: quote.text, entry: entry, word: $word, translation: $translation) { ink in
                 mark(quote, ink)
             } onNote: {
-                editing = Editing(id: mark(quote, model.catalog.ink))
+                editing = MarkRef(id: mark(quote, model.catalog.ink))
             } onShare: {
                 engine.clearSelection()
                 sharing = Sharing(id: quote.text)

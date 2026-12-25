@@ -16,6 +16,7 @@ import app.shelfmark.library.Marking
 import app.shelfmark.library.Note
 import app.shelfmark.library.Quote
 import app.shelfmark.library.Snippet
+import app.shelfmark.library.chapterAt
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Lines
@@ -164,7 +165,9 @@ class ReadiumEngine(
 
     private fun Selection.toSelected(): Selected? {
         val text = locator.text.highlight?.takeIf { it.isNotBlank() } ?: return null
-        val quote = Quote(locator.toPlace(), locator.text.before.orEmpty(), text, locator.text.after.orEmpty(), locator.title)
+        val here = locator.toPlace()
+        val chapter = locator.title ?: chapters.chapterAt(here.totalProgression)?.title
+        val quote = Quote(here, locator.text.before.orEmpty(), text, locator.text.after.orEmpty(), chapter)
         return Selected(quote, (rect?.centerY() ?: 0f) > navigator.publicationView.height / 2)
     }
 

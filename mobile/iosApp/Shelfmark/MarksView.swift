@@ -6,7 +6,7 @@ struct Selected {
     let isLow: Bool
 }
 
-struct Editing: Identifiable {
+struct MarkRef: Identifiable {
     let id: String
 }
 
@@ -165,7 +165,7 @@ struct MarksView: View {
     let marks: [Marking]
     let page: (Double) -> Int?
     let onOpen: ((Marking) -> Void)?
-    @State private var editing: Editing?
+    @State private var editing: MarkRef?
 
     var body: some View {
         List {
@@ -179,7 +179,7 @@ struct MarksView: View {
                     Button { open(mark) } label: { row(mark).contentShape(.rect) }
                         .buttonStyle(.plain)
                     if onOpen != nil {
-                        Button("Edit", systemImage: "pencil") { editing = Editing(id: mark.id) }
+                        Button("Edit", systemImage: "pencil") { editing = MarkRef(id: mark.id) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                             .foregroundStyle(.secondary)
@@ -202,7 +202,7 @@ struct MarksView: View {
     }
 
     private func open(_ mark: Marking) {
-        if let onOpen { onOpen(mark) } else { editing = Editing(id: mark.id) }
+        if let onOpen { onOpen(mark) } else { editing = MarkRef(id: mark.id) }
     }
 
     private func row(_ mark: Marking) -> some View {

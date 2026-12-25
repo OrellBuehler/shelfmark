@@ -1,6 +1,7 @@
 package app.shelfmark.android
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
@@ -16,7 +17,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -26,6 +29,9 @@ class ReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val title = By.text("Alice's Adventures in Wonderland")
+
+    @get:Rule
+    val test = TestName()
 
     @Test
     fun readiumTurnsPages() = readWith("Readium")
@@ -37,50 +43,50 @@ class ReaderTest {
     fun aBookIsFoundAndOpensWithoutAConnection() {
         openLibrary()
         shot("library-1")
-        find(By.text("Browse")).click()
+        tap(By.text("Browse"))
         find(By.text("Ines Albrecht"))
         shot("library-2-browse")
-        find(By.text("Saved")).click()
-        find(By.text("By the coast")).click()
+        tap(By.text("Saved"))
+        tap(By.text("By the coast"))
         find(By.text("The Salt Road"))
         assertTrue(device.wait(Until.gone(title), 10_000))
         shot("library-3-saved")
-        find(By.desc("Show all books")).click()
+        tap(By.desc("Show all books"))
         find(title)
         find(By.clazz("android.widget.EditText")).text = "zund"
         find(By.text("Émile und die Brücke"))
         assertTrue(device.wait(Until.gone(title), 10_000))
         shot("library-4-search")
-        find(By.desc("Clear search")).click()
-        find(By.text("Statistics")).click()
+        tap(By.desc("Clear search"))
+        tap(By.text("Statistics"))
         find(By.text("Time read"))
         shot("library-5-stats")
-        find(By.text("Edit goals")).click()
-        find(By.desc("More: Pages a day")).click()
+        tap(By.text("Edit goals"))
+        tap(By.desc("More: Pages a day"))
         shot("library-5-goals")
-        find(By.text("Save")).click()
+        tap(By.text("Save"))
         find(By.text("of 20 pages"))
         words()
         discover()
         devices()
-        find(By.text("Library")).click()
+        tap(By.text("Library"))
         server("read")
-        find(title).click()
-        find(By.textStartsWith("Alice follows"))
+        tap(title)
         find(By.text("Read on, 40%"))
         find(By.text("Last read on Firefox on Linux"))
         shot("library-5-book")
-        find(By.text("Want to read")).click()
-        find(By.desc("4 stars")).click()
+        tap(By.text("Want to read"))
+        tap(By.desc("4 stars"))
         find(By.text("Want to read").checked(true))
         shot("library-5-rated")
-        find(By.text("Reading")).click()
-        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) find(By.text("Download")).click()
+        tap(By.text("Reading"))
+        if (device.wait(Until.hasObject(By.text("Download")), 2_000)) tap(By.text("Download"))
         find(By.text("Remove download"))
-        device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
-        find(By.text("Send")).click()
+        reach(By.text("Send"))
+        tap(By.text("Send"))
         find(By.text("Waiting for the next sync"))
         shot("library-5-send")
+        reach(By.textStartsWith("Alice follows"))
 
         server("offline")
         start()
@@ -104,30 +110,30 @@ class ReaderTest {
         find(By.desc("Page 4"))
         showControls()
         find(By.text("Page 4 of 12 · 33%"))
-        find(By.desc("Bookmark")).click()
+        tap(By.desc("Bookmark"))
         find(By.desc("Remove bookmark"))
         skim("pdf-2-skim")
-        find(By.desc("Look")).click()
-        find(By.text("Dark")).click()
+        tap(By.desc("Look"))
+        tap(By.text("Dark"))
         assertFalse(device.hasObject(By.text("Text size")))
         shot("pdf-3-look")
         device.pressBack()
-        find(By.desc("Contents")).click()
+        tap(By.desc("Contents"))
         find(By.text("Along the Breakwater"))
         shot("pdf-4-contents")
-        find(By.text("Highlights")).click()
+        tap(By.text("Highlights"))
         shot("pdf-5-bookmarks")
         find(By.clazz("android.widget.EditText")).text = "both lights"
         find(By.textContains("both lights"))
         shot("pdf-6-found")
-        find(By.textContains("both lights")).click()
+        tap(By.textContains("both lights"))
         Thread.sleep(3_000)
         shot("pdf-7-match")
         showControls()
-        find(By.desc("Contents")).click()
-        find(By.desc("Clear search")).click()
-        find(By.text("Contents")).click()
-        find(By.text("Along the Breakwater")).click()
+        tap(By.desc("Contents"))
+        tap(By.desc("Clear search"))
+        tap(By.text("Contents"))
+        tap(By.text("Along the Breakwater"))
         find(By.desc("Page 5"))
         repeat(2) {
             device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
@@ -141,7 +147,7 @@ class ReaderTest {
         device.click(device.displayWidth * 9 / 10, device.displayHeight / 2)
         find(By.desc("Page 8"))
         showControls()
-        find(By.desc("Back to books")).click()
+        tap(By.desc("Back to books"))
         find(By.text("Read on, 67%"))
         device.pressBack()
 
@@ -158,30 +164,30 @@ class ReaderTest {
         showControls()
         find(By.text("Page 6 of 8 · 75%"))
         shot("comic-2-controls")
-        find(By.desc("Look")).click()
-        find(By.text("Auto")).click()
+        tap(By.desc("Look"))
+        tap(By.text("Auto"))
         device.pressBack()
-        find(By.desc("Back to books")).click()
+        tap(By.desc("Back to books"))
         find(By.text("Read on, 75%"))
     }
 
     @Test
     fun anAudiobookPlaysOnTheLockScreen() {
         openLibrary()
-        find(By.text("Audiobooks")).click()
-        find(By.text("Songs of the Estuary")).click()
-        find(By.text("Listen on, 1 min left")).click()
+        tap(By.text("Audiobooks"))
+        tap(By.text("Songs of the Estuary"))
+        tap(By.text("Listen on, 1 min left"))
         find(By.desc("Pause"))
         shot("audio-1-book")
-        find(By.text("Songs of the Estuary 1")).click()
-        find(By.desc("Speed 1×")).click()
-        find(By.text("3×")).click()
+        tap(By.text("Songs of the Estuary 1"))
+        tap(By.desc("Speed 1×"))
+        tap(By.text("3×"))
         find(By.text("Songs of the Estuary 2"))
         shot("audio-2-player")
-        find(By.desc("Contents")).click()
-        find(By.text("Songs of the Estuary 1")).click()
-        find(By.desc("Speed 3×")).click()
-        find(By.text("1×")).click()
+        tap(By.desc("Contents"))
+        tap(By.text("Songs of the Estuary 1"))
+        tap(By.desc("Speed 3×"))
+        tap(By.text("1×"))
         device.sleep()
         device.wakeUp()
         shot("audio-3-locked")
@@ -193,14 +199,14 @@ class ReaderTest {
         find(By.pkg("com.android.systemui").desc("Play"))
         device.pressBack()
         find(By.pkg("app.shelfmark.android").desc("Play"))
-        find(By.desc("Close")).click()
-        find(By.textStartsWith("Download audiobook")).click()
+        tap(By.desc("Close"))
+        tap(By.textStartsWith("Download audiobook"))
         find(By.text("Remove download"))
-        find(By.desc("Stop listening")).click()
+        tap(By.desc("Stop listening"))
 
         server("offline")
-        find(By.textStartsWith("Listen")).click()
-        find(By.desc("Pause")).click()
+        tap(By.textStartsWith("Listen"))
+        tap(By.desc("Pause"))
         find(By.desc("Play"))
         shot("audio-5-offline")
         server("online")
@@ -210,39 +216,33 @@ class ReaderTest {
     fun aBookIsEditedAddedAndDeleted() {
         openLibrary()
         find(By.clazz("android.widget.EditText")).text = "almanac"
-        find(By.text("A Distant Almanac")).click()
-        find(By.desc("Edit")).click()
-        find(By.text("Find details online")).click()
+        tap(By.text("A Distant Almanac"))
+        tap(By.desc("Edit"))
+        tap(By.text("Find details online"))
         find(By.text("The Almanac of Distant Places"))
         shot("edit-1-matches")
-        find(By.text("Marek Lund & Ada Birk")).click()
+        tap(By.text("Marek Lund & Ada Birk"))
         find(By.text("Kittiwake Press"))
         shot("edit-2-offers")
-        find(By.text("Use 7 details")).click()
+        tap(By.text("Use 7 details"))
         find(By.text("Edit book"))
         shot("edit-3-form")
-        find(By.text("Save")).click()
+        tap(By.text("Save"))
         find(By.textStartsWith("2004 · Kittiwake Press"))
         shot("edit-4-saved")
 
         share("Tom & Huck.epub")
         find(By.text("1 book added"))
         shot("edit-5-added")
-        find(By.text("Tom & Huck.epub")).click()
+        tap(By.text("Tom & Huck.epub"))
         find(By.text("Tom & Huck"))
-        find(By.desc("Edit")).click()
+        tap(By.desc("Edit"))
         find(By.text("Find details online"))
-        val delete = By.text("Delete book")
-        repeat(8) {
-            if (!device.hasObject(delete)) {
-                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
-                Thread.sleep(1_000)
-            }
-        }
+        reach(By.text("Delete book"))
         shot("edit-6-delete")
-        find(delete).click()
-        find(By.text("Delete")).click()
-        find(By.desc("Clear search")).click()
+        tap(By.text("Delete book"))
+        tap(By.text("Delete"))
+        tap(By.desc("Clear search"))
         find(title)
         assertFalse(device.hasObject(By.text("Tom & Huck")))
     }
@@ -259,11 +259,11 @@ class ReaderTest {
     }
 
     private fun words() {
-        find(By.text("Words")).click()
-        find(By.text("hookah")).click()
+        tap(By.text("Words"))
+        tap(By.text("hookah"))
         find(By.text("Open book"))
         shot("words-1")
-        find(By.textStartsWith("Practise ")).click()
+        tap(By.textStartsWith("Practise "))
         find(By.text("Forgot"))
         shot("words-2-practice")
         generateSequence { device.wait(Until.findObject(By.text("Got it")), 3_000) }.forEach {
@@ -271,20 +271,20 @@ class ReaderTest {
             Thread.sleep(1_000)
         }
         find(By.textStartsWith("Nothing to practise now"))
-        find(By.desc("Go back")).click()
+        tap(By.desc("Go back"))
         find(By.text("Discover"))
     }
 
     private fun discover() {
-        find(By.text("Discover")).click()
+        tap(By.text("Discover"))
         find(By.text("Next in your series"))
         find(By.text("Through the Looking-Glass"))
         shot("discover-1")
-        find(By.text("Wishlist")).click()
-        find(By.text("Glass Harbour")).click()
+        tap(By.text("Wishlist"))
+        tap(By.text("Glass Harbour"))
         find(By.textContains("lighthouse"))
         shot("discover-2-tip")
-        find(By.text("Not interested")).click()
+        tap(By.text("Not interested"))
         find(By.text("Suggest again"))
         device.pressBack()
         find(By.textStartsWith("These are left out"))
@@ -295,29 +295,29 @@ class ReaderTest {
         device.pressEnter()
         assertTrue(device.wait(Until.gone(By.text("Wishlist")), 10_000))
         shot("discover-4-search")
-        find(By.text("Through the Looking-Glass")).click()
-        find(By.text("Add to library")).click()
-        find(By.text("Show in your library")).click()
-        find(By.textStartsWith("Alice follows"))
+        tap(By.text("Through the Looking-Glass"))
+        tap(By.text("Add to library"))
+        tap(By.text("Show in your library"))
+        find(title)
         device.pressBack()
         find(By.text("Through the Looking-Glass"))
     }
 
     private fun devices() {
-        find(By.text("Devices")).click()
+        tap(By.text("Devices"))
         find(By.text("Paperwhite"))
         shot("devices-1")
-        find(By.text("Don't send")).click()
+        tap(By.text("Don't send"))
         assertTrue(device.wait(Until.gone(By.text("Don't send")), 10_000))
-        find(By.text("2 files on the device")).click()
-        find(By.text("washing-machine.pdf")).click()
-        find(By.text("Remove (1)")).click()
+        tap(By.text("2 files on the device"))
+        tap(By.text("washing-machine.pdf"))
+        tap(By.text("Remove (1)"))
         find(By.text("Remove washing-machine.pdf?"))
         shot("devices-2-remove")
-        find(By.text("Remove")).click()
+        tap(By.text("Remove"))
         find(By.text("Will be removed at the next sync"))
         shot("devices-3-files")
-        find(By.desc("Go back")).click()
+        tap(By.desc("Go back"))
         find(By.text("Paperwhite"))
     }
 
@@ -328,45 +328,45 @@ class ReaderTest {
         if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
         shot("$engine-2-controls")
-        find(By.desc("Look")).click()
-        find(By.text("Sepia")).click()
-        find(By.text("1.5")).click()
+        tap(By.desc("Look"))
+        tap(By.text("Sepia"))
+        tap(By.text("1.5"))
         shot("$engine-3-look")
-        find(By.text("Test page turns")).click()
+        tap(By.text("Test page turns"))
         Thread.sleep(40_000)
         find(By.text("Pages turned"), 120_000)
         shot("$engine-4-report")
         val report = device.findObjects(By.textContains("")).map { it.text }
         Log.i("ReaderTest", "$engine $report")
         assertTrue("$report", "20" in report)
-        find(By.text("Close")).click()
-        find(By.desc("Contents")).click()
-        find(By.textStartsWith("CHAPTER IX.")).click()
+        tap(By.text("Close"))
+        tap(By.desc("Contents"))
+        tap(By.textStartsWith("CHAPTER IX."))
         device.wait(Until.gone(By.textStartsWith("CHAPTER X.")), 10_000)
         shot("$engine-5-chapter")
         showControls()
         find(By.textContains(" of 200"))
-        find(By.desc("Reading timer")).click()
-        find(By.text("End of chapter")).click()
+        tap(By.desc("Reading timer"))
+        tap(By.text("End of chapter"))
         find(By.textStartsWith("Back to page"))
         shot("$engine-6-controls")
         skim("$engine-7-skim")
-        find(By.desc("Contents")).click()
+        tap(By.desc("Contents"))
         find(By.clazz("android.widget.EditText")).text = "gryphon"
         find(By.textContains("upon a Gryphon"))
         shot("$engine-8-found")
-        find(By.textContains("upon a Gryphon")).click()
+        tap(By.textContains("upon a Gryphon"))
         Thread.sleep(3_000)
         shot("$engine-9-match")
         highlight(engine)
         leaveOut(engine)
         turnByItself(engine)
-        find(By.desc("Back to books")).click()
+        tap(By.desc("Back to books"))
         find(By.textStartsWith("Read on"))
         shot("$engine-98-progress")
         device.pressBack()
-        find(By.text("Statistics")).click()
-        find(By.textContains(" words looked up")).click()
+        tap(By.text("Statistics"))
+        tap(By.textContains(" words looked up"))
         find(By.text("hookah"))
         shot("$engine-99-words")
     }
@@ -375,45 +375,45 @@ class ReaderTest {
         val x = device.displayWidth / 2
         val y = listOf(0.35, 0.3, 0.4, 0.25).map { (device.displayHeight * it).toInt() }.first { holds(x, it) }
         shot("$engine-92-selected")
-        find(By.text("Look up")).click()
+        tap(By.text("Look up"))
         device.wait(Until.gone(By.desc("Green")), 10_000)
         shot("$engine-92-look-up")
         device.pressBack()
-        find(By.desc("Green")).click()
+        tap(By.desc("Green"))
         assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
         Thread.sleep(2_000)
         shot("$engine-93-highlight")
         device.click(x, y)
         find(By.text("Remove"))
-        find(By.text("Share")).click()
+        tap(By.text("Share"))
         find(By.text("Picture"))
         shot("$engine-93-share")
         device.pressBack()
         device.wait(Until.gone(By.text("Picture")), 10_000)
         find(By.clazz("android.widget.EditText")).text = "Ask the Gryphon"
         shot("$engine-94-note")
-        find(By.text("Done")).click()
+        tap(By.text("Done"))
         device.wait(Until.gone(By.text("Remove")), 10_000)
         showControls()
-        find(By.desc("Bookmark")).click()
+        tap(By.desc("Bookmark"))
         find(By.desc("Remove bookmark"))
-        find(By.desc("Contents")).click()
-        find(By.desc("Clear search")).click()
-        find(By.text("Highlights")).click()
+        tap(By.desc("Contents"))
+        tap(By.desc("Clear search"))
+        tap(By.text("Highlights"))
         find(By.text("Ask the Gryphon"))
         find(By.text("Mind the baby."))
         shot("$engine-95-highlights")
-        find(By.text("Ask the Gryphon")).click()
+        tap(By.text("Ask the Gryphon"))
         device.wait(Until.gone(By.text("Highlights")), 10_000)
     }
 
     private fun leaveOut(engine: String) {
         showControls()
-        find(By.desc("Contents")).click()
-        find(By.text("Leave sections out")).click()
-        find(By.textStartsWith("CHAPTER XII.")).click()
+        tap(By.desc("Contents"))
+        tap(By.text("Leave sections out"))
+        tap(By.textStartsWith("CHAPTER XII."))
         shot("$engine-96-sections")
-        find(By.text("Done")).click()
+        tap(By.text("Done"))
         device.pressBack()
         assertTrue(device.wait(Until.gone(By.textStartsWith("CHAPTER XII.")), 10_000))
         find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
@@ -421,10 +421,10 @@ class ReaderTest {
 
     private fun turnByItself(engine: String) {
         val before = find(By.textStartsWith("Page ")).text
-        find(By.desc("Reading timer")).click()
+        tap(By.desc("Reading timer"))
         find(By.text("15 s"))
         shot("$engine-97-timer")
-        find(By.text("15 s")).click()
+        tap(By.text("15 s"))
         Thread.sleep(50_000)
         showControls()
         shot("$engine-97-turned")
@@ -462,6 +462,7 @@ class ReaderTest {
     private fun openLibrary() {
         server("online")
         start()
+        device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click()
         if (device.wait(Until.findObject(title), 10_000) == null) signIn()
         find(title)
     }
@@ -472,14 +473,15 @@ class ReaderTest {
         read: String,
     ) {
         find(By.clazz("android.widget.EditText")).text = search
-        find(By.text(title)).click()
-        find(By.text(read)).click()
+        device.wait(Until.gone(this.title), 10_000)
+        tap(By.text(title))
+        tap(By.text(read))
         assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
     }
 
     private fun openBook() {
-        find(title).click()
-        find(By.textStartsWith("Read")).click()
+        tap(title)
+        tap(By.textStartsWith("Read"))
         assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
     }
 
@@ -495,7 +497,7 @@ class ReaderTest {
             field.text = text
         }
         shot("0-sign-in")
-        find(By.text("Sign in").enabled(true)).click()
+        tap(By.text("Sign in").enabled(true))
     }
 
     private fun server(state: String) {
@@ -510,8 +512,8 @@ class ReaderTest {
 
     private fun choose(engine: String) {
         showControls()
-        find(By.desc("Look")).click()
-        find(By.text(engine)).click()
+        tap(By.desc("Look"))
+        tap(By.text(engine))
         if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
         device.wait(Until.gone(By.desc("Contents")), 5_000)
     }
@@ -535,8 +537,29 @@ class ReaderTest {
             device.wait(Until.findObject(what), 1_000)?.let { return it }
             device.findObject(By.res("android:id/aerr_wait"))?.click()
         }
-        shot("missing")
+        shot("missing-${test.methodName}")
         error("$what did not appear")
+    }
+
+    private fun tap(what: BySelector) {
+        var before: Rect? = null
+        repeat(20) {
+            val found = find(what)
+            val bounds = runCatching { found.visibleBounds }.getOrNull()
+            if (bounds != null && bounds == before) return found.click()
+            before = bounds
+            Thread.sleep(200)
+        }
+        find(what).click()
+    }
+
+    private fun reach(what: BySelector) {
+        val x = device.displayWidth / 2
+        repeat(8) {
+            if (device.wait(Until.hasObject(what), 2_000)) return
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 20)
+        }
+        find(what)
     }
 
     private fun shot(name: String) {

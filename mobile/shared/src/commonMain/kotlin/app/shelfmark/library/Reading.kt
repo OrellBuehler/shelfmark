@@ -14,6 +14,8 @@ private const val FAR = 0.03
 private const val CLOSE = 0.0001
 private const val ENOUGH = 120.0
 
+fun List<Chapter>.chapterAt(progress: Double) = lastOrNull { it.start != null && it.start <= progress + CLOSE }
+
 data class Spot(
     val place: Place,
     val at: Long,
@@ -97,7 +99,7 @@ class Reading internal constructor(
         chapters: List<Chapter>,
         at: Double,
     ): Outlook {
-        val chapter = chapters.lastOrNull { it.start != null && it.start <= at + CLOSE }
+        val chapter = chapters.chapterAt(at)
         val page = page(at)
         val all = sheets ?: pace().pages
         val counted = all?.let { ceil((chapters.countedEnd() - CLOSE) * it).toInt().coerceIn(1, it) }

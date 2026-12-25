@@ -61,9 +61,9 @@ private struct ReaderSection: View {
             ForEach(reader.facts, id: \.name) { fact in
                 LabeledContent(fact.name) { Text(fact.value).foregroundStyle(muted) }
             }
-            Toggle(isOn: Binding(get: { reader.auto_ }, set: { on in change { try await $0.setAuto(reader: reader, on: on) } })) {
+            Toggle(isOn: Binding(get: { reader.auto }, set: { on in change { try await $0.setAuto(reader: reader, on: on) } })) {
                 Text("Send automatically")
-                if reader.auto_ { Text(reader.sends).font(.footnote).foregroundStyle(muted) }
+                if reader.auto { Text(reader.sends).font(.footnote).foregroundStyle(muted) }
             }
             if reader.removesFinished {
                 Toggle(isOn: Binding(
@@ -179,14 +179,7 @@ private struct FilesView: View {
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
         .autocorrectionDisabled()
         .toolbarVisibility(chosen.isEmpty ? .automatic : .hidden, for: .tabBar)
-        .toolbar {
-            Menu("Filter", systemImage: "line.3.horizontal.decrease") { Toggle("Not in your library", isOn: $onlyUnknown) }
-            ToolbarItemGroup(placement: .bottomBar) {
-                if !leaving.isEmpty { Button("Keep (\(leaving.count))") { move(leaving, false) } }
-                Spacer()
-                if !staying.isEmpty { Button("Remove (\(staying.count))") { asks = true } }
-            }
-        }
+        .toolbar { tools(leaving: leaving, staying: staying) }
         .alert(removal.name, isPresented: $asks) {
             Button("Remove", role: .destructive) { move(staying, true) }
             Button("Cancel", role: .cancel) {}
@@ -195,6 +188,21 @@ private struct FilesView: View {
         }
         .alert("The server can't be reached.", isPresented: $fails) {}
         .task { fails = (try? await model.catalog.devices.open(target: target)) != nil }
+    }
+
+    @ToolbarContentBuilder private func tools(leaving: [DeviceFile], staying: [DeviceFile]) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu("Filter", systemImage: "line.3.horizontal.decrease") { Toggle("Not in your library", isOn: $onlyUnknown) }
+        }
+        ToolbarItemGroup(placement: .bottomBar) {
+            if !leaving.isEmpty {
+                Button("Keep (\(leaving.count))") { move(leaving, false) }
+            }
+            Spacer()
+            if !staying.isEmpty {
+                Button("Remove (\(staying.count))") { asks = true }
+            }
+        }
     }
 
     private func row(_ file: DeviceFile) -> some View {
