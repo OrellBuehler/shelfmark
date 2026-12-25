@@ -30,12 +30,23 @@ pub struct Page {
     pub start: usize,
     pub end: usize,
     pub head: Option<(f32, f32)>,
+    pub above: f32,
+    pub height: u32,
 }
 
 impl Page {
     pub fn head_height(&self) -> f32 {
         self.head.map_or(0.0, |(top, bottom)| bottom - top)
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Strip {
+    pub scale: f32,
+    pub height: u32,
+    pub above: u32,
+    pub below: u32,
+    pub fill: bool,
 }
 
 struct Intervals(Vec<(f32, f32)>);
@@ -76,11 +87,76 @@ const SLACK: f32 = 0.05;
 const ROUNDING: f32 = 1.0;
 
 impl Flow {
-    pub fn paginate(mut self, height: f32, length: usize) -> Vec<Page> {
-        let height = height.max(1.0);
+    fn sort(&mut self) -> f32 {
         self.atoms.sort_by(|a, b| a.top.total_cmp(&b.top));
         self.breaks.sort_by(f32::total_cmp);
-        let end = self.atoms.iter().fold(self.height, |end, atom| end.max(atom.bottom));
+        self.atoms.iter().fold(self.height, |end, atom| end.max(atom.bottom))
+    }
+
+    pub fn cut_strip(mut self, strip: Strip, length: usize) -> Vec<Page> {
+        let end = (self.sort() * strip.scale).round() as u32;
+        let tallest = strip.height as f32 / strip.scale / 4.0;
+        let lines = self.atoms.iter().filter(|atom| atom.bottom - atom.top < tallest);
+        let lines = Intervals::new(lines.map(|atom| (atom.top, atom.bottom)).collect());
+        let mut above = strip.above.min(strip.height / 2);
+        let mut top = 0;
+        let mut pages = Vec::new();
+        while top < end || pages.is_empty() {
+            let limit = top + (strip.height - above).max(1);
+            let cut = match limit < end {
+                true => (lines.last_cut(limit as f32 / strip.scale) * strip.scale).floor() as u32,
+                false => end,
+            };
+            let cut = if cut > top || limit >= end { cut } else { limit };
+            pages.push(Page {
+                top: top as f32 / strip.scale,
+                bottom: cut as f32 / strip.scale,
+                start: 0,
+                end: length,
+                head: None,
+                above: above as f32,
+                height: above + cut - top,
+            });
+            above = 0;
+            top = cut;
+        }
+        let missing = match strip.fill {
+            true => strip
+                .height
+                .saturating_sub(pages.iter().map(|page| page.height).sum::<u32>() + strip.below),
+            false => 0,
+        };
+        if let Some(page) = pages.last_mut() {
+            page.height = (page.height + strip.below + missing).max(1);
+        }
+        self.fill(&mut pages);
+        pages
+    }
+
+    fn fill(&self, pages: &mut [Page]) {
+        let mut atoms = self.atoms.iter().peekable();
+        for index in 0..pages.len() {
+            let mut start = usize::MAX;
+            while let Some(atom) = atoms.next_if(|atom| atom.top < pages[index].bottom - SLACK) {
+                start = start.min(atom.offset);
+            }
+            let Some(before) = index.checked_sub(1) else {
+                continue;
+            };
+            let previous = pages[before].start;
+            let start = match start {
+                usize::MAX if atoms.peek().is_none() => pages[index].end,
+                usize::MAX => previous,
+                start => start.max(previous),
+            };
+            pages[before].end = start;
+            pages[index].start = start;
+        }
+    }
+
+    pub fn paginate(mut self, height: f32, length: usize, centered: bool) -> Vec<Page> {
+        let height = height.max(1.0);
+        let end = self.sort();
         let lines = || self.atoms.iter().map(|atom| (atom.top, atom.bottom));
         let strong = Intervals::new(lines().collect());
         let weak = Intervals::new(lines().chain(self.keep.iter().copied()).collect());
@@ -132,30 +208,30 @@ impl Flow {
             slices.push(0.0..end.max(1.0));
         }
 
-        let mut pages: Vec<Page> = Vec::with_capacity(slices.len());
-        let mut atoms = self.atoms.iter().peekable();
-        for slice in slices {
-            let mut start = usize::MAX;
-            while let Some(atom) = atoms.next_if(|atom| atom.top < slice.end - SLACK) {
-                start = start.min(atom.offset);
-            }
-            let previous = pages.last().map_or(0, |page| page.start);
-            let start = match start {
-                usize::MAX => previous,
-                start => start.max(previous),
-            };
-            if let Some(page) = pages.last_mut() {
-                page.end = start;
-            }
-            pages.push(Page {
+        let mut pages: Vec<Page> = slices
+            .into_iter()
+            .map(|slice| Page {
                 top: slice.start,
                 bottom: slice.end,
-                start: if pages.is_empty() { 0 } else { start },
+                start: 0,
                 end: length,
+                above: match centered {
+                    true => self.space_above(&slice, height),
+                    false => 0.0,
+                },
                 head: self.head_at(slice.start, height),
-            });
-        }
+                height: 0,
+            })
+            .collect();
+        self.fill(&mut pages);
         pages
+    }
+
+    fn space_above(&self, slice: &Range<f32>, height: f32) -> f32 {
+        let atoms = || self.atoms.iter().filter(|atom| slice.contains(&atom.top));
+        let top = atoms().map(|atom| atom.top).fold(slice.end, f32::min);
+        let bottom = atoms().map(|atom| atom.bottom).fold(top, f32::max);
+        ((height - (bottom - top)) / 2.0 - (top - slice.start)).max(0.0)
     }
 
     fn head_at(&self, top: f32, height: f32) -> Option<(f32, f32)> {
@@ -229,7 +305,7 @@ mod tests {
             bottom: 70.0,
             end: 250.0,
         });
-        let pages = flow.paginate(100.0, 300);
+        let pages = flow.paginate(100.0, 300, false);
         let slices: Vec<_> = pages.iter().map(|page| (page.top, page.bottom, page.head)).collect();
         let head = Some((50.0, 70.0));
         assert_eq!(
@@ -251,14 +327,14 @@ mod tests {
             atom.bottom -= 0.3;
         }
         flow.keep = vec![(20.0, 60.0), (59.7, 99.7)];
-        let pages = flow.paginate(70.0, 100);
+        let pages = flow.paginate(70.0, 100, false);
         assert_eq!(cuts(&pages)[0], (0.0, 59.7));
         assert_eq!(pages[1].start, 30);
     }
 
     #[test]
     fn cuts_between_lines() {
-        let pages = lines(10, 20.0).paginate(70.0, 100);
+        let pages = lines(10, 20.0).paginate(70.0, 100, false);
         assert_eq!(
             cuts(&pages),
             [(0.0, 60.0), (60.0, 120.0), (120.0, 180.0), (180.0, 200.0)]
@@ -275,10 +351,13 @@ mod tests {
     fn keeps_groups_together_when_they_fit() {
         let mut flow = lines(10, 20.0);
         flow.keep.push((40.0, 100.0));
-        assert_eq!(cuts(&flow.paginate(70.0, 100))[..2], [(0.0, 40.0), (40.0, 100.0)]);
+        assert_eq!(
+            cuts(&flow.paginate(70.0, 100, false))[..2],
+            [(0.0, 40.0), (40.0, 100.0)]
+        );
         let mut flow = lines(10, 20.0);
         flow.keep.push((0.0, 200.0));
-        assert_eq!(cuts(&flow.paginate(70.0, 100))[0], (0.0, 60.0));
+        assert_eq!(cuts(&flow.paginate(70.0, 100, false))[0], (0.0, 60.0));
     }
 
     #[test]
@@ -286,7 +365,7 @@ mod tests {
         let mut flow = lines(6, 20.0);
         flow.breaks = vec![0.0, 40.0, 40.0];
         assert_eq!(
-            cuts(&flow.paginate(70.0, 60)),
+            cuts(&flow.paginate(70.0, 60, false)),
             [(0.0, 40.0), (40.0, 100.0), (100.0, 120.0)]
         );
     }
@@ -310,13 +389,30 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            cuts(&flow.paginate(80.0, 6)),
+            cuts(&flow.paginate(80.0, 6, false)),
             [(0.0, 80.0), (90.0, 170.0), (170.0, 250.0), (250.0, 320.0)]
         );
     }
 
     #[test]
+    fn strips_after_the_text_are_empty() {
+        let strip = Strip {
+            scale: 1.0,
+            height: 100,
+            above: 20,
+            below: 30,
+            fill: false,
+        };
+        let mut flow = lines(4, 20.0);
+        flow.height = 95.0;
+        let pages = flow.cut_strip(strip, 40);
+        let ranges: Vec<_> = pages.iter().map(|page| (page.start, page.end, page.height)).collect();
+        assert_eq!(ranges, [(0, 40, 100), (40, 40, 45)]);
+        assert_eq!((page_at(&pages, 39), page_at(&pages, 40)), (0, 1));
+    }
+
+    #[test]
     fn always_has_a_page() {
-        assert_eq!(Flow::default().paginate(80.0, 0).len(), 1);
+        assert_eq!(Flow::default().paginate(80.0, 0, false).len(), 1);
     }
 }

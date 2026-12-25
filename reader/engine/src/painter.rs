@@ -9,10 +9,14 @@ use kurbo::{Affine, Shape, Stroke, Vec2};
 use peniko::color::DynamicColor;
 use peniko::{BlendMode, Blob, Color, Fill, FontData, Gradient, ImageAlphaType, ImageData, ImageFormat, StyleRef};
 
+use crate::upright::{Upright, is_sideways};
+
 type Matrix = [f32; 20];
 
-pub struct Tinted<'a, S> {
+pub struct Painter<'a, S> {
     scene: &'a mut S,
+    upright: &'a Upright,
+    base: Affine,
     layers: Vec<Option<Matrix>>,
 }
 
@@ -73,10 +77,12 @@ fn tint_image(matrix: &Matrix, image: &ImageData) -> ImageData {
     }
 }
 
-impl<'a, S: PaintScene> Tinted<'a, S> {
-    pub fn new(scene: &'a mut S) -> Self {
+impl<'a, S: PaintScene> Painter<'a, S> {
+    pub fn new(scene: &'a mut S, upright: &'a Upright, height: u32) -> Self {
         Self {
             scene,
+            upright,
+            base: upright.turn.map_or(Affine::IDENTITY, |turn| turn.back(height as f64)),
             layers: Vec::new(),
         }
     }
@@ -119,9 +125,9 @@ impl<'a, S: PaintScene> Tinted<'a, S> {
     }
 }
 
-impl<S: PaintScene> RenderContext for Tinted<'_, S> {}
+impl<S: PaintScene> RenderContext for Painter<'_, S> {}
 
-impl<S: PaintScene> PaintScene for Tinted<'_, S> {
+impl<S: PaintScene> PaintScene for Painter<'_, S> {
     fn reset(&mut self) {
         self.layers.clear();
         self.scene.reset();
@@ -145,17 +151,17 @@ impl<S: PaintScene> PaintScene for Tinted<'_, S> {
         });
         let filter = filter.filter(|_| own.is_none());
         self.scene
-            .push_layer(fill, blend, alpha, transform, clip, filter, backdrop_filter);
+            .push_layer(fill, blend, alpha, self.base * transform, clip, filter, backdrop_filter);
     }
 
     fn push_clip_layer(&mut self, fill: Fill, transform: Affine, clip: &impl Shape) {
         self.layers.push(self.matrix());
-        self.scene.push_clip_layer(fill, transform, clip);
+        self.scene.push_clip_layer(fill, self.base * transform, clip);
     }
 
     fn push_mask_layer(&mut self, fill: Fill, mode: MaskMode, transform: Affine, clip: &impl Shape) {
         self.layers.push(None);
-        self.scene.push_mask_layer(fill, mode, transform, clip);
+        self.scene.push_mask_layer(fill, mode, self.base * transform, clip);
     }
 
     fn pop_layer(&mut self) {
@@ -175,8 +181,14 @@ impl<S: PaintScene> PaintScene for Tinted<'_, S> {
         let brush = brush.into();
         let changed = self.change(&brush);
         let brush = self.paint(brush, &changed);
-        self.scene
-            .stroke(style, transform, brush, brush_transform, shape, anti_aliasing);
+        self.scene.stroke(
+            style,
+            self.base * transform,
+            brush,
+            brush_transform,
+            shape,
+            anti_aliasing,
+        );
     }
 
     fn fill<'a>(
@@ -191,8 +203,14 @@ impl<S: PaintScene> PaintScene for Tinted<'_, S> {
         let brush = brush.into();
         let changed = self.change(&brush);
         let brush = self.paint(brush, &changed);
-        self.scene
-            .fill(style, transform, brush, brush_transform, shape, anti_aliasing);
+        self.scene.fill(
+            style,
+            self.base * transform,
+            brush,
+            brush_transform,
+            shape,
+            anti_aliasing,
+        );
     }
 
     fn draw_glyphs<'a, 's: 'a>(
@@ -214,20 +232,40 @@ impl<S: PaintScene> PaintScene for Tinted<'_, S> {
             Paint::Solid(color) => Paint::Solid(self.color(color)),
             brush => brush,
         };
-        self.scene.draw_glyphs(
-            font,
-            font_size,
-            pixel_snap,
-            normalized_coords,
-            embolden,
-            style,
-            brush,
-            brush_alpha,
-            transform,
-            glyph_transform,
-            glyphs,
-            anti_aliasing,
-        );
+        if self.upright.turn.is_none() {
+            return self.scene.draw_glyphs(
+                font,
+                font_size,
+                pixel_snap,
+                normalized_coords,
+                embolden,
+                style,
+                brush,
+                brush_alpha,
+                transform,
+                glyph_transform,
+                glyphs,
+                anti_aliasing,
+            );
+        }
+        let style: StyleRef<'a> = style.into();
+        let sideways = matches!(brush, Paint::Solid(color) if is_sideways(color));
+        for (turned, glyphs) in self.upright.sort(font, font_size, sideways, glyphs) {
+            self.scene.draw_glyphs(
+                font,
+                font_size,
+                pixel_snap,
+                normalized_coords,
+                embolden,
+                style,
+                brush.clone(),
+                brush_alpha,
+                self.base * transform * turned,
+                glyph_transform,
+                glyphs.iter().copied(),
+                anti_aliasing,
+            );
+        }
     }
 
     fn draw_box_shadow(
@@ -242,6 +280,6 @@ impl<S: PaintScene> PaintScene for Tinted<'_, S> {
     ) {
         let color = self.color(color);
         self.scene
-            .draw_box_shadow(transform, box_shape, offset, spread, std_dev, color, kind);
+            .draw_box_shadow(self.base * transform, box_shape, offset, spread, std_dev, color, kind);
     }
 }

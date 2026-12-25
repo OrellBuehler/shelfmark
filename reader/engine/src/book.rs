@@ -1,11 +1,13 @@
 use std::fs::File;
 use std::io::{BufReader, Cursor};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::container::{Container, Source};
 use crate::error::Result;
-use crate::package::{Link, Package};
+use crate::formats;
+use crate::package::{Link, Package, flatten};
+use crate::sound;
 
 pub struct Book {
     pub package: Package,
@@ -22,6 +24,7 @@ impl Book {
     }
 
     fn read(source: Box<dyn Source>) -> Result<Arc<Self>> {
+        formats::register();
         let mut container = Container::open(source)?;
         let package = Package::read(&mut container)?;
         Ok(Arc::new(Self { package, container }))
@@ -31,16 +34,16 @@ impl Book {
         self.container.read(path)
     }
 
+    pub fn save_sound(&self, path: &str, folder: &Path, caf: bool) -> Result<PathBuf> {
+        sound::save(&self.container, path, folder, caf)
+    }
+
     pub fn contents(&self) -> Vec<(usize, &Link)> {
-        fn add<'a>(links: &'a [Link], depth: usize, out: &mut Vec<(usize, &'a Link)>) {
-            for link in links {
-                out.push((depth, link));
-                add(&link.children, depth + 1, out);
-            }
-        }
-        let mut out = Vec::new();
-        add(&self.package.contents, 0, &mut out);
-        out
+        flatten(&self.package.contents)
+    }
+
+    pub fn start_of(&self, link: &Link) -> Option<f64> {
+        link.section.map(|section| self.progress(section, 0.0))
     }
 
     pub(crate) fn progress(&self, section: usize, progress: f64) -> f64 {

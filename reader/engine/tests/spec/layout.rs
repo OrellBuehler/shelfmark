@@ -1,3 +1,5 @@
+use shelfmark_reader::{Place, Scrolling, Settings, Turn};
+
 use crate::Case;
 use crate::view::*;
 
@@ -97,9 +99,130 @@ pub const CASES: &[Case] = &[
         assert_eq!(View::on(book.book(), 400, 700).pages().len(), 2);
     }),
     ("layout/roll-joins-pages", |_| {
-        let shot = colors(200, 100).metadata(ROLL).view().first();
-        assert!(red(shot.at(200.0, 195.0)) && green(shot.at(200.0, 205.0)));
-        assert!(green(shot.at(200.0, 395.0)) && blue(shot.at(200.0, 405.0)));
+        let view = colors(200, 100).metadata(ROLL).view();
+        assert_eq!(view.reader.scrolling(), Scrolling::Book);
+        let shot = view.strip();
+        assert_eq!(shot.height, 600);
+        assert!(red(shot.at(200.0, 199.0)) && green(shot.at(200.0, 200.0)));
+        assert!(green(shot.at(200.0, 399.0)) && blue(shot.at(200.0, 400.0)));
+        let long = colors(200, 1000).metadata(ROLL).view();
+        assert_eq!(long.page(0).count, 3);
+        let shot = long.strip();
+        assert_eq!(shot.height, 6000);
+        assert!(shot.share(area(0.0, 0.0, 400.0, 2000.0), red) > 0.99);
+        assert!(shot.share(area(0.0, 2000.0, 400.0, 2000.0), green) > 0.99);
+        assert!(shot.share(area(0.0, 690.0, 400.0, 20.0), red) == 1.0);
+        let wide = View::on(colors(200, 100).metadata(ROLL).book(), 900, 300);
+        let shot = wide.strip();
+        assert!(shot.height == 1350 && red(shot.at(890.0, 440.0)));
+    }),
+    ("layout/roll-without-dimensions", |_| {
+        let chapter = html("<div style=\"height:900px;background:#f00\"></div>");
+        let view = Epub::new().metadata(ROLL).chapter("a", &chapter).view();
+        assert!(view.strip().seen(red).height == 900.0);
+    }),
+    ("layout/scroll-setting", |_| {
+        let show = |scroll: Option<bool>, flow: &str, height: u32| {
+            let body = long() + r#"<div style="height:1500px;background:linear-gradient(#f00,#00f)"></div><p>End</p>"#;
+            let flow = format!(r#"<meta property="rendition:flow">{flow}</meta>"#);
+            let view = View::on(Epub::single(&body).metadata(&flow).book(), 400, height);
+            view.reader.set_settings(Settings { scroll, ..settings() });
+            view
+        };
+        for (scroll, flow, expected) in [
+            (None, "auto", Scrolling::No),
+            (None, "scrolled-doc", Scrolling::Chapter),
+            (None, "scrolled-continuous", Scrolling::Book),
+            (Some(true), "paginated", Scrolling::Book),
+            (Some(true), "scrolled-doc", Scrolling::Chapter),
+            (Some(false), "scrolled-continuous", Scrolling::No),
+        ] {
+            assert_eq!(
+                show(scroll, flow, 700).reader.scrolling(),
+                expected,
+                "{scroll:?} {flow}"
+            );
+        }
+        let view = show(Some(true), "auto", 700);
+        let pages = view.pages();
+        assert!(pages.len() > 5 && pages.iter().all(|page| page.height > 300 && page.height <= 720));
+        assert!(pages.windows(2).all(|pair| pair[0].end == pair[1].start));
+        let (strip, whole) = (view.strip(), show(Some(true), "auto", 8000).strip());
+        assert_eq!(strip.height, whole.height);
+        assert!(strip.is_like(&whole));
+    }),
+    ("layout/scroll-places", |_| {
+        let view = View::on(Epub::single(&long()).book(), 1200, 700);
+        view.reader.set_settings(Settings {
+            scroll: Some(true),
+            ..settings()
+        });
+        for n in [0, 7, 30, 79] {
+            let hit = view.reader.search(0, &format!("Paragraph {n} ")).unwrap().remove(0);
+            let place = Place {
+                section: 0,
+                offset: hit.range.start,
+            };
+            let page = view.reader.page_of(place).unwrap();
+            let area = view.reader.areas(page, hit.range.clone()).unwrap()[0];
+            assert!(n == 0 || close(area.y, page.at as f32, 1.0), "{area:?} {page:?}");
+            assert!(area.bottom() <= page.height as f32 && area.x > 200.0);
+            let (x, y) = area.middle();
+            let near = view.reader.offset_near(page, x, y).unwrap().unwrap();
+            assert!(hit.range.contains(&near));
+        }
+    }),
+    ("layout/scroll-direction", |_| {
+        let chapter = |css: &str, count: usize| {
+            let text: String = (0..count).map(|n| format!("<p>Row {n} of the text</p>")).collect();
+            page(&format!("<style>{css}</style>"), &text)
+        };
+        let flow = r#"<meta property="rendition:flow">scrolled-continuous</meta>"#;
+        for (mode, turn) in [("vertical-rl", Turn::RightToLeft), ("vertical-lr", Turn::LeftToRight)] {
+            let css = format!("html{{writing-mode:{mode}}}");
+            let book = Epub::new().metadata(flow);
+            let book = book.chapter("a", &chapter(&css, 60)).chapter("b", &chapter("", 30));
+            let view = book.view();
+            assert_eq!(
+                (view.reader.scrolling(), view.reader.axis()),
+                (Scrolling::Book, Some(turn))
+            );
+            let pages = view.pages();
+            assert!(
+                pages
+                    .iter()
+                    .all(|page| page.height == 700 && page.width > 0 && page.width <= 420)
+            );
+            let long: u32 = pages
+                .iter()
+                .filter(|page| page.section == 0)
+                .map(|page| page.width)
+                .sum();
+            assert!(long > 2000, "{long}");
+            assert!(
+                pages
+                    .iter()
+                    .filter(|page| page.section == 1)
+                    .all(|page| page.width == 400)
+            );
+            for n in [0, 7, 30, 59] {
+                let (page, area) = view.place(&format!("Row {n} "));
+                let start = match turn {
+                    Turn::RightToLeft => page.width as f32 - area.right(),
+                    Turn::LeftToRight => area.x,
+                };
+                assert!(n == 0 || close(start, page.at as f32, 1.0), "{area:?} {page:?}");
+                assert!(area.height > area.width && area.x >= 0.0 && area.right() <= page.width as f32);
+                assert!(view.shot(page).count(area, dark) > 20);
+            }
+        }
+        let mixed = Epub::new().metadata(flow);
+        let mixed = mixed.chapter("a", &chapter("html{writing-mode:vertical-rl}", 3));
+        let view = mixed.chapter("b", &chapter("", 60)).view();
+        assert_eq!(view.reader.axis(), None);
+        let pages = view.pages();
+        assert!(pages.iter().all(|page| page.width == 400));
+        assert!(pages[0].height == 700 && view.area("Row 0").height > 40.0);
     }),
     ("layout/roll-ignores-overrides", |_| {
         let mut book = colors(200, 100).metadata(ROLL);

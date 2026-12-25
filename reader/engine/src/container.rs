@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, Write};
 use std::sync::Mutex;
 
 use percent_encoding::percent_decode_str;
@@ -202,34 +202,38 @@ impl Container {
     }
 
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.copy(path, &mut bytes, MAX_FILE_SIZE)?;
+        Ok(bytes)
+    }
+
+    pub fn copy(&self, path: &str, to: &mut dyn Write, limit: u64) -> Result<()> {
         let missing = || Error::Missing(path.to_string());
         let name = self.find(path).ok_or_else(missing)?;
         if self.protected(name) {
             return Err(Error::Protected);
         }
-        let mut bytes = Vec::new();
-        {
-            let mut archive = self.archive.lock().unwrap_or_else(|e| e.into_inner());
-            let file = archive.by_index(self.entries[name].index).map_err(|e| match e {
-                zip::result::ZipError::UnsupportedArchive(zip::result::ZipError::PASSWORD_REQUIRED) => Error::Protected,
-                _ => missing(),
-            })?;
-            file.take(MAX_FILE_SIZE + 1).read_to_end(&mut bytes)?;
-        }
-        if bytes.len() as u64 > MAX_FILE_SIZE {
-            return Err(Error::TooLarge(path.to_string()));
-        }
         let (key, length) = match self.encrypted.get(name) {
             Some(Obfuscation::Idpf) => (&self.idpf_key, 1040),
             Some(Obfuscation::Adobe) => (&self.adobe_key, 1024),
-            _ => return Ok(bytes),
+            _ => (&Vec::new(), 0),
         };
-        if !key.is_empty() {
-            for (byte, key) in bytes.iter_mut().take(length).zip(key.iter().cycle()) {
-                *byte ^= key;
-            }
+        let mut archive = self.archive.lock().unwrap_or_else(|e| e.into_inner());
+        let mut file = archive.by_index(self.entries[name].index).map_err(|e| match e {
+            zip::result::ZipError::UnsupportedArchive(zip::result::ZipError::PASSWORD_REQUIRED) => Error::Protected,
+            _ => missing(),
+        })?;
+        let mut head = Vec::new();
+        file.by_ref().take(length).read_to_end(&mut head)?;
+        for (byte, key) in head.iter_mut().zip(key.iter().cycle()) {
+            *byte ^= key;
         }
-        Ok(bytes)
+        to.write_all(&head)?;
+        let left = limit - head.len() as u64;
+        if std::io::copy(&mut file.take(left + 1), to)? > left {
+            return Err(Error::TooLarge(path.to_string()));
+        }
+        Ok(())
     }
 
     pub fn read_text(&self, path: &str) -> Result<String> {

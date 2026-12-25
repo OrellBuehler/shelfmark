@@ -1,4 +1,4 @@
-use shelfmark_reader::{Settings, Theme};
+use shelfmark_reader::{Area, Hit, Mark, Settings, Theme};
 
 use crate::Case;
 use crate::view::*;
@@ -714,6 +714,21 @@ pub const CASES: &[Case] = &[
             .view();
         let middle = picture.first().seen(red).middle().1;
         assert!(close(middle, picture.glyphs("x").middle().1, 4.0), "{middle}");
+        let raised = |density: f32, lift: &str| {
+            let book = Epub::styled(
+                &format!("i{{display:inline-block;vertical-align:{lift};color:red}}"),
+                "<p>base <i>lift</i></p>",
+            );
+            let view = book.view();
+            view.reader.set_screen(shelfmark_reader::Screen {
+                width: 400,
+                height: 700,
+                density,
+            });
+            view.area("lift").y - view.area("base").y
+        };
+        assert!(close(raised(2.0, "-10px") - raised(2.0, "0"), 20.0, 1.0));
+        assert!(close(raised(1.0, "-10px") - raised(1.0, "0"), 10.0, 1.0));
     }),
     ("css/text-decoration", |_| {
         let ink = |css: &str| {
@@ -807,6 +822,131 @@ pub const CASES: &[Case] = &[
         );
         let (first, second) = (view.area("日"), view.area("次"));
         assert!(first.x > second.x && view.area("本").y > first.y);
+        assert!(close(first.width, first.height * 1.45, 1.0) && close(first.y, 20.0, 1.0));
+    }),
+    ("css/vertical-mixed", |_| {
+        let view = view(
+            ".v{writing-mode:vertical-rl;height:200px}",
+            r#"<p>one two</p><div class="v">日本語</div>"#,
+        );
+        assert!(close(view.area("one").y, view.area("two").y, 1.0));
+        assert!(view.area("本").y > view.area("日").y);
+    }),
+    ("css/vertical-boxes", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let css = format!(
+                "html{{-epub-writing-mode:{mode}}}p{{margin:0}}.b{{margin:0 30px 0 10px;padding-top:50px}}\
+                 div{{border:solid;border-width:2px 4px 6px 8px;border-color:red #0f0 blue #ff0;\
+                 width:60px;height:200px;box-sizing:border-box}}"
+            );
+            let view = view(&css, r#"<p>one</p><div></div><p class="b">two</p><p>three</p>"#);
+            let shot = view.first();
+            let (left, right) = (
+                shot.seen(|c| c == [255, 255, 0, 255]),
+                shot.seen(|c| c == [0, 255, 0, 255]),
+            );
+            assert!(close(right.right() - left.x, 60.0, 1.0));
+            assert!(close(left.width, 8.0, 1.0) && close(right.width, 4.0, 1.0));
+            let (top, bottom) = (shot.seen(red), shot.seen(blue));
+            assert!(close(top.y, 20.0, 1.0) && close(bottom.bottom(), 220.0, 1.0));
+            assert!(close(top.height, 2.0, 1.0) && close(bottom.height, 6.0, 1.0));
+            let [one, two, three] = ["one", "two", "three"].map(|text| view.area(text));
+            let is_left = mode == "vertical-lr";
+            let gaps = match is_left {
+                true => (two.x - one.right(), three.x - two.right()),
+                false => (one.x - two.right(), two.x - three.right()),
+            };
+            assert!(
+                close(gaps.0, if is_left { 70.0 } else { 90.0 }, 1.0),
+                "{mode}: {gaps:?}"
+            );
+            assert!(
+                close(gaps.1, if is_left { 30.0 } else { 10.0 }, 1.0),
+                "{mode}: {gaps:?}"
+            );
+            assert!(close(two.y, 70.0, 1.0));
+        }
+    }),
+    ("css/vertical-shadows", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let css = format!(
+                "html{{writing-mode:{mode}}}div{{margin:30px;width:60px;height:100px;background:#0f0;box-shadow:20px 10px 0 red}}"
+            );
+            let shot = view(&css, "<div></div>").first();
+            let (box_, shadow) = (shot.seen(|c| c == [0, 255, 0, 255]), shot.seen(red));
+            assert!(close(shadow.right() - box_.right(), 20.0, 1.0));
+            assert!(close(shadow.bottom() - box_.bottom(), 10.0, 1.0));
+            assert!(shadow.x > box_.x && shadow.y > box_.y);
+        }
+    }),
+    ("css/vertical-places", |_| {
+        for mode in ["vertical-rl", "vertical-lr"] {
+            let paragraphs: String = (0..40).map(|n| format!("<p>row{n} 山川 more words</p>")).collect();
+            let body = format!(r#"<p>日本語 <a href="http://x.y/">link</a></p>{paragraphs}"#);
+            let view = view(&format!("html{{writing-mode:{mode}}}"), &body);
+            let link = view.area("link");
+            assert!(link.height > link.width && link.y > view.area("語").bottom());
+            let page = view.page(0);
+            assert_eq!(view.reader.links(page).unwrap(), [link]);
+            let (x, y) = link.middle();
+            assert!(matches!(view.reader.hit(page, x, y).unwrap(), Some(Hit::Link { .. })));
+            let inside = |area: Area| {
+                (19.0..=381.0).contains(&area.x) && area.right() <= 381.0 && area.y >= 19.0 && area.bottom() <= 681.0
+            };
+            for n in [0, 9, 25, 39] {
+                let (page, area) = view.place(&format!("row{n} "));
+                assert!(inside(area), "{mode}: {area:?}");
+                let range = view.reader.search(0, &format!("row{n} ")).unwrap()[0].range.clone();
+                let near = view.reader.offset_near(page, area.middle().0, area.y + 2.0).unwrap();
+                assert_eq!(near, Some(range.start), "{mode}: row{n}");
+                let marks = [Mark {
+                    section: 0,
+                    range,
+                    color: 0xffff00,
+                }];
+                let pixels = view.reader.render(page, &marks).unwrap();
+                let at = (area.y as usize + 1) * 400 + area.x as usize + 1;
+                assert_eq!(pixels[at * 4..at * 4 + 3], [255, 255, 0]);
+            }
+            assert!(view.pages().len() > 1);
+        }
+    }),
+    ("css/vertical-pictures", |_| {
+        let halves = |size: (u32, u32)| {
+            let picture = image::RgbImage::from_fn(size.0, size.1, |_, y| {
+                image::Rgb(if y < size.1 / 2 { [255, 0, 0] } else { [0, 0, 255] })
+            });
+            let mut png = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            png.into_inner()
+        };
+        let drawing = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 60"><rect width="30" height="30" fill="#f00"/><rect y="30" width="30" height="30" fill="#00f"/></svg>"##;
+        let size = r#"width="60" height="120""#;
+        for mode in ["vertical-rl", "vertical-lr"] {
+            for body in [
+                format!(r#"<img src="p.png" alt="" {size}/>"#),
+                r#"<img src="p.png" alt="" style="width:60px"/>"#.to_string(),
+                format!(r#"<img src="p.svg" alt="" {size}/>"#),
+                drawing.replace("<svg", &format!("<svg {size}")),
+                r#"<div style="background:url(p.png);width:60px;height:120px"></div>"#.to_string(),
+            ] {
+                let png = halves(if body.contains("div") { (60, 120) } else { (30, 60) });
+                let view = Epub::styled(&format!("html{{writing-mode:{mode}}}"), &body)
+                    .resource("p.png", "image/png", png)
+                    .resource("p.svg", "image/svg+xml", drawing)
+                    .view();
+                let shot = view.first();
+                let (top, bottom) = (shot.seen(red), shot.seen(blue));
+                assert!(
+                    close(top.width, 60.0, 1.0) && close(top.height, 60.0, 1.0),
+                    "{mode} {body}: {top:?}"
+                );
+                assert!(
+                    close(top.x, bottom.x, 1.0) && close(top.bottom(), bottom.y, 1.0),
+                    "{mode} {body}"
+                );
+            }
+        }
     }),
     ("css/columns", |_| {
         let view = view(
@@ -842,6 +982,20 @@ pub const CASES: &[Case] = &[
         );
         sees_box("#a{background:red;transform:scale(.5)}", 45.0, 32.0, 50.0, 25.0);
         let turned = boxes("#a{background:red;margin:50px;transform:rotate(90deg)}").seen(red);
+        let view = Epub::styled(
+            "p{position:absolute;margin:0;left:50px;top:60px;font-size:100px;color:red;transform:scale(.2);transform-origin:0 0}",
+            "<p>Needle</p>",
+        )
+        .view();
+        let (found, seen) = (view.area("Needle"), view.first().seen(red));
+        assert!(
+            close(found.x, seen.x, 2.0) && close(found.width, seen.width, 4.0),
+            "{found:?} {seen:?}"
+        );
+        let near = view
+            .reader
+            .offset_near(view.page(0), found.right() - 2.0, found.middle().1);
+        assert!(near.unwrap().is_some_and(|offset| offset > 3));
         assert!(close(turned.width, 50.0, 2.0) && close(turned.height, 100.0, 2.0));
     }),
     ("css/clip-paths", |_| {
@@ -980,10 +1134,53 @@ pub const CASES: &[Case] = &[
         assert_eq!(shot.seen(red).width, 100.0);
     }),
     ("css/shapes", |_| {
-        let css = "div{float:left;width:100px;height:200px;shape-outside:polygon(0 0,100% 0,0 100%)}p{margin:0;text-align:left}";
-        let view = view(css, &format!("<div></div><p>{LOREM} {LOREM}</p>"));
-        let lines = view.paragraph("The quick", "bright.");
-        assert!(lines[4].1.x < lines[0].1.x - 20.0);
+        let png = {
+            let mut picture = image::RgbaImage::new(50, 100);
+            for (x, y, pixel) in picture.enumerate_pixels_mut() {
+                *pixel = image::Rgba([255, 0, 0, if x * 2 + y < 100 { 255 } else { 0 }]);
+            }
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.into_inner()
+        };
+        let lines = |shape: &str| -> Vec<shelfmark_reader::Area> {
+            let css = format!("img{{float:left;width:100px;height:200px;{shape}}}p{{margin:0;text-align:left}}");
+            let view = Epub::styled(&css, &format!(r#"<img src="p.png" alt=""/><p>{LOREM} {LOREM}</p>"#))
+                .resource("p.png", "image/png", png.clone())
+                .view();
+            view.paragraph("The quick", "bright.")
+                .into_iter()
+                .map(|(_, area)| area)
+                .collect()
+        };
+        assert!(close(lines("")[4].x, lines("")[0].x, 1.0));
+        for shape in [
+            "shape-outside:polygon(0 0,100% 0,0 100%)",
+            "shape-outside:path('M0 0H100L0 200Z')",
+            "shape-outside:url(p.png)",
+            "-webkit-shape-outside:url(p.png);shape-image-threshold:50%",
+        ] {
+            let lines = lines(shape);
+            assert!(lines[4].x < lines[0].x - 20.0, "{shape}: {lines:?}");
+            assert!(close(lines[0].x, 120.0, 12.0), "{shape}: {lines:?}");
+        }
+        let inset = lines("shape-outside:inset(0 60px 0 0)");
+        assert!(close(inset[0].x, 60.0, 2.0), "{inset:?}");
+        let wider = lines("shape-outside:inset(0 60px 0 0);shape-margin:20px");
+        assert!(close(wider[0].x, 80.0, 2.0), "{wider:?}");
+        for shape in [
+            "circle(50px at 50px 100px)",
+            "ellipse(50% 25%)",
+            "border-box;border-radius:50%",
+        ] {
+            let lines = lines(&format!("shape-outside:{shape}"));
+            assert!(lines[3].x > lines[0].x + 15.0, "{shape}: {lines:?}");
+        }
+        let right = lines("float:right;shape-outside:polygon(100% 0,100% 50%,0 50%)");
+        assert!(
+            right.windows(2).any(|pair| pair[0].right() > pair[1].right() + 15.0),
+            "{right:?}"
+        );
     }),
     ("css/blending", |_| {
         let shot = boxes("#a{background:#ff0}#b{background:#0ff;margin-top:-50px;mix-blend-mode:multiply}");

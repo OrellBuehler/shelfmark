@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
+use crate::turn::{Turn, words};
+
 const RENAMED: &[(&str, &str)] = &[
     ("page-break-before", "--break-before"),
     ("page-break-after", "--break-after"),
@@ -18,26 +20,63 @@ const RENAMED: &[(&str, &str)] = &[
     ("-moz-hyphens", "--hyphens"),
     ("-epub-hyphens", "--hyphens"),
     ("adobe-hyphenate", "--hyphens"),
-    ("-epub-writing-mode", "writing-mode"),
+    ("shape-outside", "--shape-outside"),
+    ("-webkit-shape-outside", "--shape-outside"),
+    ("shape-margin", "--shape-margin"),
+    ("-webkit-shape-margin", "--shape-margin"),
+    ("shape-image-threshold", "--shape-image-threshold"),
+    ("-webkit-shape-image-threshold", "--shape-image-threshold"),
+    ("speak", "--speak"),
+    ("-epub-speak", "--speak"),
+    ("writing-mode", "--writing-mode"),
+    ("-epub-writing-mode", "--writing-mode"),
+    ("-webkit-writing-mode", "--writing-mode"),
     ("-epub-word-break", "word-break"),
     ("-epub-text-transform", "text-transform"),
     ("-epub-text-align-last", "text-align-last"),
-    ("-epub-text-emphasis", "text-emphasis"),
-    ("-epub-text-emphasis-color", "text-emphasis-color"),
-    ("-epub-text-emphasis-position", "text-emphasis-position"),
-    ("-epub-text-emphasis-style", "text-emphasis-style"),
-    ("-epub-text-orientation", "text-orientation"),
-    ("-epub-text-combine-horizontal", "text-combine-upright"),
+    ("text-emphasis-color", "--text-emphasis-color"),
+    ("-epub-text-emphasis-color", "--text-emphasis-color"),
+    ("-webkit-text-emphasis-color", "--text-emphasis-color"),
+    ("text-emphasis-position", "--text-emphasis-position"),
+    ("-epub-text-emphasis-position", "--text-emphasis-position"),
+    ("-webkit-text-emphasis-position", "--text-emphasis-position"),
+    ("text-emphasis-style", "--text-emphasis-style"),
+    ("-epub-text-emphasis-style", "--text-emphasis-style"),
+    ("-webkit-text-emphasis-style", "--text-emphasis-style"),
+    ("text-orientation", "--text-orientation"),
+    ("-epub-text-orientation", "--text-orientation"),
+    ("-webkit-text-orientation", "--text-orientation"),
+    ("text-combine-upright", "--text-combine"),
+    ("text-combine-horizontal", "--text-combine"),
+    ("-epub-text-combine", "--text-combine"),
+    ("-epub-text-combine-horizontal", "--text-combine"),
+    ("-webkit-text-combine", "--text-combine"),
     ("-epub-text-underline-position", "text-underline-position"),
-    ("-epub-ruby-position", "ruby-position"),
+    ("-webkit-text-underline-position", "text-underline-position"),
+    ("ruby-position", "--ruby-position"),
+    ("-epub-ruby-position", "--ruby-position"),
+    ("-webkit-ruby-position", "--ruby-position"),
+    ("-epub-line-break", "line-break"),
+    ("-webkit-line-break", "line-break"),
 ];
 
 pub const PROPERTIES: &str = "\
 @property --break-before{syntax:'*';inherits:false}\
 @property --break-after{syntax:'*';inherits:false}\
 @property --break-inside{syntax:'*';inherits:false}\
+@property --shape-outside{syntax:'*';inherits:false}\
+@property --shape-margin{syntax:'*';inherits:false}\
+@property --shape-image-threshold{syntax:'*';inherits:false}\
 @property --orphans{syntax:'*';inherits:true}\
 @property --widows{syntax:'*';inherits:true}\
+@property --speak{syntax:'*';inherits:true}\
+@property --writing-mode{syntax:'*';inherits:true}\
+@property --text-orientation{syntax:'*';inherits:true}\
+@property --text-combine{syntax:'*';inherits:true}\
+@property --text-emphasis-style{syntax:'*';inherits:true}\
+@property --text-emphasis-color{syntax:'*';inherits:true}\
+@property --text-emphasis-position{syntax:'*';inherits:true}\
+@property --ruby-position{syntax:'*';inherits:true}\
 @property --hyphens{syntax:'*';inherits:true}";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,9 +95,16 @@ impl Align {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Changes {
+    pub align: Option<Align>,
+    pub turn: Option<Turn>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Uses {
     pub vertical: bool,
+    pub asian: bool,
     pub languages: bool,
     pub first_letters: Vec<String>,
     pub first_lines: Vec<String>,
@@ -71,20 +117,88 @@ const WORDS: &[&str] = &[
     "orphans",
     "widows",
     "text-align",
-    "vertical-r",
-    "vertical-l",
-    "tb-rl",
+    "writing-mode",
+    "text-orientation",
+    "text-combine",
+    "text-emphasis",
+    "text-underline",
+    "ruby-position",
+    "line-break",
+    "-epub-fullwidth",
     ":lang(",
     ":first-l",
+    "shape-",
+    "speak",
 ];
 
-pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {
-    if !WORDS.iter().any(|word| css.contains(word)) {
+const ASIAN: &[&str] = &[
+    "text-orientation",
+    "text-combine",
+    "text-emphasis",
+    "text-underline",
+    "ruby-position",
+];
+
+fn declarations(name: &str, value: &str, turn: Option<Turn>) -> Option<String> {
+    if let Some((name, value)) = turn.and_then(|turn| turn.property(name, value)) {
+        return Some(format!("{name}:{value}"));
+    }
+    let important = if value.contains('!') { "!important" } else { "" };
+    let value = value.split('!').next().unwrap_or_default().trim();
+    match name {
+        "text-emphasis" | "-epub-text-emphasis" | "-webkit-text-emphasis" => {
+            let is_style = |word: &&str| {
+                let word = word.to_ascii_lowercase();
+                word.starts_with(['"', '\''])
+                    || matches!(
+                        word.as_str(),
+                        "none" | "filled" | "open" | "dot" | "circle" | "double-circle" | "triangle" | "sesame"
+                    )
+            };
+            let (style, color): (Vec<&str>, Vec<&str>) = words(value).into_iter().partition(is_style);
+            let color = color.first().copied().unwrap_or("currentcolor");
+            Some(format!(
+                "--text-emphasis-style:{}{important};--text-emphasis-color:{color}{important}",
+                style.join(" ")
+            ))
+        }
+        "text-transform" | "-epub-text-transform" if value.contains("-epub-fullwidth") => Some(format!(
+            "text-transform:{}{important}",
+            value.replace("-epub-fullwidth", "full-width")
+        )),
+        _ => None,
+    }
+}
+
+fn value_length(css: &str) -> usize {
+    let mut depth = 0;
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, byte) in css.bytes().enumerate() {
+        match (quote, byte) {
+            _ if escaped => escaped = false,
+            (_, b'\\') => escaped = true,
+            (Some(open), byte) if open == byte => quote = None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (None, b'(') => depth += 1,
+            (None, b')') => depth -= 1,
+            (None, b';' | b'}') if depth <= 0 => return at,
+            _ => {}
+        }
+    }
+    css.len()
+}
+
+pub fn rewrite<'a>(css: &'a str, changes: Changes, uses: &mut Uses) -> Cow<'a, str> {
+    let Changes { align, turn } = changes;
+    if turn.is_none() && !WORDS.iter().any(|word| css.contains(word)) {
         return Cow::Borrowed(css);
     }
-    uses.vertical |= ["vertical-rl", "vertical-lr", "tb-rl"]
+    uses.vertical |= ["vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr", "tb-rl"]
         .iter()
         .any(|mode| css.contains(mode));
+    uses.asian |= ASIAN.iter().any(|word| css.contains(word));
     let bytes = css.as_bytes();
     let mut out = String::with_capacity(css.len() + 64);
     let mut copied = 0;
@@ -161,6 +275,17 @@ pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'
                     at += 1;
                 }
                 let name = css[start..at].to_ascii_lowercase();
+                let value = css[at..].trim_start().strip_prefix(':').filter(|_| declaration);
+                if let Some(value) = value {
+                    let length = value_length(value);
+                    if let Some(changed) = declarations(&name, value[..length].trim(), turn) {
+                        out.push_str(&css[copied..start]);
+                        out.push_str(&changed);
+                        at = css.len() - value.len() + length;
+                        copied = at;
+                        continue;
+                    }
+                }
                 let renamed = RENAMED.iter().find(|(from, _)| *from == name);
                 if let Some((_, to)) = renamed.filter(|_| declaration)
                     && css[at..].trim_start().starts_with(':')
@@ -215,7 +340,7 @@ pub fn rewrite<'a>(css: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'
     Cow::Owned(out)
 }
 
-pub fn rewrite_markup<'a>(markup: &'a str, align: Option<Align>, uses: &mut Uses) -> Cow<'a, str> {
+pub fn rewrite_markup<'a>(markup: &'a str, changes: Changes, uses: &mut Uses) -> Cow<'a, str> {
     let lower = markup.to_ascii_lowercase();
     if !["<style", "style=", "<?xml-stylesheet", "alternate"]
         .iter()
@@ -247,16 +372,16 @@ pub fn rewrite_markup<'a>(markup: &'a str, align: Option<Align>, uses: &mut Uses
         let is_alternate = name.starts_with("<link")
             && attribute(name, "rel").is_some_and(|rel| rel.contains("alternate") && rel.contains("stylesheet"));
         if is_alternate {
-            push_tag(&mut out, &tag.replacen("rel=", "data-rel=", 1), align, uses);
+            push_tag(&mut out, &tag.replacen("rel=", "data-rel=", 1), changes, uses);
         } else {
-            push_tag(&mut out, tag, align, uses);
+            push_tag(&mut out, tag, changes, uses);
         }
         if name.starts_with("<head") && !name.starts_with("<header") && !name.ends_with("/>") {
             out.push_str(&std::mem::take(&mut links));
         }
         if name.starts_with("<style") && !name.ends_with("/>") {
             let close = lower[end..].find("</style").map_or(markup.len(), |n| end + n);
-            out.push_str(&rewrite(&markup[end..close], align, uses));
+            out.push_str(&rewrite(&markup[end..close], changes, uses));
             at = close;
         }
     }
@@ -291,7 +416,7 @@ fn tag_end(text: &str, start: usize) -> usize {
     text.len()
 }
 
-fn push_tag(out: &mut String, tag: &str, align: Option<Align>, uses: &mut Uses) {
+fn push_tag(out: &mut String, tag: &str, changes: Changes, uses: &mut Uses) {
     let lower = tag.to_ascii_lowercase();
     let mut at = 0;
     while let Some(found) = lower[at..].find("style=").map(|n| at + n) {
@@ -307,7 +432,7 @@ fn push_tag(out: &mut String, tag: &str, align: Option<Align>, uses: &mut Uses) 
             .find(quote as char)
             .map_or(tag.len(), |n| value + 1 + n);
         out.push_str(&tag[at..=value]);
-        out.push_str(&rewrite(&tag[value + 1..end], align, uses));
+        out.push_str(&rewrite(&tag[value + 1..end], changes, uses));
         at = end;
     }
     out.push_str(&tag[at..]);
@@ -318,11 +443,11 @@ mod tests {
     use super::*;
 
     fn rewrite(css: &str, align: Option<Align>) -> Cow<'_, str> {
-        super::rewrite(css, align, &mut Uses::default())
+        super::rewrite(css, Changes { align, turn: None }, &mut Uses::default())
     }
 
     fn rewrite_markup(markup: &str, align: Option<Align>) -> Cow<'_, str> {
-        super::rewrite_markup(markup, align, &mut Uses::default())
+        super::rewrite_markup(markup, Changes { align, turn: None }, &mut Uses::default())
     }
 
     #[test]
@@ -382,7 +507,7 @@ mod tests {
         let mut uses = Uses::default();
         let css = "a{b:c}@media all{p.x, h1:is(.a,.b) > p::first-letter{x:y}}p:first-line,:first-letter{x:y}";
         assert_eq!(
-            super::rewrite(css, None, &mut uses),
+            super::rewrite(css, Changes::default(), &mut uses),
             "a{b:c}@media all{p.x, h1:is(.a,.b) > p first-letter[data-for~=\"1\"]{x:y}}\
              p first-line[data-for~=\"1\"], first-letter[data-for~=\"2\"]{x:y}"
         );

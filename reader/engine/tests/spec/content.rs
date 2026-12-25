@@ -222,13 +222,31 @@ pub const CASES: &[Case] = &[
         assert!(close(area.width, 40.0, 1.0));
     }),
     ("html/picture-sources", |_| {
-        for body in [
-            r#"<picture><source srcset="p.png" type="image/png"/><img src="no.png" alt="x"/></picture>"#,
-            r#"<img src="no.png" srcset="p.png 1x" alt="x"/>"#,
+        for (body, width) in [
+            (
+                r#"<picture><source srcset="p.png" type="image/png"/><img src="no.png" alt="x"/></picture>"#,
+                100.0,
+            ),
+            (r#"<img src="no.png" srcset="p.png 1x" alt="x"/>"#, 100.0),
+            (r#"<img src="no.png" srcset="p.png 2x, no.png 1x" alt="x"/>"#, 50.0),
+            (
+                r#"<img src="no.png" srcset="b.png 100w, p.png 200w" sizes="200px" alt="x"/>"#,
+                100.0,
+            ),
+            (
+                r#"<img src="b.png" srcset="p.png 100w, b.png 800w" sizes="(max-width: 500px) 80px, 700px" alt="x"/>"#,
+                80.0,
+            ),
+            (
+                r#"<picture><source srcset="b.png" type="image/x-new"/><source srcset="b.png" media="(min-width: 2000px)"/><source srcset="p.png"/><img src="b.png" alt="x"/></picture>"#,
+                100.0,
+            ),
         ] {
-            let png = picture(100, 50, [255, 0, 0]);
-            let view = Epub::single(body).resource("p.png", "image/png", png).view();
-            assert_eq!(view.first().seen(red).width, 100.0);
+            let view = Epub::single(body)
+                .resource("p.png", "image/png", picture(100, 50, [255, 0, 0]))
+                .resource("b.png", "image/png", picture(100, 50, [0, 0, 255]))
+                .view();
+            assert_eq!(view.first().seen(red).width, width, "{body}");
         }
     }),
     ("html/large-pictures-fit", |_| {
@@ -256,6 +274,56 @@ pub const CASES: &[Case] = &[
             .resource("p.png", "image/png", picture(100, 50, [255, 0, 0]))
             .view();
         assert_eq!(view.first().seen(red).width, 100.0);
+    }),
+    ("html/new-picture-formats", |_| {
+        for (name, kind, right_blue) in [
+            ("see-through", "avif", false),
+            ("ten-bits", "avif", true),
+            ("two-colors", "jxl", true),
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/tests/spec/pictures/{name}.{kind}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let media_type = format!("image/{kind}");
+            for body in [
+                format!(r#"<p><img src="p.{kind}" alt="x"/></p>"#),
+                format!(r#"<div style="width:40px;height:20px;background:url(p.{kind})"></div>"#),
+                format!(
+                    r#"<picture><source srcset="p.{kind}" type="{media_type}"/><img src="no.png" alt="x"/></picture>"#
+                ),
+                format!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><image href="p.{kind}" width="40" height="20"/></svg>"#
+                ),
+            ] {
+                let view = Epub::single(&body)
+                    .resource(&format!("p.{kind}"), &media_type, bytes.clone())
+                    .view();
+                let shot = view.first();
+                let left = shot.seen(red);
+                assert!(
+                    close(left.width, 20.0, 1.0) && close(left.height, 20.0, 1.0),
+                    "{body}: {left:?}"
+                );
+                let right = area(left.right() + 2.0, left.y + 2.0, 16.0, 16.0);
+                let share = if right_blue {
+                    shot.share(right, blue)
+                } else {
+                    shot.share(right, white)
+                };
+                assert!(share > 0.95, "{body}: {share}");
+            }
+            let view = Epub::new()
+                .resource("p", &media_type, bytes.clone())
+                .itemref("p", "")
+                .view();
+            assert!(view.first().seen(red).width > 100.0, "{name}");
+            let view = Epub::single(&format!(r#"<p>before <img src="p.{kind}" alt="x"/> after</p>"#))
+                .resource(&format!("p.{kind}"), &media_type, &bytes[..bytes.len() * 2 / 3])
+                .view();
+            view.shows("after");
+        }
     }),
     ("html/hidden", |_| {
         let view = view("<p hidden=\"\">invisible</p><p>visible</p>");
@@ -319,6 +387,18 @@ pub const CASES: &[Case] = &[
             .resource("p.png", "image/png", picture(100, 50, [255, 0, 0]))
             .view();
         assert_eq!(view.first().seen(red).width, 100.0);
+        view.hides("not needed");
+        let inside = page("<style>p{color:#f00}</style>", "<p>inside</p>");
+        let drawing = format!(r#"<svg {SVG} width="100" height="50"><rect width="100" height="50" fill="red"/></svg>"#);
+        let view = Epub::single(
+            r#"<object data="i.xhtml" type="application/xhtml+xml" width="200" height="100"><p>not needed</p></object><embed src="d.svg" width="80"/>"#,
+        )
+        .resource("i.xhtml", XHTML, inside)
+        .resource("d.svg", "image/svg+xml", drawing)
+        .view();
+        let shot = view.first();
+        assert!(shot.count(area(20.0, 20.0, 200.0, 100.0), red) > 50);
+        assert_eq!(shot.at(60.0, 140.0), [255, 0, 0, 255]);
         view.hides("not needed");
     }),
     ("html/object-fallback", |_| {
@@ -413,6 +493,14 @@ pub const CASES: &[Case] = &[
         }
         let (index, base) = (view.glyphs("3"), view.glyphs("b"));
         assert!(index.x < base.x && index.height < base.height && index.y < base.y);
+        let view = math("<msqrt><mfrac><mi>a</mi><mi>b</mi></mfrac></msqrt>");
+        let (a, b) = (view.glyphs("a"), view.glyphs("b"));
+        let sign = view
+            .first()
+            .bounds_in(area(20.0, 0.0, a.x - 24.0, 200.0), dark)
+            .unwrap();
+        assert!(sign.y < b.y && sign.bottom() > b.y, "the root is too small");
+        assert!(a.y > sign.y);
     }),
     ("math/scripts", |_| {
         let view = math("<msub><mi>a</mi><mn>1</mn></msub><msup><mi>b</mi><mn>2</mn></msup>");
@@ -471,6 +559,13 @@ pub const CASES: &[Case] = &[
         let left = area(20.0, a.y - 10.0, a.x - 24.0, b.bottom() - a.y + 20.0);
         let bracket = shot.bounds_in(left, dark).expect("a bracket");
         assert!(bracket.height > (b.bottom() - a.y) * 0.85, "the bracket is too small");
+        let view = math(
+            "<msup><mrow><mo>[</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>]</mo></mrow><mn>2</mn></msup><mo>(</mo><mi>x</mi><mo>)</mo>",
+        );
+        assert!(view.glyphs("2").y < view.glyphs("a").y, "the exponent is too low");
+        let small = view.glyphs("x");
+        let bracket = area(small.right(), small.y - 30.0, 12.0, 80.0);
+        assert!(view.first().bounds_in(bracket, dark).unwrap().height < 35.0);
     }),
     ("math/annotations", |_| {
         let view = math(
@@ -492,6 +587,12 @@ pub const CASES: &[Case] = &[
         let view = math("<mi>a</mi><mo>=</mo><mi>b</mi>");
         let (a, sign) = (view.glyphs("a"), view.glyphs("="));
         assert!(sign.x - a.right() > 4.0, "only {} before the sign", sign.x - a.right());
+    }),
+    ("math/colors-and-variants", |_| {
+        let view = math(r#"<mi mathcolor="red" mathvariant="normal">x</mi><mi mathvariant="bold">v</mi>"#);
+        let plain = math("<mi>x</mi><mi>v</mi>");
+        assert!(view.first().count(view.area("x"), red) > 5);
+        assert!(view.area("v").width > plain.area("v").width);
     }),
     ("math/displayed", |_| {
         let view = view(
@@ -534,6 +635,22 @@ pub const CASES: &[Case] = &[
     ("svg/text-can-be-found", |_| {
         let view = colored(r#"<svg width="200" height="200"><text x="20" y="100">Needle</text></svg>"#);
         view.shows("Needle");
+        let view = colored(
+            r##"<svg viewBox="0 0 100 100"><g transform="translate(10 0)"><text x="10" y="50" font-size="10" fill="#f00">Thread <tspan fill="#00f" dy="10">Needle</tspan></text></g></svg>"##,
+        );
+        let shot = view.first();
+        for (word, color) in [("Thread", red as fn(Color) -> bool), ("Needle", blue)] {
+            let (found, seen) = (view.area(word), shot.seen(color));
+            assert!(
+                found.x <= seen.x + 1.0 && found.right() >= seen.right() - 1.0,
+                "{found:?} {seen:?}"
+            );
+            assert!(
+                found.y <= seen.y && found.bottom() >= seen.bottom(),
+                "{found:?} {seen:?}"
+            );
+            assert!(found.width < seen.width * 1.3 && found.height < seen.height * 2.0);
+        }
     }),
     ("svg/pictures", |_| {
         let png = picture(10, 10, [255, 0, 0]);
@@ -605,12 +722,29 @@ pub const CASES: &[Case] = &[
             }
             other => panic!("no link but {other:?}"),
         }
+        let view = colored(
+            r#"<svg viewBox="0 0 100 50"><text x="10" y="30" font-size="10">Go <a href="x">there</a></text></svg>"#,
+        );
+        let area = view.area("there");
+        let hit = |x: f32, y: f32| view.reader.hit(view.page(0), x, y).unwrap();
+        let (x, y) = area.middle();
+        assert!(matches!(hit(x, y), Some(Hit::Link { href, .. }) if href == "x"));
+        assert!(matches!(hit(area.x - 30.0, y), Some(Hit::Text { .. })));
+        let links = view.reader.links(view.page(0)).unwrap();
+        assert!(links.iter().any(|link| close(link.x, area.x, 1.0)));
     }),
     ("svg/html-inside", |_| {
         let shot = drawing(
             r#"<foreignObject width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml" style="background:#f00;width:100px;height:100px"></div></foreignObject>"#,
         );
         assert!(red(in_drawing(&shot, 50.0, 50.0)));
+        let view = colored(
+            r##"<svg viewBox="0 0 100 100"><g transform="translate(20 10)"><foreignObject x="10" y="10" width="50" height="50"><p xmlns="http://www.w3.org/1999/xhtml" style="margin:0;font-size:10px;color:#f00">Needle</p></foreignObject></g></svg>"##,
+        );
+        let (found, seen) = (view.area("Needle"), view.first().seen(red));
+        assert!(close(found.x, 20.0 + 0.3 * 360.0, 1.0) && close(found.x, seen.x, 5.0));
+        assert!(close(found.width, seen.width, 6.0) && close(found.middle().1, seen.middle().1, 8.0));
+        assert_eq!(view.page(0).count, 1);
     }),
     ("svg/titles-stay-hidden", |_| {
         let view = colored(

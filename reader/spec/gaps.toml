@@ -1,91 +1,6 @@
 [[missing]]
-why = "Scrolling instead of pages, also for webtoons"
-tests = [
-  "lay-pkg-flow-scrolled-continuous",
-  "lay-pkg-flow-scrolled-doc",
-  "lay-roll-embedded-images",
-  "lay-roll-embedded-images-svg",
-  "lay-roll-images-in-spine",
-  "lay-roll-images-mixed",
-  "layout/roll-joins-pages",
-  "layout/scroll-direction",
-]
-
-[[missing]]
-why = "Vertical writing and marks for Chinese and Japanese"
-tests = [
-  "css-epub-line-break",
-  "css-epub-text-combine-horizontal",
-  "css-epub-text-emphasis",
-  "css-epub-text-orientation",
-  "css-epub-text-transform",
-  "css-epub-text-underline-position",
-  "css-epub-writing-mode",
-  "css/ruby",
-  "css/vertical-writing",
-]
-
-[[missing]]
-why = "Recorded speech (media overlays), sound and computer voices"
-tests = [
-  "mol-audio",
-  "mol-audio-exceeding-clipend",
-  "mol-audio-no-clipbegin",
-  "mol-audio-no-clipend",
-  "mol-css",
-  "mol-navigation",
-  "mol-support_xhtml",
-  "mol-support_xhtml-fxl",
-  "mol-support_xhtml-load",
-  "mol-support_xhtml-load-fxl",
-  "mol-support_xhtml-load-next",
-  "mol-support_xhtml-load-next-fxl",
-  "mol-timing-synchronization",
-  "mol-timing-synchronization_fxl",
-  "mol-timing-synchronization_multiple_audio",
-  "mol-timing-synchronization_multiple_audio-fxl",
-  "mol-timing-synchronization_svg",
-  "mol-timing-synchronization_svg-fxl",
-  "mol-tts_multi",
-  "mol-tts_single",
-  "pub-cmt-mp3",
-  "pub-cmt-mp4",
-  "pub-cmt-opus",
-  "speech/leaving",
-  "speech/pronunciation",
-  "speech/skipping",
-  "speech/speed",
-  "speech/voice",
-]
-
-[[missing]]
-why = "AVIF and JPEG XL pictures (new in EPUB 3.4)"
-tests = ["pub-cmt-avif", "pub-cmt-jxl"]
-
-[[missing]]
-why = "Text that flows around a shape (CSS)"
-tests = ["css/shapes"]
-
-[[missing]]
-why = "Parts of HTML"
-tests = ["html/media-fallback", "html/objects", "html/picture-sources"]
-
-[[missing]]
-why = "Parts of formulas (MathML)"
-tests = ["math/fences", "math/growing-brackets", "math/scripts-before", "math/scripts-together"]
-
-[[missing]]
-why = "Parts of drawings (SVG)"
-tests = ["svg/html-inside", "svg/links", "svg/text-can-be-found"]
-
-[[missing]]
-why = "Single features"
-tests = [
-  "lay-reflow-align-x-center",
-  "nav/other-lists",
-  "package/dtbook",
-  "package/identifier-type",
-]
+why = "A whole chapter is either vertical or horizontal"
+tests = ["css/vertical-mixed"]
 
 [[off]]
 why = "Scripts never run, for safety"
@@ -129,6 +44,10 @@ tests = ["package/legacy-ignored"]
 [[app]]
 why = "The app asks before it opens a link"
 tests = ["pub-external-links", "pub-external-links_consent"]
+
+[[app]]
+why = "The `Narrator` for Android and iPhone does this, its tests check it"
+tests = ["speech/speed"]
 
 [[app]]
 why = "The app and the server store the data of the user"

@@ -1,12 +1,21 @@
 use std::fmt::Write;
 
 use crate::css::{Align, PROPERTIES};
+use crate::embeds::CONTROLS;
+use crate::package::{Scrolling, Section};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Screen {
     pub width: u32,
     pub height: u32,
     pub density: f32,
+}
+
+impl Screen {
+    pub(crate) fn size(self) -> (f32, f32) {
+        let density = self.density.max(0.1);
+        (self.width as f32 / density, self.height as f32 / density)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,6 +51,7 @@ pub struct Settings {
     pub language: Option<String>,
     pub margins: Margins,
     pub theme: Theme,
+    pub scroll: Option<bool>,
 }
 
 impl Default for Settings {
@@ -65,6 +75,7 @@ impl Default for Settings {
                 link: 0x1f5fbf,
                 book_colors: true,
             },
+            scroll: None,
         }
     }
 }
@@ -73,7 +84,6 @@ const BASE: &str = "\
 html{font-family:serif;font-size:16px;line-height:1.45;text-align:justify;overflow-wrap:break-word;--align:start;--orphans:2;--widows:2;--hyphens:auto}\
 html,body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;\
 max-width:none!important;max-height:none!important;overflow:visible!important;columns:auto!important;position:static!important;float:none!important}\
-*{writing-mode:horizontal-tb!important}\
 h1,h2,h3,h4,h5,h6{text-align:var(--align);line-height:1.25;--break-after:avoid;--break-inside:avoid;--hyphens:none}\
 figure,tr,img,svg,hr{--break-inside:avoid}\
 figcaption,th,td{text-align:var(--align)}\
@@ -93,31 +103,39 @@ rp{display:none}\
 rt{font-size:.5em}\
 span[data-ruby]{display:inline-block;position:relative;padding-top:.45em;line-height:1.1;text-align:center;text-indent:0}\
 span[data-ruby]>rt{position:absolute;top:0;left:-1em;right:-1em;line-height:1;white-space:nowrap}\
+span[data-ruby][data-under]{padding-top:0;padding-bottom:.45em}span[data-under]>rt{top:auto;bottom:0}\
+[data-combined]{display:inline-block;width:1em;height:1em;line-height:1!important;white-space:nowrap;letter-spacing:0;visibility:hidden}\
 caption{display:block;text-align:center}\
 ol[type='a' s]{list-style-type:lower-alpha}ol[type='A' s]{list-style-type:upper-alpha}\
 ol[type='i' s]{list-style-type:lower-roman}ol[type='I' s]{list-style-type:upper-roman}\
 table[border]:not([border='0'])>*>tr>*,table[border]:not([border='0'])>tr>*{border:1px solid}\
 span[data-alt]{font-style:italic;border:1px solid;padding:.2em .4em}\
 iframe{max-width:100%!important;box-sizing:border-box}\
-audio,video,object,canvas{display:block}\
-audio>source,video>source,video>track,audio>track,object>param{display:none}";
+audio,video,object,media-fallback{display:block}\
+source,track,param{display:none}";
 
 const MATH: &str = "\
 math{text-indent:0;--hyphens:none}\
 math[display=block]{display:block;text-align:center;margin:1em 0}\
 mi{font-style:italic}\
 annotation,annotation-xml,semantics>:not(:first-child){display:none}\
-msub>:nth-child(2),msubsup>:nth-child(2),mmultiscripts>:nth-child(2){vertical-align:sub;font-size:.7em;line-height:0}\
-msup>:nth-child(2),msubsup>:nth-child(3),mmultiscripts>:nth-child(3){vertical-align:super;font-size:.7em;line-height:0}\
+msub>:nth-child(2){vertical-align:-.3em;font-size:.7em;line-height:0}\
+msup>:nth-child(2){vertical-align:.5em;font-size:.7em;line-height:0}\
+math-scripts{display:inline-flex;flex-direction:column-reverse;vertical-align:middle;font-size:.7em;line-height:1.15}\
+math-scripts>*{min-height:1.15em}\
+mo[data-stretch]{display:inline-block;line-height:1}\
+mo[data-stretch=wide],mo[data-stretch=large]{display:inline}\
+math[display=block] mo[data-stretch=large]{font-size:1.5em;vertical-align:-.15em}\
+:is(munder,mover,munderover)>mo[data-stretch]{display:block;line-height:1}\
+mspace{display:inline-block}\
+menclose{display:inline-block;padding:.1em .2em;line-height:1.2}\
 mfrac,munder,mover,munderover{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.2}\
 mfrac>*{padding:.1em .3em}\
 mfrac>:first-child{border-bottom:1px solid;align-self:stretch;text-align:center}\
 mover>:nth-child(2),munderover>:nth-child(3){order:-1;font-size:.7em}\
 munder>:nth-child(2),munderover>:nth-child(2){font-size:.7em}\
-msqrt,mroot{display:inline-flex;align-items:flex-end}\
-msqrt>*,mroot>:first-child{border-top:1px solid}\
-msqrt::before,mroot::before{content:'\\221a';font-style:normal}\
-mroot>:nth-child(2){order:-1;font-size:.6em;align-self:flex-start}\
+math-root{display:inline-block;border-top:1px solid;padding:.1em .1em 0 0;line-height:1.2}\
+mroot>:first-child:not(mo){font-size:.6em;vertical-align:.8em;margin-right:-.6em;line-height:0}\
 mtable{display:inline-table;vertical-align:middle}\
 mtr{display:table-row}\
 mtd{display:table-cell;padding:.1em .4em;text-align:center}\
@@ -141,6 +159,16 @@ generated-content>img,list-marker>img{display:inline!important;float:none!import
 width:auto!important;height:auto!important;margin:0!important;padding:0!important;border:none!important}\
 list-marker>img{max-width:none!important}";
 
+pub const DTBOOK: &str = "\
+frontmatter,bodymatter,rearmatter,level,level1,level2,level3,level4,level5,level6,doctitle,docauthor,covertitle,\
+bridgehead,hd,sidebar,note,annotation,prodnote,imggroup,epigraph,poem,linegroup,line,author,byline,dateline,\
+list{display:block}\
+doctitle{font-size:2em;font-weight:bold;text-align:var(--align)}\
+bridgehead,hd{font-weight:bold;margin:1em 0;--break-after:avoid}\
+sidebar,note,annotation,prodnote,epigraph,poem{margin:1em 0 1em 1.5em}\
+list{margin:1em 0;padding-left:1.5em}list[type=ol]{list-style-type:decimal}list[type=pl]{list-style-type:none}\
+pagenum{display:none}";
+
 const NAMESPACED: &str = "\
 @namespace o url(http://www.idpf.org/2007/ops);\
 o|case,o|trigger{display:none}\
@@ -148,6 +176,15 @@ o|switch,o|default{display:block}\
 nav ol{list-style:none}";
 
 impl Settings {
+    pub fn scrolling(&self, section: &Section) -> Scrolling {
+        match (self.scroll, section.scrolling) {
+            _ if section.fixed => section.scrolling,
+            (Some(false), _) => Scrolling::No,
+            (Some(true), Scrolling::No) => Scrolling::Book,
+            (_, scrolling) => scrolling,
+        }
+    }
+
     pub(crate) fn align(&self) -> Option<Align> {
         self.justify.map(|justify| match justify {
             true => Align::Justify,
@@ -156,7 +193,7 @@ impl Settings {
     }
 
     pub(crate) fn stylesheet(&self) -> String {
-        let mut css = format!("{NAMESPACED}{PROPERTIES}{GENERATED}{BASE}{MATH}");
+        let mut css = format!("{NAMESPACED}{PROPERTIES}{GENERATED}{BASE}{MATH}{CONTROLS}");
         let Theme {
             background,
             text,
@@ -201,6 +238,6 @@ impl Settings {
     }
 
     pub(crate) fn fixed_stylesheet() -> String {
-        format!("{NAMESPACED}{PROPERTIES}{GENERATED}{MATH}html{{color:#000;--hyphens:none}}")
+        format!("{NAMESPACED}{PROPERTIES}{GENERATED}{MATH}{CONTROLS}html{{color:#000;--hyphens:none}}")
     }
 }

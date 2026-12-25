@@ -4,11 +4,19 @@ use roxmltree::Node;
 
 use crate::container::{Container, path, resolve};
 use crate::error::{Error, Result};
+use crate::speech;
 use crate::xml::{self, child, children, epub_types};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identifier {
+    pub value: String,
+    pub kind: Option<String>,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Metadata {
     pub identifier: String,
+    pub identifiers: Vec<Identifier>,
     pub title: String,
     pub title_direction: Direction,
     pub creators: Vec<String>,
@@ -82,14 +90,35 @@ impl Spreads {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scrolling {
+    #[default]
+    No,
+    Chapter,
+    Book,
+}
+
+impl Scrolling {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "auto" | "paginated" => Some(Self::No),
+            "scrolled-doc" => Some(Self::Chapter),
+            "scrolled-continuous" => Some(Self::Book),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Section {
     pub href: String,
     pub kind: SectionKind,
     pub linear: bool,
     pub fixed: bool,
+    pub centered: bool,
     pub spread: PageSpread,
     pub spreads: Spreads,
+    pub scrolling: Scrolling,
     pub orientation: Orientation,
     pub scripted: bool,
     pub size: u64,
@@ -97,6 +126,7 @@ pub struct Section {
     pub(crate) step: usize,
     pub(crate) id: Option<String>,
     pub(crate) replaces: Vec<String>,
+    pub(crate) overlay: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -108,10 +138,30 @@ pub struct Link {
     pub children: Vec<Link>,
 }
 
+pub fn flatten(links: &[Link]) -> Vec<(usize, &Link)> {
+    fn add<'a>(links: &'a [Link], depth: usize, out: &mut Vec<(usize, &'a Link)>) {
+        for link in links {
+            out.push((depth, link));
+            add(&link.children, depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    add(links, 0, &mut out);
+    out
+}
+
+#[derive(Debug, Clone)]
+pub struct List {
+    pub kind: String,
+    pub title: String,
+    pub links: Vec<Link>,
+}
+
 pub struct Item {
     pub path: String,
     pub media_type: String,
     fallback: Option<String>,
+    overlay: Option<String>,
     properties: Vec<String>,
 }
 
@@ -127,8 +177,12 @@ pub struct Package {
     pub contents: Vec<Link>,
     pub pages: Vec<Link>,
     pub landmarks: Vec<Link>,
+    pub lists: Vec<List>,
     pub direction: Direction,
     pub cover: Option<String>,
+    pub narration: Option<f64>,
+    pub(crate) spoken_class: Option<String>,
+    pub(crate) playing_class: Option<String>,
     pub(crate) viewport: Option<String>,
     pub(crate) spine_step: usize,
     pub(crate) spine_id: Option<String>,
@@ -142,7 +196,9 @@ pub fn kind(media_type: &str) -> SectionKind {
             SectionKind::Html
         }
         "image/svg+xml" => SectionKind::Svg,
-        "image/jpeg" | "image/jpg" | "image/png" | "image/gif" | "image/webp" => SectionKind::Image,
+        "image/jpeg" | "image/jpg" | "image/png" | "image/gif" | "image/webp" | "image/avif" | "image/jxl" => {
+            SectionKind::Image
+        }
         _ => SectionKind::Unsupported,
     }
 }
@@ -179,6 +235,20 @@ fn reading_direction(languages: &[String]) -> Direction {
     }
 }
 
+fn runs_down(container: &Container, languages: &[String], items: &HashMap<&str, Item>) -> bool {
+    let is_asian = |language: &String| {
+        ["ja", "zh"]
+            .iter()
+            .any(|start| language.to_ascii_lowercase().starts_with(start))
+    };
+    languages.first().is_some_and(is_asian)
+        && items
+            .values()
+            .filter(|item| item.media_type == "text/css")
+            .filter_map(|item| container.read_text(&item.path).ok())
+            .any(|css| css.contains("vertical-rl") || css.contains("tb-rl"))
+}
+
 fn text_direction(node: Node, text: &str) -> Direction {
     let named = node.ancestors().find_map(|n| match n.attribute("dir") {
         Some("rtl") => Some(Some(Direction::RightToLeft)),
@@ -189,6 +259,27 @@ fn text_direction(node: Node, text: &str) -> Direction {
     named.flatten().unwrap_or(match unicode_bidi::get_base_direction(text) {
         unicode_bidi::Direction::Rtl => Direction::RightToLeft,
         _ => Direction::LeftToRight,
+    })
+}
+
+fn identifier_kind(refined: Option<(Option<&str>, String)>, scheme: Option<&str>, value: &str) -> Option<String> {
+    let named = match refined {
+        Some((Some("onix:codelist5"), code)) => match code.as_str() {
+            "02" | "15" => Some("isbn".to_string()),
+            "03" => Some("gtin".to_string()),
+            "06" => Some("doi".to_string()),
+            _ => None,
+        },
+        Some((None, name)) => Some(name),
+        _ => scheme.map(str::to_string),
+    };
+    named.map(|name| name.to_ascii_lowercase()).or_else(|| {
+        let value = value.to_ascii_lowercase();
+        let value = value.strip_prefix("urn:").unwrap_or(&value);
+        ["isbn", "issn", "doi", "uuid"]
+            .into_iter()
+            .find(|name| value.strip_prefix(name).is_some_and(|rest| rest.starts_with(':')))
+            .map(str::to_string)
     })
 }
 
@@ -254,6 +345,22 @@ impl Package {
                 .and_then(|n| n.attribute("content"))
         };
 
+        let kind_of = |node: Node, value: &str| {
+            let refined = metadata_nodes.iter().find(|n| {
+                n.attribute("property") == Some("identifier-type")
+                    && n.attribute("refines")
+                        .is_some_and(|id| node.attribute("id") == Some(id.trim_start_matches('#')))
+            });
+            let scheme = node.attributes().find(|a| a.name() == "scheme").map(|a| a.value());
+            identifier_kind(refined.map(|n| (n.attribute("scheme"), xml::text(*n))), scheme, value)
+        };
+        let known: Vec<Identifier> = texts("identifier")
+            .into_iter()
+            .map(|(node, value)| Identifier {
+                kind: kind_of(node, &value),
+                value,
+            })
+            .collect();
         let identifiers = values("identifier");
         let identifier = package
             .attribute("unique-identifier")
@@ -277,6 +384,7 @@ impl Package {
             publisher: values("publisher").into_iter().next(),
             description: values("description").into_iter().next(),
             identifier,
+            identifiers: known,
         };
 
         let mut items: HashMap<&str, Item> = HashMap::new();
@@ -298,6 +406,7 @@ impl Package {
                     .trim()
                     .to_ascii_lowercase(),
                 fallback: node.attribute("fallback").map(str::to_string),
+                overlay: node.attribute("media-overlay").map(|id| id.trim().to_string()),
                 properties: node
                     .attribute("properties")
                     .unwrap_or_default()
@@ -314,6 +423,7 @@ impl Package {
             None => named("fixed-layout") == Some("true") || apple_fixed_layout(container),
         };
         let spreads = property("rendition:spread").and_then(|value| Spreads::read(&value));
+        let scrolling = property("rendition:flow").and_then(|value| Scrolling::read(&value));
         let orientation = property("rendition:orientation").and_then(|value| Orientation::read(&value));
         let spine = child(package, "spine").ok_or_else(broken)?;
         let mut sections = Vec::new();
@@ -339,19 +449,21 @@ impl Package {
             } else {
                 PageSpread::Auto
             };
+            let fixed = properties
+                .iter()
+                .find_map(|property| match property.as_str() {
+                    _ if roll => None,
+                    "rendition:layout-pre-paginated" => Some(true),
+                    "rendition:layout-reflowable" => Some(false),
+                    _ => None,
+                })
+                .unwrap_or(fixed_book);
             sections.push(Section {
                 href: item.path.clone(),
                 kind: kind(&item.media_type),
                 linear: node.attribute("linear") != Some("no"),
-                fixed: properties
-                    .iter()
-                    .find_map(|property| match property.as_str() {
-                        _ if roll => None,
-                        "rendition:layout-pre-paginated" => Some(true),
-                        "rendition:layout-reflowable" => Some(false),
-                        _ => None,
-                    })
-                    .unwrap_or(fixed_book),
+                fixed,
+                centered: has("rendition:align-x-center"),
                 spread,
                 spreads: match roll {
                     true => Spreads::Never,
@@ -359,6 +471,15 @@ impl Package {
                         .iter()
                         .find_map(|property| Spreads::read(property.strip_prefix("rendition:spread-")?))
                         .or(spreads)
+                        .unwrap_or_default(),
+                },
+                scrolling: match fixed {
+                    true if roll => Scrolling::Book,
+                    true => Scrolling::No,
+                    false => properties
+                        .iter()
+                        .find_map(|property| Scrolling::read(property.strip_prefix("rendition:flow-")?))
+                        .or(scrolling)
                         .unwrap_or_default(),
                 },
                 orientation: properties
@@ -369,6 +490,10 @@ impl Package {
                 scripted: item.is_scripted(),
                 size: container.size(&item.path).max(1),
                 media_type: item.media_type.clone(),
+                overlay: [item, original]
+                    .into_iter()
+                    .find_map(|item| items.get(item.overlay.as_deref()?))
+                    .map(|overlay| overlay.path.clone()),
                 step: 2 * (index + 1),
                 id: node.attribute("id").map(str::to_string),
                 replaces: chain(original, &items)
@@ -401,12 +526,20 @@ impl Package {
             contents: Vec::new(),
             pages: Vec::new(),
             landmarks: Vec::new(),
+            lists: Vec::new(),
             direction: match spine.attribute("page-progression-direction") {
                 Some("rtl") => Direction::RightToLeft,
                 Some("ltr") => Direction::LeftToRight,
+                _ if named("primary-writing-mode").is_some_and(|mode| mode.ends_with("-rl")) => Direction::RightToLeft,
+                _ if runs_down(container, &metadata.languages, &items) => Direction::RightToLeft,
                 _ => reading_direction(&metadata.languages),
             },
             cover,
+            narration: property("media:duration")
+                .and_then(|duration| speech::clock(&duration))
+                .filter(|_| sections.iter().any(|section| section.overlay.is_some())),
+            spoken_class: property("media:active-class").filter(|class| !class.is_empty()),
+            playing_class: property("media:playback-active-class").filter(|class| !class.is_empty()),
             viewport: property("rendition:viewport").or_else(|| {
                 named("original-resolution").and_then(|size| {
                     let (width, height) = size.split_once('x')?;
@@ -466,9 +599,7 @@ impl Package {
     }
 
     pub fn right_to_left(&self) -> bool {
-        let sideways = |language: &String| language.starts_with("ja") || language.starts_with("zh");
-        let sideways = self.metadata.languages.first().is_some_and(sideways);
-        self.direction == Direction::RightToLeft && (!sideways || self.sections.iter().any(|section| section.fixed))
+        self.direction == Direction::RightToLeft
     }
 
     pub fn section_of(&self, path: &str) -> Option<usize> {
@@ -514,7 +645,15 @@ impl Package {
                     "toc" => &mut self.contents,
                     "page-list" => &mut self.pages,
                     "landmarks" => &mut self.landmarks,
-                    _ => continue,
+                    _ => {
+                        let title = nav.children().find(|n| n.is_element() && n.tag_name().name() != "ol");
+                        self.lists.push(List {
+                            kind: kind.to_string(),
+                            title: title.map(xml::text).unwrap_or_default(),
+                            links,
+                        });
+                        continue;
+                    }
                 };
                 if known.is_empty() {
                     *known = links;

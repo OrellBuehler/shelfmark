@@ -35,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+      - run: sudo apt-get update && sudo apt-get install -y nasm
       - run: ./gradlew ktlintCheck :shared:testAndroidHostTest :androidApp:lintDebug :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7
         with:
@@ -57,6 +58,7 @@ jobs:
           script: |
             adb shell settings put global hide_error_dialogs 1
             adb shell settings put secure immersive_mode_confirmations confirmed
+            adb shell am force-stop com.google.android.apps.nexuslauncher
             ./gradlew :androidApp:connectedDebugAndroidTest
       - if: always()
         uses: actions/upload-artifact@v7
@@ -85,7 +87,7 @@ jobs:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
       - run: |
-          curl -sSfL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@stable
@@ -94,6 +96,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
+      - run: brew install nasm
       - run: ../reader/ios/build.sh
         env:
           TARGETS: x86_64-apple-ios
@@ -119,10 +122,10 @@ jobs:
         working-directory: mobile/iosApp
       - run: |
           xcrun simctl bootstatus "$DEVICE" -b
-          for try in {1..40}; do
+          for try in {1..100}; do
             sleep 15
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            echo "Load $load"
+            echo "Load $load $(ps -Acro pcpu,comm | sed -n 2,5p | xargs)"
             if [ "$load" -lt 20 ]; then break; fi
           done
           xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"

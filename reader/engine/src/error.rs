@@ -10,6 +10,8 @@ pub enum Error {
     Missing(String),
     #[error("the file {0} is too large")]
     TooLarge(String),
+    #[error("the file {0} isn't a sound that can be played")]
+    NoSound(String),
     #[error("part {0} of the book can't be shown")]
     Broken(usize),
     #[error("the book has no part {0}")]

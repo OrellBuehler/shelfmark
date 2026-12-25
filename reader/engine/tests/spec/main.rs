@@ -7,6 +7,7 @@ mod layout;
 mod nav;
 mod package;
 mod resources;
+mod speech;
 mod view;
 mod w3c;
 
@@ -63,6 +64,7 @@ fn main() -> ExitCode {
         css::CASES,
         nav::CASES,
         cfi::CASES,
+        speech::CASES,
     ]
     .concat()
     .into_iter()

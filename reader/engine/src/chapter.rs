@@ -5,13 +5,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyrender::{AntiAliasing, Glyph, GlyphPixelSnap, ImageRenderer, NormalizedCoord, PaintScene};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
-use blitz_dom::node::TextLayout;
-use blitz_dom::{BaseDocument, CopyStyleGetters, DocumentConfig, FontContext, Node, NodeId, UserAgentStylesheet};
+use blitz_dom::node::{TextBrush, TextLayout};
+use blitz_dom::{
+    BaseDocument, CopyStyleGetters, DocumentConfig, FontContext, LocalName, Node, NodeId, UserAgentStylesheet,
+};
 use blitz_html::{HtmlDocument, HtmlProvider};
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use blitz_traits::shell::{ColorScheme, Viewport};
-use kurbo::{Affine, Rect};
-use parley::{BreakReason, PositionedLayoutItem};
+use kurbo::{Affine, BezPath, Point, Rect};
+use parley::{BreakReason, GlyphRun, PositionedLayoutItem};
 use parley_web::Affinity;
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
 use style::properties::ComputedValues;
@@ -20,33 +22,68 @@ use style::values::specified::box_::Display;
 use crate::book::Book;
 use crate::boxes;
 use crate::container;
-use crate::css::{self, Align, Uses};
+use crate::css::{self, Changes, PROPERTIES, Uses};
+use crate::drawings::{self, Drawings};
+use crate::embeds;
 use crate::error::{Error, Result};
-use crate::fixes;
+use crate::fixes::{self, custom};
 use crate::generated;
 use crate::letters::{self, FirstLines};
-use crate::package::{self, SectionKind};
-use crate::pages::{Atom, Flow, Head, Page};
-use crate::pictures::Pictures;
-use crate::settings::{Screen, Settings};
-use crate::text::ChapterText;
-use crate::tint::Tinted;
+use crate::math;
+use crate::package::{self, Scrolling, SectionKind};
+use crate::pages::{Atom, Flow, Head, Page, Strip};
+use crate::painter::Painter;
+use crate::pictures::{self, Pictures};
+use crate::settings::{self, Screen, Settings};
+use crate::shapes;
+use crate::signs::{self, Emphasis};
+use crate::speech::{self, Part};
+use crate::text::{ChapterText, Segment};
+use crate::turn::{self, Turn};
+use crate::upright::{self, Upright};
 use crate::xml;
 
 const MAX_DEPTH: usize = 256;
 const MAX_FRAMES: usize = 50;
+const LONGEST_LINE: f32 = 45.0;
+const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
+
+#[derive(Debug, Clone, Copy)]
+pub struct Frame {
+    pub screen: Screen,
+    pub align: f32,
+    pub narrow: bool,
+    pub axis: Option<Turn>,
+    pub broken: bool,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spoken {
+    pub section: usize,
+    pub range: Range<usize>,
+    pub element: Option<String>,
+    pub color: u32,
+}
 
 pub struct Chapter {
     doc: HtmlDocument,
     pub text: ChapterText,
     pub pages: Vec<Page>,
     screen: Screen,
+    upright: Upright,
+    has_signs: bool,
     settings: Settings,
     scale: f32,
     origin: (f32, f32),
     fixed: bool,
+    scrolls: bool,
     book: Arc<Book>,
     pictures: Pictures,
+    drawings: Drawings,
+    spoken: Option<Spoken>,
+    spoken_mark: Option<Mark>,
+    spoken_node: Option<(NodeId, Option<String>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,20 +105,35 @@ pub struct Mark {
 pub enum Hit {
     Link { href: String, note: bool, offset: usize },
     Image { path: String, alt: String },
+    Sound { path: String, range: Range<usize> },
     Text { offset: usize },
 }
 
 struct Files {
     book: Arc<Book>,
-    align: Option<Align>,
+    changes: Changes,
     requests: AtomicUsize,
     frames: AtomicUsize,
     uses: Mutex<Uses>,
     sheets: Mutex<String>,
+    drawn: Mutex<HashSet<String>>,
     waiting: Mutex<Vec<(Request, Box<dyn NetHandler>)>>,
 }
 
 impl Files {
+    fn of(book: &Arc<Book>, changes: Changes) -> Arc<Self> {
+        Arc::new(Self {
+            book: book.clone(),
+            changes,
+            requests: AtomicUsize::new(0),
+            frames: AtomicUsize::new(0),
+            uses: Mutex::default(),
+            sheets: Mutex::default(),
+            drawn: Mutex::default(),
+            waiting: Mutex::default(),
+        })
+    }
+
     fn deliver(&self, skip: &HashSet<String>) {
         loop {
             let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
@@ -101,10 +153,21 @@ impl Files {
         }
     }
 
+    fn turned(&self, request: &Request, bytes: Vec<u8>) -> Vec<u8> {
+        let drawn = || {
+            let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+            drawn.contains(request.url.as_str())
+        };
+        match self.changes.turn {
+            Some(turn) if !drawn() => turn::picture(bytes, turn),
+            _ => bytes,
+        }
+    }
+
     fn load(&self, request: &Request) -> Option<Vec<u8>> {
         if request.url.scheme() == "data" {
             let url = data_url::DataUrl::process(request.url.as_str()).ok()?;
-            return url.decode_to_vec().ok().map(|(bytes, _)| bytes);
+            return url.decode_to_vec().ok().map(|(bytes, _)| self.turned(request, bytes));
         }
         let path = self.book.package.replacement(container::path(&request.url)?);
         let media_type = self.book.package.types.get(&path).map_or("", String::as_str);
@@ -116,11 +179,14 @@ impl Files {
         let is_css =
             path.to_ascii_lowercase().ends_with(".css") || matches!(media_type, "text/css" | "text/x-oeb1-css");
         if !is_css {
-            return Some(bytes);
+            return Some(match package::kind(media_type) {
+                SectionKind::Html => bytes,
+                _ => self.turned(request, bytes),
+            });
         }
         let text = xml::decode(&bytes).replacen("@charset", "@decoded", 1);
         let mut uses = self.uses.lock().unwrap_or_else(PoisonError::into_inner);
-        let css = css::rewrite(&text, self.align, &mut uses).into_owned();
+        let css = css::rewrite(&text, self.changes, &mut uses).into_owned();
         self.sheets
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -146,11 +212,32 @@ fn wrap(head: &str, body: &str) -> String {
     )
 }
 
+fn dtbook(text: &str) -> String {
+    [
+        ("<dtbook", "<html"),
+        ("</dtbook", "</html"),
+        ("<book", "<body"),
+        ("</book", "</body"),
+        ("<noteref", "<a role=\"doc-noteref\""),
+        ("</noteref", "</a"),
+        (" idref=", " href="),
+        (
+            "http://www.daisy.org/z3986/2005/dtbook/",
+            "http://www.w3.org/1999/xhtml",
+        ),
+    ]
+    .iter()
+    .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
+}
+
 fn markup(book: &Book, index: usize) -> Result<(String, bool)> {
     let section = &book.package.sections[index];
     Ok(match section.kind {
         SectionKind::Html => {
-            let text = book.container.read_text(&section.href)?;
+            let mut text = book.container.read_text(&section.href)?;
+            if section.media_type == DTBOOK_TYPE {
+                text = dtbook(&text);
+            }
             match xml::prepare(&text) {
                 Some(text) => (text.into_owned(), true),
                 None => (text, false),
@@ -173,13 +260,7 @@ fn markup(book: &Book, index: usize) -> Result<(String, bool)> {
                 .container
                 .read(&section.href)
                 .ok()
-                .and_then(|bytes| {
-                    image::ImageReader::new(std::io::Cursor::new(bytes))
-                        .with_guessed_format()
-                        .ok()?
-                        .into_dimensions()
-                        .ok()
-                })
+                .and_then(|bytes| pictures::size(&bytes))
                 .map_or(String::new(), |(width, height)| {
                     format!("<meta name=\"viewport\" content=\"width={width}, height={height}\"/>")
                 });
@@ -194,7 +275,7 @@ fn parse(
     book: &Arc<Book>,
     index: usize,
     config: DocumentConfig,
-    align: Option<Align>,
+    changes: Changes,
     broken: bool,
 ) -> Result<(HtmlDocument, Uses)> {
     let (text, is_xml) = match markup(book, index) {
@@ -203,7 +284,7 @@ fn parse(
         markup => markup?,
     };
     let mut uses = Uses::default();
-    let text = css::rewrite_markup(&text, align, &mut uses);
+    let text = css::rewrite_markup(&text, changes, &mut uses);
     let config = DocumentConfig {
         base_url: Some(container::url(&book.package.sections[index].href).to_string()),
         ..config
@@ -214,6 +295,7 @@ fn parse(
         HtmlDocument::from_html(&text, config)
     };
     limit_depth(&mut doc);
+    embeds::apply(&mut doc, book);
     Ok((doc, uses))
 }
 
@@ -239,41 +321,86 @@ fn limit_depth(doc: &mut BaseDocument) {
 }
 
 pub fn read_text(book: &Arc<Book>, index: usize) -> Result<(HtmlDocument, ChapterText)> {
-    let (doc, _) = parse(book, index, DocumentConfig::default(), None, false)?;
+    let (doc, _) = parse(book, index, DocumentConfig::default(), Changes::default(), false)?;
     let text = ChapterText::read(&doc);
     Ok((doc, text))
 }
 
 pub fn read_size(book: &Arc<Book>, index: usize, screen: Screen) -> Result<(f32, f32)> {
-    let (doc, _) = parse(book, index, DocumentConfig::default(), None, false)?;
-    Ok(page_size(&doc, book.package.viewport.as_deref(), screen))
+    let (doc, _) = parse(book, index, DocumentConfig::default(), Changes::default(), false)?;
+    Ok(page_size(&doc, book.package.viewport.as_deref()).unwrap_or(screen.size()))
+}
+
+pub fn read_turn(book: &Arc<Book>, index: usize) -> Option<Turn> {
+    let files = Files::of(book, Changes::default());
+    let config = DocumentConfig {
+        ua_stylesheets: vec![UserAgentStylesheet::parse(PROPERTIES)],
+        net_provider: Some(files.clone()),
+        ..Default::default()
+    };
+    let (mut doc, uses) = parse(book, index, config, Changes::default(), false).ok()?;
+    let (_, skip) = Pictures::find(&mut doc, book, None);
+    files.deliver(&skip);
+    doc.handle_messages();
+    let from_files = files.uses.lock().unwrap_or_else(PoisonError::into_inner).vertical;
+    if !uses.vertical && !from_files {
+        return None;
+    }
+    doc.resolve_stylist(0.0);
+    Turn::find(&doc)
 }
 
 impl Chapter {
-    pub fn load(
+    pub fn load(book: &Arc<Book>, index: usize, frame: Frame, settings: &Settings, fonts: FontContext) -> Result<Self> {
+        match Self::lay_out(book, index, frame, settings, fonts.clone(), None)? {
+            Ok(chapter) => Ok(chapter),
+            Err(turn) => {
+                Self::lay_out(book, index, frame, settings, fonts, Some(turn))?.map_err(|_| Error::Broken(index))
+            }
+        }
+    }
+
+    fn lay_out(
         book: &Arc<Book>,
         index: usize,
-        screen: Screen,
-        align: f32,
+        frame: Frame,
         settings: &Settings,
         fonts: FontContext,
-        broken: bool,
-    ) -> Result<Self> {
+        turn: Option<Turn>,
+    ) -> Result<std::result::Result<Self, Turn>> {
+        let Frame { screen, align, .. } = frame;
+        let screen = turn.map_or(screen, |turn| turn.screen(screen));
+        let (across, down) = match turn {
+            None => (align, 0.5),
+            Some(Turn::RightToLeft) => (0.5, 1.0 - align),
+            Some(Turn::LeftToRight) => (0.5, align),
+        };
         let section = &book.package.sections[index];
         let fixed = section.fixed || section.kind == SectionKind::Image;
-        let files = Arc::new(Files {
-            book: book.clone(),
-            align: settings.align().filter(|_| !fixed),
-            requests: AtomicUsize::new(0),
-            frames: AtomicUsize::new(0),
-            uses: Mutex::default(),
-            sheets: Mutex::default(),
-            waiting: Mutex::default(),
-        });
-        let margins = settings.margins;
+        let align_text = settings.align().filter(|_| !fixed);
+        let files = Files::of(
+            book,
+            Changes {
+                align: align_text,
+                turn,
+            },
+        );
         let density = screen.density.max(0.1);
+        let mut margins = settings.margins;
+        if frame.narrow {
+            let side = frame.screen.width as f32 / density / 4.0;
+            margins.left += side;
+            margins.right += side;
+        }
+        let margins = turn.map_or(margins, |turn| turn.margins(margins));
         let scale = density * (settings.font_size / 16.0).clamp(0.25, 8.0);
-        let width = (screen.width as f32 - (margins.left + margins.right) * density).max(16.0);
+        let scrolling = settings.scrolling(section);
+        let scrolls = scrolling != Scrolling::No && (fixed || turn == frame.axis);
+        let space = (screen.width as f32 - (margins.left + margins.right) * density).max(16.0);
+        let width = match scrolls {
+            true => space.min(LONGEST_LINE * settings.font_size * density).max(16.0),
+            false => space,
+        };
         let height = (screen.height as f32 - (margins.top + margins.bottom) * density).max(16.0);
         let scheme = if settings.theme.is_dark() && !fixed {
             ColorScheme::Dark
@@ -281,11 +408,14 @@ impl Chapter {
             ColorScheme::Light
         };
         let viewport = Viewport::new(width as u32, height as u32, scale, scheme);
-        let sheet = if fixed {
+        let mut sheet = if fixed {
             Settings::fixed_stylesheet()
         } else {
             settings.stylesheet()
         };
+        if section.media_type == DTBOOK_TYPE {
+            sheet.push_str(settings::DTBOOK);
+        }
         let config = DocumentConfig {
             viewport: Some(viewport),
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(&sheet)],
@@ -295,18 +425,43 @@ impl Chapter {
             ..Default::default()
         };
         stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", true);
-        let (mut doc, uses) = parse(book, index, config, files.align, broken)?;
+        let (mut doc, uses) = parse(book, index, config, files.changes, frame.broken)?;
+        if let Some(class) = book.package.playing_class.as_deref().filter(|_| frame.playing) {
+            let drawing = fixes::all(&doc, "body > svg").first().copied();
+            let drawing = drawing.filter(|_| section.kind == SectionKind::Svg);
+            let root = drawing.unwrap_or(doc.root_element().id);
+            add_class(&mut doc, root, class);
+        }
         *files.uses.lock().unwrap_or_else(PoisonError::into_inner) = uses;
         let mut chapter_scale = scale;
-        let mut origin = (margins.left * density, margins.top * density);
+        let mut origin = match scrolls {
+            true => ((margins.left * density + (space - width) / 2.0).floor(), 0.0),
+            false => (margins.left * density, margins.top * density),
+        };
+        let size = page_size(&doc, book.package.viewport.as_deref()).filter(|_| fixed);
+        let size = size.map(|(width, height)| {
+            if turn.is_some() {
+                (height, width)
+            } else {
+                (width, height)
+            }
+        });
         if fixed {
-            let (width, height) = page_size(&doc, book.package.viewport.as_deref(), screen);
-            let fit = (screen.width as f32 / width).min(screen.height as f32 / height);
+            let (width, height) = size.unwrap_or(screen.size());
+            let wide = screen.width as f32 / width;
+            let fit = if scrolls {
+                wide
+            } else {
+                wide.min(screen.height as f32 / height)
+            };
             chapter_scale = fit;
             origin = (
-                ((screen.width as f32 - width * fit) * align).max(0.0).floor(),
-                ((screen.height as f32 - height * fit) / 2.0).max(0.0).floor(),
+                ((screen.width as f32 - width * fit) * across).max(0.0).floor(),
+                ((screen.height as f32 - height * fit) * down).max(0.0).floor(),
             );
+            if scrolls {
+                origin.1 = 0.0;
+            }
             doc.set_viewport(Viewport::new(
                 (width * fit).round() as u32,
                 (height * fit).round() as u32,
@@ -316,8 +471,14 @@ impl Chapter {
         }
 
         let mut text = ChapterText::read(&doc);
-        let (pictures, skip) = Pictures::find(&mut doc, book);
+        if let Some(turn) = turn {
+            turn::attributes(&mut doc);
+            turn::drawings(&mut doc, turn);
+            *files.drawn.lock().unwrap_or_else(PoisonError::into_inner) = pictures::drawn(&doc);
+        }
+        let (pictures, skip) = Pictures::find(&mut doc, book, turn);
         fixes::apply(&mut doc);
+        drawings::prepare(&mut doc);
         files.deliver(&skip);
         doc.handle_messages();
         let uses = files.uses.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -327,12 +488,22 @@ impl Chapter {
         let sheets = std::mem::take(&mut *files.sheets.lock().unwrap_or_else(PoisonError::into_inner));
         fixes::style_drawings(&mut doc, sheets);
         doc.resolve_stylist(0.0);
+        if turn.is_none()
+            && uses.vertical
+            && let Some(turn) = Turn::find(&doc)
+        {
+            return Ok(Err(turn));
+        }
         generated::apply(&mut doc, book);
         boxes::apply(&mut doc, &text);
+        fixes::scale_shifts(&mut doc);
+        if uses.asian || turn.is_some() {
+            signs::apply(&mut doc, &mut text, turn);
+        }
         letters::override_directions(&mut doc);
         letters::expand_tabs(&mut doc, &mut text);
         if !fixed {
-            if uses.vertical {
+            if uses.vertical && turn.is_none() {
                 fixes::mark_vertical(&mut doc);
             }
             if settings.hyphenate {
@@ -346,6 +517,15 @@ impl Chapter {
         let mut changed = fixes::describe_missing_pictures(&mut doc);
         changed |= !fixed && fixes::shrink_wide_tables(&mut doc);
         if changed {
+            settle(&mut doc, &files, &skip);
+        }
+        let shapes = match turn {
+            None => shapes::find(&mut doc),
+            Some(_) => Vec::new(),
+        };
+        if !shapes.is_empty() {
+            settle(&mut doc, &files, &skip);
+            shapes::apply(&mut doc, book, screen, shapes);
             settle(&mut doc, &files, &skip);
         }
         let mut lines = FirstLines::find(&mut doc, &mut text, &uses.first_lines);
@@ -365,13 +545,23 @@ impl Chapter {
             }
         }
 
-        let pages = if fixed {
+        if math::stretch(&mut doc) {
+            settle(&mut doc, &files, &skip);
+        }
+        if drawings::place_overlays(&mut doc) {
+            settle(&mut doc, &files, &skip);
+        }
+
+        let whole = doc.viewport().window_size.1 as f32 / chapter_scale;
+        let mut pages = if fixed && !scrolls {
             vec![Page {
                 top: 0.0,
-                bottom: doc.viewport().window_size.1 as f32 / chapter_scale,
+                bottom: whole,
                 start: 0,
                 end: text.len(),
                 head: None,
+                above: 0.0,
+                height: 0,
             }]
         } else {
             let mut walk = Walk {
@@ -386,21 +576,131 @@ impl Chapter {
             walk.flow.height = root.final_layout().size.height;
             walk.visit(root, 0.0);
             walk.add_placed();
-            walk.flow.paginate(height / chapter_scale, text.len())
+            if size.is_some() {
+                walk.flow.height = whole;
+                walk.flow.atoms.retain(|atom| atom.top < whole);
+                walk.flow
+                    .atoms
+                    .iter_mut()
+                    .for_each(|atom| atom.bottom = atom.bottom.min(whole));
+            }
+            if scrolls {
+                let margin = |size: f32| if fixed { 0 } else { (size * density).round() as u32 };
+                let strip = Strip {
+                    scale: chapter_scale,
+                    height: screen.height,
+                    above: margin(margins.top),
+                    below: margin(margins.bottom),
+                    fill: scrolling == Scrolling::Chapter,
+                };
+                walk.flow.cut_strip(strip, text.len())
+            } else {
+                let centered = section.centered && turn.is_some();
+                walk.flow.paginate(height / chapter_scale, text.len(), centered)
+            }
         };
+        if !scrolls {
+            for page in &mut pages {
+                page.above = (page.above * chapter_scale).round();
+                page.height = screen.height;
+            }
+        }
         pictures.hide_all(&mut doc);
-        Ok(Self {
+        let drawings = Drawings::find(&doc, &text);
+        let upright = Upright::read(&doc, turn);
+        Ok(Ok(Self {
             doc,
             text,
             pages,
             screen,
+            upright,
+            has_signs: uses.asian,
             settings: settings.clone(),
             scale: chapter_scale,
             origin,
             fixed,
+            scrolls,
             book: book.clone(),
             pictures,
-        })
+            drawings,
+            spoken: None,
+            spoken_mark: None,
+            spoken_node: None,
+        }))
+    }
+
+    pub fn scrolls(&self) -> bool {
+        self.scrolls
+    }
+
+    pub fn size(&self, page: usize) -> (u32, u32) {
+        let (width, height) = (self.screen.width, self.pages[page].height);
+        match self.upright.turn {
+            Some(_) => (height, width),
+            None => (width, height),
+        }
+    }
+
+    fn turned(&self, page: usize, areas: Vec<Area>) -> Vec<Area> {
+        let Some(turn) = self.upright.turn else {
+            return areas;
+        };
+        let height = self.pages[page].height as f32;
+        areas.into_iter().map(|area| turn.area(area, height)).collect()
+    }
+
+    fn inside(&self, page: usize, x: f32, y: f32) -> (f32, f32) {
+        self.upright
+            .turn
+            .map_or((x, y), |turn| turn.point(x, y, self.pages[page].height as f32))
+    }
+
+    pub fn parts(&self, section: usize) -> Vec<Part> {
+        let shown = |segment: &Segment| {
+            segment.drawn
+                || InlineBox::around(&self.doc, segment.node).is_some_and(|line_box| {
+                    let start = segment.to_layout(segment.start);
+                    let map = &line_box.text.offset_map;
+                    map.layout_offset(segment.node.as_u64(), start).is_some()
+                })
+        };
+        speech::read(&self.book, section, &self.doc, &self.text, &shown)
+    }
+
+    pub fn speak(&mut self, spoken: Option<Spoken>) {
+        if self.spoken == spoken {
+            return;
+        }
+        if let Some((node, class)) = self.spoken_node.take() {
+            let name = fixes::name("class");
+            match class {
+                Some(class) => self.doc.mutate().set_attribute(node, name, &class),
+                None => self.doc.mutate().clear_attribute(node, name),
+            }
+            self.doc.resolve_stylist(0.0);
+        }
+        self.spoken_mark = spoken.as_ref().map(|spoken| Mark {
+            section: spoken.section,
+            range: spoken.range.clone(),
+            color: spoken.color,
+        });
+        let element = spoken.as_ref().and_then(|spoken| spoken.element.as_deref());
+        let node = element.and_then(|id| target(&self.doc, id));
+        if let (Some(node), Some(class)) = (node, self.book.package.spoken_class.clone()) {
+            let before = look(&self.doc, node);
+            self.spoken_node = Some((node, add_class(&mut self.doc, node, &class)));
+            self.doc.resolve_stylist(0.0);
+            let after = look(&self.doc, node);
+            let drawn = self.text.segments_in(&self.text.element(node).unwrap_or_default());
+            if drawn.iter().any(|segment| segment.drawn) {
+                if let (Some(mark), Some([_, [r, g, b, 255]])) = (&mut self.spoken_mark, after) {
+                    mark.color = u32::from_be_bytes([0, r, g, b]);
+                }
+            } else if before != after {
+                self.spoken_mark = None;
+            }
+        }
+        self.spoken = spoken;
     }
 
     pub fn document(&self) -> &BaseDocument {
@@ -408,7 +708,7 @@ impl Chapter {
     }
 
     fn top(&self, page: &Page) -> f32 {
-        self.origin.1 + (page.head_height() * self.scale).round()
+        self.origin.1 + page.above + (page.head_height() * self.scale).round()
     }
 
     fn to_screen(&self, page: &Page, x: f32, y: f32) -> (f32, f32) {
@@ -430,13 +730,50 @@ impl Chapter {
         on_page.then_some((x, y))
     }
 
+    fn area(&self, page: &Page, place: Rect) -> Area {
+        let (x, y) = self.to_screen(page, place.x0 as f32, place.y0 as f32);
+        Area {
+            x,
+            y,
+            width: place.width() as f32 * self.scale,
+            height: place.height() as f32 * self.scale,
+        }
+    }
+
+    fn drawn_areas(&self, page: &Page, places: impl Iterator<Item = Rect>) -> Vec<Area> {
+        places
+            .filter(|place| (page.top..page.bottom).contains(&(place.center().y as f32)))
+            .map(|place| self.area(page, place))
+            .collect()
+    }
+
     pub fn areas(&self, page: usize, range: &Range<usize>) -> Vec<Area> {
+        self.turned(page, self.places(page, range))
+    }
+
+    fn places(&self, page: usize, range: &Range<usize>) -> Vec<Area> {
         let page = &self.pages[page];
         let mut areas: Vec<Area> = Vec::new();
         for segment in self.text.segments_in(range) {
+            if segment.drawn {
+                let part = segment.start.max(range.start)..(segment.start + segment.len).min(range.end);
+                for area in self.drawn_areas(page, self.drawings.areas(&part)) {
+                    join(&mut areas, area);
+                }
+                continue;
+            }
             let Some(line_box) = InlineBox::around(&self.doc, segment.node) else {
                 continue;
             };
+            if signs::is_combined(&self.doc, line_box.node)
+                && let Some(node) = self.doc.get_node(line_box.node)
+            {
+                let size = node.final_layout().size;
+                let whole = Rect::new(0.0, 0.0, size.width as f64, size.height as f64);
+                let whole = place(&self.doc, node).transform_rect_bbox(whole);
+                areas.extend(self.drawn_areas(page, std::iter::once(whole)));
+                continue;
+            }
             let layout = &line_box.text.layout;
             let position = |offset: usize| {
                 line_box
@@ -467,8 +804,8 @@ impl Chapter {
                 let edge = |x: f32| x.max(first).min(last);
                 let top = metrics.block_min_coord.min(metrics.content_block_min_coord);
                 let bottom = metrics.block_max_coord.max(metrics.content_block_max_coord);
-                let (top, bottom) = (line_box.y + top / scale, line_box.y + bottom / scale);
-                let middle = (top + bottom) / 2.0;
+                let (top, bottom) = (top / scale, bottom / scale);
+                let middle = line_box.rect(0.0, top, 0.0, bottom).center().y as f32;
                 if middle < page.top || middle > page.bottom {
                     continue;
                 }
@@ -478,24 +815,18 @@ impl Chapter {
                     if !(start..end).contains(&cluster.text_range().start) {
                         continue;
                     }
-                    let (x, y) = self.to_screen(page, line_box.x + left / scale, top);
-                    let area = Area {
-                        x,
-                        y,
-                        width: (edge(advance) - left) / scale * self.scale,
-                        height: (bottom - top) * self.scale,
-                    };
-                    match areas.last_mut() {
-                        Some(last)
-                            if (last.y - area.y).abs() < 1.0
-                                && (last.height - area.height).abs() < 1.0
-                                && (last.x + last.width - area.x).abs() < 1.0 =>
-                        {
-                            last.width = area.x + area.width - last.x;
-                        }
-                        _ => areas.push(area),
-                    }
+                    let place = line_box.rect(left / scale, top, edge(advance) / scale, bottom);
+                    join(&mut areas, self.area(page, place));
                 }
+            }
+        }
+        for (_, node) in self.text.objects.iter().filter(|(start, _)| range.contains(start)) {
+            let node = self.doc.get_node(*node);
+            if let Some(control) = node.filter(|node| node.attr(LocalName::from(embeds::MEDIA)).is_some()) {
+                let (position, size) = (control.absolute_position(0.0, 0.0), control.final_layout().size);
+                let corner = Point::new(position.x as f64, position.y as f64);
+                let place = Rect::from_origin_size(corner, (size.width as f64, size.height as f64));
+                areas.extend(self.drawn_areas(page, std::iter::once(place)));
             }
         }
         areas.retain(|area| area.width > 0.5);
@@ -503,13 +834,18 @@ impl Chapter {
     }
 
     pub fn hit(&self, page: usize, x: f32, y: f32) -> Option<Hit> {
+        let (x, y) = self.inside(page, x, y);
         let (x, y) = self.on_page(&self.pages[page], x, y)?;
         let hit = self.doc.hit(x, y);
         let mut node = hit.as_ref().and_then(|hit| self.doc.get_node(hit.node_id));
+        if node.is_some_and(|node| fixes::tag(node) == "svg") {
+            let link = self.drawings.link_at(Point::new(x as f64, y as f64));
+            node = link.and_then(|link| self.doc.get_node(link)).or(node);
+        }
         while let Some(current) = node {
             if let Some(element) = current.element_data() {
-                if element.is_link() {
-                    let href = element.attr(blitz_dom::local_name!("href")).unwrap_or_default();
+                if element.is_link() || fixes::tag(current) == "a" && element.svg_href().is_some() {
+                    let href = element.svg_href().unwrap_or_default();
                     let note = element.attrs().iter().any(|attribute| {
                         (&*attribute.name.local == "type"
                             && attribute.value.split_ascii_whitespace().any(|v| v == "noteref"))
@@ -519,6 +855,12 @@ impl Chapter {
                         href: href.to_string(),
                         note,
                         offset: self.text.element(current.id).map_or(0, |range| range.start),
+                    });
+                }
+                if let Some(path) = element.attr(LocalName::from(embeds::MEDIA)) {
+                    return Some(Hit::Sound {
+                        path: path.to_string(),
+                        range: self.text.element(current.id).unwrap_or_default(),
                     });
                 }
                 if element.name.local == blitz_dom::local_name!("img") {
@@ -540,6 +882,14 @@ impl Chapter {
         self.offset_at(page, x, y).map(|offset| Hit::Text { offset })
     }
 
+    pub fn line_at(&self, page: usize, offset: usize) -> u32 {
+        if !self.scrolls || offset == 0 {
+            return 0;
+        }
+        let areas = self.places(page, &(offset..offset + 1));
+        areas.first().map_or(0, |area| area.y.max(0.0) as u32)
+    }
+
     pub fn links(&self, page: usize) -> Vec<Area> {
         let slice = &self.pages[page];
         let find = |selector: &str| {
@@ -550,8 +900,8 @@ impl Chapter {
             .into_iter()
             .filter_map(|id| self.text.element(id))
             .filter(|range| range.start < slice.end && range.end > slice.start);
-        let mut areas: Vec<Area> = ranges.flat_map(|range| self.areas(page, &range)).collect();
-        for node in ["a[href] img", "a[href] svg"]
+        let mut areas: Vec<Area> = ranges.flat_map(|range| self.places(page, &range)).collect();
+        for node in ["a[href] img", "a[href] svg", "img[data-media]"]
             .into_iter()
             .flat_map(find)
             .filter_map(|id| self.doc.get_node(id))
@@ -567,11 +917,13 @@ impl Chapter {
                 });
             }
         }
-        areas
+        areas.extend(self.drawn_areas(slice, self.drawings.links()));
+        self.turned(page, areas)
     }
 
     pub fn offset_near(&self, page: usize, x: f32, y: f32) -> Option<usize> {
         let slice = &self.pages[page];
+        let (x, y) = self.inside(page, x, y);
         let top = self.top(slice);
         let y = y.clamp(top, top + (slice.bottom - slice.top) * self.scale - 1.0);
         let (x, y) = self.on_page(slice, x, y)?;
@@ -584,8 +936,9 @@ impl Chapter {
                 for line in line_box.text.layout.lines() {
                     let metrics = line.metrics();
                     let scale = line_box.text.layout.scale();
-                    let top = line_box.y + metrics.block_min_coord / scale;
-                    let bottom = line_box.y + metrics.block_max_coord / scale;
+                    let (top, bottom) = (metrics.block_min_coord / scale, metrics.block_max_coord / scale);
+                    let place = line_box.rect(0.0, top, 0.0, bottom);
+                    let (top, bottom) = (place.y0 as f32, place.y1 as f32);
                     if top < slice.top - 0.5 || bottom > slice.bottom + 0.5 {
                         continue;
                     }
@@ -601,14 +954,19 @@ impl Chapter {
     }
 
     fn offset_at(&self, _page: usize, x: f32, y: f32) -> Option<usize> {
-        let hit = self.doc.hit(x, y)?;
-        self.offset_in(self.doc.get_node(hit.node_id)?.inline_root_ancestor()?, x, y)
+        let node = self.doc.get_node(self.doc.hit(x, y)?.node_id)?;
+        if fixes::tag(node) == "svg"
+            && let Some(offset) = self.drawings.offset_at(Point::new(x as f64, y as f64))
+        {
+            return Some(offset);
+        }
+        self.offset_in(node.inline_root_ancestor()?, x, y)
     }
 
     fn offset_in(&self, root: &Node, x: f32, y: f32) -> Option<usize> {
-        let line_box = InlineBox::new(root)?;
-        let (left, top) = (x - line_box.x, y - line_box.y + line_box.text.block_offset);
-        let at = root.text_offset_at_point(left, top)?;
+        let line_box = InlineBox::new(&self.doc, root)?;
+        let point = line_box.place.inverse() * Point::new(x as f64, y as f64);
+        let at = root.text_offset_at_point(point.x as f32, point.y as f32 + line_box.text.block_offset)?;
         let (node, source) = line_box.text.offset_map.source_position(at, Affinity::Downstream)?;
         self.text.offset(NodeId::from_u64(node), source)
     }
@@ -618,13 +976,17 @@ impl Chapter {
         let range = slice.start..slice.end;
         let mut blocks: Vec<(NodeId, Range<usize>)> = Vec::new();
         for segment in self.text.segments_in(&range) {
-            let Some(root) = InlineBox::around(&self.doc, segment.node) else {
+            let root = match segment.drawn {
+                true => self.doc.get_node(segment.node).and_then(|node| node.parent),
+                false => InlineBox::around(&self.doc, segment.node).map(|line_box| line_box.node),
+            };
+            let Some(root) = root else {
                 continue;
             };
             let part = segment.start.max(range.start)..(segment.start + segment.len).min(range.end);
             match blocks.last_mut() {
-                Some((node, range)) if *node == root.node => range.end = part.end,
-                _ => blocks.push((root.node, part)),
+                Some((node, range)) if *node == root => range.end = part.end,
+                _ => blocks.push((root, part)),
             }
         }
         blocks
@@ -649,16 +1011,18 @@ impl Chapter {
         let slice = self.pages[page].clone();
         let areas: Vec<(Vec<Area>, u32)> = marks
             .iter()
+            .chain(&self.spoken_mark)
             .filter(|mark| mark.range.start < slice.end && mark.range.end > slice.start)
-            .map(|mark| (self.areas(page, &mark.range), mark.color))
+            .map(|mark| (self.places(page, &mark.range), mark.color))
             .collect();
-        let (width, height) = (self.screen.width, self.screen.height);
+        let size = self.size(page);
+        let (width, height) = (self.screen.width, slice.height);
         let origin = (self.origin.0, self.top(&slice));
         let space = height as f32 - origin.1.min(height as f32);
-        let content = if page + 1 == self.pages.len() && !self.fixed {
+        let content = if self.scrolls || page + 1 == self.pages.len() && !self.fixed {
             space
         } else {
-            ((slice.bottom - slice.top) * self.scale).ceil().min(space)
+            ((slice.bottom - slice.top) * self.scale).floor().min(space)
         };
         let background = self.background();
         let dark = {
@@ -666,7 +1030,15 @@ impl Chapter {
             r * 299 + g * 587 + b * 114 < 128_000
         };
         let scale = self.scale;
-        let hyphens = self.settings.hyphenate.then(|| self.hyphens(&slice));
+        let mut drawn = match self.settings.hyphenate {
+            true => self.hyphens(&slice),
+            false => Vec::new(),
+        };
+        let mut marks = Vec::new();
+        if self.has_signs {
+            drawn.extend(self.combined(&slice));
+            marks = self.emphasis(&slice);
+        }
         self.doc.set_viewport_scroll(blitz_dom::Point {
             x: 0.0,
             y: slice.top as f64,
@@ -685,8 +1057,10 @@ impl Chapter {
         }
         let head_origin = self.origin.1;
         let mut buffer = vec![0; width as usize * height as usize * 4];
-        VelloCpuImageRenderer::new(width, height).render(
+        let upright = &self.upright;
+        VelloCpuImageRenderer::new(size.0, size.1).render(
             |scene| {
+                let scene = &mut Painter::new(scene, upright, height);
                 let screen = Rect::new(0.0, 0.0, width as f64, height as f64);
                 let aa = AntiAliasing::Enabled;
                 scene.fill(Fill::NonZero, Affine::IDENTITY, background, None, &screen, aa);
@@ -701,7 +1075,7 @@ impl Chapter {
                     };
                     doc.set_viewport_scroll(scroll);
                     blitz_paint::paint_scene(
-                        &mut Tinted::new(scene),
+                        scene,
                         doc,
                         1.0,
                         content_width,
@@ -724,7 +1098,7 @@ impl Chapter {
                     scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip, aa);
                 }
                 blitz_paint::paint_scene(
-                    &mut Tinted::new(scene),
+                    scene,
                     doc,
                     1.0,
                     content_width,
@@ -732,27 +1106,34 @@ impl Chapter {
                     origin.0 as u32,
                     origin.1 as u32,
                 );
-                for hyphen in hyphens.iter().flatten() {
-                    let transform = Affine::translate((
-                        (origin.0 as u32) as f64 + hyphen.x as f64 * scale as f64,
-                        (origin.1 as u32) as f64 + (hyphen.y - slice.top) as f64 * scale as f64,
-                    ));
+                let place = Affine::translate(((origin.0 as u32) as f64, (origin.1 as u32) as f64))
+                    * Affine::scale(scale as f64)
+                    * Affine::translate((0.0, -slice.top as f64));
+                for (path, color) in &marks {
+                    scene.fill(Fill::NonZero, place, *color, None, path, aa);
+                }
+                for found in &drawn {
+                    let [a, b, c, d, x, y] = found.place.as_coeffs();
+                    let transform = Affine::new([
+                        a,
+                        b,
+                        c,
+                        d,
+                        (origin.0 as u32) as f64 + x * scale as f64,
+                        (origin.1 as u32) as f64 + (y - slice.top as f64) * scale as f64,
+                    ]);
                     scene.draw_glyphs(
-                        &hyphen.font,
-                        hyphen.size,
+                        &found.font,
+                        found.size,
                         GlyphPixelSnap::None,
-                        &hyphen.coords,
+                        &found.coords,
                         kurbo::Vec2::ZERO,
                         Fill::NonZero,
-                        hyphen.color,
+                        found.color,
                         1.0,
                         transform,
-                        hyphen.skew,
-                        std::iter::once(Glyph {
-                            id: hyphen.glyph,
-                            x: 0.0,
-                            y: 0.0,
-                        }),
+                        found.skew,
+                        found.glyphs.iter().copied(),
                         aa,
                     );
                 }
@@ -817,7 +1198,111 @@ impl Chapter {
             .unwrap_or_else(|| color(self.settings.theme.background))
     }
 
-    fn hyphens(&self, slice: &Page) -> Vec<Hyphen> {
+    fn emphasis(&self, slice: &Page) -> Vec<(BezPath, Color)> {
+        let mut marks = Vec::new();
+        let mut known: HashMap<NodeId, Option<Emphasis>> = HashMap::new();
+        for segment in self.text.segments_in(&(slice.start..slice.end)) {
+            let Some(parent) = self.doc.get_node(segment.node).and_then(Node::parent_node) else {
+                continue;
+            };
+            let emphasis = known
+                .entry(parent.id)
+                .or_insert_with(|| Emphasis::of(parent, self.upright.turn));
+            let (Some(emphasis), Some(line_box)) = (emphasis, InlineBox::around(&self.doc, segment.node)) else {
+                continue;
+            };
+            let map = &line_box.text.offset_map;
+            let position = |offset| map.layout_offset(segment.node.as_u64(), segment.to_layout(offset));
+            let ends = position(segment.start).zip(position(segment.start + segment.len));
+            let Some((start, end)) = ends else {
+                continue;
+            };
+            let scale = line_box.text.layout.scale();
+            for line in line_box.text.layout.lines() {
+                let text = line.text_range();
+                let metrics = line.metrics();
+                let baseline = metrics.baseline / scale;
+                let y = line_box.rect(0.0, baseline, 0.0, baseline).y0 as f32;
+                if text.end <= start || text.start >= end || !(slice.top..slice.bottom).contains(&y) {
+                    continue;
+                }
+                let mut advance = metrics.offset + metrics.inline_min_coord;
+                for item in line.runs() {
+                    let size = (item.font_size() / scale) as f64;
+                    for cluster in item.visual_clusters() {
+                        let middle = advance + cluster.advance() / 2.0;
+                        advance += cluster.advance();
+                        let range = cluster.text_range();
+                        let c = line_box.text.text[range.clone()].chars().next();
+                        if !(start..end).contains(&range.start) || !c.is_some_and(Emphasis::marks) {
+                            continue;
+                        }
+                        let place = Affine::translate(((middle / scale) as f64, baseline as f64));
+                        let path = emphasis.path(item.font(), size, self.upright.turn);
+                        marks.push((line_box.place * place * path, emphasis.color));
+                    }
+                }
+            }
+        }
+        marks
+    }
+
+    fn combined(&self, slice: &Page) -> Vec<Drawn> {
+        let mut drawn = Vec::new();
+        let mut last = None;
+        for segment in self.text.segments_in(&(slice.start..slice.end)) {
+            let Some(line_box) = InlineBox::around(&self.doc, segment.node) else {
+                continue;
+            };
+            if last.replace(line_box.node) == Some(line_box.node) || !signs::is_combined(&self.doc, line_box.node) {
+                continue;
+            }
+            let (Some(line), Some(node)) = (line_box.text.layout.lines().next(), self.doc.get_node(line_box.node))
+            else {
+                continue;
+            };
+            let runs = line.items().filter_map(|item| match item {
+                PositionedLayoutItem::GlyphRun(run) => Some(run),
+                _ => None,
+            });
+            let runs: Vec<_> = runs.collect();
+            let (Some(first), Some(end)) = (runs.first(), runs.last()) else {
+                continue;
+            };
+            let scale = line_box.text.layout.scale();
+            let start = first.offset();
+            let width = (end.offset() + end.advance() - start) / scale;
+            let size = node.final_layout().size;
+            let center =
+                place(&self.doc, node) * Affine::translate((size.width as f64 / 2.0, size.height as f64 / 2.0));
+            let squeeze = (size.width / width.max(0.1)).min(1.0) as f64;
+            for run in &runs {
+                let Some(color) = self.doc.get_node(run.style().brush.id).and_then(text_color) else {
+                    continue;
+                };
+                let size = run.run().font_size();
+                let middle = upright::CENTER * (size / scale) as f64;
+                let left = ((run.offset() - start) / scale - width / 2.0) as f64;
+                let turned = upright::counter(self.upright.turn) * Affine::scale_non_uniform(squeeze, 1.0);
+                let from = match self.upright.turn {
+                    Some(Turn::LeftToRight) => Affine::new([1.0, 0.0, 0.0, -1.0, left, -middle]),
+                    _ => Affine::translate((left, middle)),
+                };
+                let mut found = Drawn::of(run, center * turned * from);
+                found.color = color.with_alpha(upright::SIDEWAYS);
+                let (x, y) = (run.offset(), run.baseline());
+                found.glyphs.extend(run.positioned_glyphs().map(|glyph| Glyph {
+                    id: glyph.id,
+                    x: glyph.x - x,
+                    y: glyph.y - y,
+                }));
+                drawn.push(found);
+            }
+        }
+        drawn
+    }
+
+    fn hyphens(&self, slice: &Page) -> Vec<Drawn> {
         let mut hyphens = Vec::new();
         let mut last = None;
         for segment in self.text.segments_in(&(slice.start..slice.end)) {
@@ -831,60 +1316,71 @@ impl Chapter {
             let scale = layout.scale();
             for line in layout.lines() {
                 let metrics = line.metrics();
-                let middle = line_box.y + (metrics.block_min_coord + metrics.block_max_coord) / 2.0 / scale;
+                let (top, bottom) = (metrics.block_min_coord / scale, metrics.block_max_coord / scale);
+                let middle = line_box.rect(0.0, top, 0.0, bottom).center().y as f32;
                 if middle < slice.top || middle > slice.bottom || line.break_reason() == BreakReason::None {
                     continue;
                 }
                 if !line_box.text.text[..line.text_range().end].ends_with('\u{ad}') {
                     continue;
                 }
-                let Some(run) = line
-                    .items()
-                    .filter_map(|item| match item {
-                        PositionedLayoutItem::GlyphRun(run) => Some(run),
-                        _ => None,
-                    })
-                    .last()
-                else {
+                let runs = line.items().filter_map(|item| match item {
+                    PositionedLayoutItem::GlyphRun(run) => Some(run),
+                    _ => None,
+                });
+                let runs: Vec<_> = runs.collect();
+                let Some(end) = runs.last().map(|run| run.offset() + run.advance()) else {
                     continue;
                 };
-                let font = run.run().font().clone();
-                let Some(glyph) = hyphen_glyph(&font) else {
+                let found = runs
+                    .iter()
+                    .rev()
+                    .find_map(|run| Some((run, hyphen_glyph(run.run().font())?)));
+                let Some((run, glyph)) = found else {
                     continue;
                 };
                 let id = run.style().brush.id;
                 let Some(color) = self.doc.get_node(id).and_then(text_color) else {
                     continue;
                 };
-                hyphens.push(Hyphen {
-                    x: line_box.x + (run.offset() + run.advance()) / scale,
-                    y: line_box.y + run.baseline() / scale,
-                    size: run.run().font_size(),
-                    coords: run.run().normalized_coords().iter().map(|c| c.to_bits()).collect(),
-                    skew: run
-                        .run()
-                        .synthesis()
-                        .skew()
-                        .map(|angle| Affine::skew(angle.to_radians().tan() as f64, 0.0)),
-                    font,
-                    glyph,
-                    color,
+                let end = Affine::translate(((end / scale) as f64, (run.baseline() / scale) as f64));
+                let mut hyphen = Drawn::of(run, line_box.place * end);
+                hyphen.color = color;
+                hyphen.glyphs.push(Glyph {
+                    id: glyph,
+                    x: 0.0,
+                    y: 0.0,
                 });
+                hyphens.push(hyphen);
             }
         }
         hyphens
     }
 }
 
-struct Hyphen {
-    x: f32,
-    y: f32,
+struct Drawn {
+    place: Affine,
     size: f32,
     coords: Vec<NormalizedCoord>,
     skew: Option<Affine>,
     font: peniko::FontData,
-    glyph: u32,
+    glyphs: Vec<Glyph>,
     color: Color,
+}
+
+impl Drawn {
+    fn of(run: &GlyphRun<'_, TextBrush>, place: Affine) -> Self {
+        let skew = run.run().synthesis().skew();
+        Self {
+            place,
+            size: run.run().font_size(),
+            coords: run.run().normalized_coords().iter().map(|c| c.to_bits()).collect(),
+            skew: skew.map(|angle| Affine::skew(-angle.to_radians().tan() as f64, 0.0)),
+            font: run.run().font().clone(),
+            glyphs: Vec::new(),
+            color: Color::BLACK,
+        }
+    }
 }
 
 fn hyphen_glyph(font: &peniko::FontData) -> Option<u32> {
@@ -894,7 +1390,7 @@ fn hyphen_glyph(font: &peniko::FontData) -> Option<u32> {
     map.map('\u{2010}').or_else(|| map.map('-')).map(|glyph| glyph.to_u32())
 }
 
-fn text_color(node: &Node) -> Option<Color> {
+pub fn text_color(node: &Node) -> Option<Color> {
     let node = match node.is_text_node() {
         true => node.parent_node()?,
         false => node,
@@ -903,41 +1399,100 @@ fn text_color(node: &Node) -> Option<Color> {
     Some(Color::new(*color.raw_components()))
 }
 
+fn look(doc: &BaseDocument, node: NodeId) -> Option<[[u8; 4]; 2]> {
+    let node = doc.get_node(node)?;
+    let styles = node.primary_styles()?;
+    let text = styles.clone_color();
+    let background = styles.get_background_color().resolve_to_absolute(&text);
+    Some([text, background].map(|color| {
+        let color = color.into_srgb_legacy();
+        color
+            .raw_components()
+            .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }))
+}
+
+fn add_class(doc: &mut BaseDocument, node: NodeId, class: &str) -> Option<String> {
+    let before = doc
+        .get_node(node)
+        .and_then(|node| node.attr(blitz_dom::local_name!("class")))
+        .map(str::to_string);
+    let classes = format!("{} {class}", before.as_deref().unwrap_or_default());
+    doc.mutate().set_attribute(node, fixes::name("class"), classes.trim());
+    before
+}
+
 fn color(rgb: u32) -> Color {
     let [_, r, g, b] = rgb.to_be_bytes();
     Color::from_rgb8(r, g, b)
 }
 
-pub fn fragment(doc: &BaseDocument, text: &ChapterText, id: &str) -> Option<usize> {
-    let node = doc.get_fragment_target(id).or_else(|| {
+pub fn target(doc: &BaseDocument, id: &str) -> Option<NodeId> {
+    doc.get_fragment_target(id).or_else(|| {
         let id = percent_encoding::percent_decode_str(id).decode_utf8().ok()?;
         doc.get_fragment_target(&id)
-    })?;
-    text.element(node).map(|range| range.start)
+    })
+}
+
+pub fn fragment(doc: &BaseDocument, text: &ChapterText, id: &str) -> Option<usize> {
+    text.element(target(doc, id)?).map(|range| range.start)
+}
+
+fn join(areas: &mut Vec<Area>, area: Area) {
+    match areas.last_mut() {
+        Some(last)
+            if (last.y - area.y).abs() < 1.0
+                && (last.height - area.height).abs() < 1.0
+                && (last.x + last.width - area.x).abs() < 1.0 =>
+        {
+            last.width = area.x + area.width - last.x;
+        }
+        _ => areas.push(area),
+    }
+}
+
+pub fn place(doc: &BaseDocument, node: &Node) -> Affine {
+    let scale = doc.viewport().scale() as f64;
+    let mut transform = Affine::IDENTITY;
+    let mut current = Some(node);
+    while let Some(node) = current {
+        let location = node.final_layout().location;
+        let scroll = node.scroll_offset();
+        let own = node.transform().as_deref().map_or(Affine::IDENTITY, |own| {
+            let [a, b, c, d, x, y] = own.as_coeffs();
+            Affine::new([a, b, c, d, x / scale, y / scale])
+        });
+        transform = Affine::translate((location.x as f64, location.y as f64))
+            * own
+            * Affine::translate((-scroll.x, -scroll.y))
+            * transform;
+        current = node.containing_block().and_then(|id| doc.get_node(id));
+    }
+    transform
 }
 
 pub struct InlineBox<'a> {
     pub node: NodeId,
     pub text: &'a TextLayout,
-    x: f32,
-    y: f32,
+    place: Affine,
 }
 
 impl<'a> InlineBox<'a> {
-    fn new(root: &'a Node) -> Option<Self> {
+    fn new(doc: &BaseDocument, root: &'a Node) -> Option<Self> {
         let text = root.element_data()?.inline_layout_data.as_deref()?;
         let layout = root.final_layout();
-        let position = root.absolute_position(0.0, 0.0);
+        let x = layout.border.left + layout.padding.left + text.content_box_subpixel_offset.x;
+        let y = layout.border.top + layout.padding.top + text.content_box_subpixel_offset.y + text.block_offset;
         Some(Self {
             node: root.id,
             text,
-            x: position.x + layout.border.left + layout.padding.left + text.content_box_subpixel_offset.x,
-            y: position.y
-                + layout.border.top
-                + layout.padding.top
-                + text.content_box_subpixel_offset.y
-                + text.block_offset,
+            place: place(doc, root) * Affine::translate((x as f64, y as f64)),
         })
+    }
+
+    pub fn rect(&self, left: f32, top: f32, right: f32, bottom: f32) -> Rect {
+        let rect = Rect::new(left as f64, top as f64, right as f64, bottom as f64);
+        self.place.transform_rect_bbox(rect)
     }
 
     pub fn around(doc: &'a BaseDocument, node: NodeId) -> Option<Self> {
@@ -945,7 +1500,16 @@ impl<'a> InlineBox<'a> {
         if node.is_text_node() && node.layout_parent.get().is_none() {
             node = node.parent_node()?;
         }
-        Self::new(node.inline_root_ancestor()?)
+        Self::new(doc, node.inline_root_ancestor()?)
+    }
+}
+
+fn edge(styles: &ComputedValues, border: f32, padding: f32) -> f32 {
+    let color = styles.clone_color();
+    let background = styles.get_background_color().resolve_to_absolute(&color);
+    match border > 0.0 || background.alpha > 0.0 {
+        true => border + padding,
+        false => 0.0,
     }
 }
 
@@ -956,14 +1520,6 @@ struct Walk<'a> {
     flow: Flow,
     keep_from: Option<f32>,
     placed: Vec<NodeId>,
-}
-
-fn custom(styles: &ComputedValues, name: &str) -> Option<String> {
-    let value = styles
-        .custom_properties()
-        .get_for_cssom(&style::Atom::from(name))?
-        .to_variable_value();
-    Some(value.css_text().trim().to_ascii_lowercase())
 }
 
 impl Walk<'_> {
@@ -987,6 +1543,7 @@ impl Walk<'_> {
                 .as_deref()
                 .filter(|_| !node.is_anonymous())
                 .and_then(|styles| custom(styles, name))
+                .map(|value| value.to_ascii_lowercase())
                 .unwrap_or_default()
         };
         let forced = |value: &str| {
@@ -1011,6 +1568,22 @@ impl Walk<'_> {
         }
 
         let first_atom = self.flow.atoms.len();
+        let (above, below) = match styles.as_deref().filter(|_| !node.is_anonymous()) {
+            Some(styles) => (
+                edge(styles, layout.border.top, layout.padding.top),
+                edge(styles, layout.border.bottom, layout.padding.bottom),
+            ),
+            None => (0.0, 0.0),
+        };
+        if above > 0.0 {
+            let offset = self.text.element(node.id).map_or(0, |range| range.start);
+            self.flow.atoms.push(Atom {
+                top,
+                bottom: top + above,
+                offset,
+            });
+            self.keep_from.get_or_insert(top);
+        }
         let children = node.layout_children.borrow().clone().unwrap_or_default();
         if node.flags.is_inline_root() {
             self.lines(node, top + layout.border.top + layout.padding.top, &value);
@@ -1061,6 +1634,16 @@ impl Walk<'_> {
                 .extend(rows.into_values().filter(|(from, to)| to - from <= self.page));
         }
 
+        if below > 0.0
+            && let Some(last) = self.flow.atoms.last().copied()
+        {
+            self.flow.keep.push((last.top, bottom));
+            self.flow.atoms.push(Atom {
+                top: bottom - below,
+                bottom,
+                offset: last.offset,
+            });
+        }
         let break_after = value("break-after");
         if forced(&break_after) {
             self.flow.breaks.push(bottom);
@@ -1079,7 +1662,7 @@ impl Walk<'_> {
             .iter()
             .fold(self.flow.height, |end, atom| end.max(atom.bottom));
         for node in std::mem::take(&mut self.placed) {
-            let Some(node) = self.doc.get_node(node) else {
+            let Some(node) = self.doc.get_node(node).filter(|node| !drawings::is_overlay(node)) else {
                 continue;
             };
             let top = node.absolute_position(0.0, 0.0).y;
@@ -1157,7 +1740,7 @@ fn settle(doc: &mut HtmlDocument, files: &Files, skip: &HashSet<String>) {
     }
 }
 
-fn language(doc: &BaseDocument, node: NodeId, known: &mut HashMap<NodeId, Option<String>>) -> Option<String> {
+pub fn language(doc: &BaseDocument, node: NodeId, known: &mut HashMap<NodeId, Option<String>>) -> Option<String> {
     let mut path = Vec::new();
     let mut current = Some(node);
     let mut found = None;
@@ -1202,6 +1785,7 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
         let skip = *manual.entry(parent).or_insert_with(|| {
             doc.get_node(parent)
                 .and_then(|node| custom(&*node.primary_styles()?, "hyphens"))
+                .map(|value| value.to_ascii_lowercase())
                 .is_some_and(|value| !value.starts_with("auto"))
         });
         if skip {
@@ -1225,11 +1809,7 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
     }
 }
 
-fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32, f32) {
-    let device = (
-        screen.width as f32 / screen.density.max(0.1),
-        screen.height as f32 / screen.density.max(0.1),
-    );
+fn page_size(doc: &BaseDocument, fallback: Option<&str>) -> Option<(f32, f32)> {
     let read = |content: &str| {
         let mut size = (None, None);
         for part in content.split([',', ';', ' ']) {
@@ -1246,7 +1826,7 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
                 .chars()
                 .take_while(|c| c.is_ascii_digit() || *c == '.')
                 .collect();
-            let number = number.parse::<f32>().ok().filter(|n| (1.0..=20_000.0).contains(n));
+            let number = number.parse::<f32>().ok().filter(|n| (1.0..=100_000.0).contains(n));
             if slot.is_none() {
                 *slot = number;
             }
@@ -1293,5 +1873,4 @@ fn page_size(doc: &BaseDocument, fallback: Option<&str>, screen: Screen) -> (f32
         .and_then(read)
         .or_else(from_picture)
         .or_else(|| fallback.and_then(read))
-        .unwrap_or(device)
 }

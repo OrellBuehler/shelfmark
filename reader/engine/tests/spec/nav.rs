@@ -54,6 +54,18 @@ pub const CASES: &[Case] = &[
         assert_eq!(roles, [Some("toc"), Some("bodymatter")]);
         assert_eq!(book.package.landmarks[1].section, Some(1));
     }),
+    ("nav/other-lists", |_| {
+        let book = book(
+            r#"<nav epub:type="toc"><ol><li><a href="a.xhtml">One</a></li></ol></nav><nav epub:type="loi"><h2>Pictures</h2><ol><li><a href="a.xhtml#x">A map</a></li><li><a href="b.xhtml">A tree</a></li></ol></nav><nav epub:type="lot"><ol><li><a href="b.xhtml">A table</a></li></ol></nav>"#,
+        );
+        let [pictures, tables] = &book.package.lists[..] else {
+            panic!("two lists expected");
+        };
+        assert_eq!((pictures.kind.as_str(), pictures.title.as_str()), ("loi", "Pictures"));
+        assert_eq!(links(&pictures.links), [("A map", Some(0)), ("A tree", Some(1))]);
+        assert_eq!((tables.kind.as_str(), tables.title.as_str()), ("lot", ""));
+        assert_eq!(links(&tables.links), [("A table", Some(1))]);
+    }),
     ("nav/hidden-attribute", |_| {
         let book = book(
             r#"<nav epub:type="toc" hidden="" style="display:none"><ol><li hidden="hidden"><a href="a.xhtml">Hidden</a></li></ol></nav>"#,

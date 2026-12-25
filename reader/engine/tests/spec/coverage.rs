@@ -67,6 +67,7 @@ struct Requirement {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Gaps {
+    #[serde(default)]
     missing: Vec<Gap>,
     off: Vec<Gap>,
     app: Vec<Gap>,
@@ -233,7 +234,7 @@ impl Coverage {
         page += &self.row("**Only MUST and MUST NOT**", strict);
 
         page += "\n## What is missing or left out\n";
-        for (result, gaps) in &self.gaps {
+        for (result, gaps) in self.gaps.iter().filter(|(_, gaps)| !gaps.is_empty()) {
             let (_, sign, text) = RESULTS.iter().find(|(r, ..)| r == result).unwrap();
             let text = if *result == Result::Other {
                 "not about apps that show books"

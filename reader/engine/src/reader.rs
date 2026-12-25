@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 
 use blitz_dom::{BaseDocument, FontContext};
@@ -10,12 +10,15 @@ use parley::fontique::GenericFamily;
 use url::Url;
 
 use crate::book::Book;
-use crate::chapter::{self, Area, Chapter, Hit, Mark};
+use crate::chapter::{self, Area, Chapter, Frame, Hit, Mark, Spoken};
 use crate::error::{Error, Result};
+use crate::package::Scrolling;
 use crate::pages::page_at;
 use crate::settings::{Screen, Settings};
+use crate::speech::{Part, Skip};
 use crate::spreads::{self, Seat};
 use crate::text::{ChapterText, fold};
+use crate::turn::Turn;
 use crate::{cfi, container};
 
 const CACHED_CHAPTERS: usize = 6;
@@ -34,6 +37,9 @@ pub struct Page {
     pub count: usize,
     pub start: usize,
     pub end: usize,
+    pub width: u32,
+    pub height: u32,
+    pub at: u32,
 }
 
 impl Page {
@@ -141,6 +147,7 @@ struct Layout {
     workers: HashMap<usize, Worker>,
     seats: HashMap<usize, Seat>,
     broken: HashSet<usize>,
+    spoken: Option<Spoken>,
     clock: u64,
 }
 
@@ -154,7 +161,9 @@ impl Layout {
 pub struct Reader {
     book: Arc<Book>,
     seats: Vec<Seat>,
+    axis: OnceLock<Option<Turn>>,
     layout: Mutex<Layout>,
+    speech: Mutex<HashMap<usize, Arc<Vec<Part>>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -184,6 +193,8 @@ impl Reader {
     pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
         Self {
             seats: spreads::plan(&book.package),
+            axis: OnceLock::new(),
+            speech: Mutex::default(),
             book,
             layout: Mutex::new(Layout {
                 screen,
@@ -192,6 +203,7 @@ impl Reader {
                 workers: HashMap::new(),
                 seats: HashMap::new(),
                 broken: HashSet::new(),
+                spoken: None,
                 clock: 0,
             }),
         }
@@ -244,6 +256,9 @@ impl Reader {
             (layout.screen, layout.settings.clone())
         };
         let sections = &self.book.package.sections;
+        if settings.scrolling(&sections[section]) != Scrolling::No {
+            return Seat::Whole;
+        }
         let fits = |section: usize| {
             spreads::fits(sections[section].spreads, screen, || {
                 let book = self.book.clone();
@@ -254,9 +269,13 @@ impl Reader {
         let fits = match planned {
             Seat::Columns { .. } => spreads::fits_text(sections[section].spreads, screen, &settings),
             Seat::Half { partner, .. } => fits(section) && partner.is_none_or(fits),
-            Seat::Whole => false,
+            _ => false,
         };
-        let seat = if fits { planned } else { Seat::Whole };
+        let seat = match planned {
+            _ if !fits => Seat::Whole,
+            Seat::Columns { .. } if sections[section].centered => Seat::Middle,
+            _ => planned,
+        };
         let mut layout = lock(&self.layout);
         if layout.screen == screen && layout.settings == settings {
             layout.seats.insert(section, seat);
@@ -266,7 +285,7 @@ impl Reader {
 
     fn is_right(&self, page: Page) -> Option<bool> {
         match self.seat(page.section) {
-            Seat::Whole => None,
+            Seat::Whole | Seat::Middle => None,
             Seat::Half { right, .. } => Some(right),
             Seat::Columns { right } => Some(right ^ (page.index % 2 == 1)),
         }
@@ -306,8 +325,23 @@ impl Reader {
         Ok(*under.unwrap_or(&page))
     }
 
+    pub fn axis(&self) -> Option<Turn> {
+        if self.scrolling() == Scrolling::No {
+            return None;
+        }
+        *self.axis.get_or_init(|| {
+            let sections = self.book.package.sections.iter().enumerate();
+            let texts = sections.filter(|(_, section)| section.linear && !section.fixed);
+            let (longest, _) = texts.max_by_key(|(_, section)| section.size)?;
+            let book = self.book.clone();
+            let read = move || chapter::read_turn(&book, longest);
+            large_stack().spawn(read).ok()?.join().ok()?
+        })
+    }
+
     fn worker(&self, section: usize) -> Result<Worker> {
         let seat = self.seat(section);
+        let axis = self.axis();
         let mut layout = lock(&self.layout);
         layout.clock += 1;
         let clock = layout.clock;
@@ -324,17 +358,25 @@ impl Reader {
         };
         let book = self.book.clone();
         let (screen, settings, fonts) = (layout.screen, layout.settings.clone(), layout.fonts.clone());
-        let broken = layout.broken.contains(&section);
+        let (broken, playing) = (layout.broken.contains(&section), layout.spoken.is_some());
         let (screen, align) = match seat {
-            Seat::Whole => (screen, 0.5),
+            Seat::Whole | Seat::Middle => (screen, 0.5),
             Seat::Half { right, .. } => (spreads::half(screen), if right { 0.0 } else { 1.0 }),
             Seat::Columns { .. } => (spreads::half(screen), 0.5),
+        };
+        let frame = Frame {
+            screen,
+            align,
+            narrow: seat == Seat::Middle,
+            axis,
+            broken,
+            playing,
         };
         large_stack().spawn(move || {
             let mut chapter = None;
             for job in queue {
                 if chapter.is_none() {
-                    match Chapter::load(&book, section, screen, align, &settings, fonts.clone(), broken) {
+                    match Chapter::load(&book, section, frame, &settings, fonts.clone()) {
                         Ok(loaded) => chapter = Some(loaded),
                         Err(error) => {
                             job(Err(error));
@@ -413,13 +455,29 @@ impl Reader {
     }
 
     pub fn page(&self, section: usize, index: usize) -> Result<Page> {
-        self.with_chapter(section, move |chapter| describe(section, chapter, index))
+        let screen = lock(&self.layout).screen;
+        self.with_chapter(section, move |chapter| describe(section, chapter, index, screen))
     }
 
     pub fn page_of(&self, place: Place) -> Result<Page> {
+        let screen = lock(&self.layout).screen;
         self.with_chapter(place.section, move |chapter| {
-            describe(place.section, chapter, page_at(&chapter.pages, place.offset))
+            let index = page_at(&chapter.pages, place.offset);
+            Page {
+                at: chapter.line_at(index, place.offset),
+                ..describe(place.section, chapter, index, screen)
+            }
         })
+    }
+
+    pub fn scrolling(&self) -> Scrolling {
+        let layout = lock(&self.layout);
+        let sections = self.book.package.sections.iter().filter(|section| section.linear);
+        let ways: Vec<Scrolling> = sections.map(|section| layout.settings.scrolling(section)).collect();
+        [Scrolling::Book, Scrolling::Chapter]
+            .into_iter()
+            .find(|way| ways.contains(way))
+            .unwrap_or_default()
     }
 
     pub fn next(&self, page: Page) -> Result<Option<Page>> {
@@ -455,7 +513,10 @@ impl Reader {
     pub fn render(&self, page: Page, marks: &[Mark]) -> Result<Vec<u8>> {
         let draw = |page: Page| {
             let marks: Vec<Mark> = marks.iter().filter(|m| m.section == page.section).cloned().collect();
+            let spoken = lock(&self.layout).spoken.clone();
+            let spoken = spoken.filter(|spoken| spoken.section == page.section);
             self.with_chapter(page.section, move |chapter| {
+                chapter.speak(spoken.clone());
                 let background = chapter.background().to_rgba8().to_u8_array();
                 (chapter.render(last(chapter, page), &marks), background)
             })
@@ -637,6 +698,30 @@ impl Reader {
         })
     }
 
+    pub fn measure_contents(&self) -> Vec<Option<f64>> {
+        let links = self.book.contents();
+        let mut starts: Vec<Option<f64>> = links.iter().map(|(_, link)| self.book.start_of(link)).collect();
+        let mut ids: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
+        for (index, (_, link)) in links.iter().enumerate() {
+            let id = link.href.as_deref().and_then(|href| href.split_once('#'));
+            if let (Some(section), Some((_, id))) = (link.section, id) {
+                ids.entry(section).or_default().push((index, id.to_string()));
+            }
+        }
+        for (section, ids) in ids {
+            let found = self.with_text(section, move |doc, text| {
+                let progress = |id: &str| Some(chapter::fragment(doc, text, id)? as f64 / text.len().max(1) as f64);
+                ids.iter()
+                    .filter_map(|(index, id)| Some((*index, progress(id)?)))
+                    .collect::<Vec<_>>()
+            });
+            for (index, progress) in found.into_iter().flatten() {
+                starts[index] = Some(self.book.progress(section, progress));
+            }
+        }
+        starts
+    }
+
     pub fn locate(&self, locator: &Locator) -> Option<Place> {
         let range = self.locate_range(locator)?;
         Some(Place {
@@ -662,6 +747,103 @@ impl Reader {
         self.with_text(section, move |doc, text| locator.resolve(path.as_ref(), doc, text))
             .ok()
             .map(|range| (section, range))
+    }
+
+    pub fn speech(&self, section: usize) -> Result<Arc<Vec<Part>>> {
+        if let Some(parts) = lock(&self.speech).get(&section) {
+            return Ok(parts.clone());
+        }
+        let parts = Arc::new(self.with_chapter(section, move |chapter| chapter.parts(section))?);
+        lock(&self.speech).insert(section, parts.clone());
+        Ok(parts)
+    }
+
+    pub fn part_on(&self, page: Page, skip: Skip) -> Result<Option<Part>> {
+        let pages = self.spread(page)?;
+        let (start, end) = (pages[0], pages[pages.len() - 1]);
+        let limit = if end.section == start.section {
+            end.end
+        } else {
+            start.end
+        };
+        let parts = self.speech(start.section)?;
+        let mut left = parts
+            .iter()
+            .filter(|part| part.range.end > start.start && !skip.covers(part));
+        let begins = left
+            .clone()
+            .find(|part| (start.start..limit).contains(&part.range.start));
+        if let Some(part) = begins.or_else(|| left.next()) {
+            return Ok(Some(part.clone()));
+        }
+        self.part_from(start.section, skip)
+    }
+
+    pub fn part_at(&self, place: Place, skip: Skip) -> Result<Option<Part>> {
+        let parts = self.speech(place.section)?;
+        let part = parts
+            .iter()
+            .find(|part| part.range.end > place.offset && !skip.covers(part));
+        match part {
+            Some(part) => Ok(Some(part.clone())),
+            None => self.part_from(place.section, skip),
+        }
+    }
+
+    fn part_from(&self, section: usize, skip: Skip) -> Result<Option<Part>> {
+        let sections = &self.book.package.sections;
+        for next in (section + 1..sections.len()).filter(|index| sections[*index].linear) {
+            if let Some(part) = self.speech(next)?.iter().find(|part| !skip.covers(part)) {
+                return Ok(Some(part.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn part_after(&self, part: &Part, skip: Skip) -> Result<Option<Part>> {
+        let parts = self.speech(part.section)?;
+        match parts.iter().skip(part.index + 1).find(|part| !skip.covers(part)) {
+            Some(part) => Ok(Some(part.clone())),
+            None => self.part_from(part.section, skip),
+        }
+    }
+
+    pub fn part_before(&self, part: &Part, skip: Skip) -> Result<Option<Part>> {
+        let sections = &self.book.package.sections;
+        let parts = self.speech(part.section)?;
+        let mut before = parts.iter().take(part.index).rev();
+        if let Some(part) = before.find(|part| !skip.covers(part)) {
+            return Ok(Some(part.clone()));
+        }
+        for section in (0..part.section).rev().filter(|index| sections[*index].linear) {
+            if let Some(part) = self.speech(section)?.iter().rev().find(|part| !skip.covers(part)) {
+                return Ok(Some(part.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn part_outside(&self, part: &Part, skip: Skip) -> Result<Option<Part>> {
+        let Some(end) = part.group_end else {
+            return Ok(None);
+        };
+        let parts = self.speech(part.section)?;
+        parts.get(end).map_or(Ok(None), |last| self.part_after(last, skip))
+    }
+
+    pub fn speak(&self, part: Option<&Part>, color: u32) -> bool {
+        let mut layout = lock(&self.layout);
+        let changes = layout.spoken.is_some() != part.is_some() && self.book.package.playing_class.is_some();
+        layout.spoken = part.map(|part| Spoken {
+            section: part.section,
+            range: part.range.clone(),
+            element: part.element.clone(),
+            color,
+        });
+        if changes {
+            layout.workers.clear();
+        }
+        changes
     }
 
     fn at_total(&self, total: f64) -> Option<(usize, Range<usize>)> {
@@ -708,14 +890,21 @@ fn external(url: &Url) -> Option<String> {
     matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then(|| url.to_string())
 }
 
-fn describe(section: usize, chapter: &Chapter, index: usize) -> Page {
+fn describe(section: usize, chapter: &Chapter, index: usize, screen: Screen) -> Page {
     let index = index.min(chapter.pages.len() - 1);
     let page = &chapter.pages[index];
+    let (width, height) = match chapter.scrolls() {
+        true => chapter.size(index),
+        false => (screen.width, screen.height),
+    };
     Page {
         section,
         index,
         count: chapter.pages.len(),
         start: page.start,
         end: page.end,
+        width,
+        height,
+        at: 0,
     }
 }

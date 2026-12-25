@@ -3,7 +3,7 @@ title = "Files of a book"
 requirements = [
   { at = "confreq-rs-epub-pub-res", level = "MUST", text = "Show the files of a book", tests = ["cnt-xhtml-support"] },
   { at = "confreq-rs-epub3-images", level = "MUST", text = "Show GIF, JPEG, PNG, SVG and WebP pictures", tests = ["pub-cmt-gif", "pub-cmt-jpeg", "pub-cmt-png", "pub-cmt-svg", "pub-cmt-webp"] },
-  { v34 = "confreq-rs-epub3-images", level = "MUST", text = "Show AVIF and JPEG XL pictures", tests = ["pub-cmt-avif", "pub-cmt-jxl"] },
+  { v34 = "confreq-rs-epub3-images", level = "MUST", text = "Show AVIF and JPEG XL pictures", tests = ["pub-cmt-avif", "pub-cmt-jxl", "html/new-picture-formats"] },
   { at = "confreq-rs-epub3-mp3-aac", level = "MUST", text = "Play MP3, AAC and Opus, if the reader can play sound at all", tests = ["pub-cmt-mp3", "pub-cmt-mp4", "pub-cmt-opus"] },
   { at = "confreq-rs-foreign", level = "MAY", text = "Support other file types", tests = ["pub-foreign_image", "pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine"] },
   { v33 = "confreq-rs-pkg-manifest-fallback", v34 = "confreq-rendition-rs-spine-fallback", level = "MUST", text = "Use the replacement that the book names for an unknown file type", tests = ["pub-foreign_json-spine", "pub-foreign_xml-spine", "pub-foreign_xml-suffix-spine", "html/picture-fallback", "lay-pp-images-in-spine", "lay-pp-images-mixed"] },
@@ -123,11 +123,11 @@ requirements = [
   { at = "layout-default", level = "MUST", text = "Assume adaptable text when the book says nothing", tests = ["lay-pp-layout-default", "lay-fxl-layout-default", "layout/reflowable-by-default"] },
   { v33 = "layout", v34 = "sec-reflowable-layouts", level = "MAY", text = "Split text into pages", tests = ["layout/pages-hold-everything"] },
   { v33 = "paginated-dd", level = "SHOULD", text = "Split text into pages when the book asks for it", tests = ["lay-pkg-flow-paginated"] },
-  { v33 = "scrolled-continuous-dd", level = "SHOULD", text = "Scroll through the whole book when it asks for it", tests = ["lay-pkg-flow-scrolled-continuous"] },
+  { v33 = "scrolled-continuous-dd", level = "SHOULD", text = "Scroll through the whole book when it asks for it", tests = ["lay-pkg-flow-scrolled-continuous", "layout/scroll-places"] },
   { v33 = "scrolled-doc-dd", level = "SHOULD", text = "Scroll through each chapter when the book asks for it", tests = ["lay-pkg-flow-scrolled-doc"] },
   { v33 = "flow", level = "MUST", text = "Scroll in the direction in which the text runs", tests = ["layout/scroll-direction"] },
   { v33 = "flow", level = "MUST", text = "Ignore the scroll setting for fixed pages", tests = ["lay-rendition-flow-pre-pag"] },
-  { v33 = "flow", level = "MAY", text = "Let users choose between pages and scrolling", why = "permission only" },
+  { v33 = "flow", level = "MAY", text = "Let users choose between pages and scrolling", tests = ["layout/scroll-setting"] },
   { v33 = "align-x-center", level = "SHOULD", text = "Center the content when a chapter asks for it", tests = ["lay-reflow-align-x-center"] },
   { v33 = "reflow-align-x-center", level = "MUST", text = "Then center every page", tests = ["lay-reflow-align-x-center"] },
 ]
@@ -176,7 +176,7 @@ requirements = [
 title = "Webtoons (roll layout)"
 requirements = [
   { v34 = "sec-roll-layouts", level = "SHOULD", text = "Show the pictures of a roll", tests = ["lay-roll-embedded-images", "lay-roll-embedded-images-svg", "lay-roll-images-in-spine", "lay-roll-images-mixed"] },
-  { v34 = "sec-roll-layouts", level = "MUST", text = "Join them without gaps", tests = ["layout/roll-joins-pages"] },
+  { v34 = "sec-roll-layouts", level = "MUST", text = "Join them without gaps", tests = ["layout/roll-joins-pages", "layout/roll-without-dimensions"] },
   { v34 = "sec-roll-layouts", level = "MUST", text = "Ignore other layouts of single chapters", tests = ["layout/roll-ignores-overrides"] },
 ]
 
@@ -212,7 +212,7 @@ title = "Styles (CSS)"
 requirements = [
   { at = "confreq-rs-epub3-css", level = "MUST", text = "Use the styles of the book", tests = ["css/cascade", "css/selectors"] },
   { at = "confreq-css-rs-support", level = "MUST", text = "Support CSS as the W3C defines it (see “CSS in detail”)", tests = ["css/cascade", "css/selectors", "css/imports", "css/media", "css/margins-and-padding", "css/float", "css/tables", "css/counters", "css/first-letter", "css/first-line", "css/inline-boxes"] },
-  { at = "confreq-css-rs-modules", level = "SHOULD", text = "Support newer CSS modules", tests = ["css/flexible-boxes", "css/grids", "css/columns", "css/transforms", "css/gradients", "css/variables-and-math", "css/vertical-writing", "css/text-shadows"] },
+  { at = "confreq-css-rs-modules", level = "SHOULD", text = "Support newer CSS modules", tests = ["css/flexible-boxes", "css/grids", "css/columns", "css/transforms", "css/gradients", "css/variables-and-math", "css/vertical-writing", "css/vertical-boxes", "css/text-shadows"] },
   { at = "confreq-css-rs-fonts", level = "MUST", text = "Use fonts of the book: OpenType, TrueType, WOFF, WOFF2", tests = ["cnt-css-fonts_ot", "cnt-css-fonts_tt", "cnt-css-fonts_woff", "cnt-css-fonts_woff2"] },
   { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-hyphens", tests = ["css-epub-hyphens"] },
   { at = "confreq-css-rs-prefixed", level = "SHOULD", text = "-epub-line-break", tests = ["css-epub-line-break"] },
@@ -284,6 +284,7 @@ requirements = [
   { at = "mol-audio-no-clipend", level = "MUST", text = "Play to the end when no end is named", tests = ["mol-audio-no-clipend"] },
   { at = "mol-audio-exceeding-clipend", level = "MUST", text = "Stop at the end of the recording", tests = ["mol-audio-exceeding-clipend"] },
   { at = "sec-rsconf-rendering-audio", level = "SHOULD", text = "Change the speed without changing the pitch", tests = ["speech/speed"] },
+  { at = "sec-embedded-media", level = "MAY", text = "Play sounds in the text that the recorded speech points to", tests = ["speech/embedded-sound"] },
   { at = "mol-tts", level = "SHOULD", text = "Read parts without a recording with a computer voice", tests = ["mol-tts_single", "mol-tts_multi"] },
   { v33 = "sec-text-to-speech", v34 = "sec-mo-tts", level = "SHOULD", text = "Use the pronunciation hints of the book", tests = ["speech/pronunciation"] },
   { at = "sec-rsconf-rendering-text", level = "SHOULD", text = "Keep the spoken text on the screen", tests = ["mol-support_xhtml"] },
@@ -360,6 +361,7 @@ requirements = [
   { text = "Brackets with their own signs (mfenced)", tests = ["math/fences"] },
   { text = "Brackets that grow with their content", tests = ["math/growing-brackets"] },
   { text = "Upright names of functions", tests = ["math/italic-letters"] },
+  { text = "Colors and kinds of letters", tests = ["math/colors-and-variants"] },
   { text = "Space around signs", tests = ["math/spaces-around-signs"] },
   { text = "Formulas on their own line", tests = ["math/displayed"] },
   { text = "Notes for programs stay hidden", tests = ["math/annotations"] },
@@ -423,7 +425,9 @@ requirements = [
   { text = "Width of tabs", tests = ["css/tabs"] },
   { text = "Text from right to left", tests = ["css/direction"] },
   { text = "Reversed text", tests = ["css/direction-override"] },
-  { text = "Vertical text", tests = ["css/vertical-writing"] },
+  { text = "Vertical text", tests = ["css/vertical-writing", "css/vertical-boxes", "css/vertical-shadows", "css/vertical-places"] },
+  { text = "Vertical and horizontal text in the same chapter", tests = ["css/vertical-mixed"] },
+  { text = "Pictures in vertical text", tests = ["css/vertical-pictures"] },
   { text = "Position of ruby", tests = ["css/ruby"] },
   { text = "First letter and first line", tests = ["css/first-letter", "css/first-line"] },
   { text = "Page breaks", tests = ["css/page-breaks", "css/pages-without-breaks", "css/orphans-and-widows", "css/cut-boxes"] },

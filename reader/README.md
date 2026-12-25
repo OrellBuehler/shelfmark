@@ -4,9 +4,9 @@ A native EPUB reader for iPhone and Android in one Rust engine, without a web vi
 
 - `engine`: opens books, layout, pages, positions, search, drawing
 - `ffi`: the engine for Kotlin and Swift, made with [UniFFI](https://mozilla.github.io/uniffi-rs/)
-- `android`: an Android library with `PagesView`
-- `ios`: a Swift package with `PagesView`
-- `sample`: a small book for the tests
+- `android`: an Android library with `PagesView` and `Narrator`
+- `ios`: a Swift package with `PagesView` and `Narrator`
+- `sample`: small books for the tests
 
 ## Try it on a computer
 
@@ -15,7 +15,7 @@ cargo run --example pages -- book.epub pictures 0 8
 cargo run --example check -- *.epub
 ```
 
-On Linux, install `libfontconfig-dev` first. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
+Install `nasm` first if the computer or the target is x86_64, and `libfontconfig-dev` on Linux. `pages` writes the first 8 pages as PNG files. `check` opens every chapter and tests page borders, positions and links.
 
 ## Test against the EPUB spec
 
@@ -28,7 +28,7 @@ cargo test --test spec -- css/ lay-fxl
 ```
 
 - `spec/fetch.sh` loads the [test books of the W3C](https://github.com/w3c/epub-tests) into `spec/epub-tests`.
-- The expected results are for Linux with `fonts-dejavu-core`. The test uses only these fonts, see `spec/fonts.conf`. Other fonts have other sizes and features, so a few tests can turn out differently on a Mac.
+- The expected results are for Linux with `fonts-dejavu-core` and `fonts-ipafont-gothic`. The test uses only these fonts, see `spec/fonts.conf`. Other fonts have other sizes and features, so a few tests can turn out differently on a Mac.
 - `spec/requirements.toml` lists each requirement of the spec with its tests. The tests are in `engine/tests/spec`.
 - `spec/gaps.toml` lists the tests that aren't expected to pass, with a reason. The build fails when another test fails, and also when one of these passes.
 - With `UPDATE=1`, the test writes `SPEC.md` again. Without it, an outdated `SPEC.md` fails the build.
@@ -37,13 +37,13 @@ cargo test --test spec -- css/ lay-fxl
 
 ## Android
 
-Needs the Android SDK with an NDK, and `rustup target add aarch64-linux-android x86_64-linux-android`.
+Needs the Android SDK with an NDK, `nasm` for the emulator on x86_64, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 
 `cd android && ./gradlew assembleRelease` builds the library. To use it in an app, add `includeBuild("../reader/android")` to its Gradle settings and depend on `app.shelfmark:reader`.
 
 ## iPhone
 
-Needs Xcode and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`.
+Needs Xcode, `brew install nasm` for the simulator on x86_64, and `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`.
 
 `ios/build.sh` builds the framework and the Swift code. Set `TARGETS` to build only for some of them. Then add the folder `ios` to an app as a local package.
 
@@ -60,7 +60,27 @@ pagesView.open(reader, style, savedPlace)
 - On a wide screen, one picture shows two pages: fixed pages that belong together, or text in two columns. `spread` lists them. All other functions take one of the two and use the whole picture.
 - `info()` also tells whether the title and each author read from right to left, and which screen orientation a chapter asks for. The app has to apply both.
 - A `Locator` holds the chapter file, the progress, a CFI and a short text quote, so a position survives other font sizes and changed files.
-- `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * height * 4` bytes and stay valid until the call returns.
+- `progress` of a `ContentsEntry` is where it starts in the whole book, on the scale of `totalProgress` of a `Locator`. `contents()` is fast and uses the start of the chapter file. `measureContents()` finds the exact place of links like `one.xhtml#part-2`. It reads each such file once, which takes up to a second for a long book, so call it in the background.
+- `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * page.height * 4` bytes and stay valid until the call returns.
+- With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
+- A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
+- Vertical Chinese and Japanese text scrolls sideways. `scrollDirection()` tells `DOWN`, `LEFT` or `RIGHT`. Then the strips are `page.width` pixels wide and go beside each other, and `page.at` counts from the edge where the strip starts.
+
+## Read aloud
+
+```kotlin
+val narrator = Narrator(pagesView)
+narrator.onChange = { part, isPlaying -> showButtons(part, isPlaying) }
+narrator.play()
+```
+
+- `Narrator` starts on the shown page and goes on until `pause()` or the end of the book. It plays the recordings of the book, if there are any, and reads the rest with a computer voice of the phone.
+- It marks the spoken text in the style of the book, or in `color`, and turns or scrolls the pages along with it. When someone turns to another page, it goes on there.
+- `speed` changes only the speed, not the pitch. `skip` leaves out notes and page numbers. `next()` and `previous()` go to another part, `leave()` goes to the text after a table or list.
+- A tap on a sound in the text plays it. Without a `Narrator`, `onHit` gets it as `Hit.Sound`.
+- Pronunciation hints of the book need the voice of Google on Android. Other voices there ignore them.
+- Sounds are copied to a temporary folder while they are in use, because the players need a file. Use one `Narrator` at a time and call `close()` at the end.
+- The app has to allow sound in the background (`UIBackgroundModes` on the iPhone, a media service on Android) and show the controls on the lock screen, if it wants them.
 
 ## Security
 
@@ -68,4 +88,4 @@ Books can't run scripts and can't reach the network or other files. Links to the
 
 ## Not supported yet
 
-Scrolling, vertical writing (shown horizontally), audio, video and media overlays, scripts (their fallback is shown), AVIF and JPEG XL pictures. [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.
+Video and scripts (their fallback is shown), and vertical and horizontal text in the same chapter (all of it goes in one direction). [SPEC.md](SPEC.md#what-is-missing-or-left-out) has the full list.

@@ -1,6 +1,11 @@
-use blitz_dom::{Attribute, BaseDocument, Node, NodeId, QualName, local_name, ns};
+use blitz_dom::{Attribute, BaseDocument, CopyStyleGetters, Node, NodeId, QualName, local_name, ns};
+use style::properties::ComputedValues;
+use style::values::computed::Length;
+use style::values::computed::font::LineHeight;
+use style::values::generics::box_::BaselineShift;
+use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
-const SPACED: &str = "=≠≈≡<>≤≥+−±∓×÷·∈∉⊂⊆∪∩→←↔⇒⇔∧∨∼≪≫∝";
+use crate::math;
 
 pub fn all(doc: &BaseDocument, selector: &str) -> Vec<NodeId> {
     doc.query_selector_all(selector)
@@ -28,10 +33,24 @@ pub fn tag(node: &Node) -> &str {
     node.element_data().map_or("", |element| &element.name.local)
 }
 
+pub fn rename(doc: &mut BaseDocument, node: NodeId, name: &str) {
+    if let Some(element) = doc.get_node_mut(node).and_then(|node| node.element_data_mut()) {
+        element.name.local = name.into();
+    }
+}
+
+pub fn custom(styles: &ComputedValues, name: &str) -> Option<String> {
+    let value = styles
+        .custom_properties()
+        .get_for_cssom(&style::Atom::from(name))?
+        .to_variable_value();
+    Some(value.css_text().trim().to_string())
+}
+
 pub fn apply(doc: &mut BaseDocument) {
     captions(doc);
     ruby(doc);
-    math(doc);
+    math::prepare(doc);
 }
 
 pub fn surround(doc: &mut BaseDocument, node: NodeId, before: &str, after: &str) {
@@ -90,45 +109,6 @@ fn ruby(doc: &mut BaseDocument) {
             mutator.append_children(pair, &[inner, child]);
             base.clear();
         }
-    }
-}
-
-fn math(doc: &mut BaseDocument) {
-    let mut spaces = Vec::new();
-    let mut operators = Vec::new();
-    let mut nodes = all(doc, "math");
-    while let Some(node) = nodes.pop().and_then(|id| doc.get_node(id)) {
-        match tag(node) {
-            "mo" => {
-                let text = node.text_content();
-                if !text.trim().is_empty() && text.trim().chars().all(|c| SPACED.contains(c)) {
-                    let unary = node.backward(1).is_none_or(|before| tag(before) == "mo");
-                    if !unary {
-                        operators.push(node.id);
-                    }
-                }
-                continue;
-            }
-            "mi" | "mn" | "mtext" | "ms" | "annotation" | "annotation-xml" => continue,
-            _ => {}
-        }
-        for child in node.children.iter().filter_map(|id| doc.get_node(*id)) {
-            match child.text_data() {
-                Some(text) if text.content.trim().is_empty() => spaces.push(child.id),
-                _ => nodes.push(child.id),
-            }
-        }
-    }
-    let mut mutator = doc.mutate();
-    for id in spaces {
-        mutator.remove_node(id);
-    }
-    drop(mutator);
-    for id in operators {
-        surround(doc, id, "\u{2009}", "\u{2009}");
-    }
-    for id in all(doc, "mfenced") {
-        surround(doc, id, "(", ")");
     }
 }
 
@@ -199,6 +179,42 @@ pub fn shrink_wide_tables(doc: &mut BaseDocument) -> bool {
         mutator.set_attribute(*id, name("data-wide"), "");
     }
     !wide.is_empty()
+}
+
+pub fn scale_shifts(doc: &mut BaseDocument) {
+    let scale = doc.viewport().scale();
+    let mut shifts = Vec::new();
+    for id in all(doc, "body *") {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        let Some(styles) = node.primary_styles() else {
+            continue;
+        };
+        let BaselineShift::Length(shift) = styles.get_box().get_baseline_shift() else {
+            continue;
+        };
+        let display = styles.clone_display();
+        let own = node.attr(local_name!("style")).unwrap_or_default();
+        let is_box = display.inside() != DisplayInside::Flow
+            || matches!(tag(node), "img" | "svg" | "iframe")
+            || own.contains("inline-block");
+        if display.outside() != DisplayOutside::Inline || !is_box {
+            continue;
+        }
+        let line = match styles.get_font().line_height {
+            LineHeight::Normal => 1.2 * styles.get_font().font_size.computed_size().px(),
+            LineHeight::Number(number) => number.0 * styles.get_font().font_size.computed_size().px(),
+            LineHeight::Length(length) => length.0.px(),
+        };
+        let shift = shift.resolve(Length::new(line)).px();
+        if shift != 0.0 {
+            shifts.push((id, shift * scale));
+        }
+    }
+    for (id, shift) in shifts {
+        doc.set_style_property(id, "vertical-align", &format!("{shift}px"));
+    }
 }
 
 pub fn mark_vertical(doc: &mut BaseDocument) {
