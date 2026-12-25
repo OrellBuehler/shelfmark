@@ -1,38 +1,20 @@
 package app.shelfmark.android
 
 import android.content.Intent
-import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.content.FileProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TestName
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.regex.Pattern
 
-class ReaderTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val device = UiDevice.getInstance(instrumentation)
-    private val title = By.text("Alice's Adventures in Wonderland")
-
-    @get:Rule
-    val test = TestName()
-
+class ReaderTest : PhoneTest() {
     @Test
     fun readiumTurnsPages() = readWith("Readium")
 
@@ -521,121 +503,5 @@ class ReaderTest {
         Thread.sleep(5_000)
         shot(name)
         touch(MotionEvent.ACTION_UP, 0.75)
-    }
-
-    private fun openLibrary() {
-        server("online")
-        start()
-        runCatching { device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click() }
-        if (device.wait(Until.findObject(title), 10_000) == null) {
-            if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
-        }
-        find(title)
-    }
-
-    private fun openBook(
-        title: String,
-        search: String,
-        read: String,
-    ) {
-        find(By.clazz("android.widget.EditText")).text = search
-        device.wait(Until.gone(this.title), 10_000)
-        tap(By.text(title))
-        tap(By.text(read))
-        assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
-    }
-
-    private fun openBook() {
-        tap(title)
-        tap(By.textStartsWith("Read"))
-        assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
-    }
-
-    private fun start() {
-        val app = instrumentation.targetContext
-        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(flags))
-    }
-
-    private fun signIn() {
-        find(By.text("Sign in"))
-        device.findObjects(By.clazz("android.widget.EditText")).zip(listOf(SERVER, "admin", "correct horse")).forEach { (field, text) ->
-            field.text = text
-        }
-        shot("0-sign-in")
-        tap(By.text("Sign in").enabled(true))
-    }
-
-    private fun server(state: String) {
-        val answer =
-            generateSequence {
-                runCatching { (URL("$SERVER/$state").openConnection() as HttpURLConnection).responseCode }
-                    .onFailure { SystemClock.sleep(1_000) }
-                    .getOrDefault(0)
-            }.take(60).firstOrNull { it != 0 }
-        assertEquals(204, answer)
-    }
-
-    private fun choose(engine: String) {
-        showControls()
-        tap(By.desc("Look"))
-        tap(By.text(engine))
-        if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
-        device.wait(Until.gone(By.desc("Contents")), 5_000)
-    }
-
-    private fun showControls() {
-        repeat(10) {
-            if (device.hasObject(By.desc("Contents"))) return
-            device.click(device.displayWidth / 2, device.displayHeight / 2)
-            if (device.wait(Until.hasObject(By.desc("Contents")), 3_000)) return
-        }
-        shot("no-controls")
-        error("The reader never showed its controls")
-    }
-
-    private fun find(
-        what: BySelector,
-        wait: Long = 30_000,
-    ): UiObject2 {
-        val end = SystemClock.uptimeMillis() + wait
-        while (SystemClock.uptimeMillis() < end) {
-            device.wait(Until.findObject(what), 1_000)?.let { return it }
-            device.findObject(By.res("android:id/aerr_wait"))?.click()
-        }
-        shot("missing-${test.methodName}")
-        error("$what did not appear")
-    }
-
-    private fun tap(what: BySelector) {
-        var before: Rect? = null
-        repeat(20) {
-            val found = find(what)
-            val bounds = runCatching { found.visibleBounds }.getOrNull()
-            if (bounds != null && bounds == before && runCatching { found.click() }.isSuccess) return
-            before = bounds
-            Thread.sleep(200)
-        }
-        find(what).click()
-    }
-
-    private fun reach(what: BySelector) {
-        val x = device.displayWidth / 2
-        repeat(8) {
-            if (device.wait(Until.hasObject(what), 2_000)) return
-            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 20)
-        }
-        find(what)
-    }
-
-    private fun shot(name: String) {
-        Thread.sleep(1_000)
-        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        File(folder).mkdirs()
-        device.takeScreenshot(File(folder, "$name.png"))
-    }
-
-    private companion object {
-        const val SERVER = "http://10.0.2.2:8765"
     }
 }
