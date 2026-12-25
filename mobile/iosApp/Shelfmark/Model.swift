@@ -25,6 +25,8 @@ final class Model: ObservableObject {
     @Published private(set) var folder: Folder?
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
     @Published private(set) var hasAudio = false
+    @Published private(set) var imports: [Import] = []
+    @Published var refusesFiles = false
     @Published var search = ""
     let catalog: Catalog
     let library: Library
@@ -67,6 +69,7 @@ final class Model: ObservableObject {
         Task { for await parcels in catalog.devices.parcels { self.parcels = parcels } }
         Task { for await folder in catalog.devices.folder { self.folder = folder } }
         Task { for await heard in catalog.heard { self.heard = heard } }
+        Task { for await imports in catalog.imports.all { self.imports = imports } }
         Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
     }
 
@@ -88,6 +91,18 @@ final class Model: ObservableObject {
 
     func refresh() async {
         if account?.signedIn == true { _ = try? await catalog.refresh() }
+    }
+
+    func add(_ files: [URL]) {
+        guard account?.isAdmin == true else {
+            refusesFiles = true
+            return
+        }
+        Task {
+            var uploads: [Upload] = []
+            for file in files { uploads.append(await upload(file)) }
+            catalog.imports.add(files: uploads)
+        }
     }
 
     func progress(of id: Int64) -> Double? {

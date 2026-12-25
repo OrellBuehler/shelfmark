@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -203,6 +204,58 @@ class ReaderTest {
         find(By.desc("Play"))
         shot("audio-5-offline")
         server("online")
+    }
+
+    @Test
+    fun aBookIsEditedAddedAndDeleted() {
+        openLibrary()
+        find(By.clazz("android.widget.EditText")).text = "almanac"
+        find(By.text("A Distant Almanac")).click()
+        find(By.desc("Edit")).click()
+        find(By.text("Find details online")).click()
+        find(By.text("The Almanac of Distant Places"))
+        shot("edit-1-matches")
+        find(By.text("Marek Lund & Ada Birk")).click()
+        find(By.text("Kittiwake Press"))
+        shot("edit-2-offers")
+        find(By.text("Use 7 details")).click()
+        find(By.text("Edit book"))
+        shot("edit-3-form")
+        find(By.text("Save")).click()
+        find(By.textStartsWith("2004 · Kittiwake Press"))
+        shot("edit-4-saved")
+
+        share("Tom & Huck.epub")
+        find(By.text("1 book added"))
+        shot("edit-5-added")
+        find(By.text("Tom & Huck.epub")).click()
+        find(By.text("Tom & Huck"))
+        find(By.desc("Edit")).click()
+        find(By.text("Find details online"))
+        val delete = By.text("Delete book")
+        repeat(8) {
+            if (!device.hasObject(delete)) {
+                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
+                Thread.sleep(1_000)
+            }
+        }
+        shot("edit-6-delete")
+        find(delete).click()
+        find(By.text("Delete")).click()
+        find(By.desc("Clear search")).click()
+        find(title)
+        assertFalse(device.hasObject(By.text("Tom & Huck")))
+    }
+
+    private fun share(name: String) {
+        val app = instrumentation.targetContext
+        val file = app.cacheDir.resolve("shared/$name")
+        file.parentFile?.mkdirs()
+        file.writeText("words")
+        val address = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND, null, app, MainActivity::class.java).setType("application/epub+zip")
+        send.putExtra(Intent.EXTRA_STREAM, address)
+        app.startActivity(send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun words() {

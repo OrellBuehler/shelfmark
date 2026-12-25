@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -342,7 +341,7 @@ class CatalogTest {
             assertEquals(Problem.Unreachable, catalog.refresh())
             assertEquals(Problem.Unreachable, catalog.problem.value)
             assertEquals(8, shown().size)
-            assertEquals(1, catalog.about(1).toList().size)
+            assertTrue(catalog.about(1).first().startsWith("Alice follows"))
             assertEquals(Order.Author, catalog.filter.value.order)
         }
 

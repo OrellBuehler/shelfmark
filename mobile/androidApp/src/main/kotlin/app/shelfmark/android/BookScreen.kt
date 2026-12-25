@@ -74,9 +74,11 @@ fun BookScreen(
     id: Long,
     onOpen: (OpenBook) -> Unit,
     onBrowse: (Pick) -> Unit,
+    onEdit: () -> Unit,
     onBack: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
+    val account by catalog.account.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(id) { catalog.sync() }
     val found by remember(id) { catalog.entry(id) }.collectAsState(null)
@@ -88,6 +90,11 @@ fun BookScreen(
                 title = {},
                 navigationIcon = {
                     IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+                },
+                actions = {
+                    if (account?.isAdmin == true && found?.isAudiobook == false) {
+                        IconButton(onEdit) { Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.edit)) }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )

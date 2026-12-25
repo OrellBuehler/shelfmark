@@ -17,12 +17,16 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentLength
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.http.setCookie
+import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.exhausted
 import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -59,7 +63,15 @@ enum class Problem {
 
 internal class Refused(
     val problem: Problem,
-) : Exception()
+    reason: String? = null,
+) : Exception(reason) {
+    val text get() =
+        message ?: when (problem) {
+            Problem.Unreachable -> "The server can't be reached. Check your connection and try again."
+            Problem.SignedOut -> "Your sign-in has ended."
+            else -> "The server reported an error."
+        }
+}
 
 @Serializable
 internal data class Session(
@@ -227,6 +239,95 @@ internal class Server(
             book["comments"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }
 
+    suspend fun book(id: Long): Metadata = call("get_book", mapOf("id" to JsonPrimitive(id))) { json.decodeFromString(it.bodyAsText()) }
+
+    suspend fun update(
+        id: Long,
+        patch: JsonObject,
+    ) = call("update_book", mapOf("id" to JsonPrimitive(id), "patch" to patch)) {}
+
+    suspend fun delete(id: Long) = call("delete_books", mapOf("ids" to JsonArray(listOf(JsonPrimitive(id))))) {}
+
+    suspend fun identify(
+        title: String,
+        authors: List<String>,
+        isbn: String,
+    ): List<Match> {
+        val query =
+            JsonObject(
+                mapOf(
+                    "title" to JsonPrimitive(title.ifEmpty { null }),
+                    "authors" to JsonArray(authors.map(::JsonPrimitive)),
+                    "isbn" to JsonPrimitive(isbn.ifEmpty { null }),
+                ),
+            )
+        return call("identify", mapOf("query" to query), patient = true) { json.decodeFromString(it.bodyAsText()) }
+    }
+
+    suspend fun fetchCover(
+        id: Long,
+        url: String,
+    ) = call("set_cover_from_url", mapOf("id" to JsonPrimitive(id), "url" to JsonPrimitive(url)), patient = true) {}
+
+    suspend fun setCover(
+        id: Long,
+        token: String,
+    ) = call("set_cover_from_file", mapOf("id" to JsonPrimitive(id), "path" to JsonPrimitive(token))) {}
+
+    suspend fun removeCover(id: Long) = call("remove_cover", mapOf("id" to JsonPrimitive(id))) {}
+
+    suspend fun addFormat(
+        id: Long,
+        token: String,
+    ) = call("add_format", mapOf("id" to JsonPrimitive(id), "path" to JsonPrimitive(token)), patient = true) {}
+
+    suspend fun removeFormat(
+        id: Long,
+        format: String,
+    ) = call("remove_format", mapOf("id" to JsonPrimitive(id), "format" to JsonPrimitive(format))) {}
+
+    suspend fun addBook(token: String): Outcome =
+        call("add_books", mapOf("paths" to JsonArray(listOf(JsonPrimitive(token)))), patient = true) {
+            json.decodeFromString<List<Outcome>>(it.bodyAsText()).first()
+        }
+
+    suspend fun upload(
+        file: Path,
+        name: String,
+        onProgress: (Float) -> Unit = {},
+    ): String {
+        val size = SystemFileSystem.metadataOrNull(file)?.size ?: throw Refused(Problem.Failed, "The file can't be read.")
+        return send(HttpMethod.Post, "/api/uploads?name=${name.encodeURLParameter()}", {
+            timeout { socketTimeoutMillis = PATIENCE }
+            setBody(Sending(file, size, onProgress))
+        }) { response ->
+            check(response)
+            json.decodeFromString<Map<String, String>>(response.bodyAsText()).getValue("token")
+        }
+    }
+
+    private class Sending(
+        private val file: Path,
+        override val contentLength: Long,
+        private val onProgress: (Float) -> Unit,
+    ) : OutgoingContent.WriteChannelContent() {
+        override val contentType = ContentType.Application.OctetStream
+
+        override suspend fun writeTo(channel: ByteWriteChannel) {
+            val chunk = ByteArray(CHUNK.toInt())
+            var sent = 0L
+            SystemFileSystem.source(file).buffered().use { source ->
+                while (true) {
+                    val read = source.readAtMostTo(chunk)
+                    if (read < 0) break
+                    channel.writeFully(chunk, 0, read)
+                    sent += read
+                    onProgress(sent.toFloat() / contentLength)
+                }
+            }
+        }
+    }
+
     suspend fun audiobook(id: Long): String = call("audiobook", mapOf("id" to JsonPrimitive(id))) { it.bodyAsText() }
 
     @OptIn(ExperimentalUuidApi::class)
@@ -289,12 +390,21 @@ internal class Server(
             read(response)
         }
 
-    private fun check(response: HttpResponse) =
+    private suspend fun check(response: HttpResponse) =
         when {
             response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.SignedOut)
             response.status == HttpStatusCode.NotModified || response.status.isSuccess() -> {}
-            else -> throw Refused(Problem.Failed)
+            else -> throw Refused(Problem.Failed, reason(response))
         }
+
+    private suspend fun reason(response: HttpResponse) =
+        runCatching {
+            json
+                .parseToJsonElement(response.bodyAsText())
+                .jsonObject["error"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        }.getOrNull() ?: "This is too large for your server.".takeIf { response.status == HttpStatusCode.PayloadTooLarge }
 
     private suspend fun <T> send(
         method: HttpMethod,

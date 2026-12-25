@@ -254,4 +254,34 @@
     <string name="cut_list">The device has more files than it reports.</string>
     <string name="keep">Keep</string>
     <string name="no_marks">Hold a word to highlight text. The bookmark at the top marks a page.</string>
+    <string name="edit_book">Edit book</string>
+    <string name="discard">Discard</string>
+    <string name="discard_hint">Leave without saving your changes?</string>
+    <string name="delete">Delete</string>
+    <string name="delete_book">Delete book</string>
+    <string name="delete_hint">Delete this book and its files from the server, for everyone? This cannot be undone.</string>
+    <string name="choose_picture">Choose picture</string>
+    <string name="find_details">Find details online</string>
+    <plurals name="use_details">
+        <item quantity="one">Use %1$d detail</item>
+        <item quantity="other">Use %1$d details</item>
+    </plurals>
+    <string name="nothing_new">Everything here is already in your book.</string>
+    <string name="until_now">Until now: %1$s</string>
+    <string name="title">Title</string>
+    <string name="series">Series</string>
+    <string name="number">Number</string>
+    <string name="publisher">Publisher</string>
+    <string name="published">Published</string>
+    <string name="isbn">ISBN</string>
+    <string name="description">Description</string>
+    <string name="add_author">Add an author</string>
+    <string name="add_tag">Add a tag</string>
+    <string name="add_language">Add a language</string>
+    <string name="files">Files</string>
+    <string name="add_file">Add a file</string>
+    <string name="remove_file_hint">Delete this file from the server? This cannot be undone.</string>
+    <string name="add_books">Add books</string>
+    <string name="added">Added</string>
+    <string name="only_admins">Only administrators of your server can add books.</string>
 </resources>

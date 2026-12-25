@@ -1,7 +1,10 @@
 package app.shelfmark.android
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.ActionMode
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,14 +33,17 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
+import app.shelfmark.library.Entry
 import app.shelfmark.library.Pick
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
+    private val app get() = application as ShelfmarkApp
     var onSelecting: ((ActionMode.Callback) -> ActionMode)? = null
 
     override fun onWindowStartingActionMode(
@@ -49,8 +55,37 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(null)
-        val app = application as ShelfmarkApp
         setContent { ShelfmarkTheme { Screens(app.catalog, app.library) } }
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent) {
+        val files =
+            when (intent.action) {
+                Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+                Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+                Intent.ACTION_SEND_MULTIPLE ->
+                    IntentCompat
+                        .getParcelableArrayListExtra(
+                            intent,
+                            Intent.EXTRA_STREAM,
+                            Uri::class.java,
+                        ).orEmpty()
+                else -> emptyList()
+            }
+        if (files.isEmpty()) return
+        if (app.catalog.account.value
+                ?.isAdmin == true
+        ) {
+            app.library.add(files)
+        } else {
+            Toast.makeText(this, R.string.only_admins, Toast.LENGTH_LONG).show()
+        }
     }
 
     @Composable
@@ -62,6 +97,7 @@ class MainActivity : FragmentActivity() {
         val scope = rememberCoroutineScope()
         val pages = rememberSaveableStateHolder()
         var chosen by remember { mutableStateOf<Long?>(null) }
+        var edits by remember { mutableStateOf<Entry?>(null) }
         var browses by remember { mutableStateOf(false) }
         var learns by remember { mutableStateOf(false) }
         var files by remember { mutableStateOf<String?>(null) }
@@ -69,12 +105,15 @@ class MainActivity : FragmentActivity() {
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
         var listens by remember { mutableStateOf(false) }
+        var adds by remember { mutableStateOf(false) }
+        val imports by catalog.imports.all.collectAsState()
         val playing by catalog.player.playing.collectAsState()
         val book = open
 
         LaunchedEffect(catalog) {
             repeatOnLifecycle(Lifecycle.State.STARTED) { if (catalog.account.value?.signedIn == true) catalog.refresh() }
         }
+        LaunchedEffect(imports.size) { adds = imports.isNotEmpty() }
         when {
             book != null -> {
                 key(book) {
@@ -114,7 +153,7 @@ class MainActivity : FragmentActivity() {
                         else -> page = Page.Library
                     }
                 }
-                BackHandler(chosen != null || browses || files != null || learns || page != Page.Library, back)
+                BackHandler(edits == null && (chosen != null || browses || files != null || learns || page != Page.Library), back)
                 val top =
                     when {
                         browses -> BROWSE
@@ -129,6 +168,19 @@ class MainActivity : FragmentActivity() {
                             Bar(page) { page = it }
                         }
                     }
+                if (adds) {
+                    ImportSheet(
+                        imports,
+                        onChoose = {
+                            adds = false
+                            choose(it)
+                        },
+                        onDismiss = {
+                            adds = false
+                            catalog.imports.clear()
+                        },
+                    )
+                }
                 BackHandler(listens && playing != null) { listens = false }
                 LaunchedEffect(playing == null) { if (playing == null) listens = false }
                 AnimatedContent(
@@ -146,17 +198,28 @@ class MainActivity : FragmentActivity() {
                         playing?.let { now.value = it }
                         now.value?.let { PlayerScreen(catalog.player, it, onClose = { listens = false }) }
                     } else {
-                        Crossfade(chosen ?: files ?: top) { shown ->
-                            pages.SaveableStateProvider(shown) {
+                        Crossfade(edits ?: chosen ?: files ?: top) { shown ->
+                            pages.SaveableStateProvider(if (shown is Entry) EDIT else shown) {
                                 when (shown) {
-                                    is Long -> BookScreen(catalog, library, shown, onOpen = { open = it }, pick, back, mini)
+                                    is Entry -> {
+                                        EditScreen(catalog, shown, onBack = { edits = null }, onDeleted = {
+                                            edits = null
+                                            chosen = null
+                                        })
+                                    }
+
+                                    is Long -> {
+                                        val edit = { edits = catalog.find(shown) }
+                                        BookScreen(catalog, library, shown, onOpen = { open = it }, pick, edit, back, mini)
+                                    }
+
                                     BROWSE -> BrowseScreen(catalog, pick, back)
                                     WORDS -> WordsScreen(catalog, choose, back)
                                     is String -> FilesScreen(catalog, shown, back)
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
                                     Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn, bar)
                                     Page.Devices -> DevicesScreen(catalog, { files = it }, signIn, bar)
-                                    else -> LibraryScreen(catalog, choose, { browses = true }, signIn, bar)
+                                    else -> LibraryScreen(catalog, choose, { browses = true }, signIn, library::add, { adds = true }, bar)
                                 }
                             }
                         }
@@ -169,6 +232,7 @@ class MainActivity : FragmentActivity() {
 
 private const val BROWSE = "browse"
 private const val WORDS = "words"
+private const val EDIT = "edit"
 
 private enum class Page(
     val icon: Int,

@@ -5,10 +5,12 @@ struct LibraryView: View {
     @Binding var opened: [Int64]
     let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
+    let onImports: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
     @State private var browses = false
     @State private var showsAccount = false
+    @State private var adds = false
 
     var body: some View {
         let palette = scheme.palette
@@ -16,6 +18,7 @@ struct LibraryView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
+                    if !model.imports.isEmpty { Button(ImportsKt.summary(imports: model.imports), action: onImports) }
                     if let pick = model.filter.pick {
                         Button { model.browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
@@ -70,9 +73,13 @@ struct LibraryView: View {
                         Toggle("Audiobooks", isOn: Binding(get: { model.filter.audio }, set: { model.show(audio: $0) }))
                     }
                 }
+                if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
                 Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
             }
             .opensBooks(onBrowse)
+        }
+        .fileImporter(isPresented: $adds, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case let .success(files) = result, !files.isEmpty { model.add(files) }
         }
         .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
         .alert(model.account?.name ?? "", isPresented: $showsAccount) {

@@ -1,6 +1,9 @@
 package app.shelfmark.android
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +71,7 @@ import app.shelfmark.library.Filter
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Order
 import app.shelfmark.library.Problem
+import app.shelfmark.library.summary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -79,9 +83,13 @@ fun LibraryScreen(
     onChoose: (Long) -> Unit,
     onBrowse: () -> Unit,
     onSignIn: () -> Unit,
+    onAdd: (List<Uri>) -> Unit,
+    onImports: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val add = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) onAdd(it) }
+    val imports by catalog.imports.all.collectAsState()
     val grid = rememberLazyGridState()
     val shown by catalog.shown.collectAsState()
     val filter by catalog.filter.collectAsState()
@@ -111,6 +119,11 @@ fun LibraryScreen(
                     SearchField(filter.search, hint) { catalog.show(filter.copy(search = it)) }
                 },
                 actions = {
+                    if (account?.isAdmin == true) {
+                        IconButton({ add.launch(arrayOf("*/*")) }) {
+                            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_books))
+                        }
+                    }
                     IconButton({ showsAccount = true }) {
                         Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
                     }
@@ -155,6 +168,7 @@ fun LibraryScreen(
                             }
                         })
                         Notice(problem, account, onSignIn)
+                        if (imports.isNotEmpty()) TextButton(onImports) { Text(summary(imports)) }
                     }
                 }
                 items(shown.orEmpty(), { it.id }) { entry ->

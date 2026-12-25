@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 import time
@@ -5,13 +6,13 @@ import zipfile
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
-NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks")
+NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks", "matches")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
-BOOKS = json.dumps(ANSWERS["books"]).encode()
 with zipfile.ZipFile(EPUB) as book:
     COVER = book.read(next(name for name in book.namelist() if name.endswith("cover.jpg")))
 
@@ -90,12 +91,52 @@ def change_devices(name, asked):
         queue[:0] = [{"target": asked["target"], "bookId": book["id"], "title": book["title"], "authors": book["authors"], **now} for book in books]
 
 
+class Books:
+    def __init__(self, version=0):
+        self.version = version
+        self.all = copy.deepcopy(ANSWERS["books"])
+
+    def find(self, wanted):
+        return next(book for book in self.all if book["id"] == wanted)
+
+    def change(self, wanted, **patch):
+        self.version += 1
+        self.find(wanted).update(patch, lastModified=f"2026-12-25T18:00:00.{self.version:06}+00:00")
+
+    def add(self, name):
+        self.version += 1
+        title, kind = name.rsplit(".", 1)
+        if any(book["title"] == title for book in self.all):
+            return {"path": name, "bookId": None, "error": "This book is already in the library"}
+        found = {**ANSWERS["books"][-2], "id": 100 + self.version, "title": title, "sort": title, "authors": ["Unknown"], "formats": [kind.upper()]}
+        self.all.append({**found, "series": None, "timestamp": "2026-12-25T18:00:00+00:00"})
+        return {"path": name, "bookId": found["id"], "error": None}
+
+
+def edit(books, name, asked):
+    if name == "update_book":
+        books.change(asked["id"], **asked["patch"])
+    if name in ("set_cover_from_url", "set_cover_from_file", "remove_cover"):
+        books.change(asked["id"], hasCover=name != "remove_cover")
+    if name in ("add_format", "remove_format"):
+        formats = books.find(asked["id"])["formats"]
+        added = [asked["path"].rsplit(".", 1)[1].upper()] if "path" in asked else []
+        books.change(asked["id"], formats=[kind for kind in formats if kind != asked.get("format")] + added)
+    if name == "delete_books":
+        books.version += 1
+        books.all = [book for book in books.all if book["id"] not in asked["ids"]]
+
+
+EDITS = ("update_book", "set_cover_from_url", "set_cover_from_file", "remove_cover", "add_format", "remove_format", "delete_books")
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     online = True
     read = False
     goals = ANSWERS["stats"]["goals"]
     tips = tips()
+    books = Books()
 
     def send_tips(self, wanted):
         host = self.headers["Host"]
@@ -143,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/login":
             if json.loads(body) != {"name": "admin", "password": "correct horse"}:
                 return self.answer(401, b'{"error":"Wrong name or password"}')
+            Handler.books = Books(Handler.books.version + 1)
             return self.answer(204, Set_Cookie=f"{COOKIE}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         if not signed_in:
             return self.answer(401, b'{"error":"unauthorized"}')
@@ -167,13 +209,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":
-            if self.headers.get("If-None-Match") == 'W/"books"':
-                return self.answer(304, ETag='W/"books"')
-            return self.answer(200, BOOKS, ETag='W/"books"')
+            tag = f'W/"{Handler.books.version}"'
+            if self.headers.get("If-None-Match") == tag:
+                return self.answer(304, ETag=tag)
+            return self.answer(200, json.dumps(Handler.books.all).encode(), ETag=tag)
         if path == "/api/rpc/get_book":
-            wanted = json.loads(body)["id"]
-            found = next(book for book in [ANSWERS["book"], *ANSWERS["books"]] if book["id"] == wanted)
-            return self.answer(200, json.dumps(found).encode())
+            found = Handler.books.find(json.loads(body)["id"])
+            return self.answer(200, json.dumps({**(ANSWERS["book"] if found["id"] == 1 else {}), **found}).encode())
+        if path == "/api/rpc/identify":
+            found = json.dumps(ANSWERS["matches"]).replace("https://example.com/cover.jpg", f"http://{self.headers['Host']}/cover.jpg")
+            return self.answer(200, found.encode())
+        if path == "/api/uploads":
+            return self.answer(200, json.dumps({"token": parse_qs(urlsplit(self.path).query)["name"][0]}).encode())
+        if path == "/api/rpc/add_books":
+            return self.answer(200, json.dumps([Handler.books.add(name) for name in json.loads(body)["paths"]]).encode())
+        if path.removeprefix("/api/rpc/") in EDITS:
+            edit(Handler.books, path.removeprefix("/api/rpc/"), json.loads(body))
+            return self.answer(200, b"null")
         if path == "/api/rpc/audiobook":
             return self.answer(200, json.dumps(ANSWERS["audiobooks"][str(json.loads(body)["id"])]).encode())
         if path.startswith("/api/audiobooks/"):
@@ -206,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/rpc/kindle_"):
             change_devices(path.removeprefix("/api/rpc/kindle_"), json.loads(body))
             return self.answer(200, b"null")
-        if path == "/api/covers/1":
+        if path.startswith("/api/covers/"):
             return self.answer(200, COVER, "image/jpeg")
         if path.startswith("/api/books/") and path.count("/") == 4:
             kind = path.rsplit("/", 1)[1].lower()

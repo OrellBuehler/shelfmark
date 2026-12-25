@@ -6,12 +6,14 @@ struct BookView: View {
     let onBrowse: (Pick) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
     @State private var entry: Entry?
     @State private var about = ""
     @State private var opens = false
     @State private var open: OpenBook?
     @State private var failed = false
     @State private var showsMarks = false
+    @State private var edits = false
 
     var body: some View {
         let palette = scheme.palette
@@ -40,6 +42,12 @@ struct BookView: View {
         }
         .background(Color(argb: palette.background))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.account?.isAdmin == true, entry?.isAudiobook == false { Button("Edit", systemImage: "pencil") { edits = true } }
+        }
+        .sheet(isPresented: $edits) {
+            if let entry { EditView(entry: entry) { dismiss() } }
+        }
         .task { for await found in model.catalog.entry(id: id) { entry = found } }
         .task { for await text in model.catalog.about(id: id) { about = text } }
         .task { try? await model.catalog.sync() }

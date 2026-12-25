@@ -5,6 +5,7 @@ import app.shelfmark.library.db.Database
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -107,6 +109,8 @@ class Catalog internal constructor(
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
 
+    val imports = Imports(scope, ::tell) { refresh() }
+
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
 
     init {
@@ -159,6 +163,18 @@ class Catalog internal constructor(
     }
 
     fun find(id: Long): Entry? = entries.value?.find { it.id == id }
+
+    fun editing(entry: Entry) = Editing(entry, ::tell, { refresh() }) { kind, search -> find(kind, search).map { it.pick.name } }
+
+    suspend fun delete(entry: Entry): String? =
+        withContext(NonCancellable) {
+            tell { it.delete(entry.id) }.also {
+                if (it == null) {
+                    removeDownload(entry.id)
+                    refresh()
+                }
+            }
+        }
 
     fun entry(id: Long): Flow<Entry?> = entries.map { all -> all?.find { it.id == id } }.distinctUntilChanged()
 
@@ -401,7 +417,10 @@ class Catalog internal constructor(
         }
     }
 
-    fun about(id: Long): Flow<String> =
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun about(id: Long): Flow<String> = entry(id).map { it?.lastModified }.distinctUntilChanged().flatMapLatest { text(id) }
+
+    private fun text(id: Long): Flow<String> =
         flow {
             table.about(id).executeAsOneOrNull()?.let { emit(it) }
             val text =
@@ -530,7 +549,7 @@ class Catalog internal constructor(
         object : Recorder {
             override suspend fun sound(entry: Entry): Sound {
                 var found: Sound? = null
-                this@Catalog.run { found = load(entry) }?.let { throw Refused(it) }
+                this@Catalog.run { found = load(entry) }?.let { throw it }
                 return found ?: throw Refused(Problem.Failed)
             }
 
@@ -667,20 +686,22 @@ class Catalog internal constructor(
         }
     }
 
-    private suspend fun attempt(work: suspend () -> Unit): Problem? = run(work).also { trouble.value = it }
+    private suspend fun attempt(work: suspend () -> Unit): Problem? = run(work)?.problem.also { trouble.value = it }
 
-    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = run { work(server(signedIn())) }
+    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = run { work(server(signedIn())) }?.problem
 
-    private suspend fun run(work: suspend () -> Unit): Problem? =
+    private suspend fun tell(work: suspend (Server) -> Unit): String? = run { work(server(signedIn())) }?.text
+
+    private suspend fun run(work: suspend () -> Unit): Refused? =
         withContext(Dispatchers.IO) {
             val found =
                 try {
                     work()
                     null
                 } catch (refused: Refused) {
-                    refused.problem
+                    refused
                 }
-            if (found == Problem.SignedOut) current.value?.let { keep(it.copy(token = null)) }
+            if (found?.problem == Problem.SignedOut) current.value?.let { keep(it.copy(token = null)) }
             found
         }
 
@@ -739,6 +760,7 @@ class Catalog internal constructor(
         skipped.value = emptyMap()
         discover.clear()
         devices.clear()
+        imports.clear()
         filtering.value = Filter()
     }
 

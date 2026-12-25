@@ -1,6 +1,7 @@
 package app.shelfmark.android
 
 import android.content.Context
+import android.net.Uri
 import app.shelfmark.epub.EpubReader
 import app.shelfmark.epub.ReaderException
 import app.shelfmark.epub.Screen
@@ -10,6 +11,8 @@ import app.shelfmark.reader.Book
 import app.shelfmark.reader.Engine
 import app.shelfmark.reader.Shelf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -42,6 +45,12 @@ class Library(
     val shelf = Shelf(context.filesDir.resolve("books").path)
     private val assets = AssetRetriever(context.contentResolver, DefaultHttpClient())
     private val opener = PublicationOpener(EpubParser())
+
+    private val scope = MainScope()
+
+    fun add(files: List<Uri>) {
+        scope.launch { catalog.imports.add(files.map { context.upload(it) }) }
+    }
 
     fun listen(entry: Entry) {
         speaker

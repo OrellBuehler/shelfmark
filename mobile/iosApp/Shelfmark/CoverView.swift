@@ -36,7 +36,7 @@ struct TipCover: View {
     }
 }
 
-private struct Sleeve: View {
+struct Sleeve: View {
     let title: String
     let byline: String
     let paint: Int64

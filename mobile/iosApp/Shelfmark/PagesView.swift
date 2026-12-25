@@ -11,11 +11,12 @@ struct PagesView: View {
     @State private var opened: [Int64] = []
     @State private var signsIn = false
     @State private var listens = false
+    @State private var adds = false
 
     var body: some View {
         TabView(selection: $page) {
             Tab("Library", systemImage: "books.vertical", value: Page.library) {
-                withPlayer(LibraryView(opened: $opened, onBrowse: browse, onSignIn: signIn))
+                withPlayer(LibraryView(opened: $opened, onBrowse: browse, onSignIn: signIn, onImports: { adds = true }))
             }
             Tab("Discover", systemImage: "safari", value: Page.discover) {
                 withPlayer(DiscoverView(onBrowse: browse, onSignIn: signIn))
@@ -29,6 +30,16 @@ struct PagesView: View {
         }
         .sheet(isPresented: $signsIn) { SignInView { signsIn = false } }
         .sheet(isPresented: $listens) { PlayerView() }
+        .sheet(isPresented: $adds, onDismiss: { model.catalog.imports.clear() }) {
+            ImportsView { book in
+                adds = false
+                opened = [book]
+                page = .library
+            }
+        }
+        .onChange(of: model.imports.count) { _, count in adds = count > 0 }
+        .onOpenURL { model.add([$0]) }
+        .alert("Only administrators of your server can add books.", isPresented: $model.refusesFiles) {}
     }
 
     private func withPlayer(_ page: some View) -> some View {

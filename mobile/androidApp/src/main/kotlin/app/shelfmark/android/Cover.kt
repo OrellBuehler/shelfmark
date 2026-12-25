@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
+import app.shelfmark.library.Match
 import app.shelfmark.library.Tip
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -88,7 +89,13 @@ fun Cover(
 ) = Cover(tip.coverUrl, tip.title, tip.byline, tip.paint, modifier, whole = tip.isAudiobook)
 
 @Composable
-private fun Cover(
+fun Cover(
+    match: Match,
+    modifier: Modifier = Modifier,
+) = Cover(match.coverUrl, match.title, match.byline, match.paint, modifier)
+
+@Composable
+fun Cover(
     image: Any?,
     title: String,
     byline: String,

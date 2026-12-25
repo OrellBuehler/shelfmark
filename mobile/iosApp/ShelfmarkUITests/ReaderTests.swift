@@ -200,6 +200,49 @@ final class ReaderTests: XCTestCase {
         server("online")
     }
 
+    func testABookIsEdited() {
+        openLibrary()
+        button("A Distant Almanac").tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Find details online"].waitForExistence(timeout: 10))
+        shot("edit-1-form")
+        app.buttons["Find details online"].tap()
+        XCTAssertTrue(button("The Almanac of Distant Places").waitForExistence(timeout: 10))
+        shot("edit-2-matches")
+        button("Marek Lund & Ada Birk").tap()
+        XCTAssertTrue(app.buttons["Use (7)"].waitForExistence(timeout: 10))
+        shot("edit-3-offers")
+        app.buttons["Use (7)"].tap()
+        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
+        shot("edit-4-taken")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("2004 · Kittiwake Press").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 10))
+        shot("edit-5-saved")
+    }
+
+    func testABookIsAddedAndDeleted() throws {
+        openLibrary()
+        let file = URL.temporaryDirectory.appending(path: "Tom & Huck.epub")
+        try Data("words".utf8).write(to: file)
+        app.open(file)
+        XCTAssertTrue(text("1 book added").waitForExistence(timeout: 30))
+        shot("add-1")
+        button("Tom & Huck").tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        app.buttons["Edit"].tap()
+        XCTAssertTrue(app.buttons["Find details online"].waitForExistence(timeout: 10))
+        let delete = app.buttons["Delete book"]
+        for _ in 0 ..< 8 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        shot("add-2-delete")
+        delete.tap()
+        XCTAssertTrue(app.alerts.buttons["Delete"].waitForExistence(timeout: 10))
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(button("Alice's Adventures").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Tom & Huck").waitForNonExistence(timeout: 10))
+    }
+
     private func heard() -> Int {
         let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+:[0-9]+")).firstMatch
         XCTAssertTrue(clock.waitForExistence(timeout: 10))
