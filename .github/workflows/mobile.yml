@@ -130,10 +130,25 @@ jobs:
             echo "Load $load $(ps -Acro pcpu,comm | sed -n 2,5p | xargs)"
             if [ "$load" -lt 20 ]; then break; fi
           done
+          mkdir "$RUNNER_TEMP/samples"
+          while sleep 20; do
+            pid=$(pgrep -nx Shelfmark || true)
+            read -r cpu memory <<< "$([ -z "$pid" ] || ps -o pcpu=,rss= -p "$pid")"
+            cpu=${cpu%.*}
+            if [ "${cpu:-0}" -lt 90 ]; then busy=0; continue; fi
+            busy=$((busy + 1))
+            echo "Shelfmark uses $cpu % and $((memory / 1024)) MB"
+            if [ $((busy % 3)) = 2 ]; then
+              sample "$pid" 3 -file "$RUNNER_TEMP/samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true
+            fi
+          done &
+          trap "kill $!" EXIT
           xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
         working-directory: mobile/iosApp
       - if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+          cp -R "$RUNNER_TEMP/samples" ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/screens" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:

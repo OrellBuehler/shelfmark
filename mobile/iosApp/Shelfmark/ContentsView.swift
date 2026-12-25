@@ -90,10 +90,10 @@ struct ContentsView<Pages: ReaderPages>: View {
                 }
                 Text(chapter.title)
                     .fontWeight(chapter == current ? .bold : .regular)
-                    .foregroundStyle(counted ? .primary : .secondary)
+                    .foregroundStyle(counted ? Color.primary : Color.secondary)
                 Spacer(minLength: 0)
                 if let number = chapter.start.flatMap({ page($0.doubleValue) }) {
-                    Text("\(number)").foregroundStyle(.secondary)
+                    Text("\(number)").foregroundStyle(Color.secondary)
                 }
             }
         }
@@ -111,9 +111,9 @@ struct ContentsView<Pages: ReaderPages>: View {
                         Text(page(found.progress).map { "\($0)" } ?? found.progress.formatted(.percent.precision(.fractionLength(0))))
                     }
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     (Text(found.before) + Text(found.text).bold().foregroundColor(.accentColor) + Text(found.after))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(3)
                 }
             }

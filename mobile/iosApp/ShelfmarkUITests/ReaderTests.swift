@@ -26,30 +26,11 @@ final class ReaderTests: XCTestCase {
         shot("library-3-saved")
         button("By the coast").tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
-        app.tabBars.buttons["Statistics"].tap()
-        XCTAssertTrue(app.staticTexts["Time per month"].waitForExistence(timeout: 10))
-        shot("library-4-stats")
-        app.buttons["Edit goals"].tap()
-        XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 10))
-        app.steppers.element(boundBy: 1).buttons.element(boundBy: 1).tap()
-        shot("library-4-goals")
-        app.buttons["Save"].tap()
-        XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
-        app.swipeUp()
-        shot("library-4-calendar")
-        app.swipeDown()
-        words()
-        discover()
-        devices()
-        app.tabBars.buttons["Library"].tap()
-        XCTAssertTrue(book.waitForExistence(timeout: 10))
-        let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("zund")
+        find("zund")
         XCTAssertTrue(book.waitForNonExistence(timeout: 10))
         XCTAssertTrue(button("Émile").waitForExistence(timeout: 10))
         shot("library-4-search")
-        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+        app.searchFields.firstMatch.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         server("read")
         book.tap()
@@ -69,6 +50,8 @@ final class ReaderTests: XCTestCase {
         app.buttons["Send"].tap()
         XCTAssertTrue(app.buttons["Don't send"].waitForExistence(timeout: 10))
         shot("library-5-send")
+        app.buttons["Don't send"].tap()
+        XCTAssertTrue(app.buttons["Don't send"].waitForNonExistence(timeout: 10))
 
         server("offline")
         app.terminate()
@@ -80,6 +63,29 @@ final class ReaderTests: XCTestCase {
         shot("library-7-continued")
         showControls()
         server("online")
+    }
+
+    func testTimeReadIsShown() {
+        openLibrary()
+        app.tabBars.buttons["Statistics"].tap()
+        XCTAssertTrue(app.staticTexts["Time per month"].waitForExistence(timeout: 10))
+        shot("stats-1")
+        app.buttons["Edit goals"].tap()
+        XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 10))
+        app.steppers.element(boundBy: 1).buttons.element(boundBy: 1).tap()
+        shot("stats-2-goals")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
+        app.swipeUp()
+        shot("stats-3-calendar")
+        app.swipeDown()
+        words()
+    }
+
+    func testBooksAreDiscoveredAndSent() {
+        openLibrary()
+        discover()
+        devices()
     }
 
     func testPdfsAndComicsAreRead() {
@@ -106,8 +112,7 @@ final class ReaderTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("pdf-5-bookmarks")
         let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("both lights")
+        find("both lights")
         XCTAssertTrue(button("both lights").waitForExistence(timeout: 30))
         shot("pdf-6-found")
         button("both lights").tap()
@@ -117,8 +122,7 @@ final class ReaderTests: XCTestCase {
         showControls()
         app.buttons["Contents"].tap()
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11))
+        find(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11))
         XCTAssertTrue(button("Along the Breakwater").waitForExistence(timeout: 10))
         button("Along the Breakwater").tap()
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
@@ -298,9 +302,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(text("These are left out").exists)
         shot("discover-3-wishlist")
-        let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("carroll\n")
+        find("carroll\n")
         XCTAssertTrue(button("Glass Harbour").waitForNonExistence(timeout: 10))
         XCTAssertTrue(button("Through the Looking-Glass").waitForExistence(timeout: 10))
         shot("discover-4-search")
@@ -376,8 +378,7 @@ final class ReaderTests: XCTestCase {
         app.buttons["Contents"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("gryphon")
+        find("gryphon")
         XCTAssertTrue(button("upon a Gryphon").waitForExistence(timeout: 60))
         shot("\(engine)-9-found")
         button("upon a Gryphon").tap()
@@ -415,6 +416,15 @@ final class ReaderTests: XCTestCase {
         shot("\(engine)-99-words")
     }
 
+    private func find(_ text: String) {
+        let search = app.searchFields.firstMatch
+        for _ in 0 ..< 5 {
+            search.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 20) { break }
+        }
+        search.typeText(text)
+    }
+
     private func hold() -> XCUICoordinate? {
         [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }.first { spot in
             spot.press(forDuration: 1.5)
@@ -430,8 +440,11 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Green"].waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 2)
         shot("\(engine)-93-highlight")
-        held.tap()
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 10))
+        for down in [0.0, 8, -8] where !app.buttons["Remove"].exists {
+            held.withOffset(CGVector(dx: 0, dy: down)).tap()
+            _ = app.buttons["Remove"].waitForExistence(timeout: 10)
+        }
+        XCTAssertTrue(app.buttons["Remove"].exists)
         app.buttons["Share"].tap()
         XCTAssertTrue(app.buttons["Picture"].waitForExistence(timeout: 20))
         shot("\(engine)-93-share")
@@ -463,7 +476,10 @@ final class ReaderTests: XCTestCase {
         app.buttons["Leave sections out"].tap()
         let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "CHAPTER XII.")).firstMatch
         XCTAssertTrue(last.waitForExistence(timeout: 10))
-        last.tap()
+        for section in [last, button("THE FULL PROJECT GUTENBERG")] {
+            for _ in 0 ..< 3 where !section.isHittable { app.swipeUp() }
+            if section.isSelected { section.tap() }
+        }
         shot("\(engine)-96-sections")
         app.navigationBars.buttons["Done"].tap()
         app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))

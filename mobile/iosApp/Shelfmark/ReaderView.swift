@@ -88,6 +88,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 isPresented: Binding { translation != nil } set: { if !$0 { translation = nil } },
                 text: translation ?? ""
             )
+            .tint(Color(argb: (colors ?? scheme).palette.accent))
     }
 
     private var turning: some View {

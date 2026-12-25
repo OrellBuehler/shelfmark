@@ -411,8 +411,11 @@ class ReaderTest {
         showControls()
         tap(By.desc("Contents"))
         tap(By.text("Leave sections out"))
-        reach(By.textStartsWith("CHAPTER XII."))
-        tap(By.textStartsWith("CHAPTER XII."))
+        listOf("CHAPTER XII.", "THE FULL PROJECT GUTENBERG").forEach { section ->
+            reach(By.textStartsWith(section))
+            val counted = By.checked(true).hasDescendant(By.textStartsWith(section))
+            if (device.wait(Until.hasObject(counted), 3_000)) tap(counted)
+        }
         shot("$engine-96-sections")
         tap(By.text("Done"))
         device.pressBack()

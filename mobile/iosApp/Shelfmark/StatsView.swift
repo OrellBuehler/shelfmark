@@ -79,16 +79,25 @@ struct StatsView: View {
 
     private func totals(_ totals: [Fact]) -> some View {
         Panel {
-            LazyVGrid(columns: [GridItem(alignment: .leading), GridItem(alignment: .leading)], alignment: .leading, spacing: 14) {
-                ForEach(totals, id: \.name) { fact in
-                    VStack(alignment: .leading) {
-                        Text(fact.value).font(.title3.weight(.semibold))
-                        Muted(text: fact.name)
+            VStack(spacing: 14) {
+                ForEach(Array(stride(from: 0, to: totals.count, by: 2)), id: \.self) { start in
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(start ..< start + 2, id: \.self) { index in
+                            if index < totals.count { total(totals[index]) } else { Spacer().frame(maxWidth: .infinity) }
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
+    }
+
+    private func total(_ fact: Fact) -> some View {
+        VStack(alignment: .leading) {
+            Text(fact.value).font(.title3.weight(.semibold))
+            Muted(text: fact.name)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func finished(_ books: [Finished]) -> some View {
@@ -265,14 +274,20 @@ private struct MonthPanel: View {
 
     private func days(_ sheet: Sheet) -> some View {
         let blanks = Int(sheet.blanks)
-        return LazyVGrid(columns: Array(repeating: GridItem(spacing: 4), count: 7), spacing: 4) {
-            ForEach(0 ..< blanks + sheet.cells.count, id: \.self) { index in
-                if index < blanks {
-                    Color.clear
-                } else {
-                    let cell = sheet.cells[index - blanks]
-                    DayCell(cell: cell, hasGoal: stats.hasDailyGoal, isChosen: cell.day == chosen) {
-                        chosen = cell.day == chosen ? nil : cell.day
+        let cells = sheet.cells
+        let hasGoal = stats.hasDailyGoal
+        return VStack(spacing: 4) {
+            ForEach(Array(stride(from: -blanks, to: cells.count, by: 7)), id: \.self) { start in
+                HStack(spacing: 4) {
+                    ForEach(start ..< start + 7, id: \.self) { index in
+                        if cells.indices.contains(index) {
+                            let cell = cells[index]
+                            DayCell(cell: cell, hasGoal: hasGoal, isChosen: cell.day == chosen) {
+                                chosen = cell.day == chosen ? nil : cell.day
+                            }
+                        } else {
+                            Color.clear.frame(height: 44)
+                        }
                     }
                 }
             }
@@ -317,8 +332,8 @@ private struct DayCell: View {
             Text("\(cell.number)")
                 .font(.subheadline)
                 .foregroundStyle(ink)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
                 .overlay(alignment: .bottom) {
                     if !cell.finished.isEmpty { Circle().fill(ink).frame(width: 5, height: 5).padding(.bottom, 4) }
                 }
