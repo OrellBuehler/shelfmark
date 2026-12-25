@@ -156,6 +156,8 @@ fn embedded(name: &str, media: &str, extension: &str) {
     let shot = view.shot(page);
     let control = shot.bounds(|color| color[..3] != [255, 255, 255]).unwrap();
     let (x, y) = control.middle();
+    let link = view.reader.links(page).unwrap()[0];
+    assert!(link.x <= x && link.x + link.width > x && link.y <= y && link.y + link.height > y);
     let Some(Hit::Sound { path, range }) = view.reader.hit(page, x, y).unwrap() else {
         panic!("no sound at {x} {y}");
     };

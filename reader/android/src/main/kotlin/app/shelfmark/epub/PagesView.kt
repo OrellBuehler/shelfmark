@@ -35,7 +35,20 @@ private class Sheet(
     val bitmap: Bitmap,
     val links: List<Area>,
     val text: String,
-)
+    val spread: List<Page>,
+    val part: Part?,
+) {
+    fun touches(range: TextRange?) = range != null && spread.any { it.touches(range) }
+
+    fun suits(part: Part?) = part == this.part || !touches(part?.range) && !touches(this.part?.range)
+}
+
+private fun Page.touches(range: TextRange): Boolean {
+    val (first, last) = start.toInt() to maxOf(start.toInt(), end.toInt() - 1)
+    return section == range.section && range.start.toInt() <= last && maxOf(range.start.toInt(), range.end.toInt() - 1) >= first
+}
+
+private fun Page.isSame(other: Page) = section == other.section && index == other.index
 
 private class Loaded(
     val pages: Map<Int, Page>,
@@ -93,6 +106,11 @@ class PagesView(
     private var asking = false
     private var asked = Double.NaN
 
+    internal var narrator: Narrator? = null
+    private var spoken: Part? = null
+    private var color = 0u
+    private var wandered = false
+
     private var position = 0f
     private var velocity = 0f
     private var target = 0
@@ -133,20 +151,111 @@ class PagesView(
         startOver(moveTo = null)
     }
 
-    fun goTo(place: Locator) = startOver { it.openLocator(place) }
+    fun goTo(place: Locator) = wander { it.openLocator(place) }
 
-    fun goTo(href: String) = startOver { it.openHref(href) }
+    fun goTo(href: String) = wander { it.openHref(href) }
 
     fun turn(forward: Boolean) {
+        wandered = true
         if (scrolls) return scrollOn(forward)
-        val next = (target + if (forward) 1 else -1).coerceIn(first, last)
+        turnTo(target + if (forward) 1 else -1)
+    }
+
+    private fun wander(to: (EpubReader) -> Page?) {
+        wandered = true
+        startOver(to)
+    }
+
+    private fun turnTo(index: Int) {
+        val next = index.coerceIn(first, last)
         if (next == target) return
         target = next
         moved()
         if (slide) glide() else jumpToTarget()
     }
 
+    internal fun speak(
+        part: Part?,
+        color: UInt,
+    ) {
+        spoken = part
+        this.color = color
+        load()
+        if (part != null) reach(part.range.section, part.range.start)
+    }
+
+    internal fun follow(
+        part: Part,
+        share: Double,
+    ) {
+        val (section, start, end) = part.range
+        if (!scrolls && sheets[target]?.touches(TextRange(section, maxOf(start, end) - minOf(1u, end), end)) == true) return
+        reach(section, start + ((end - start).toDouble() * share.coerceIn(0.0, 1.0)).toUInt())
+    }
+
+    private fun reach(
+        section: UInt,
+        offset: UInt,
+    ) {
+        val known = if (scrolls) pages.toMap() else pages.filterKeys { abs(it - target) < 2 }
+        val inSpreads = !scrolls
+        ask({ book ->
+            val page = book.page(section, offset)
+            val holds = { other: Page -> page.isSame(other) || inSpreads && book.spread(other).any(page::isSame) }
+            page to known.entries.firstOrNull { runCatching { holds(it.value) }.getOrDefault(false) }?.key
+        }) { (page, index) ->
+            val top = index?.let(strip::top)
+            when {
+                dragFrom != null || index == target && !scrolls && !fresh -> Unit
+
+                fresh || index == null || scrolls && top == null -> startOver { it.page(section, offset) }
+
+                !scrolls -> turnTo(index)
+
+                !strip.shows(top!! + page.at.toInt() - margin, margin) -> {
+                    strip.goTo(top + page.at.toInt() - margin)
+                    settle()
+                }
+            }
+        }
+    }
+
+    internal fun shows(
+        part: Part,
+        answer: (Boolean) -> Unit,
+    ) {
+        if (!scrolls) return answer(sheets[target]?.touches(part.range) == true)
+        val (section, start, end) = part.range
+        query({ it.page(section, start) to it.page(section, maxOf(start + 1u, end) - 1u) }) { found ->
+            val (from, to) =
+                found
+                    ?.toList()
+                    .orEmpty()
+                    .map { page -> lineOf(page) }
+                    .ifEmpty { listOf(null, null) }
+            answer(from != null && to != null && from < strip.offset + height && to >= strip.offset)
+        }
+    }
+
+    private fun lineOf(page: Page): Int? {
+        val index = pages.entries.firstOrNull { it.value.isSame(page) }?.key ?: return null
+        return strip.top(index)?.plus(page.at.toInt())
+    }
+
+    internal fun firstPart(
+        skip: Skip,
+        answer: (Part?) -> Unit,
+    ) {
+        val page = pages[target] ?: return
+        val y = if (scrolls) strip.offset + margin - (strip.top(target) ?: 0) else null
+        query({ book ->
+            val line = y?.let { book.offsetNear(page, 0f, it.toFloat().coerceIn(0f, page.height.toFloat() - 1)) }
+            if (line == null) book.partOn(page, skip) else book.partAt(line.section, line.start, skip)
+        }, answer)
+    }
+
     fun close() {
+        narrator?.close()
         generation++
         worker.shutdown()
         reader = null
@@ -171,6 +280,10 @@ class PagesView(
             return
         }
         strip.turn(forward)
+        settle()
+    }
+
+    private fun settle() {
         if (slide) {
             glide()
         } else {
@@ -191,6 +304,12 @@ class PagesView(
             }
             if (fromStart) page?.let { book.page(it.section, 0u) } else page
         }) { page -> startOver { it.page(page.section, if (fromStart) 0u else page.end) } }
+    }
+
+    private fun arrive() {
+        if (!wandered) return
+        wandered = false
+        narrator?.moved()
     }
 
     private fun scrolled() {
@@ -230,11 +349,14 @@ class PagesView(
                 asking = false
                 asked = offset
                 if (line == null) return@post
-                val near = pages.entries.firstOrNull { it.value.section == line.page.section && it.value.index == line.page.index }
+                val near = pages.entries.firstOrNull { it.value.isSame(line.page) }
                 shift = near?.let { strip.top(it.key) }?.let { (offset - it).roundToInt() - line.page.at.toInt() }
                 anchor = { it.page(line.range.section, line.range.start) }
                 onPage(page, line.place)
-                if (rests) findPlace()
+                if (rests) {
+                    findPlace()
+                    arrive()
+                }
             }
         }
     }
@@ -257,6 +379,7 @@ class PagesView(
 
     private fun report() {
         val sheet = sheets[target] ?: return
+        if (!fresh) arrive()
         if (fresh || sheet.page == reported) return
         reported = sheet.page
         contentDescription = sheet.text
@@ -273,8 +396,8 @@ class PagesView(
         val index =
             when {
                 fresh -> 0
-                scrolls -> strip.missing(target, first, last) { it in sheets } ?: return
-                else -> listOf(0, 1, -1, 2).map { target + it }.firstOrNull { it in first..last && it !in sheets } ?: return
+                scrolls -> strip.missing(target, first, last, ::isReady) ?: return
+                else -> listOf(0, 1, -1, 2).map { target + it }.firstOrNull { it in first..last && !isReady(it) } ?: return
             }
         val screen = Screen(width.toUInt(), height.toUInt(), density)
         val restart = fresh
@@ -283,6 +406,7 @@ class PagesView(
         val before = scrolling
         val (shift, margin) = shift to margin
         val marks = marks
+        val (part, color) = spoken to color
         val speaks = (context.getSystemService(AccessibilityManager::class.java)).isEnabled
         loading = true
         worker.execute {
@@ -292,6 +416,7 @@ class PagesView(
                         book.setScreen(screen)
                         book.setStyle(look)
                     }
+                    if (book.speak(part, color) && !restart) return@runCatching null
                     val way = if (restart) book.scrolling() else before
                     val found = known.toMutableMap()
                     if (restart) found[0] = anchor(book) ?: book.firstPage()
@@ -302,13 +427,15 @@ class PagesView(
                     val drawn = mutableMapOf<Int, Sheet>()
                     for (at in wanted) {
                         val page = find(book, found, at, inChapter) ?: continue
-                        drawn[at] = draw(book, page, marks, screen.width.toInt(), free.removeFirstOrNull(), speaks)
+                        drawn[at] = draw(book, page, marks, part, screen.width.toInt(), free.removeFirstOrNull(), speaks)
                     }
                     Loaded(found, drawn, wanted, way, top)
                 }
             main.post { finish(current, result) }
         }
     }
+
+    private fun isReady(index: Int) = sheets[index]?.suits(spoken) == true
 
     private fun start(
         page: Page,
@@ -367,6 +494,7 @@ class PagesView(
         book: EpubReader,
         page: Page,
         marks: List<Mark>,
+        part: Part?,
         width: Int,
         reuse: Bitmap?,
         speaks: Boolean,
@@ -383,18 +511,21 @@ class PagesView(
         bitmap.copyPixelsFromBuffer(buffer)
         bitmap.setHasAlpha(false)
         bitmap.prepareToDraw()
+        val spread = book.spread(page)
         return Sheet(
             page = page,
             place = book.locator(TextRange(page.section, page.start, page.start)),
             bitmap = bitmap,
             links = book.links(page),
-            text = if (speaks) book.spread(page).joinToString("\n") { book.text(TextRange(it.section, it.start, it.end)) } else "",
+            text = if (speaks) spread.joinToString("\n") { book.text(TextRange(it.section, it.start, it.end)) } else "",
+            spread = spread,
+            part = part,
         )
     }
 
     private fun finish(
         from: Int,
-        result: Result<Loaded>,
+        result: Result<Loaded?>,
     ) {
         if (from != generation) return
         loading = false
@@ -402,7 +533,7 @@ class PagesView(
             result.getOrElse {
                 onError(it as? Exception ?: throw it)
                 return
-            }
+            } ?: return startOver(moveTo = null)
         val restarted = fresh
         if (fresh) {
             fresh = false
@@ -416,7 +547,7 @@ class PagesView(
             reported = null
         }
         pages = loaded.pages.toMutableMap()
-        sheets += loaded.sheets
+        loaded.sheets.forEach { (index, sheet) -> sheets.put(index, sheet)?.let { spare.addLast(it.bitmap) } }
         if (loaded.wanted.last !in pages && loaded.wanted.last > 0) last = pages.keys.max()
         if (loaded.wanted.first !in pages && loaded.wanted.first < 0) first = pages.keys.min()
         if (scrolls) return finishStrip(loaded.top.takeIf { restarted })
@@ -587,6 +718,7 @@ class PagesView(
     private fun releaseStrip(tracker: VelocityTracker) {
         tracker.computeCurrentVelocity(1000, ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat())
         dragFrom = null
+        wandered = true
         strip.fling(-tracker.yVelocity.toDouble())
         if (strip.rests) scrolled() else glide()
     }
@@ -603,6 +735,7 @@ class PagesView(
             }
         dragFrom = null
         target = (target + step).coerceIn(first, last)
+        wandered = wandered || step != 0
         moved()
         glide()
     }
@@ -622,7 +755,12 @@ class PagesView(
         when {
             sheet != null && linked -> {
                 ask({ it.hit(sheet.page, x, y) }) { hit ->
-                    if (hit is Hit.Page) startOver { hit.page } else onHit(hit)
+                    val narrator = narrator
+                    when {
+                        hit is Hit.Page -> wander { hit.page }
+                        hit is Hit.Sound && narrator != null -> narrator.toggle(hit.part)
+                        else -> onHit(hit)
+                    }
                 }
             }
 
@@ -647,11 +785,16 @@ class PagesView(
     private fun <T : Any> ask(
         question: (EpubReader) -> T?,
         answer: (T) -> Unit,
+    ) = query(question) { found -> found?.let(answer) }
+
+    internal fun <T : Any> query(
+        question: (EpubReader) -> T?,
+        answer: (T?) -> Unit,
     ) {
         val book = reader ?: return
         worker.execute {
-            val found = runCatching { question(book) }.getOrNull() ?: return@execute
-            main.post { answer(found) }
+            val found = runCatching { question(book) }.getOrNull()
+            main.post { if (book === reader) answer(found) }
         }
     }
 

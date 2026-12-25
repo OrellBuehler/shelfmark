@@ -748,7 +748,7 @@ impl Chapter {
             .filter_map(|id| self.text.element(id))
             .filter(|range| range.start < slice.end && range.end > slice.start);
         let mut areas: Vec<Area> = ranges.flat_map(|range| self.areas(page, &range)).collect();
-        for node in ["a[href] img", "a[href] svg"]
+        for node in ["a[href] img", "a[href] svg", "img[data-media]"]
             .into_iter()
             .flat_map(find)
             .filter_map(|id| self.doc.get_node(id))

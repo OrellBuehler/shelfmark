@@ -95,6 +95,15 @@ internal class Strip(
         goal = inside((goal ?: offset) + step)
     }
 
+    fun goTo(y: Int) {
+        goal = inside(y.toDouble())
+    }
+
+    fun shows(
+        y: Int,
+        margin: Int,
+    ) = (goal ?: offset).let { y >= it - 1 && y < it + height * STEP - margin }
+
     fun stop() {
         speed = 0.0
         goal = null
