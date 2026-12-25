@@ -398,7 +398,7 @@ class ReaderTest {
         tap(By.text("Done"))
         device.wait(Until.gone(By.text("Remove")), 10_000)
         showControls()
-        tap(By.desc("Bookmark"))
+        if (!device.hasObject(By.desc("Remove bookmark"))) tap(By.desc("Bookmark"))
         find(By.desc("Remove bookmark"))
         tap(By.desc("Contents"))
         tap(By.desc("Clear search"))
