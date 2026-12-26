@@ -68,6 +68,8 @@ class ScreensTest : PhoneTest() {
         tap(By.text("Reader"))
         tap(By.text("Black"))
         find(By.checked(true).hasDescendant(By.text("Black")))
+        reach(By.text("Large"))
+        tap(By.text("Large"))
         shot("reader-1-settings")
         reach(By.text("Page number"))
         tap(By.text("Turn pages with the volume buttons"))

@@ -453,6 +453,7 @@ class ReaderTest : PhoneTest() {
         shot("read-2-controls")
         tap(By.desc("Look"))
         tap(By.text("Sepia"))
+        reach(By.text("1.5"))
         tap(By.text("1.5"))
         shot("read-3-look")
         device.pressBack()

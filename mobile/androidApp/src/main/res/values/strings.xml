@@ -160,7 +160,16 @@
     <string name="font">Font</string>
     <string name="serif">Serif</string>
     <string name="sans">Sans</string>
-    <string name="lines">Line spacing</string>
+    <string name="spacing">Spacing</string>
+    <string name="lines">Lines</string>
+    <string name="paragraphs">Paragraphs</string>
+    <string name="letters">Letters</string>
+    <string name="between_words">Words</string>
+    <string name="joined">None</string>
+    <string name="small">Small</string>
+    <string name="large">Large</string>
+    <string name="normal">Normal</string>
+    <string name="wider">Wider</string>
     <string name="margins">Margins</string>
     <string name="narrow">Narrow</string>
     <string name="medium">Medium</string>

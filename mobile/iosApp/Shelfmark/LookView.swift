@@ -40,7 +40,10 @@ struct LookSections: View {
 
     var body: some View {
         paper
-        if flows { text }
+        if flows {
+            text
+            spacing
+        }
         Section("Turning pages") {
             if flows { Toggle("Scroll instead of turning pages", isOn: binding(\.scroll) { $0.with(scroll: $1) }) }
             Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
@@ -94,14 +97,6 @@ struct LookSections: View {
                 Text("Serif").tag(Typeface.serif)
                 Text("Sans").tag(Typeface.sans)
             }
-            choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
-                ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
-            }
-            choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
-                Text("Narrow").tag(Margins.narrow)
-                Text("Medium").tag(Margins.medium)
-                Text("Wide").tag(Margins.wide)
-            }
             choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
                 Text("Book").tag(Align.book)
                 Text("Left").tag(Align.left)
@@ -109,6 +104,33 @@ struct LookSections: View {
             }
             Toggle("Hyphenation", isOn: binding(\.hyphenate) { $0.with(hyphenate: $1) })
         }
+    }
+
+    private var spacing: some View {
+        Section("Spacing") {
+            choice("Lines", binding(\.lines) { $0.with(lines: $1) }) {
+                ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
+            }
+            choice("Paragraphs", binding(\.paragraphs) { $0.with(paragraphs: $1) }) {
+                Text("Book").tag(Paragraphs.book)
+                Text("None").tag(Paragraphs.joined)
+                Text("Small").tag(Paragraphs.small)
+                Text("Large").tag(Paragraphs.large)
+            }
+            choice("Letters", binding(\.letters) { $0.with(letters: $1) }) { widths }
+            choice("Words", binding(\.words) { $0.with(words: $1) }) { widths }
+            choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
+                Text("Narrow").tag(Margins.narrow)
+                Text("Medium").tag(Margins.medium)
+                Text("Wide").tag(Margins.wide)
+            }
+        }
+    }
+
+    @ViewBuilder private var widths: some View {
+        Text("Normal").tag(Spacing.normal)
+        Text("Wide").tag(Spacing.wide)
+        Text("Wider").tag(Spacing.wider)
     }
 
     private func choice<Value: Hashable>(
@@ -219,7 +241,10 @@ private extension Look {
         edgesForward: Bool? = nil,
         scroll: Bool? = nil,
         hyphenate: Bool? = nil,
-        footer: Footer? = nil
+        footer: Footer? = nil,
+        paragraphs: Paragraphs? = nil,
+        letters: Spacing? = nil,
+        words: Spacing? = nil
     ) -> Look {
         doCopy(
             size: size,
@@ -234,7 +259,10 @@ private extension Look {
             scroll: scroll ?? self.scroll,
             hyphenate: hyphenate ?? self.hyphenate,
             footer: footer ?? self.footer,
-            volumeKeys: volumeKeys
+            volumeKeys: volumeKeys,
+            paragraphs: paragraphs ?? self.paragraphs,
+            letters: letters ?? self.letters,
+            words: words ?? self.words
         )
     }
 }

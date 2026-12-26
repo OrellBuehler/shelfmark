@@ -377,6 +377,9 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
                 Typeface.Sans -> "sans-serif"
             },
         lineHeight = lines.height?.toFloat(),
+        letterSpacing = letters.letters.toFloat(),
+        wordSpacing = words.words.toFloat(),
+        paragraphSpacing = paragraphs.gap?.toFloat(),
         justify = if (align == Align.Book) null else align == Align.Justify,
         hyphenate = hyphenate,
         marginTop = (edges.calculateTopPadding() + 16.dp).value,
