@@ -353,6 +353,17 @@ fn to_range(range: TextRange) -> Range<usize> {
     range.start as usize..range.end.max(range.start) as usize
 }
 
+fn to_marks(marks: Vec<Mark>) -> Vec<engine::Mark> {
+    marks
+        .into_iter()
+        .map(|mark| engine::Mark {
+            section: mark.range.section as usize,
+            range: to_range(mark.range),
+            color: mark.color & 0xff_ffff,
+        })
+        .collect()
+}
+
 fn from_range(section: usize, range: Range<usize>) -> TextRange {
     TextRange {
         section: section as u32,
@@ -453,15 +464,7 @@ impl EpubReader {
     }
 
     fn paint(&self, page: Page, marks: Vec<Mark>) -> Result<Vec<u8>> {
-        let marks: Vec<_> = marks
-            .into_iter()
-            .map(|mark| engine::Mark {
-                section: mark.range.section as usize,
-                range: to_range(mark.range),
-                color: mark.color & 0xff_ffff,
-            })
-            .collect();
-        Ok(self.reader.render(to_page(page), &marks)?)
+        Ok(self.reader.render(to_page(page), &to_marks(marks))?)
     }
 }
 
@@ -654,6 +657,10 @@ impl EpubReader {
         }
         unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), address as usize as *mut u8, pixels.len()) };
         Ok(())
+    }
+
+    pub fn preview(&self, page: Page, marks: Vec<Mark>, width: u32) -> Result<Vec<u8>> {
+        Ok(self.reader.preview(to_page(page), &to_marks(marks), width)?)
     }
 
     pub fn links(&self, page: Page) -> Result<Vec<Area>> {

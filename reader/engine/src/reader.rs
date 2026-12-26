@@ -21,7 +21,7 @@ use crate::speech::{Part, Skip};
 use crate::spreads::{self, Seat};
 use crate::text::{ChapterText, fold};
 use crate::turn::Turn;
-use crate::{cfi, container};
+use crate::{cfi, container, pictures};
 
 const CACHED_CHAPTERS: usize = 6;
 const STACK_SIZE: usize = 16 << 20;
@@ -590,6 +590,11 @@ impl Reader {
             }
         }
         Ok(spread)
+    }
+
+    pub fn preview(&self, page: Page, marks: &[Mark], width: u32) -> Result<Vec<u8>> {
+        let pixels = self.render(page, marks)?;
+        Ok(pictures::shrink(pixels, page.width as usize, width.max(1) as usize))
     }
 
     fn moved(&self, page: Page, mut areas: Vec<Area>) -> Vec<Area> {

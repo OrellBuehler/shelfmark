@@ -352,7 +352,7 @@ fn draws_a_note_alone() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].1, "A note with its own look. Back");
     let (x, y) = (blocks[0].0.x, blocks[0].0.y);
-    assert!(x > 40.0 && y >= 40.0 && y < 50.0, "{x} {y}");
+    assert!(x > 40.0 && (40.0..50.0).contains(&y), "{x} {y}");
     let (page, x, y) = center(&alone, 0, "Back");
     let Some(Hit::Link { href, .. }) = alone.hit(page, x, y).unwrap() else {
         panic!("no link");
@@ -362,6 +362,18 @@ fn draws_a_note_alone() {
     };
     let there = alone.page_of(back).unwrap();
     assert_eq!((there.section, there.start), (0, back.offset));
+}
+
+#[test]
+fn draws_small_previews() {
+    let reader = sample();
+    let page = all_pages(&reader)[3];
+    let whole = reader.render(page, &[]).unwrap();
+    let small = reader.preview(page, &[], 100).unwrap();
+    assert_eq!(small.len(), 100 * 175 * 4);
+    let mean = |pixels: &[u8]| pixels.iter().map(|v| *v as f64).sum::<f64>() / pixels.len() as f64;
+    assert!((mean(&whole) - mean(&small)).abs() < 1.0);
+    assert_eq!(reader.preview(page, &[], 400).unwrap(), whole);
 }
 
 #[test]
