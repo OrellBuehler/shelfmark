@@ -345,6 +345,25 @@ class Catalog internal constructor(
         return id
     }
 
+    @OptIn(ExperimentalUuidApi::class)
+    fun highlight(
+        book: Long,
+        quote: Quote,
+        over: List<String>,
+        ink: Ink?,
+    ): String {
+        val old = marks.value[book].orEmpty().filter { it.id in over }
+        val color = ink ?: old.firstOrNull()?.ink ?: this.ink
+        val same = old.singleOrNull()?.takeIf { it.text.flat() == quote.text.flat() }
+        if (same != null) {
+            if (same.ink != color) change(same.copy(ink = color))
+            return same.id
+        }
+        val id = Uuid.random().toHexString()
+        write { journal.add(id, book, quote, color, now(), old) }
+        return id
+    }
+
     fun change(mark: Marking) = write { journal.change(mark, gone = false, now()) }
 
     fun remove(mark: Marking) = write { journal.change(mark, gone = true, now()) }

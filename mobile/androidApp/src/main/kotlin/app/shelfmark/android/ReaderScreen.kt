@@ -327,15 +327,15 @@ fun ReaderScreen(
             )
         }
         engine?.selected?.let { selected ->
-            val mark = { ink: Ink ->
+            val mark = { ink: Ink? ->
                 engine?.clearSelection()
-                catalog.mark(book.id, selected.quote, ink)
+                catalog.highlight(book.id, selected.whole, selected.over, ink)
             }
             SelectionBar(
                 selected = selected,
                 entry = entry,
                 onInk = { mark(it) },
-                onNote = { editing = mark(catalog.ink) },
+                onNote = { editing = mark(null) },
                 onShare = {
                     engine?.clearSelection()
                     sharing = selected.quote.text
