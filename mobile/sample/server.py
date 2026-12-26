@@ -187,6 +187,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/read":
             Handler.read = True
             return self.answer(204)
+        if path == "/fresh":
+            Handler.settings = Settings()
+            return self.answer(204)
         if path == "/connect":
             Handler.settings.connect()
             Handler.books.version += 1

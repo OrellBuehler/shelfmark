@@ -11,7 +11,10 @@ class PhoneTests: XCTestCase {
         let book = button("Alice's Adventures")
         let library = app.tabBars.buttons["Library"]
         let address = app.textFields["Server address"]
-        for _ in 0 ..< 60 where !library.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
+        for _ in 0 ..< 60 {
+            if library.exists || address.exists { break }
+            Thread.sleep(forTimeInterval: 1)
+        }
         if address.exists {
             signIn(address)
             XCTAssertTrue(book.waitForExistence(timeout: 30))
@@ -46,7 +49,11 @@ class PhoneTests: XCTestCase {
 
     func closeGuide() {
         let done = app.buttons["Got it"]
-        guard done.waitForExistence(timeout: 5) else { return }
+        for _ in 0 ..< 5 {
+            if done.exists || text("Continued from").exists { break }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        guard done.exists else { return }
         shot("guide")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10))
