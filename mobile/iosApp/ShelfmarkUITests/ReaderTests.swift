@@ -255,6 +255,7 @@ final class ReaderTests: PhoneTests {
     }
 
     func testTheServerIsManaged() {
+        server("fresh")
         openLibrary()
         app.buttons["Settings"].tap()
         XCTAssertTrue(button("Users").waitForExistence(timeout: 10))
@@ -267,10 +268,7 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 10))
         app.textFields["Name"].tap()
         app.textFields["Name"].typeText("noah")
-        for field in ["Password", "Repeat password"] {
-            app.secureTextFields[field].tap()
-            app.secureTextFields[field].typeText("a longer password")
-        }
+        fill(["Password", "Repeat password"], "a longer password")
         shot("settings-2-add")
         app.buttons["Save"].tap()
         XCTAssertTrue(app.staticTexts["noah"].waitForExistence(timeout: 10))
@@ -307,12 +305,25 @@ final class ReaderTests: PhoneTests {
         button("Audible").tap()
         XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 10))
         app.buttons["Sync now"].tap()
+        XCTAssertTrue(text("14 titles, 2 new").waitForExistence(timeout: 30))
         XCTAssertTrue(button("Add audiobooks (2)").waitForExistence(timeout: 30))
         button("Add audiobooks (2)").tap()
         XCTAssertTrue(text("The Winter Ferry").waitForExistence(timeout: 10))
         app.buttons["Add"].firstMatch.tap()
         XCTAssertTrue(text("1 audiobook added to your library").waitForExistence(timeout: 30))
         shot("settings-7-added")
+    }
+
+    private func fill(_ names: [String], _ words: String) {
+        let erase = String(repeating: XCUIKeyboardKey.delete.rawValue, count: words.count)
+        for _ in 0 ..< 3 {
+            for name in names {
+                let field = app.secureTextFields[name]
+                if (field.value as? String)?.count == words.count { continue }
+                field.tap()
+                field.typeText(erase + words)
+            }
+        }
     }
 
     private func heard() -> Int {
