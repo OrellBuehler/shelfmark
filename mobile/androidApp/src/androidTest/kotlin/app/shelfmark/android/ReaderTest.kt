@@ -148,6 +148,86 @@ class ReaderTest : PhoneTest() {
     }
 
     @Test
+    fun notesAndOtherPagesAreSeenInPlace() {
+        openLibrary()
+        openBook("The Salt Road", "salt", "Read", "Ines Albrecht")
+        openNote()
+        shot("note-1")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Go to the note")), 10_000))
+        openNote()
+        tap(By.text("Go to the note"))
+        find(By.descContains(NOTE).clazz("android.view.View"))
+        shot("note-2-end")
+        showControls()
+        tap(By.textStartsWith("Back to"))
+        find(By.descContains("began with a footnote"))
+
+        showControls()
+        val start = find(By.textStartsWith("Page ")).text
+        tap(By.desc("Look at other pages"))
+        lookAhead("flip-1")
+        tap(By.textStartsWith("Back to"))
+        assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
+        val (x, y) = device.displayWidth / 2 to device.displayHeight
+        device.swipe(x, y * 3 / 4, x, y / 2, 20)
+        lookAhead("flip-2")
+        device.click(x, y / 2)
+        assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
+        shot("flip-3-opened")
+        showControls()
+        assertNotEquals(start, find(By.textStartsWith("Page ")).text)
+        tap(By.textStartsWith("Back to"))
+
+        showControls()
+        scroll()
+        openNote()
+        shot("note-3-scrolling")
+        device.pressBack()
+        showControls()
+        tap(By.desc("Look at other pages"))
+        lookAhead("flip-4-scrolling")
+        tap(By.desc("Close the page previews"))
+        assertTrue(device.wait(Until.gone(By.desc("Close the page previews")), 10_000))
+        scroll()
+    }
+
+    private fun openNote() {
+        val note = By.text("Go to the note")
+        for (x in listOf(0.655, 0.63, 0.68, 0.6)) {
+            device.click((device.displayWidth * x).toInt(), (device.displayHeight * 0.26).toInt())
+            if (device.wait(Until.hasObject(note), 3_000)) break
+        }
+        find(note)
+        find(By.desc(NOTE))
+    }
+
+    private fun lookAhead(name: String) {
+        find(By.desc("Close the page previews"))
+        shot(name)
+        repeat(3) {
+            device.swipe(
+                device.displayWidth * 4 / 5,
+                device.displayHeight * 2 / 5,
+                device.displayWidth / 5,
+                device.displayHeight * 2 / 5,
+                10,
+            )
+            Thread.sleep(1_000)
+        }
+        find(By.textStartsWith("Back to"))
+        shot("$name-ahead")
+    }
+
+    private fun scroll() {
+        tap(By.desc("Look"))
+        reach(By.text("Scroll instead of turning pages"))
+        tap(By.text("Scroll instead of turning pages"))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Scroll instead of turning pages")), 10_000))
+    }
+
+    @Test
     fun anAudiobookPlaysOnTheLockScreen() {
         openLibrary()
         tap(By.text("Audiobooks"))
@@ -525,5 +605,9 @@ class ReaderTest : PhoneTest() {
         Thread.sleep(5_000)
         shot(name)
         touch(MotionEvent.ACTION_UP, 0.75)
+    }
+
+    private companion object {
+        const val NOTE = "Footnotes are shown without leaving the page."
     }
 }

@@ -12,6 +12,7 @@ from settings import Settings
 
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
+NOTES = FOLDER.parent.parent / "reader/sample/sample.epub"
 COOKIE = "shelfmark_session=" + "a" * 64
 NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks", "matches")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
@@ -301,7 +302,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, COVER, "image/jpeg")
         if path.startswith("/api/books/") and path.count("/") == 4:
             kind = path.rsplit("/", 1)[1].lower()
-            return self.answer(200, next(FOLDER.glob(f"*.{kind}")).read_bytes(), "application/octet-stream")
+            file = NOTES if path.lower() == "/api/books/3/epub" else next(FOLDER.glob(f"*.{kind}"))
+            return self.answer(200, file.read_bytes(), "application/octet-stream")
         self.answer(404, b'{"error":"not found"}')
 
     do_GET = do_POST = do_PATCH = do_DELETE = respond

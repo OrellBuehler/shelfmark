@@ -1,11 +1,19 @@
 package app.shelfmark.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -46,6 +56,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -58,6 +70,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -99,6 +112,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.time.LocalTime
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val ALMOST = 0.9999
@@ -137,6 +151,9 @@ fun ReaderScreen(
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var guides by remember { mutableStateOf(library.shelf.needsGuide) }
     var back by remember { mutableStateOf<Place?>(null) }
+    var flip by remember { mutableStateOf<Flip?>(null) }
+    var above by remember { mutableIntStateOf(0) }
+    var below by remember { mutableIntStateOf(0) }
     val finder = remember { Finder() }
     val entry by remember { catalog.entry(book.id) }.collectAsState(null)
     val all by catalog.marks.collectAsState()
@@ -153,6 +170,12 @@ fun ReaderScreen(
     val speech by remember(aloud) { aloud?.speech ?: MutableStateFlow(Speech.Off) }.collectAsState()
 
     BackHandler(onBack = onClose)
+    BackHandler(flip != null) { flip = null }
+    LaunchedEffect(controls) { if (!controls) flip = null }
+    DisposableEffect(flip) {
+        val seen = flip
+        onDispose { seen?.close() }
+    }
     SystemBars(activity, visible = controls)
 
     val continuedOn = stringResource(R.string.continued)
@@ -300,14 +323,51 @@ fun ReaderScreen(
             controls = !controls
         }
         val onMark = { id: String -> editing = id }
+        val onFlip = { opens: Boolean ->
+            flip = if (opens) flip ?: engine?.let { Flip(it.leaves()) } else null
+            if (opens) controls = true
+        }
         when (open) {
-            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, { onFlip(true) }, onMark)
             is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
         place?.takeIf { look.footer != Footer.Off && engine?.isFixed() == false }?.let {
             PageFooter(look, it.totalProgression, engine?.chapters.orEmpty(), reading, skipped, Modifier.align(Alignment.BottomCenter))
         }
-        AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+        val label = @Composable { at: Place ->
+            reading.page(at.totalProgression)?.let { stringResource(R.string.page, it) }
+                ?: percent(at.totalProgression)
+        }
+        AnimatedContent(
+            flip,
+            Modifier.fillMaxSize(),
+            transitionSpec = { fadeIn() + scaleIn(initialScale = 1.4f) togetherWith fadeOut() + scaleOut(targetScale = 1.4f) },
+        ) { shown ->
+            if (shown == null) return@AnimatedContent
+            val (top, bottom) = with(LocalDensity.current) { above.toDp() to below.toDp() }
+            FlipPreview(
+                flip = shown,
+                look = look,
+                label = label,
+                back = { backTo(it, reading) },
+                onOpen = { leaf ->
+                    if (leaf.key != shown.home?.key) jump { it.goTo(leaf.place) }
+                    controls = false
+                },
+                onBack = { controls = false },
+                modifier =
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .pointerInput(Unit) { detectTapGestures { flip = null } }
+                        .padding(top = top, bottom = bottom),
+            )
+        }
+        AnimatedVisibility(
+            controls,
+            Modifier.align(Alignment.TopCenter).onSizeChanged { above = it.height },
+            fadeIn(),
+            fadeOut(),
+        ) {
             val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
             TopControls(
                 title = book.title,
@@ -353,9 +413,24 @@ fun ReaderScreen(
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
             AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
                 val stop = { paging = null }.takeIf { paging != null }
-                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, stop, back, ::goBack, {
-                    jump { pages -> pages.goTo(it) }
-                }) {
+                val onJump = { progress: Double -> flip?.look(progress) ?: jump { it.goTo(progress) } }
+                val measured = Modifier.onSizeChanged { below = it.height }
+                BottomControls(
+                    open = open,
+                    look = look,
+                    place = flip?.current?.place ?: place,
+                    chapters = engine?.chapters.orEmpty(),
+                    marks = marks,
+                    reading = reading,
+                    skipped = skipped,
+                    flip = flip,
+                    onFlip = onFlip,
+                    onStop = stop,
+                    back = back.takeIf { flip == null },
+                    onBack = ::goBack,
+                    onJump = onJump,
+                    modifier = measured,
+                ) {
                     if (aloud != null) VoiceBar(catalog, aloud, speech)
                 }
             }
@@ -517,10 +592,13 @@ private fun BottomControls(
     marks: List<Marking>,
     reading: Reading,
     skipped: Set<String>,
+    flip: Flip?,
+    onFlip: (Boolean) -> Unit,
     onStop: (() -> Unit)?,
     back: Place?,
     onBack: (Place) -> Unit,
     onJump: (Double) -> Unit,
+    modifier: Modifier,
     voice: @Composable () -> Unit,
 ) {
     var sliding by remember(place) { mutableStateOf<Double?>(null) }
@@ -533,11 +611,21 @@ private fun BottomControls(
     val ribbon = MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.place)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        val at = sliding.takeIf { skims }
+        val at = sliding.takeIf { skims && flip == null }
         val above = Modifier.padding(bottom = 16.dp)
         if (open is SheetBook) SheetPreview(open, look, at, above) else PagePreview(open.book.path, look, at, above)
-        Surface(Modifier.fillMaxWidth()) {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        var pulled by remember { mutableFloatStateOf(0f) }
+        val lift = with(LocalDensity.current) { 32.dp.toPx() }
+        val pull =
+            Modifier.draggable(
+                rememberDraggableState { pulled += it },
+                Orientation.Vertical,
+                onDragStarted = { pulled = 0f },
+                onDragStopped = { if (abs(pulled) > lift) onFlip(pulled < 0) },
+            )
+        Surface(modifier.fillMaxWidth().then(pull)) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                PullHandle(flip != null) { onFlip(flip == null) }
                 Info(
                     outlook.chapter?.title.orEmpty(),
                     outlook.chapterMinutes?.let { stringResource(R.string.left_in_chapter, duration(it)) },
@@ -548,6 +636,7 @@ private fun BottomControls(
                         state.value = it
                         sliding = it.toDouble()
                         skims = true
+                        flip?.look(it.toDouble(), rests = false)
                     },
                     onValueChangeFinished = {
                         skims = false
@@ -580,19 +669,28 @@ private fun BottomControls(
                 voice()
                 if (onStop != null) TextButton(onStop) { Text(stringResource(R.string.paging_stop)) }
                 if (back != null) {
-                    val page = reading.page(back.totalProgression)
-                    TextButton({ onBack(back) }) {
-                        Text(
-                            if (page == null) {
-                                stringResource(R.string.back_to, percent(back.totalProgression))
-                            } else {
-                                stringResource(R.string.back_to_page, page)
-                            },
-                        )
-                    }
+                    TextButton({ onBack(back) }) { Text(backTo(back, reading)) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PullHandle(
+    isUp: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = stringResource(if (isUp) R.string.close_previews else R.string.open_previews)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        Alignment.Center,
+    ) {
+        Box(Modifier.size(36.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
     }
 }
 
@@ -636,6 +734,13 @@ private fun Info(
         if (end != null) Text(end, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
+
+@Composable
+private fun backTo(
+    place: Place,
+    reading: Reading,
+) = reading.page(place.totalProgression)?.let { stringResource(R.string.back_to_page, it) }
+    ?: stringResource(R.string.back_to, percent(place.totalProgression))
 
 @Composable
 fun percent(progress: Double) = stringResource(R.string.percent, (progress * 100).roundToInt())

@@ -97,6 +97,8 @@ interface Pages : ReaderEngine {
     fun isFixed() = true
 
     suspend fun draw(marks: List<Marking>)
+
+    fun leaves(): Leaves
 }
 
 class Finder {
