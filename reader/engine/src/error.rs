@@ -4,6 +4,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("this isn't an EPUB file: {0}")]
     NotEpub(String),
+    #[error("this isn't a ZIP file: {0}")]
+    NotZip(String),
     #[error("the book is copy protected")]
     Protected,
     #[error("the book has no file {0}")]

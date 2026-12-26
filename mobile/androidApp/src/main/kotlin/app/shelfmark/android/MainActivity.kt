@@ -3,8 +3,8 @@ package app.shelfmark.android
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.ActionMode
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,30 +29,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
-import kotlinx.coroutines.launch
 
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     private val app get() = application as ShelfmarkApp
-    var onSelecting: ((ActionMode.Callback) -> ActionMode)? = null
-
-    override fun onWindowStartingActionMode(
-        callback: ActionMode.Callback,
-        type: Int,
-    ): ActionMode? =
-        onSelecting?.takeIf { type == ActionMode.TYPE_FLOATING }?.invoke(callback) ?: super.onWindowStartingActionMode(callback, type)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -99,7 +89,6 @@ class MainActivity : FragmentActivity() {
         library: Library,
     ) {
         val account by catalog.account.collectAsState()
-        val scope = rememberCoroutineScope()
         val pages = rememberSaveableStateHolder()
         val steps = remember { mutableStateListOf<Step>() }
         var page by remember { mutableStateOf(Page.Home) }
@@ -123,7 +112,6 @@ class MainActivity : FragmentActivity() {
                         catalog = catalog,
                         library = library,
                         open = book,
-                        onReopen = { scope.launch { open = library.open(book.book) } },
                         onClose = { open = null },
                     )
                 }

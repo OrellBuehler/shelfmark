@@ -2,12 +2,12 @@ package app.shelfmark.android
 
 import android.content.Intent
 import android.os.SystemClock
-import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.core.content.FileProvider
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -15,12 +15,6 @@ import org.junit.Test
 import java.util.regex.Pattern
 
 class ReaderTest : PhoneTest() {
-    @Test
-    fun readiumTurnsPages() = readWith("Readium")
-
-    @Test
-    fun rustTurnsPages() = readWith("Rust")
-
     @Test
     fun aBookIsFoundAndOpensWithoutAConnection() {
         openLibrary()
@@ -359,80 +353,104 @@ class ReaderTest : PhoneTest() {
         find(By.text("Paperwhite"))
     }
 
-    private fun readWith(engine: String) {
+    @Test
+    fun aBookIsRead() {
         openLibrary()
         openBook()
-        choose(engine)
-        if (engine == "Readium") find(By.clazz("android.webkit.WebView"))
         showControls()
-        shot("$engine-2-controls")
+        shot("read-2-controls")
         tap(By.desc("Look"))
         tap(By.text("Sepia"))
         tap(By.text("1.5"))
-        shot("$engine-3-look")
-        tap(By.text("Test page turns"))
-        Thread.sleep(40_000)
-        find(By.text("Pages turned"), 120_000)
-        shot("$engine-4-report")
-        val report = device.findObjects(By.textContains("")).map { it.text }
-        Log.i("ReaderTest", "$engine $report")
-        assertTrue("$report", "20" in report)
-        tap(By.text("Close"))
+        shot("read-3-look")
+        device.pressBack()
+        device.wait(Until.gone(By.text("Text size")), 10_000)
+        turnPages()
         tap(By.desc("Contents"))
         tap(By.textStartsWith("CHAPTER IX."))
         device.wait(Until.gone(By.textStartsWith("CHAPTER X.")), 10_000)
-        shot("$engine-5-chapter")
+        shot("read-5-chapter")
         showControls()
-        if (!device.wait(Until.hasObject(By.textContains(" of 200")), 5_000)) count(true, "$engine-5-sections")
+        if (!device.wait(Until.hasObject(By.textContains(" of 200")), 5_000)) count(true, "read-5-sections")
         find(By.textContains(" of 200"))
         tap(By.desc("Reading timer"))
         tap(By.text("End of chapter"))
         find(By.textStartsWith("Back to page"))
-        shot("$engine-6-controls")
-        skim("$engine-7-skim")
+        shot("read-6-controls")
+        skim("read-7-skim")
         tap(By.desc("Contents"))
         find(By.clazz("android.widget.EditText")).text = "gryphon"
         find(By.textContains("upon a Gryphon"))
-        shot("$engine-8-found")
+        shot("read-8-found")
         tap(By.textContains("upon a Gryphon"))
         Thread.sleep(3_000)
-        shot("$engine-9-match")
-        highlight(engine)
+        shot("read-9-match")
+        highlight()
         showControls()
-        count(false, "$engine-96-sections")
+        count(false, "read-96-sections")
         find(By.text(Pattern.compile("Page \\d+ of 1\\d\\d .*")))
-        turnByItself(engine)
+        turnByItself()
         tap(By.desc("Back to books"))
         find(By.textStartsWith("Read on"))
-        shot("$engine-98-progress")
+        shot("read-98-progress")
         device.pressBack()
         tap(By.text("Statistics"))
         tap(By.textContains(" words looked up"))
         find(By.text("hookah"))
-        shot("$engine-99-words")
+        shot("read-99-words")
     }
 
-    private fun highlight(engine: String) {
+    private fun turnPages() {
+        val start = page()
+        val (left, right) = listOf(0.1, 0.9).map { (device.displayWidth * it).toInt() }
+        assertNotEquals(start, page(after = right))
+        assertEquals(start, page(after = left))
+        turnOnBothEdges()
+        shot("read-4-edges")
+        assertNotEquals(start, page(after = left))
+        turnOnBothEdges()
+    }
+
+    private fun turnOnBothEdges() {
+        tap(By.desc("Look"))
+        reach(By.text("Next page on both edges"))
+        device.findObjects(By.checkable(true)).last().click()
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Next page on both edges")), 10_000))
+    }
+
+    private fun page(after: Int? = null): String {
+        if (after != null) {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+            assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
+            repeat(8) { device.click(after, device.displayHeight / 2) }
+            Thread.sleep(2_000)
+        }
+        showControls()
+        return find(By.textStartsWith("Page ")).text
+    }
+
+    private fun highlight() {
         val x = device.displayWidth / 2
         val y = listOf(0.35, 0.3, 0.4, 0.25).map { (device.displayHeight * it).toInt() }.first { holds(x, it) }
-        shot("$engine-92-selected")
+        shot("read-92-selected")
         tap(By.text("Look up"))
         device.wait(Until.gone(By.desc("Green")), 10_000)
-        shot("$engine-92-look-up")
+        shot("read-92-look-up")
         device.pressBack()
         tap(By.desc("Green"))
         assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
         Thread.sleep(2_000)
-        shot("$engine-93-highlight")
+        shot("read-93-highlight")
         device.click(x, y)
         find(By.text("Remove"))
         tap(By.text("Share"))
         find(By.text("Picture"))
-        shot("$engine-93-share")
+        shot("read-93-share")
         device.pressBack()
         device.wait(Until.gone(By.text("Picture")), 10_000)
         find(By.clazz("android.widget.EditText")).text = "Ask the Gryphon"
-        shot("$engine-94-note")
+        shot("read-94-note")
         tap(By.text("Done"))
         device.wait(Until.gone(By.text("Remove")), 10_000)
         showControls()
@@ -443,7 +461,7 @@ class ReaderTest : PhoneTest() {
         tap(By.text("Highlights"))
         find(By.text("Ask the Gryphon"))
         find(By.text("Mind the baby."))
-        shot("$engine-95-highlights")
+        shot("read-95-highlights")
         tap(By.text("Ask the Gryphon"))
         device.wait(Until.gone(By.text("Highlights")), 10_000)
     }
@@ -465,16 +483,20 @@ class ReaderTest : PhoneTest() {
         assertTrue(device.wait(Until.gone(By.textStartsWith("CHAPTER XII.")), 10_000))
     }
 
-    private fun turnByItself(engine: String) {
+    private fun turnByItself() {
         val before = find(By.textStartsWith("Page ")).text
         tap(By.desc("Reading timer"))
         find(By.text("15 s"))
-        shot("$engine-97-timer")
+        shot("read-97-timer")
         tap(By.text("15 s"))
+        find(By.text("Stop"))
+        shot("read-97-turns")
         Thread.sleep(50_000)
         showControls()
-        shot("$engine-97-turned")
+        shot("read-97-turned")
         assertNotEquals(before, find(By.textStartsWith("Page ")).text)
+        tap(By.text("Stop automatic page turning"))
+        assertTrue(device.wait(Until.gone(By.text("Stop automatic page turning")), 10_000))
     }
 
     private fun holds(

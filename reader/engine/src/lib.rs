@@ -1,3 +1,4 @@
+mod archive;
 mod book;
 mod boxes;
 mod cfi;
@@ -28,6 +29,7 @@ mod turn;
 mod upright;
 mod xml;
 
+pub use archive::Archive;
 pub use book::Book;
 pub use chapter::{Area, Hit, Mark, Shade};
 pub use error::{Error, Result};

@@ -23,6 +23,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private var look: Look
     private var edges: UIEdgeInsets?
     private let sections: Int
+    let isRightToLeft: Bool
     private var page: Page?
     private var ranges: [String: TextRange] = [:]
     private var drawn: [(id: String, mark: Mark)] = []
@@ -34,12 +35,15 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
-        sections = reader.info().sections.count
+        let info = reader.info()
+        sections = info.sections.count
+        isRightToLeft = info.rightToLeft
         chapters = reader.contents().compactMap(\.chapter)
         self.place = place
         self.look = look
         super.init()
         host.pages.slides = look.slide
+        host.pages.edgesForward = look.edgesForward
         host.pages.onPage = { [weak self] page, locator in
             self?.page = page
             self?.place = locator.place
@@ -171,6 +175,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     func apply(look: Look) {
         self.look = look
         host.pages.slides = look.slide
+        host.pages.edgesForward = look.edgesForward
         host.pages.restyle(look.style(edges: edges ?? .zero))
     }
 

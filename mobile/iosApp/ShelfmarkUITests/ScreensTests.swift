@@ -11,7 +11,7 @@ final class ScreensTests: PhoneTests {
         shot("continue-1")
         book.tap()
         waitUntilGone(book)
-        choose("Rust")
+        closeGuide()
         showControls()
         app.buttons["Read aloud"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30))

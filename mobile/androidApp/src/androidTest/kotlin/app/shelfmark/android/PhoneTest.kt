@@ -45,12 +45,21 @@ abstract class PhoneTest {
         tap(By.text(title))
         tap(By.text(read))
         assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
+        closeGuide()
     }
 
     protected fun openBook() {
         tap(title)
         tap(By.textStartsWith("Read"))
         assertTrue(device.wait(Until.gone(By.text("Lewis Carroll")), 60_000))
+        closeGuide()
+    }
+
+    protected fun closeGuide() {
+        if (!device.wait(Until.hasObject(By.text("Got it")), 3_000)) return
+        shot("guide")
+        tap(By.text("Got it"))
+        assertTrue(device.wait(Until.gone(By.text("Got it")), 10_000))
     }
 
     protected fun start() {
@@ -76,14 +85,6 @@ abstract class PhoneTest {
                     .getOrDefault(0)
             }.take(60).firstOrNull { it != 0 }
         assertEquals(204, answer)
-    }
-
-    protected fun choose(engine: String) {
-        showControls()
-        tap(By.desc("Look"))
-        tap(By.text(engine))
-        if (!device.wait(Until.gone(By.text("Text size")), 5_000)) device.pressBack()
-        device.wait(Until.gone(By.desc("Contents")), 5_000)
     }
 
     protected fun showControls() {

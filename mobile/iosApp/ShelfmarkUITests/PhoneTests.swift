@@ -34,6 +34,15 @@ class PhoneTests: XCTestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         read.tap()
         waitUntilGone(read)
+        closeGuide()
+    }
+
+    func closeGuide() {
+        let done = app.buttons["Got it"]
+        guard done.waitForExistence(timeout: 5) else { return }
+        shot("guide")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
     }
 
     private func signIn(_ address: XCUIElement) {
@@ -63,27 +72,13 @@ class PhoneTests: XCTestCase {
         wait(for: [answered], timeout: 30)
     }
 
-    func choose(_ engine: String) {
-        showControls()
-        openLook()
-        let option = app.buttons[engine]
-        XCTAssertTrue(option.waitForExistence(timeout: 10))
-        if option.isSelected {
-            closeLook()
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        } else {
-            option.tap()
-        }
-        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 30))
-    }
-
     func openLook() {
         app.buttons["Look"].tap()
         let bar = app.navigationBars["Look"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
         let grip = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
         grip.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
-        XCTAssertTrue(app.buttons["Test page turns"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["Next page on both edges"].waitForExistence(timeout: 10))
     }
 
     func closeLook() {
