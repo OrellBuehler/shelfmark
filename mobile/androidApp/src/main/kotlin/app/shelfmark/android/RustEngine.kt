@@ -81,7 +81,7 @@ class RustEngine(
     private val ranges = HashMap<String, TextRange?>()
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null
-    private var page: Page? = null
+    private var page by mutableStateOf<Page?>(null)
     val tapped get() = view.tapped
     override var showsNote by mutableStateOf(false)
     private val sections = reader.info().sections

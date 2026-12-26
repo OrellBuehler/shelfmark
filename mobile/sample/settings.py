@@ -103,7 +103,7 @@ class Settings:
         if op == "audible_download":
             self.owned.update(ids)
             self.audible["notDownloaded"] = len(TITLES) - len(self.owned)
-            return {"done": len(ids), "failed": []}
+            return {"done": len(ids), "failed": [], "cancelled": False, "throttled": False}
         if op == "audible_sync":
             self.audible["lastSync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             return {"accounts": 1, "titles": 14, "added": 2, "removed": 0, "failed": []}
