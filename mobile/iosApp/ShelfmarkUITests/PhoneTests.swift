@@ -10,7 +10,10 @@ class PhoneTests: XCTestCase {
         app.launch()
         let book = button("Alice's Adventures")
         let address = app.textFields["Server address"]
-        for _ in 0 ..< 60 where !book.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
+        for _ in 0 ..< 60 {
+            if book.exists || address.exists { break }
+            Thread.sleep(forTimeInterval: 1)
+        }
         if address.exists {
             signIn(address)
             XCTAssertTrue(book.waitForExistence(timeout: 30))
