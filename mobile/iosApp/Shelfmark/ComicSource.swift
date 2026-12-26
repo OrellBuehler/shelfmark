@@ -23,13 +23,7 @@ final class ComicSource: Source {
     }
 
     func size(_: Int, _ data: Data?) -> CGSize? {
-        guard
-            let image = data.flatMap({ CGImageSourceCreateWithData($0 as CFData, nil) }),
-            let facts = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
-            let width = facts[kCGImagePropertyPixelWidth] as? CGFloat,
-            let height = facts[kCGImagePropertyPixelHeight] as? CGFloat
-        else { return nil }
-        return CGSize(width: width, height: height)
+        data.flatMap { UIImage(data: $0) }?.size
     }
 
     func draw(_: Int, _ data: Data?, size: CGSize, in _: CGContext) {

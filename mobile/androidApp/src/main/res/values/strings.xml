@@ -104,6 +104,9 @@
     <string name="place">Place in the book</string>
     <string name="back_to">Back to %1$s</string>
     <string name="back_to_page">Back to page %1$d</string>
+    <string name="open_previews">Look at other pages</string>
+    <string name="close_previews">Close the page previews</string>
+    <string name="go_to_note">Go to the note</string>
     <string name="page">Page %1$d</string>
     <string name="page_of">Page %1$d of %2$d · %3$s</string>
     <string name="minutes">%1$d min</string>

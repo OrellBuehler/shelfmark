@@ -88,9 +88,11 @@ class ReadingTest {
         reading.leave()
         reading.reached(place(0.25))
         assertEquals(place(0.2), reading.back)
+        assertTrue(reading.isVisit)
         clock += 20_000
         reading.reached(place(0.3))
         assertEquals(place(0.2), reading.back)
+        assertFalse(reading.isVisit)
     }
 
     @Test

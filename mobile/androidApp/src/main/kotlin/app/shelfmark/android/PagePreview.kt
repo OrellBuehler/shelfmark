@@ -120,9 +120,12 @@ fun EpubReader.picture(
     width: Int,
 ): ImageBitmap? {
     val page = openLocator(Locator(null, totalProgress = progress)) ?: return null
-    val pixels = render(page, emptyList())
-    val bitmap = Bitmap.createBitmap(width, pixels.size / 4 / width, Bitmap.Config.ARGB_8888)
-    bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+    return render(page, emptyList()).toPicture(width)
+}
+
+fun ByteArray.toPicture(width: Int): ImageBitmap {
+    val bitmap = Bitmap.createBitmap(width, size / 4 / width, Bitmap.Config.ARGB_8888)
+    bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(this))
     return bitmap.asImageBitmap()
 }
 

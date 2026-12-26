@@ -1,6 +1,7 @@
 package app.shelfmark.android
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -30,6 +33,8 @@ import app.shelfmark.epub.Match
 import app.shelfmark.epub.Page
 import app.shelfmark.epub.PagesView
 import app.shelfmark.epub.ReaderException
+import app.shelfmark.epub.Screen
+import app.shelfmark.epub.Scrolling
 import app.shelfmark.epub.Selection
 import app.shelfmark.epub.Style
 import app.shelfmark.epub.TextRange
@@ -56,6 +61,7 @@ import kotlinx.coroutines.withContext
 private const val FONT_SIZE = 16
 const val MARK = 0x80F5B83D
 private const val FAINT = 0x99000000u
+private const val MOST_STRIPS = 20
 
 class RustEngine(
     private val reader: EpubReader,
@@ -76,6 +82,8 @@ class RustEngine(
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null
     private var page by mutableStateOf<Page?>(null)
+    val tapped get() = view.tapped
+    override var showsNote by mutableStateOf(false)
     private val sections = reader.info().sections
     override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
@@ -160,6 +168,68 @@ class RustEngine(
 
     override fun clearSelection() = view.clearSelection()
 
+    suspend fun draw(
+        note: Hit.Note,
+        screen: Screen,
+        style: Style,
+    ) = ask {
+        val alone = reader.openNote(note.range, screen, style)
+        val pages = generateSequence(alone?.firstPage()) { alone?.nextPage(it) }
+        DrawnNote(alone, pages.take(MOST_STRIPS).map { it to alone!!.render(it, emptyList()).toPicture(it.width.toInt()) }.toList())
+    } ?: DrawnNote(null, emptyList())
+
+    fun isOpen(to: Page) = page?.let { it.section == to.section && (to.start == it.start || to.start in it.start..<it.end) } == true
+
+    fun goTo(to: Page) {
+        scope.launch { ask { reader.locator(TextRange(to.section, to.start, to.start)) }?.let(view::goTo) }
+    }
+
+    override fun leaves(): Leaves {
+        val scrolls = reader.scrolling() != Scrolling.NO
+        val screen = Screen(view.width.toUInt(), view.height.toUInt(), view.resources.displayMetrics.density)
+        return RustLeaves(if (scrolls) reader.another(screen, look.toStyle(edges).copy(scroll = false)) else reader)
+    }
+
+    private inner class RustLeaves(
+        private val pages: EpubReader,
+    ) : Leaves {
+        override val isRightToLeft = this@RustEngine.isRightToLeft
+
+        override suspend fun at(progress: Double?) =
+            ask {
+                when {
+                    progress != null -> pages.openLocator(Locator(null, totalProgress = progress))
+                    pages === reader -> page
+                    else -> place?.let { pages.openLocator(it.toLocator()) }
+                }?.let(::leaf)
+            }
+
+        private fun leaf(page: Page) =
+            pages.spread(page).first().let { first ->
+                pages.locator(TextRange(first.section, first.start, first.start)).toPlace()?.let { RustLeaf(first, it) }
+            }
+
+        private inner class RustLeaf(
+            private val page: Page,
+            override val place: Place,
+        ) : Leaf {
+            override val key = "${page.section}/${page.index}"
+
+            override suspend fun beside(forward: Boolean): Leaf? =
+                ask { (if (forward) pages.nextPage(page) else pages.previousPage(page))?.let(::leaf) }
+
+            override suspend fun picture(size: IntSize) =
+                ask {
+                    val width = minOf(size.width.toUInt(), page.width)
+                    pages.preview(page, view.marks, width).toPicture(width.toInt())
+                }
+        }
+
+        override fun close() {
+            if (pages !== reader) pages.close()
+        }
+    }
+
     override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).toPlace() } }
 
     override fun isFixed() = page?.let { sections[it.section.toInt()].fixed } ?: true
@@ -211,7 +281,9 @@ fun TextPages(
     onEngine: (Pages) -> Unit,
     onPlace: (Place) -> Unit,
     onMiddleTap: () -> Unit,
+    onPull: () -> Unit,
     onMark: (String) -> Unit,
+    onJump: () -> Unit,
 ) {
     val edges = pageEdges()
     val scope = rememberCoroutineScope()
@@ -223,6 +295,7 @@ fun TextPages(
         factory = { context ->
             val view = PagesView(context)
             view.onTap = onMiddleTap
+            view.onPull = onPull
             view.onHit = { hit = it }
             RustEngine(reader, view, look, edges, scope, onPlace, onMark).also {
                 it.open(place)
@@ -239,7 +312,36 @@ fun TextPages(
         update = { engine?.apply(edges) },
     )
     when (val found = hit) {
-        is Hit.Note -> HintDialog(Hint(found.text), onDismiss = { hit = null })
+        is Hit.Note -> {
+            val pages = engine ?: return
+            val close = { hit = null }
+            val open = { page: Page ->
+                close()
+                if (!pages.isOpen(page)) {
+                    onJump()
+                    pages.goTo(page)
+                }
+            }
+            BackHandler(onBack = close)
+            DisposableEffect(Unit) {
+                pages.showsNote = true
+                onDispose { pages.showsNote = false }
+            }
+            NoteWindow(
+                engine = pages,
+                note = found,
+                look = look,
+                onHit = { next ->
+                    if (next is Hit.Page) {
+                        open(next.page)
+                    } else if (next is Hit.Note || next is Hit.Web) {
+                        hit = next
+                    }
+                },
+                onPage = open,
+                onDismiss = close,
+            )
+        }
         is Hit.Web -> HintDialog(Hint(found.url, found.url), onDismiss = { hit = null })
         else -> {}
     }
