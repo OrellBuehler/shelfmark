@@ -1012,7 +1012,7 @@ async fn behind_a_signing_proxy_the_user_comes_from_the_header() {
         .body(Body::from("{}"))
         .unwrap();
     assert_eq!(send(&f.app, no_header).await.status, StatusCode::FORBIDDEN);
-    let login = send(&f.app, login_as("x", "x")).await;
+    let login = send(&f.app, login_as("x", PASSWORD)).await;
     assert_eq!(login.status, StatusCode::NO_CONTENT);
     assert!(login.headers.get(header::SET_COOKIE).is_none());
     let logout = send(&f.app, post("/api/logout", None, "")).await;
