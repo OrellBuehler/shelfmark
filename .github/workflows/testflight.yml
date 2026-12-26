@@ -87,6 +87,13 @@ jobs:
       - run: ../../reader/ios/build.sh
         env:
           TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
+      - run: |
+          for try in 1 2 3; do
+            ./gradlew :shared:compileKotlinIosArm64 && exit
+            sleep 20
+          done
+          exit 1
+        working-directory: mobile
       - run: xcodegen generate --spec testflight.yml
       - uses: actions/cache@v6
         with:
