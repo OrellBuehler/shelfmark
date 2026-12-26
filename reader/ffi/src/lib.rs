@@ -418,6 +418,28 @@ fn to_locator(locator: Locator) -> engine::Locator {
     }
 }
 
+#[derive(uniffi::Object)]
+pub struct Archive {
+    files: engine::Archive,
+}
+
+#[uniffi::export]
+impl Archive {
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Arc<Self>> {
+        let files = engine::Archive::open(path)?;
+        Ok(Arc::new(Self { files }))
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.files.names().to_vec()
+    }
+
+    pub fn read(&self, index: u32) -> Result<Vec<u8>> {
+        Ok(self.files.read(index as usize)?)
+    }
+}
+
 impl EpubReader {
     fn page_for(&self, place: engine::Place) -> Result<Page> {
         Ok(from_page(self.reader.page_of(place)?))
