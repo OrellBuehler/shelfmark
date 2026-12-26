@@ -62,6 +62,8 @@ pagesView.open(reader, style, savedPlace)
 - A `Locator` holds the chapter file, the progress, a CFI and a short text quote, so a position survives other font sizes and changed files.
 - `progress` of a `ContentsEntry` is where it starts in the whole book, on the scale of `totalProgress` of a `Locator`. `contents()` is fast and uses the start of the chapter file. `measureContents()` finds the exact place of links like `one.xhtml#part-2`. It reads each such file once, which takes up to a second for a long book, so call it in the background.
 - `renderInto` writes RGBA pixels to a memory address. The memory must have exactly `width * page.height * 4` bytes and stay valid until the call returns.
+- A tap on the left or right edge of `PagesView` turns the page, a tap in the middle calls `onTap`. With `edgesForward`, both edges go to the next page.
+- `Archive` reads the files of a ZIP file, such as the pictures of a comic.
 - With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
 - Vertical Chinese and Japanese text scrolls sideways. `scrollDirection()` tells `DOWN`, `LEFT` or `RIGHT`. Then the strips are `page.width` pixels wide and go beside each other, and `page.at` counts from the edge where the strip starts.

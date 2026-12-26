@@ -82,6 +82,7 @@ class PagesView(
     private val selector = TextSelector(this)
 
     var slide = true
+    var edgesForward = false
     var onPage: (Page, Locator) -> Unit = { _, _ -> }
     var onTap: () -> Unit = {}
     var onHit: (Hit) -> Unit = {}
@@ -860,9 +861,9 @@ class PagesView(
                 onMark(marks.lastIndexOf(marked.first), marked.second.mapNotNull { onScreen(spot.index, it) })
             }
 
-            x < width * EDGE -> turn(forward = ahead < 0)
+            x < width * EDGE -> turn(forward = edgesForward || ahead < 0)
 
-            x > width * (1 - EDGE) -> turn(forward = ahead > 0)
+            x > width * (1 - EDGE) -> turn(forward = edgesForward || ahead > 0)
 
             else -> onTap()
         }

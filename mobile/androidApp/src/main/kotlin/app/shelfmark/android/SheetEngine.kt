@@ -69,9 +69,11 @@ private class SheetEngine(
     private val open: SheetBook,
     val pager: PagerState,
     private val scope: CoroutineScope,
-    private var slide: Boolean,
+    look: Look,
 ) : Pages {
     private val sheets = open.sheets
+    var look = look
+        private set
     private var target = 0
     private var moving: Job? = null
     var zoom by mutableStateOf(Zoom())
@@ -86,7 +88,7 @@ private class SheetEngine(
 
     override fun turn(forward: Boolean) {
         val from = if (moving?.isActive == true) target else pager.currentPage
-        move(from + if (forward) 1 else -1, slide)
+        move(from + if (forward) 1 else -1, look.slide)
     }
 
     override fun goTo(place: Place) = goTo(place.totalProgression)
@@ -165,7 +167,7 @@ private class SheetEngine(
     override suspend fun draw(marks: List<Marking>) {}
 
     override fun apply(look: Look) {
-        slide = look.slide
+        this.look = look
     }
 }
 
@@ -180,7 +182,7 @@ fun SheetPages(
 ) {
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(place?.let { open.sheets.index(it.totalProgression) } ?: 0) { open.sheets.count }
-    val engine = remember { SheetEngine(open, pager, scope, look.slide) }
+    val engine = remember { SheetEngine(open, pager, scope, look) }
     var window by remember { mutableStateOf(IntSize.Zero) }
     var page by remember { mutableStateOf(Size.Zero) }
     val filter = remember(look.paper) { look.paper.filter().takeIf { open.isText } }
@@ -200,7 +202,7 @@ fun SheetPages(
                 .pointerInput(engine) {
                     detectTapGestures {
                         when {
-                            it.x < size.width * EDGE -> engine.turn(false)
+                            it.x < size.width * EDGE -> engine.turn(engine.look.edgesForward)
                             it.x > size.width * (1 - EDGE) -> engine.turn(true)
                             else -> onMiddleTap()
                         }

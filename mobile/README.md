@@ -4,7 +4,7 @@ Sign in to your Shelfmark server, search your library or browse it by author, se
 
 *Continue*, at the top of the library, lists the books and audiobooks you are in the middle of and opens them where you stopped. On Wi-Fi the app downloads the books you are reading and the next volume of their series, and removes them a day after you finish them. *Downloads* in the settings switches this off, shows how much space the books take and removes them.
 
-It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
+It reads EPUB, PDF and comics as CBZ. EPUBs open in [our own reader](../reader), which is written in Rust. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
 Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.
 
@@ -59,14 +59,6 @@ The API has a version in its paths, `/api/v1/…`. Paths without a version are v
 - Anything else, such as another type, a missing field or a new value in a list of fixed values, needs a new operation under `/api/v2/…`. The old one stays.
 
 The app asks for `/api/v1/…` first. A server up to 1.13.0 does not know these paths, so the app then uses the ones without a version.
-
-## Page turn test
-
-Open a book, tap the middle of the page, then choose *Look* and *Test page turns*. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
-
-- *Lost taps*: quick taps that turned no page
-- *Tap to new page*: time until the reader reports the new page. On Android, Readium waits a fixed 100 ms before it does that. The Rust reader reports a page as soon as it can slide in.
-- *Missed frames*, *Longest frame*: measured on the app's main thread
 
 ## Tests
 

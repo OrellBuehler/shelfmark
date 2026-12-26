@@ -15,6 +15,7 @@ class ScreensTest : PhoneTest() {
         shot("continue-1")
         tap(By.desc("Continue Alice's Adventures in Wonderland, 40%"))
         assertTrue(device.wait(Until.gone(By.text("Continue")), 60_000))
+        closeGuide()
         showControls()
         tap(By.desc("Back to books"))
         find(By.descStartsWith("Continue Alice's Adventures in Wonderland"))
@@ -61,7 +62,6 @@ class ScreensTest : PhoneTest() {
     fun aBookIsReadAloud() {
         openLibrary()
         openBook()
-        choose("Rust")
         showControls()
         val before = find(By.textStartsWith("Page ")).text
         tap(By.text("Read aloud"))

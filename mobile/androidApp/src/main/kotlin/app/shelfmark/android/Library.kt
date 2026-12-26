@@ -9,18 +9,11 @@ import app.shelfmark.epub.Screen
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.reader.Book
-import app.shelfmark.reader.Engine
 import app.shelfmark.reader.Shelf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.readium.r2.shared.publication.Publication
-import org.readium.r2.shared.util.asset.AssetRetriever
-import org.readium.r2.shared.util.getOrElse
-import org.readium.r2.shared.util.http.DefaultHttpClient
-import org.readium.r2.streamer.PublicationOpener
-import org.readium.r2.streamer.parser.epub.EpubParser
 import java.io.File
 import java.io.IOException
 
@@ -28,12 +21,7 @@ sealed interface OpenBook {
     val book: Book
 }
 
-class ReadiumBook(
-    override val book: Book,
-    val publication: Publication,
-) : OpenBook
-
-class RustBook(
+class TextBook(
     override val book: Book,
     val reader: EpubReader,
 ) : OpenBook
@@ -45,9 +33,6 @@ class Library(
     val speaker by lazy { PhoneSpeaker(context, catalog.player).also { catalog.player.speaker = it } }
     val voice by lazy { VoiceControls(context, catalog) }
     val shelf = Shelf(context.filesDir.resolve("books").path)
-    private val assets = AssetRetriever(context.contentResolver, DefaultHttpClient())
-    private val opener = PublicationOpener(EpubParser())
-
     private val scope = MainScope()
 
     fun add(files: List<Uri>) {
@@ -71,7 +56,7 @@ class Library(
             when (File(book.path).extension) {
                 "pdf" -> openSheets(book) { PdfSource(it) }
                 "cbz" -> openSheets(book) { ComicSource(it) }
-                else -> if (shelf.look().engine == Engine.Rust) openWithRust(book) else openWithReadium(book)
+                else -> openText(book)
             }
         }
 
@@ -85,17 +70,11 @@ class Library(
             null
         }
 
-    private suspend fun openWithReadium(book: Book): OpenBook? {
-        val asset = assets.retrieve(File(book.path)).getOrElse { return null }
-        val publication = opener.open(asset, allowUserInteraction = false).getOrElse { return null }
-        return ReadiumBook(book, publication)
-    }
-
-    private fun openWithRust(book: Book): OpenBook? {
+    private fun openText(book: Book): OpenBook? {
         val display = context.resources.displayMetrics
         val screen = Screen(display.widthPixels.toUInt(), display.heightPixels.toUInt(), display.density)
         return try {
-            RustBook(book, EpubReader.open(book.path, screen, shelf.look().toStyle()))
+            TextBook(book, EpubReader.open(book.path, screen, shelf.look().toStyle()))
         } catch (_: ReaderException) {
             null
         }
