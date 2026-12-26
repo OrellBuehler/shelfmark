@@ -305,7 +305,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 }
 
 private final class PagesController: UIViewController {
-    let pages = PagesView(frame: .zero)
+    let pages = ShelfmarkReader.PagesView(frame: .zero)
     var onLayout: (UIEdgeInsets) -> Void = { _ in }
 
     override func loadView() {
