@@ -1,0 +1,107 @@
+import Shared
+import SwiftUI
+
+struct HomeView: View {
+    @Binding var opened: [Route]
+    let onLane: (Lane) -> Void
+    let onInsights: () -> Void
+    let onSignIn: () -> Void
+    let onImports: () -> Void
+    @EnvironmentObject private var model: Model
+    @Environment(\.palette) private var palette
+    @State private var settles = false
+    @State private var adds = false
+    @State private var open: OpenBook?
+
+    var body: some View {
+        NavigationStack(path: $opened) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if model.problem != nil || model.account?.signedIn == false {
+                        ConnectionNotice(problem: model.problem, onSignIn: onSignIn).padding(.horizontal)
+                    }
+                    if !model.imports.isEmpty {
+                        Button(ImportsKt.summary(imports: model.imports), action: onImports).padding(.horizontal)
+                    }
+                    ContinueRow(open: $open)
+                    if let stats = model.stats, model.catalog.isToday(stats: stats) {
+                        Button(action: onInsights) { TodayPanel(stats: stats) }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal)
+                    }
+                    ForEach(model.lanes, id: \.lane) { lined in
+                        Strip(title: lined.lane.label, onAll: lined.lane.all == nil ? nil : { onLane(lined.lane) }) {
+                            ForEach(lined.books, id: \.id) { BookLink(entry: $0).frame(width: 112) }
+                        }
+                    }
+                }
+                .padding(.bottom)
+            }
+            .overlay {
+                if model.books == nil, model.problem == nil {
+                    Loading()
+                } else if model.books != nil, model.lanes.isEmpty {
+                    Text("Your library is empty.").foregroundStyle(Color(argb: palette.muted))
+                }
+            }
+            .background(Color(argb: palette.background))
+            .navigationTitle("Home")
+            .toolbar {
+                if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
+                Button("Settings", systemImage: "gearshape") { settles = true }
+            }
+            .refreshable {
+                await model.refresh()
+                _ = try? await model.catalog.refreshStats()
+            }
+            .task { _ = try? await model.catalog.refreshStats() }
+            .followsRoutes()
+        }
+        .fileImporter(isPresented: $adds, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case let .success(files) = result, !files.isEmpty { model.add(files) }
+        }
+        .sheet(isPresented: $settles) { SettingsView() }
+        .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
+    }
+}
+
+private struct TodayPanel: View {
+    let stats: Stats
+
+    var body: some View {
+        let week = stats.period(term: .week, back: 0)
+        Panel {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    today(week)
+                    Spacer(minLength: 16)
+                    bars(week)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    today(week)
+                    bars(week)
+                }
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func today(_ week: Period) -> some View {
+        let goal = stats.daily
+        let seconds = week.bars.last { !$0.isAhead }?.total ?? 0
+        return HStack(spacing: 16) {
+            if let goal { Ring(goal: goal) }
+            VStack(alignment: .leading, spacing: 2) {
+                Muted(text: "Today")
+                Text(goal?.doneText ?? StatsKt.duration(seconds: seconds)).font(.title3.weight(.semibold))
+                if let goal { Muted(text: "of \(goal.text)") }
+                if stats.streak > 0 { Muted(text: stats.streak == 1 ? "1 day in a row" : "\(stats.streak) days in a row") }
+            }
+        }
+    }
+
+    private func bars(_ week: Period) -> some View {
+        BarsView(bars: week.bars, height: 52, label: { _, bar in bar.first.date(.dateTime.weekday(.narrow)) }).frame(width: 132)
+    }
+}

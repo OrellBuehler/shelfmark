@@ -1,11 +1,15 @@
 package app.shelfmark.library
 
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.time.Instant
 
 private const val DAY = 86_400L
+private const val HOUR = 3_600L
+private const val WEEKS = 12
 private const val MONTHS = 12
+private val WEEKDAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 @Serializable
 data class Stats(
@@ -37,17 +41,105 @@ data class Stats(
             Fact("Longest streak", count(longestStreak.toLong(), "day")),
             Fact("Daily goal streak", count(goalStreak.toLong(), "day")).takeIf { hasDailyGoal },
         )
+    val records get() =
+        listOfNotNull(
+            Fact("Longest day", duration(days.maxOfOrNull { it.total } ?: 0)),
+            Fact("Average on a day with reading", duration((seconds + listened) / days.size.coerceAtLeast(1))),
+            Fact("Pages an hour", grouped(pages * HOUR / seconds.coerceAtLeast(1))).takeIf { seconds >= HOUR && pages > 0 },
+        ).takeIf { days.isNotEmpty() }.orEmpty()
     val monthsBack get() = days.firstOrNull()?.let { month(today) - month(it.day) } ?: 0
+    val daily get() = aims.firstOrNull { it.kind.isDaily && it.isSet }
+
+    val weekdays: List<Bar>
+        get() {
+            val start = maxOf(monday(today) - (WEEKS - 1) * 7, monday(days.firstOrNull()?.day ?: today))
+            val read = days.filter { it.day >= start }.groupBy { weekday(it.day) }
+            return (0..6).map { number ->
+                val times = (today - start - number) / 7 + 1
+                val found = read[number].orEmpty()
+                Bar(
+                    first = start + number,
+                    seconds = found.sumOf { it.seconds } / times.coerceAtLeast(1),
+                    listened = found.sumOf { it.listened } / times.coerceAtLeast(1),
+                    pages = found.sumOf { it.pages } / times.coerceAtLeast(1),
+                )
+            }
+        }
+    val favorite: String?
+        get() =
+            weekdays.withIndex().maxByOrNull { it.value.total }?.takeIf { it.value.total > 0 }?.let {
+                "Most on ${WEEKDAYS[it.index]}s, ${duration(it.value.total)} on average"
+            }
+
+    fun spent(entry: Entry): String? =
+        listOfNotNull(
+            books.find { it.bookId == entry.id }?.fact?.value,
+            audiobooks.find { it.audiobookId == entry.audiobookId }?.let { "${duration(it.listened)} listened" },
+        ).joinToString().ifEmpty { null }
+
+    fun back(term: Term) = days.firstOrNull()?.let { term.number(today) - term.number(it.day) } ?: 0
+
+    fun period(
+        term: Term,
+        back: Int,
+    ): Period {
+        val number = term.number(today) - back
+        val first = term.first(number)
+        val next = term.first(number + 1)
+        val within = days.filter { it.day in first..<next }
+        val bars =
+            term.steps(number).map { (from, until) ->
+                val found = within.filter { it.day in from..<until }
+                Bar(
+                    first = from,
+                    seconds = found.sumOf { it.seconds },
+                    listened = found.sumOf { it.listened },
+                    pages = found.sumOf { it.pages },
+                    isAhead = from > today,
+                )
+            }
+        val average = average(within, first, next)
+        val before = days.filter { it.day in term.first(number - 1)..<first }
+        val usual = if (before.isEmpty()) 0 else average(before, term.first(number - 1), first)
+        return Period(
+            term,
+            first,
+            next - 1,
+            bars,
+            average,
+            (within.sumOf { it.pages }.toDouble() / elapsed(first, next)).roundToInt(),
+            change(average, usual, term),
+            listOfNotNull(
+                Fact("Read", duration(within.sumOf { it.seconds })),
+                within.sumOf { it.listened }.takeIf { it > 0 }?.let { Fact("Listened", duration(it)) },
+                Fact("Pages", grouped(within.sumOf { it.pages })),
+                Fact("Days with reading", "${within.size} of ${minOf(next, today + 1) - first}"),
+                Fact("Daily goal reached", count(within.count { it.met == true }.toLong(), "day")).takeIf { hasDailyGoal },
+                Fact("Books finished", grouped(finished.count { it.day in first..<next }.toLong())),
+            ),
+        )
+    }
+
+    private fun average(
+        within: List<Day>,
+        first: Long,
+        next: Long,
+    ) = within.sumOf { it.total } / elapsed(first, next)
+
+    private fun elapsed(
+        first: Long,
+        next: Long,
+    ) = (minOf(next, today + 1) - first).coerceAtLeast(1)
 
     fun sheet(back: Int): Sheet {
         val month = month(today) - back
-        val first = first(month)
+        val first = monthStart(month)
         val read = days.associateBy { it.day }
         val done = finished.groupBy { it.date }
         return Sheet(
             first,
-            ((first + 3) % 7).toInt(),
-            (first..<first(month + 1)).map { day ->
+            weekday(first),
+            (first..<monthStart(month + 1)).map { day ->
                 Cell((day - first).toInt() + 1, day, read[day], done[date(day)].orEmpty(), day > today)
             },
         )
@@ -61,7 +153,9 @@ data class Day(
     val pages: Long,
     val met: Boolean? = null,
     val listened: Long = 0,
-)
+) {
+    val total get() = seconds + listened
+}
 
 @Serializable
 data class Achieved(
@@ -97,8 +191,13 @@ data class DeviceRead(
     val device: String? = null,
     val seconds: Long,
     val pages: Long,
+    val recent: Long = 0,
+    internal val last: String? = null,
 ) {
-    val fact get() = Fact(device ?: "Removed devices", "${duration(seconds)}, ${count(pages, "page")}")
+    val name get() = device ?: "Removed devices"
+    val text get() = "${duration(seconds)}, ${count(pages, "page")}"
+    val recentText get() = if (recent > 0) "${duration(recent)} in the last 30 days" else null
+    val lastDay get() = last?.let(::day)
 }
 
 @Serializable
@@ -133,6 +232,7 @@ data class BookRead(
     val pages: Long,
 ) {
     val fact get() = Fact(title, "${duration(seconds)}, ${count(pages, "page")}")
+    val entry get() = Entry(bookId, title)
 }
 
 @Serializable
@@ -142,6 +242,7 @@ data class AudiobookHeard(
     val listened: Long,
 ) {
     val fact get() = Fact(title, duration(listened))
+    val entry get() = Entry(-audiobookId, title)
 }
 
 data class Fact(
@@ -241,7 +342,7 @@ fun duration(seconds: Long): String {
     }
 }
 
-private fun spent(
+internal fun spent(
     seconds: Long,
     pages: Long?,
     listened: Long,
@@ -268,6 +369,10 @@ private fun date(day: Long) = Instant.fromEpochSeconds(day * DAY).toString().tak
 
 private fun day(date: String) = Instant.parse("${date}T00:00:00Z").epochSeconds / DAY
 
-private fun month(day: Long) = date(day).split("-").let { (year, month) -> year.toInt() * MONTHS + month.toInt() - 1 }
+internal fun weekday(day: Long) = ((day + 3) % 7).toInt()
 
-private fun first(month: Int) = day("${month / MONTHS}-${(month % MONTHS + 1).toString().padStart(2, '0')}-01")
+internal fun monday(day: Long) = day - weekday(day)
+
+internal fun month(day: Long) = date(day).split("-").let { (year, month) -> year.toInt() * MONTHS + month.toInt() - 1 }
+
+internal fun monthStart(month: Int) = day("${month / MONTHS}-${(month % MONTHS + 1).toString().padStart(2, '0')}-01")

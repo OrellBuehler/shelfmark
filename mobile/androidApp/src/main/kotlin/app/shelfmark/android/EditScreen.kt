@@ -194,8 +194,8 @@ private fun Picture(
     val size = Modifier.width(140.dp)
     when {
         cover == null -> Cover(entry, size)
-        "://" in cover -> Cover(cover, draft.title, "", entry.paint, size)
-        else -> Cover(cover.ifEmpty { null }?.let(::File), draft.title, "", entry.paint, size)
+        "://" in cover -> Cover(cover, draft.title, entry.paint, size)
+        else -> Cover(cover.ifEmpty { null }?.let(::File), draft.title, entry.paint, size)
     }
     Row {
         TextButton({ pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text(stringResource(R.string.choose_picture)) }

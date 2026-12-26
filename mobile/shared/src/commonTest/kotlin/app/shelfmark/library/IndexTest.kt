@@ -86,6 +86,40 @@ class IndexTest {
     }
 
     @Test
+    fun aSearchThatWasRemovedHasNoBooks() = assertEquals(emptyList(), find(pick = Pick(Kind.Saved, "Gone")))
+
+    @Test
+    fun audiobooksAndStatusesNarrowTheList() {
+        val index =
+            Index(
+                listOf(
+                    Entry(1, "The Salt Road", status = "read"),
+                    Entry(2, "The Quiet Orchard", audiobookId = 1, audio = Audio(), status = "want"),
+                    Entry(3, "Émile", audiobookId = 3, audio = Audio(state = "missing")),
+                    Entry(-2, "Songs of the Estuary", audiobookId = 2, audio = Audio()),
+                ),
+            )
+
+        fun find(filter: Filter) = index.find(filter.copy(order = Order.Title), emptyList())?.map { it.id }
+        assertEquals(listOf<Long>(3, 2, 1), find(Filter(scope = Scope.Books)))
+        assertEquals(listOf<Long>(-2, 2), find(Filter(scope = Scope.Audiobooks)))
+        assertEquals(listOf<Long>(2), find(Filter(scope = Scope.Audiobooks, status = Status.Want)))
+        assertEquals(
+            listOf(true, true, false),
+            listOf(Filter(scope = Scope.Books), Filter(status = Status.Read), Filter()).map { it.narrows },
+        )
+    }
+
+    @Test
+    fun aSeriesShowsItsBooksInOrder() {
+        val coast = index.choices.single { it.pick.kind == Kind.Series }
+        assertEquals(listOf<Long>(3, 1), coast.books.map { it.id })
+        assertEquals("2 books", coast.text)
+        assertEquals("3 books · 1 read", coast.copy(count = 3, read = 1).text)
+        assertEquals("", Choice(Pick(Kind.Saved, "Short")).text)
+    }
+
+    @Test
     fun tagsAreTakenOutOfADescription() {
         val html = "<div><p>One <b>two</b>\n three&nbsp;&amp; four</p><p>Five<br/>&#8220;six&#x201d; &unknown; </p></div>"
         assertEquals("One two three & four\n\nFive\n\n“six” &unknown;", html.withoutTags())

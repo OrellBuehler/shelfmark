@@ -1,6 +1,24 @@
 import XCTest
 
 final class ScreensTests: PhoneTests {
+    func testTheHomePageLeadsToTheAudiobooks() {
+        openLibrary()
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["Recently added"].waitForExistence(timeout: 10))
+        shot("home-1")
+        let audiobooks = app.buttons["See all: Audiobooks"]
+        reveal(audiobooks)
+        shot("home-2")
+        audiobooks.tap()
+        XCTAssertTrue(button("Songs of the Estuary").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("Alice's Adventures").waitForNonExistence(timeout: 10))
+        shot("home-3-audiobooks")
+        app.buttons["Show as a list"].tap()
+        XCTAssertTrue(app.buttons["Show covers"].waitForExistence(timeout: 10))
+        shot("home-4-list")
+        app.buttons["Show covers"].tap()
+    }
+
     func testABookIsContinuedAndReadAloud() {
         openLibrary()
         server("read")

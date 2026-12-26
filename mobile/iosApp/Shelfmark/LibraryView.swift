@@ -2,96 +2,172 @@ import Shared
 import SwiftUI
 
 struct LibraryView: View {
-    @Binding var opened: [Int64]
-    let onBrowse: (Pick) -> Void
+    let onDiscover: (String) -> Void
     let onSignIn: () -> Void
-    let onImports: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
-    @State private var browses = false
-    @State private var settles = false
-    @State private var adds = false
-    @State private var open: OpenBook?
 
     var body: some View {
-        NavigationStack(path: $opened) {
+        let searches = !model.filter.search.trimmingCharacters(in: .whitespaces).isEmpty
+        NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 16) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
-                    if !model.imports.isEmpty { Button(ImportsKt.summary(imports: model.imports), action: onImports) }
-                    if !model.filter.narrows { ContinueRow(open: $open) }
-                    if let pick = model.filter.pick {
-                        Button { model.browse(nil) } label: {
-                            Label(pick.name, systemImage: "xmark").lineLimit(1)
+                    if searches { suggestions } else { doors }
+                    if model.hasAudio {
+                        Picker("Show", selection: Binding(get: { model.filter.scope }, set: { model.show(scope: $0) })) {
+                            ForEach(Scope.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .accessibilityHint("Show all books")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pickerStyle(.segmented)
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
-                        ForEach(model.books ?? [], id: \.id) { entry in
-                            NavigationLink(value: entry.id) { BookCell(entry: entry, progress: model.progress(of: entry.id) ?? model.progress(of: entry.audioKey)) }
-                                .buttonStyle(.plain)
-                        }
+                    statuses
+                    if let books = model.books {
+                        sorting(books.count)
+                        BooksGrid(entries: books)
+                        if books.isEmpty { empty(searches) }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom)
+                .padding([.horizontal, .bottom])
             }
-            .overlay {
-                if model.books == nil, model.problem == nil {
-                    Loading()
-                } else if model.books?.isEmpty == true {
-                    Text(model.filter.narrows ? "No books found." : "Your library is empty.")
-                        .foregroundStyle(Color(argb: palette.muted))
-                }
-            }
+            .overlay { if model.books == nil, model.problem == nil { Loading() } }
             .background(Color(argb: palette.background))
             .refreshable { await model.refresh() }
             .navigationTitle("Library")
-            .searchable(
-                text: $model.search,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: prompt
-            )
+            .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .onChange(of: model.search) { _, search in model.show(search: search) }
-            .toolbar {
-                Button("Browse", systemImage: "books.vertical") { browses = true }
-                Menu("Sort and filter", systemImage: "line.3.horizontal.decrease") {
-                    if model.filter.pick?.kind != .series {
-                        Picker("Sort by", selection: Binding(get: { model.filter.order }, set: { model.show(order: $0) })) {
-                            Text("Date added").tag(Order.added)
-                            Text("Title").tag(Order.title)
-                            Text("Author").tag(Order.author)
-                            Text("Series").tag(Order.series)
-                        }
-                    }
-                    Toggle("Downloaded", isOn: Binding(get: { model.filter.downloaded }, set: { model.show(downloaded: $0) }))
-                    if model.hasAudio {
-                        Toggle("Audiobooks", isOn: Binding(get: { model.filter.audio }, set: { model.show(audio: $0) }))
-                    }
-                }
-                if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
-                Button("Settings", systemImage: "person.crop.circle") { settles = true }
-            }
-            .opensBooks(onBrowse)
+            .toolbar { LayoutButton() }
+            .followsRoutes()
         }
-        .fileImporter(isPresented: $adds, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case let .success(files) = result, !files.isEmpty { model.add(files) }
-        }
-        .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
-        .sheet(isPresented: $settles) { SettingsView() }
-        .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
     }
 
-    private var prompt: String {
-        switch model.books?.count ?? 0 {
-        case 0: "Search"
-        case 1: "Search 1 book"
-        case let count: "Search \(count) books"
+    private var doors: some View {
+        let kinds: [Kind] = [.authors, .series, .tags, .saved].filter { kind in model.choices.contains { $0.pick.kind == kind } }
+        return HStack(spacing: 8) {
+            ForEach(kinds, id: \.self) { kind in
+                NavigationLink(value: Route.browse(kind)) {
+                    VStack(spacing: 6) {
+                        Image(systemName: kind.image)
+                            .font(.title3)
+                            .frame(height: 24)
+                            .foregroundStyle(Color(argb: palette.accent))
+                        Text(kind.label)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color(argb: palette.ink))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color(argb: palette.surface), in: .rect(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var suggestions: some View {
+        ForEach(model.catalog.suggest(search: model.filter.search), id: \.pick) { choice in
+            NavigationLink(value: Route.shelf(choice.pick)) {
+                HStack(spacing: 14) {
+                    Image(systemName: choice.pick.kind.image)
+                        .frame(width: 24)
+                        .foregroundStyle(Color(argb: palette.accent))
+                        .accessibilityLabel(choice.pick.kind.label)
+                    Text(choice.pick.name)
+                        .lineLimit(1)
+                        .foregroundStyle(Color(argb: palette.ink))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Muted(text: choice.text)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var statuses: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Status.allCases, id: \.self) { status in
+                    chip(status.label, model.filter.status == status) { on in model.show(status: on ? status : nil) }
+                }
+                chip("Downloaded", model.filter.downloaded) { on in model.show(downloaded: on) }
+            }
+            .padding(.horizontal)
+        }
+        .scrollIndicators(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, -16)
+    }
+
+    private func chip(_ name: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> some View {
+        Button { change(!on) } label: {
+            Text(name)
+                .font(.subheadline)
+                .foregroundStyle(Color(argb: on ? palette.onAccent : palette.ink))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color(argb: on ? palette.accent : palette.surface), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func sorting(_ count: Int) -> some View {
+        HStack {
+            Muted(text: count == 1 ? "1 book" : "\(count) books")
+            Spacer()
+            Menu {
+                Picker("Sort by", selection: Binding(get: { model.filter.order }, set: { model.show(order: $0) })) {
+                    ForEach(Order.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            } label: {
+                Label(model.filter.order.label, systemImage: "arrow.up.arrow.down").font(.subheadline)
+            }
+            .accessibilityLabel("Sort by \(model.filter.order.label)")
+        }
+    }
+
+    private func empty(_ searches: Bool) -> some View {
+        VStack(spacing: 16) {
+            Text(model.filter.narrows ? "No books found." : "Your library is empty.")
+                .foregroundStyle(Color(argb: palette.muted))
+            if searches { Button("Search in Discover") { onDiscover(model.filter.search) }.buttonStyle(.bordered) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+}
+
+extension Kind {
+    var label: String {
+        switch self {
+        case .authors: "Authors"
+        case .series: "Series"
+        case .tags: "Tags"
+        case .status: "Status"
+        case .saved: "Saved"
+        }
+    }
+
+    var image: String {
+        switch self {
+        case .authors: "person"
+        case .series: "square.stack"
+        case .tags: "tag"
+        case .status: "checkmark"
+        case .saved: "bookmark"
+        }
+    }
+}
+
+private extension Order {
+    var label: String {
+        switch self {
+        case .added: "Date added"
+        case .title: "Title"
+        case .author: "Author"
+        case .series: "Series"
         }
     }
 }
@@ -135,62 +211,5 @@ struct Loading: View {
                 try? await Task.sleep(for: .milliseconds(500))
                 shows = true
             }
-    }
-}
-
-private struct BookCell: View {
-    let entry: Entry
-    let progress: Double?
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            CoverView(entry: entry)
-                .overlay(alignment: .bottomTrailing) { badges.padding(6) }
-                .padding(.bottom, 4)
-            Text(entry.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color(argb: palette.ink))
-            Text(entry.byline)
-                .font(.caption)
-                .foregroundStyle(Color(argb: palette.muted))
-        }
-        .lineLimit(1)
-        .contentShape(.rect)
-    }
-
-    private var badges: some View {
-        HStack(spacing: 4) {
-            if entry.playable {
-                Image(systemName: "headphones")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(.black.opacity(0.55), in: .circle)
-                    .accessibilityLabel("Audiobook")
-            }
-            badge
-        }
-    }
-
-    @ViewBuilder private var badge: some View {
-        if progress != nil || entry.file != nil || (entry.isAudiobook && entry.audioSaved) {
-            ZStack {
-                if let progress {
-                    Circle()
-                        .trim(from: 0, to: max(progress, 0.05))
-                        .stroke(Color(argb: palette.onAccent), lineWidth: 2)
-                        .rotationEffect(.degrees(-90))
-                        .padding(5)
-                } else {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.bold())
-                        .foregroundStyle(Color(argb: palette.onAccent))
-                        .accessibilityLabel("Downloaded")
-                }
-            }
-            .frame(width: 24, height: 24)
-            .background(Color(argb: palette.accent), in: .circle)
-        }
     }
 }

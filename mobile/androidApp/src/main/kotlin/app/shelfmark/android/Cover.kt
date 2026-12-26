@@ -1,9 +1,7 @@
 package app.shelfmark.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -79,26 +77,25 @@ fun Cover(
     titled: Boolean = true,
 ) {
     val image = remember(entry.id, entry.lastModified, width) { if (entry.pictured) CoverImage(entry, width) else null }
-    Cover(image, entry.title, entry.byline, entry.paint, modifier, whole = entry.isAudiobook, titled)
+    Cover(image, entry.title, entry.paint, modifier, whole = entry.isAudiobook, titled)
 }
 
 @Composable
 fun Cover(
     tip: Tip,
     modifier: Modifier = Modifier,
-) = Cover(tip.coverUrl, tip.title, tip.byline, tip.paint, modifier, whole = tip.isAudiobook)
+) = Cover(tip.coverUrl, tip.title, tip.paint, modifier, whole = tip.isAudiobook)
 
 @Composable
 fun Cover(
     match: Match,
     modifier: Modifier = Modifier,
-) = Cover(match.coverUrl, match.title, match.byline, match.paint, modifier)
+) = Cover(match.coverUrl, match.title, match.paint, modifier)
 
 @Composable
 fun Cover(
     image: Any?,
     title: String,
-    byline: String,
     paint: Long,
     modifier: Modifier,
     whole: Boolean = false,
@@ -113,23 +110,15 @@ fun Cover(
             .clearAndSetSemantics {},
     ) {
         if (missing && titled) {
-            Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.SpaceBetween) {
-                Text(
-                    title,
-                    color = Color.White,
-                    fontFamily = FontFamily.Serif,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 4,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    byline,
-                    color = Color.White.copy(alpha = 0.8f),
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 2,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
+            Text(
+                title,
+                Modifier.padding(10.dp),
+                Color.White,
+                fontFamily = FontFamily.Serif,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 4,
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
         if (image != null) {
             AsyncImage(

@@ -97,7 +97,7 @@ fun DevicesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.devices)) },
+                title = { Text(stringResource(R.string.devices), fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
             )
         },
@@ -145,7 +145,8 @@ fun Remark(text: String) =
 fun Muted(
     text: String,
     modifier: Modifier = Modifier,
-) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    align: TextAlign? = null,
+) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun Reader(

@@ -156,7 +156,7 @@ struct EditView: View {
             VStack(spacing: 14) {
                 Group {
                     if let cover {
-                        Sleeve(title: form.wrappedValue.title, byline: "", paint: entry.paint, image: cover.isEmpty ? nil : cover) {
+                        Sleeve(title: form.wrappedValue.title, paint: entry.paint, image: cover.isEmpty ? nil : cover) {
                             cover.contains("://") ? await model.picture(cover) : UIImage(contentsOfFile: cover)
                         }
                     } else {
@@ -413,6 +413,6 @@ private struct MatchCover: View {
     @EnvironmentObject private var model: Model
 
     var body: some View {
-        Sleeve(title: match.title, byline: match.byline, paint: match.paint, image: match.coverUrl) { await model.picture(match.coverUrl) }
+        Sleeve(title: match.title, paint: match.paint, image: match.coverUrl) { await model.picture(match.coverUrl) }
     }
 }
