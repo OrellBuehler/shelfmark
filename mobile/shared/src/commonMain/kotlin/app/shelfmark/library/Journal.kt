@@ -92,33 +92,46 @@ internal class Journal(
         quote: Quote,
         ink: Ink?,
         at: Long,
+        old: List<Marking> = emptyList(),
     ) {
         val created = Instant.fromEpochMilliseconds(at).toString()
         val place = quote.place
-        table.setMark(
-            Row(
-                id = id,
-                entry = book,
-                href = place.href,
-                progression = place.progression,
-                total = place.totalProgression,
-                before = quote.before,
-                text = quote.text,
-                after = quote.after,
-                color = ink?.sent,
-                note = null,
-                chapter = quote.chapter,
-                created = created,
-                updated = at,
-                own = 1,
-                gone = 0,
-                waiting = 1,
-            ),
-        )
+        table.transaction {
+            old.forEach { set(it, gone = true, at) }
+            table.setMark(
+                Row(
+                    id = id,
+                    entry = book,
+                    href = place.href,
+                    progression = place.progression,
+                    total = place.totalProgression,
+                    before = quote.before,
+                    text = quote.text,
+                    after = quote.after,
+                    color = ink?.sent,
+                    note = old.mapNotNull { it.note }.joinToString("\n\n").ifEmpty { null },
+                    chapter = quote.chapter,
+                    created = created,
+                    updated = at,
+                    own = 1,
+                    gone = 0,
+                    waiting = 1,
+                ),
+            )
+        }
         loadMarks()
     }
 
     fun change(
+        mark: Marking,
+        gone: Boolean,
+        at: Long,
+    ) {
+        set(mark, gone, at)
+        loadMarks()
+    }
+
+    private fun set(
         mark: Marking,
         gone: Boolean,
         at: Long,
@@ -133,7 +146,6 @@ internal class Journal(
                 waiting = 1,
             ),
         )
-        loadMarks()
     }
 
     fun annotations() =
