@@ -108,10 +108,18 @@ class RustEngine(
     }
 
     private fun select(selection: Selection): Selected? {
-        val locator = reader.locator(selection.range)
+        val range = selection.range
+        val old = drawn.filter { (_, mark) -> mark.range.overlaps(range) }
+        val all = old.map { it.second.range } + range
+        val quote = quote(range) ?: return null
+        val whole = quote(TextRange(range.section, all.minOf { it.start }, all.maxOf { it.end })) ?: return null
+        return Selected(quote, whole, old.map { it.first }, selection.areas.map { it.centerY() }.average() > view.height / 2)
+    }
+
+    private fun quote(range: TextRange): Quote? {
+        val locator = reader.locator(range)
         val place = locator.toPlace() ?: return null
-        val quote = Quote(place, locator.textBefore.orEmpty(), selection.text, locator.textAfter.orEmpty(), locator.title)
-        return Selected(quote, selection.areas.map { it.centerY() }.average() > view.height / 2)
+        return Quote(place, locator.textBefore.orEmpty(), locator.text.orEmpty(), locator.textAfter.orEmpty(), locator.title)
     }
 
     fun open(place: Place?) = view.open(reader, look.toStyle(edges), place?.toLocator())
@@ -403,6 +411,8 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
 }
 
 fun Look.bottom(edges: PaddingValues) = bottom(edges.calculateBottomPadding().value.toDouble()).toFloat()
+
+private fun TextRange.overlaps(other: TextRange) = section == other.section && start < other.end && end > other.start
 
 private fun ContentsEntry.toChapter() = href?.let { Chapter(title, it, level.toInt(), progress) }
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -552,6 +553,44 @@ class CatalogTest {
             assertNull(catalog.refresh())
             assertNull(catalog.filter.value.pick)
             catalog.choices.first { all -> all.isNotEmpty() && all.none { it.pick.kind == Kind.Saved } }
+        }
+
+    @Test
+    fun aHighlightOverAnotherReplacesIt() =
+        runBlocking<Unit> {
+            signIn()
+            val here = Place("c1.xhtml", 0.02, 0.01)
+
+            suspend fun marks(ready: List<Marking>.() -> Boolean) =
+                catalog.marks
+                    .map { it[2].orEmpty() }
+                    .first { it.ready() }
+
+            val first = catalog.highlight(2, Quote(here, "", "One Arrakis.", "", "One"), emptyList(), Ink.Yellow)
+            marks { size == 1 }
+            val again = Quote(here, "", "One\n Arrakis.", "", "One")
+            assertEquals(first, catalog.highlight(2, again, listOf(first), Ink.Yellow))
+            assertEquals(first, catalog.highlight(2, again, listOf(first), Ink.Pink))
+            catalog.change(marks { single().ink == Ink.Pink }.single().copy(note = "Sand"))
+            assertEquals(first, catalog.highlight(2, again, listOf(first), null))
+            assertEquals(listOf(Ink.Pink to "Sand"), marks { single().note == "Sand" }.map { it.ink to it.note })
+
+            val second = catalog.highlight(2, Quote(Place("c1.xhtml", 0.04, 0.02), "", "spice", "", "One"), emptyList(), Ink.Blue)
+            val apart = marks { size == 2 }
+            catalog.change(apart.last().copy(note = "Worms"))
+            marks { last().note == "Worms" }
+            val whole = Quote(here, "", "One Arrakis. The spice", "", "One")
+            val joined = catalog.highlight(2, whole, listOf(second, first, "gone"), Ink.Green)
+            val left = marks { size == 1 }.single()
+            assertEquals(joined to whole.text, left.id to left.text)
+            assertEquals(Ink.Green to "Sand\n\nWorms", left.ink to left.note)
+
+            sent.clear()
+            catalog.sync()
+            val told = sent.flatMap { it.getValue("annotations").jsonArray }.map { it.jsonObject }
+            val ids = told.groupBy({ it["deleted"] == JsonPrimitive(true) }, { it["id"] })
+            assertEquals(setOf(first, second).map { JsonPrimitive(it) }.toSet(), ids[true]?.toSet())
+            assertEquals(listOf(JsonPrimitive(joined)), ids[false])
         }
 
     @Test

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct Selected {
     let quote: Quote
+    let whole: Quote
+    let over: [String]
     let isLow: Bool
 }
 

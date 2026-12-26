@@ -18,14 +18,15 @@ private val names =
         "hellip" to "…",
     )
 
+internal fun String.flat() = replace(spaces, " ").trim()
+
 internal fun String.withoutTags(): String =
     split(breaks)
         .map { part ->
             part
                 .replace(tags, "")
                 .replace(entities) { it.groupValues[1].character() ?: it.value }
-                .replace(spaces, " ")
-                .trim()
+                .flat()
         }.filter { it.isNotEmpty() }
         .joinToString("\n\n")
 

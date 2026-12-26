@@ -72,6 +72,8 @@ class Found(
 
 class Selected(
     val quote: Quote,
+    val whole: Quote,
+    val over: List<String>,
     val isLow: Boolean,
 )
 

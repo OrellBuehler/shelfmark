@@ -640,15 +640,20 @@ final class ReaderTests: PhoneTests {
         let held = hold()
         shot("read-92-selected")
         guard let held else { return XCTFail("No text was selected") }
-        app.buttons["Green"].tap()
-        XCTAssertTrue(app.buttons["Green"].waitForNonExistence(timeout: 10))
+        ink()
+        ink(held)
+        shot("read-93-again")
+        let mark = open(held)
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForNonExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 2)
+        mark.tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForExistence(timeout: 10))
+        mark.tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 10))
+        ink(held)
         shot("read-93-highlight")
-        for down in [0.0, 8, -8] where !app.buttons["Remove"].exists {
-            held.withOffset(CGVector(dx: 0, dy: down)).tap()
-            _ = app.buttons["Remove"].waitForExistence(timeout: 10)
-        }
-        XCTAssertTrue(app.buttons["Remove"].exists)
+        open(held)
         app.buttons["Share"].tap()
         XCTAssertTrue(app.buttons["Picture"].waitForExistence(timeout: 20))
         shot("read-93-share")
@@ -671,6 +676,24 @@ final class ReaderTests: PhoneTests {
         shot("read-95-highlights")
         button("Ask the Gryphon").tap()
         XCTAssertTrue(app.buttons["Highlights"].waitForNonExistence(timeout: 10))
+    }
+
+    private func ink(_ held: XCUICoordinate? = nil) {
+        held?.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Green"].waitForExistence(timeout: 10))
+        app.buttons["Green"].tap()
+        XCTAssertTrue(app.buttons["Green"].waitForNonExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    @discardableResult private func open(_ held: XCUICoordinate) -> XCUICoordinate {
+        let spots = [0.0, 8, -8].map { held.withOffset(CGVector(dx: 0, dy: $0)) }
+        let found = spots.first { spot in
+            spot.tap()
+            return app.buttons["Remove"].waitForExistence(timeout: 10)
+        }
+        XCTAssertNotNil(found)
+        return found ?? held
     }
 
     private func leaveOut() {
