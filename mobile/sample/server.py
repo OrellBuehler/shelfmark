@@ -154,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
     books = Books()
     settings = Settings()
     prefs = {}
+    tuned = {}
 
     def send_tips(self, wanted):
         host = self.headers["Host"]
@@ -208,6 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             Handler.books = Books(Handler.books.version + 1)
             Handler.settings = Settings()
             Handler.prefs = {}
+            Handler.tuned = {}
             return self.answer(204, Set_Cookie=f"{COOKIE}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         if not signed_in:
             return self.answer(401, b'{"error":"unauthorized"}')
@@ -227,7 +229,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/rpc/saved_searches":
             return self.answer(200, json.dumps(ANSWERS["searches"]).encode())
         if path == "/api/rpc/sync":
-            news = ANSWERS["news"]
+            Handler.tuned |= {setting["name"]: setting["value"] for setting in json.loads(body).get("settings") or []}
+            news = {**ANSWERS["news"], "settings": [{"name": name, "value": value} for name, value in Handler.tuned.items()]}
             if Handler.read:
                 Handler.read = False
                 at = time.time_ns() // 1_000_000

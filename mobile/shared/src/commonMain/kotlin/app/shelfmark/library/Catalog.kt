@@ -6,6 +6,8 @@ import app.shelfmark.api.models.Sync
 import app.shelfmark.api.models.UserRole
 import app.shelfmark.library.db.Database
 import app.shelfmark.library.db.Listening
+import app.shelfmark.reader.Look
+import app.shelfmark.reader.Shelf
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +102,11 @@ class Catalog internal constructor(
             table.setting(APPEARANCE).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Appearance>(it) }.getOrNull() }
                 ?: Appearance(),
         )
+    private val tuned =
+        MutableStateFlow(
+            table.setting(READER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<ReaderSettings>(it) }.getOrNull() }
+                ?: ReaderSettings().with(Shelf(books).look(), now()),
+        )
     private val reminding =
         MutableStateFlow(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
@@ -130,6 +137,7 @@ class Catalog internal constructor(
         combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
     val appearance: StateFlow<Appearance> = look.asStateFlow()
+    val reader: StateFlow<ReaderSettings> = tuned.asStateFlow()
     val reminder: StateFlow<DailyReminder> = reminding.asStateFlow()
     val offline: StateFlow<Offline> = ready.asStateFlow()
     val saved: StateFlow<List<Saved>> =
@@ -413,6 +421,7 @@ class Catalog internal constructor(
             val annotations = journal.annotations()
             val words = vocabulary.waiting()
             val listened = listenings.waiting()
+            val tuning = tuned.value
             val sent =
                 Sync(
                     device = SentDevice(id, phone),
@@ -425,6 +434,7 @@ class Catalog internal constructor(
                     words = words,
                     audio = true,
                     listened = listened,
+                    settings = tuning.sent(),
                     books = (spans.map { it.book } + listOfNotNull(opened)).distinct(),
                 )
             val news = server(account).sync(sent)
@@ -433,6 +443,10 @@ class Catalog internal constructor(
                 journal.keep(sent, news)
                 news.words?.let { vocabulary.keep(words, it) }
                 news.listened?.let { listenings.keep(listened, it) }
+                news.settings?.let { found ->
+                    tuned.update { it.following(tuning, found) }
+                    keep(READER, json.encodeToString(tuned.value))
+                }
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
@@ -537,6 +551,15 @@ class Catalog internal constructor(
                 }
             }
         }
+
+    fun setLook(look: Look) = tune { it.with(look, now()) }
+
+    fun shareLook(on: Boolean) = tune { it.sharing(on, now()) }
+
+    private fun tune(change: (ReaderSettings) -> ReaderSettings) {
+        tuned.update(change)
+        write { keep(READER, json.encodeToString(tuned.value)) }
+    }
 
     fun setOffline(on: Boolean) {
         remember { it.copy(on = on) }
@@ -909,6 +932,7 @@ class Catalog internal constructor(
         skipped.value = emptyMap()
         ready.value = Offline()
         look.value = Appearance()
+        tuned.value = ReaderSettings()
         reminding.value = DailyReminder()
         discover.clear()
         devices.clear()
@@ -939,6 +963,7 @@ class Catalog internal constructor(
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SKIPPED = "skipped"
+        const val READER = "reader"
         const val REMINDER = "reminder"
         const val PATIENCE = 3_000L
         const val SPEED = "speed"
