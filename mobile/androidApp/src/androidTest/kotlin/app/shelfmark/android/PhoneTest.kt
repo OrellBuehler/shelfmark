@@ -39,12 +39,13 @@ abstract class PhoneTest {
         title: String,
         search: String,
         read: String,
+        author: String = "Nora Feld",
     ) {
         find(By.clazz("android.widget.EditText")).text = search
         device.wait(Until.gone(this.title), 10_000)
         tap(By.text(title))
         tap(By.text(read))
-        assertTrue(device.wait(Until.gone(By.text("Nora Feld")), 60_000))
+        assertTrue(device.wait(Until.gone(By.text(author)), 60_000))
         closeGuide()
     }
 

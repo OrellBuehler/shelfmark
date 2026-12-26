@@ -70,10 +70,15 @@ class Reading internal constructor(
     var skipped = skipped
         private set
     private var sheets: Int? = null
+    private var leaves = false
+    var isVisit = false
+        private set
 
     fun reached(next: Place) {
         val before = place?.takeIf { since != null }
         if (before == next) return
+        isVisit = leaves
+        leaves = false
         finish(next)
         place = next
         since = now()
@@ -93,6 +98,7 @@ class Reading internal constructor(
     fun leave() {
         back = place
         jumped = now()
+        leaves = true
     }
 
     fun outlook(

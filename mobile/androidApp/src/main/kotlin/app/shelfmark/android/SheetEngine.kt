@@ -166,6 +166,25 @@ private class SheetEngine(
 
     override suspend fun draw(marks: List<Marking>) {}
 
+    override fun leaves() =
+        object : Leaves {
+            override val filter = look.paper.filter().takeIf { open.isText }
+
+            override suspend fun at(progress: Double?) = SheetLeaf(progress?.let(sheets::index) ?: pager.currentPage)
+        }
+
+    private inner class SheetLeaf(
+        private val index: Int,
+    ) : Leaf {
+        override val key = "$index"
+        override val place = sheets.place(index)
+
+        override suspend fun beside(forward: Boolean) =
+            (if (forward) index + 1 else index - 1).takeIf { it in 0..<sheets.count }?.let { SheetLeaf(it) }
+
+        override suspend fun picture(size: IntSize) = open.picture(index, size)
+    }
+
     override fun apply(look: Look) {
         this.look = look
     }

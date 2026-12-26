@@ -6,6 +6,8 @@ import UIKit
 protocol ReaderPages: ObservableObject, ReaderEngine {
     var controller: UIViewController { get }
     var onMiddleTap: () -> Void { get set }
+    var onPull: () -> Void { get set }
+    var onJump: () -> Void { get set }
     func search(_ text: String) -> AsyncStream<[Found]>
     func show(_ found: Found)
     func clearFound()
@@ -19,6 +21,8 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     var aloud: ReadAloud? { get }
     var isRightToLeft: Bool { get }
     func isFixed() -> Bool
+    var showsNote: Bool { get }
+    func leaves() -> Leaves
 }
 
 extension ReaderPages {
@@ -26,6 +30,7 @@ extension ReaderPages {
     var aloud: ReadAloud? { nil }
     var isRightToLeft: Bool { false }
     func isFixed() -> Bool { true }
+    var showsNote: Bool { false }
 }
 
 struct Found {

@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         val account by catalog.account.collectAsState()
         val scope = rememberCoroutineScope()
         val pages = rememberSaveableStateHolder()
-        val steps = remember { mutableStateListOf<Step>() }
+        val steps = remember { mutableStateListOf<Route>() }
         var page by remember { mutableStateOf(Page.Home) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
@@ -143,9 +143,9 @@ class MainActivity : ComponentActivity() {
             }
 
             else -> {
-                val go = { step: Step -> if (steps.lastOrNull() != step) steps += step }
-                val choose = { id: Long -> go(Step.Book(id)) }
-                val pick = { pick: Pick -> go(Step.Shelf(pick)) }
+                val go = { step: Route -> if (steps.lastOrNull() != step) steps += step }
+                val choose = { id: Long -> go(Route.Book(id)) }
+                val pick = { pick: Pick -> go(Route.Shelf(pick)) }
                 val signIn = { signsIn = true }
                 val back: () -> Unit = {
                     val left = steps.removeLastOrNull()
@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
                         pages.removeState(left.key)
                     }
                 }
-                BackHandler(steps.lastOrNull() !is Step.Edit && (steps.isNotEmpty() || page != Page.Home), back)
+                BackHandler(steps.lastOrNull() !is Route.Edit && (steps.isNotEmpty() || page != Page.Home), back)
                 val mini = @Composable { MiniPlayer(catalog.player, onOpen = { listens = true }) }
                 val bar =
                     @Composable {
@@ -198,22 +198,22 @@ class MainActivity : ComponentActivity() {
                         Crossfade(steps.lastOrNull() ?: page) { shown ->
                             pages.SaveableStateProvider(shown.key) {
                                 when (shown) {
-                                    is Step.Book -> {
-                                        val edit = { catalog.find(shown.id)?.let { go(Step.Edit(it)) } }
+                                    is Route.Book -> {
+                                        val edit = { catalog.find(shown.id)?.let { go(Route.Edit(it)) } }
                                         BookScreen(catalog, library, shown.id, { open = it }, choose, pick, { edit() }, back, mini)
                                     }
 
-                                    is Step.Edit -> {
+                                    is Route.Edit -> {
                                         EditScreen(catalog, shown.entry, onBack = back, onDeleted = {
-                                            steps.removeAll { it == shown || it == Step.Book(shown.entry.id) }
+                                            steps.removeAll { it == shown || it == Route.Book(shown.entry.id) }
                                         })
                                     }
 
-                                    is Step.Shelf -> ShelfScreen(catalog, shown.pick, choose, signIn, back, mini)
-                                    is Step.Browse -> BrowseScreen(catalog, shown.kind, pick, back, mini)
-                                    is Step.Files -> FilesScreen(catalog, shown.target, back)
-                                    Step.Words -> WordsScreen(catalog, choose, back)
-                                    Step.Settings -> SettingsScreen(catalog, signIn, back)
+                                    is Route.Shelf -> ShelfScreen(catalog, shown.pick, choose, signIn, back, mini)
+                                    is Route.Browse -> BrowseScreen(catalog, shown.kind, pick, back, mini)
+                                    is Route.Files -> FilesScreen(catalog, shown.target, back)
+                                    Route.Words -> WordsScreen(catalog, choose, back)
+                                    Route.Settings -> SettingsScreen(catalog, signIn, back)
                                     Page.Home -> {
                                         HomeScreen(
                                             catalog,
@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
                                                 page = Page.Library
                                             },
                                             { page = Page.Stats },
-                                            { go(Step.Settings) },
+                                            { go(Route.Settings) },
                                             signIn,
                                             { adds = true },
                                             bar,
@@ -237,12 +237,12 @@ class MainActivity : ComponentActivity() {
                                             scope.launch { catalog.discover.search(search) }
                                             page = Page.Discover
                                         }
-                                        LibraryScreen(catalog, choose, pick, { go(Step.Browse(it)) }, discover, signIn, bar)
+                                        LibraryScreen(catalog, choose, pick, { go(Route.Browse(it)) }, discover, signIn, bar)
                                     }
 
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
-                                    Page.Stats -> StatsScreen(catalog, choose, { go(Step.Words) }, signIn, bar)
-                                    Page.Devices -> DevicesScreen(catalog, { go(Step.Files(it)) }, signIn, bar)
+                                    Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, signIn, bar)
+                                    Page.Devices -> DevicesScreen(catalog, { go(Route.Files(it)) }, signIn, bar)
                                 }
                             }
                         }
@@ -253,44 +253,44 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private sealed interface Step {
+private sealed interface Route {
     val key: String
 
     data class Book(
         val id: Long,
-    ) : Step {
+    ) : Route {
         override val key get() = "book $id"
     }
 
     data class Edit(
         val entry: Entry,
-    ) : Step {
+    ) : Route {
         override val key get() = "edit ${entry.id}"
     }
 
     data class Shelf(
         val pick: Pick,
-    ) : Step {
+    ) : Route {
         override val key get() = "shelf ${pick.kind} ${pick.name}"
     }
 
     data class Browse(
         val kind: Kind,
-    ) : Step {
+    ) : Route {
         override val key get() = "browse"
     }
 
     data class Files(
         val target: String,
-    ) : Step {
+    ) : Route {
         override val key get() = "files $target"
     }
 
-    data object Words : Step {
+    data object Words : Route {
         override val key get() = "words"
     }
 
-    data object Settings : Step {
+    data object Settings : Route {
         override val key get() = "settings"
     }
 }
@@ -298,7 +298,7 @@ private sealed interface Step {
 private enum class Page(
     val icon: Int,
     val label: Int,
-) : Step {
+) : Route {
     Home(R.drawable.ic_home, R.string.home),
     Library(R.drawable.ic_library, R.string.library),
     Discover(R.drawable.ic_discover, R.string.discover),

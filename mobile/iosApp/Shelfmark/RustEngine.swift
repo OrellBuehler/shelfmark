@@ -1,9 +1,12 @@
 import Combine
 import Shared
 import ShelfmarkReader
+import SwiftUI
 import UIKit
 
 private let fontSize = 16.0
+private let highest: CGFloat = 0.6
+private let mostStrips = 20
 private typealias Mark = ShelfmarkReader.Mark
 
 @MainActor
@@ -17,6 +20,12 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         get { host.pages.onTap }
         set { host.pages.onTap = newValue }
     }
+    var onPull: () -> Void {
+        get { host.pages.onPull }
+        set { host.pages.onPull = newValue }
+    }
+    var onJump: () -> Void = {}
+    @Published private(set) var showsNote = false
 
     private let reader: EpubReader
     private let host = PagesController()
@@ -189,20 +198,106 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     }
 
     private func show(_ hit: Hit) {
-        let alert: UIAlertController
         switch hit {
-        case let .note(text, _, _):
-            alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        case let .note(text, page, range): show(note: range, text: text, page: page)
         case let .web(address):
-            alert = UIAlertController(title: nil, message: address, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Open in browser", style: .default) { _ in
+            let open = UIAlertAction(title: "Open in browser", style: .default) { _ in
                 if let url = URL(string: address) { UIApplication.shared.open(url) }
-            })
-        default:
-            return
+            }
+            tell(address, open)
+        case let .page(page): follow(page)
+        default: return
         }
-        alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+    }
+
+    private func tell(_ text: String, _ actions: UIAlertAction...) {
+        let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+        for action in actions + [UIAlertAction(title: "Close", style: .cancel)] { alert.addAction(action) }
         host.present(alert, animated: true)
+    }
+
+    private func show(note range: TextRange, text: String, page: Page?) {
+        let (window, scale) = (host.view.bounds.size, UIScreen.main.scale)
+        let size = CGSize(width: min(window.width - 40, 520), height: window.height * highest)
+        let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
+        var style = look.style(edges: .zero)
+        style.justify = false
+        style.background = UInt32(truncatingIfNeeded: look.paper.raised)
+        (style.marginTop, style.marginRight, style.marginBottom, style.marginLeft) = (14, 18, 14, 18)
+        let (reader, inset) = (reader, style)
+        Task {
+            guard let note = await Task.detached(operation: { reader.draw(range, screen, inset) }).value else { return tell(text) }
+            let open = page.map { page -> () -> Void in
+                return { [weak self] in self?.leaveNote { $0.follow(page) } }
+            }
+            let onHit = { [weak self] (hit: Hit) -> Void in self?.leaveNote { $0.show(hit) } }
+            let view = NoteView(note: note, text: text, look: look, onHit: onHit, onPage: open)
+            let height = note.height + (open == nil ? 0 : NoteView.button + 1)
+            let controller = UIHostingController(rootView: view.onDisappear { [weak self] in self?.showsNote = false })
+            controller.modalPresentationStyle = .popover
+            controller.preferredContentSize = CGSize(width: size.width, height: min(height, size.height))
+            let popover = controller.popoverPresentationController
+            popover?.sourceView = host.pages
+            popover?.sourceRect = CGRect(origin: host.pages.tapped, size: .zero).insetBy(dx: -8, dy: -14)
+            popover?.permittedArrowDirections = [.up, .down]
+            popover?.backgroundColor = UIColor(argb: look.paper.raised)
+            popover?.delegate = host
+            showsNote = true
+            host.present(controller, animated: true)
+        }
+    }
+
+    private func leaveNote(_ next: @escaping (RustEngine) -> Void) {
+        host.dismiss(animated: true) { [weak self] in
+            if let self { next(self) }
+        }
+    }
+
+    private func follow(_ to: Page) {
+        if let page, page.section == to.section, to.start == page.start || (page.start ..< page.end).contains(to.start) { return }
+        onJump()
+        let reader = reader
+        let start = TextRange(section: to.section, start: to.start, end: to.start)
+        Task {
+            if let place = await Task.detached(operation: { try? reader.locator(range: start) }).value { host.pages.go(to: place) }
+        }
+    }
+
+    func leaves() -> Leaves {
+        let (size, scale) = (host.view.bounds.size, UIScreen.main.scale)
+        let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
+        let scrolls = reader.scrolling() != .no
+        let pages = scrolls ? reader.another(screen: screen, style: look.style(edges: edges ?? .zero, scroll: false)) : reader
+        return { [weak self] progress in
+            let place = progress.map { Locator(href: nil, totalProgress: $0) } ?? (scrolls ? self?.place?.locator : nil)
+            let page = self?.page
+            return await self?.leaf(of: pages) {
+                if let place { return try? pages.openLocator(locator: place) }
+                return page
+            }
+        }
+    }
+
+    private func leaf(of pages: EpubReader, _ find: @escaping @Sendable () -> Page?) async -> Leaf? {
+        let found = await Task.detached { () -> (page: Page, locator: Locator)? in
+            guard
+                let page = find(),
+                let first = (try? pages.spread(page: page))?.first,
+                let locator = try? pages.locator(range: TextRange(section: first.section, start: first.start, end: first.start))
+            else { return nil }
+            return (page: first, locator: locator)
+        }.value
+        guard let found, let place = found.locator.place else { return nil }
+        let page = found.page
+        return Leaf(id: "\(page.section)/\(page.index)", place: place) { [weak self] forward in
+            await self?.leaf(of: pages) { try? forward ? pages.nextPage(page: page) : pages.previousPage(page: page) }
+        } picture: { [weak self] size in
+            let marks = self?.host.pages.marks ?? []
+            let width = min(UInt32(size.width * UIScreen.main.scale), page.width)
+            return await Task.detached {
+                (try? pages.preview(page: page, marks: marks, width: width)).flatMap { UIImage(pixels: $0, width: Int(width)) }
+            }.value
+        }
     }
 }
 
@@ -225,6 +320,10 @@ private final class PagesController: UIViewController {
     }
 }
 
+extension PagesController: UIPopoverPresentationControllerDelegate {
+    func adaptivePresentationStyle(for _: UIPresentationController, traitCollection _: UITraitCollection) -> UIModalPresentationStyle { .none }
+}
+
 private struct Spot {
     let range: TextRange
     let place: Locator
@@ -237,6 +336,18 @@ private extension ContentsEntry {
 }
 
 private extension EpubReader {
+    func draw(_ range: TextRange, _ screen: Screen, _ style: Style) -> DrawnNote? {
+        guard let note = openNote(range: range, screen: screen, style: style) else { return nil }
+        var strips: [(page: Page, picture: UIImage)] = []
+        var next = try? note.firstPage()
+        while let page = next, strips.count < mostStrips, let pixels = try? note.render(page: page, marks: []),
+              let picture = UIImage(pixels: pixels, width: Int(page.width), scale: CGFloat(screen.density)) {
+            strips.append((page, picture))
+            next = try? note.nextPage(page: page)
+        }
+        return strips.isEmpty ? nil : DrawnNote(reader: note, strips: strips)
+    }
+
     func found(_ match: ShelfmarkReader.Match) -> Found? {
         guard let place = try? locator(range: match.range) else { return nil }
         let snippet = Snippet(before: match.before, text: match.text, after: match.after)

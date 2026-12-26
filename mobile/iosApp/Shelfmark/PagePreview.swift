@@ -79,7 +79,15 @@ extension EpubReader {
     func picture(at progress: Double, width: Int) -> UIImage? {
         guard
             let page = try? openLocator(locator: Locator(href: nil, totalProgress: progress)),
-            let pixels = try? render(page: page, marks: []),
+            let pixels = try? render(page: page, marks: [])
+        else { return nil }
+        return UIImage(pixels: pixels, width: width)
+    }
+}
+
+extension UIImage {
+    convenience init?(pixels: Data, width: Int, scale: CGFloat = 1) {
+        guard
             let provider = CGDataProvider(data: pixels as CFData),
             let picture = CGImage(
                 width: width,
@@ -95,6 +103,6 @@ extension EpubReader {
                 intent: .defaultIntent
             )
         else { return nil }
-        return UIImage(cgImage: picture)
+        self.init(cgImage: picture, scale: scale, orientation: .up)
     }
 }

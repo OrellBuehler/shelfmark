@@ -13,6 +13,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @Environment(\.theme) private var theme
     @StateObject private var finder = Finder()
     @StateObject private var voices = VoiceControls()
+    @StateObject private var flip = Flip()
     @State private var speech = Speech.off
     @State private var chosen: Look
     @State private var minute = Int32.minuteOfDay
@@ -25,6 +26,8 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var sliding: Double?
     @State private var skims = false
     @State private var controls = false
+    @State private var above: CGFloat = 0
+    @State private var below: CGFloat = 0
     @State private var showsContents = false
     @State private var showsLook = false
     @State private var guides: Bool
@@ -68,7 +71,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             .task(id: marks) { await engine.draw(marks) }
             .task(id: engine.place) {
                 end = await engine.pageEnd()
-                guard let end else { return }
+                guard let end, !reading.isVisit else { return }
                 if end.progression > 0.9999 && engine.isInLastSection()
                     || reading.isOver(chapters: engine.chapters, end: end.totalProgression) { finish() }
             }
@@ -109,7 +112,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var waits: Bool {
-        controls || showsContents || showsLook || guides || phase != .active || engine.selected != nil
+        controls || showsContents || showsLook || guides || phase != .active || engine.selected != nil || engine.showsNote
             || editing != nil || sharing != nil || word != nil || translation != nil
     }
 
@@ -118,6 +121,9 @@ struct ReaderView<Pages: ReaderPages>: View {
             .onAppear {
                 if let voice = engine.aloud { voices.follow(voice, of: book, in: model, reading, onRest: leave) }
             }
+            .onChange(of: controls) { _, controls in if !controls { flip.close() } }
+            .onChange(of: flip.isOpen) { sliding = nil }
+            .onChange(of: flip.at) { if !skims { sliding = nil } }
             .onReceive(model.$reader) { chosen = $0.look }
             .onReceive(speaking) { next in
                 speech = next
@@ -135,6 +141,11 @@ struct ReaderView<Pages: ReaderPages>: View {
                     engine.clearFound()
                     controls.toggle()
                 }
+                engine.onPull = {
+                    controls = true
+                    flip.open(engine.leaves())
+                }
+                engine.onJump = { jump { _ in } }
                 engine.onMark = { editing = MarkRef(id: $0) }
             }
             .onAppear {
@@ -154,7 +165,10 @@ struct ReaderView<Pages: ReaderPages>: View {
                 back = reading.back
                 sliding = nil
             }
-            .onChange(of: look) { _, look in engine.apply(look: look) }
+            .onChange(of: look) { _, look in
+                flip.close()
+                engine.apply(look: look)
+            }
             .task(id: reminder) { await remind() }
             .task {
                 while !Task.isCancelled {
@@ -178,14 +192,18 @@ struct ReaderView<Pages: ReaderPages>: View {
         Page(controller: engine.controller)
             .ignoresSafeArea()
             .background(Color(argb: look.paper.background).ignoresSafeArea())
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in flip.close() }
             .overlay { footer }
-            .overlay(alignment: .top) { if controls { top } }
+            .overlay { if flip.isOpen { previews } }
+            .overlay(alignment: .top) {
+                if controls { top.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { above = $0 } }
+            }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let notice, !guides { banner(notice) }
                     if controls {
-                        PagePreview(path: book.path, look: look, progress: skims ? sliding : nil, sheets: engine.sheets)
-                        bottom
+                        PagePreview(path: book.path, look: look, progress: skims && !flip.isOpen ? sliding : nil, sheets: engine.sheets)
+                        bottom.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { below = $0 }
                     }
                 }
             }
@@ -199,9 +217,50 @@ struct ReaderView<Pages: ReaderPages>: View {
                 }
             }
             .animation(.easeOut(duration: 0.15), value: controls)
+            .animation(.easeOut(duration: 0.25), value: flip.isOpen)
             .statusBarHidden(!controls)
             .persistentSystemOverlays(controls ? .automatic : .hidden)
             .preferredColorScheme(colors)
+    }
+
+    private var previews: some View {
+        FlipPreview(flip: flip, look: look, isRightToLeft: engine.isRightToLeft) { place in
+            page(at: place.totalProgression).map { "Page \($0)" } ?? percent(place.totalProgression)
+        } back: { place in
+            backTo(place)
+        } onOpen: { leaf in
+            if leaf.id != flip.home?.id { jump { $0.goTo(place: leaf.place) } }
+            controls = false
+        } onBack: {
+            controls = false
+        }
+        .padding(.top, above)
+        .padding(.bottom, below)
+        .background(Color(.secondarySystemBackground))
+        .onTapGesture { flip.close() }
+        .transition(.scale(scale: 1.4).combined(with: .opacity))
+    }
+
+    private var handle: some View {
+        Button {
+            if flip.isOpen { flip.close() } else { flip.open(engine.leaves()) }
+        } label: {
+            Capsule()
+                .fill(.tertiary)
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(flip.isOpen ? "Close the page previews" : "Look at other pages")
+    }
+
+    private var pull: some Gesture {
+        DragGesture(minimumDistance: 16).onEnded { drag in
+            guard abs(drag.translation.height) > max(32, abs(drag.translation.width)) else { return }
+            if drag.translation.height < 0 { flip.open(engine.leaves()) } else { flip.close() }
+        }
     }
 
     private var top: some View {
@@ -319,21 +378,24 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var bottom: some View {
-        let progress = sliding ?? engine.place?.totalProgression ?? 0
+        let shown = flip.isOpen ? flip.current?.place ?? engine.place : engine.place
+        let progress = sliding ?? shown?.totalProgression ?? 0
         let outlook = reading.outlook(chapters: engine.chapters, at: progress)
         let starts: [Double] = engine.chapters.filter { $0.level == 0 }.compactMap { $0.start?.doubleValue }
         let dots = marks.compactMap { mark in
             mark.place.map { (place: $0.totalProgression, color: mark.ink.map { Color(argb: $0.color) } ?? .primary) }
         }
         return VStack(spacing: 4) {
+            handle
             info(outlook.chapter?.title ?? "", outlook.chapterMinutes.map { "\(duration($0)) left in chapter" })
             PlaceSlider(place: progress, marks: Set(starts).subtracting([0]).sorted(), dots: dots) {
                 sliding = $0
                 skims = true
+                if flip.isOpen { flip.look(at: $0) }
             } onEnd: { target in
                 sliding = target
                 skims = false
-                jump { $0.goTo(progress: target) }
+                if flip.isOpen { flip.look(at: target) } else { jump { $0.goTo(progress: target) } }
             }
             info(place(progress, outlook), outlook.bookMinutes.map { "\(duration($0)) left in book" })
             if let voice = engine.aloud { VoiceBar(model: model, voice: voice) }
@@ -343,16 +405,21 @@ struct ReaderView<Pages: ReaderPages>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)
             }
-            if let back {
-                Button("Back to \(page(at: back.totalProgression).map { "page \($0)" } ?? percent(back.totalProgression))") { goBack(to: back) }
+            if let back, !flip.isOpen {
+                Button(backTo(back)) { goBack(to: back) }
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8)
             }
         }
         .font(.footnote)
-        .padding()
+        .padding([.horizontal, .bottom])
         .background(.bar)
+        .gesture(pull)
+    }
+
+    private func backTo(_ place: Place) -> String {
+        "Back to \(page(at: place.totalProgression).map { "page \($0)" } ?? percent(place.totalProgression))"
     }
 
     @ViewBuilder private var footer: some View {
