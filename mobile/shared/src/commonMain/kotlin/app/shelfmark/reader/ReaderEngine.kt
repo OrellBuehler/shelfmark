@@ -48,6 +48,24 @@ enum class Lines(
     Wide(1.8),
 }
 
+enum class Paragraphs(
+    val gap: Double?,
+) {
+    Book(null),
+    Joined(0.0),
+    Small(0.4),
+    Large(0.8),
+}
+
+enum class Spacing(
+    val letters: Double,
+    val words: Double,
+) {
+    Normal(0.0, 0.0),
+    Wide(0.05, 0.18),
+    Wider(0.1, 0.35),
+}
+
 enum class Margins(
     val points: Int,
 ) {
@@ -83,6 +101,9 @@ data class Look(
     val hyphenate: Boolean = true,
     val footer: Footer = Footer.Off,
     val volumeKeys: Boolean = false,
+    val paragraphs: Paragraphs = Paragraphs.Book,
+    val letters: Spacing = Spacing.Normal,
+    val words: Spacing = Spacing.Normal,
 ) {
     fun larger() = copy(size = (size + STEP).rounded().coerceAtMost(MAX))
 

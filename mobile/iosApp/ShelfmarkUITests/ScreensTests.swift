@@ -39,6 +39,9 @@ final class ScreensTests: PhoneTests {
         XCTAssertTrue(app.buttons["Black"].waitForExistence(timeout: 10))
         app.buttons["Black"].tap()
         shot("reader-1")
+        reach(app.buttons["Large"])
+        app.buttons["Large"].tap()
+        shot("reader-spacing")
         let defaults = app.buttons["Back to the defaults"]
         reach(defaults)
         shot("reader-2")

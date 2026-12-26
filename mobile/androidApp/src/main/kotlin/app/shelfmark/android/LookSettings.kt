@@ -66,6 +66,8 @@ import app.shelfmark.reader.Look
 import app.shelfmark.reader.Margins
 import app.shelfmark.reader.Night
 import app.shelfmark.reader.Paper
+import app.shelfmark.reader.Paragraphs
+import app.shelfmark.reader.Spacing
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -87,6 +89,7 @@ fun ReaderSettingsScreen(
         item { LookPreview(look.shown(LocalDark.current, minuteOfDay())) }
         item { Block { PaperSettings(look, catalog::setLook) } }
         item { Block { TextSettings(look, catalog::setLook) } }
+        item { Block { SpacingSettings(look, catalog::setLook) } }
         item { Block { TurnSettings(look, true, catalog::setLook) } }
         item { Block { FooterSettings(look, catalog::setLook) } }
         item {
@@ -115,6 +118,7 @@ fun LookSheet(
         ) {
             PaperSettings(look, onChange)
             if (flows) TextSettings(look, onChange)
+            if (flows) SpacingSettings(look, onChange)
             TurnSettings(look, flows, onChange)
             if (flows) FooterSettings(look, onChange)
         }
@@ -229,16 +233,33 @@ private fun TextSettings(
     Setting(R.string.font) {
         Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
     }
-    Setting(R.string.lines) {
-        Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) { onChange(look.copy(lines = it)) }
-    }
-    Setting(R.string.margins) {
-        Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
-    }
     Setting(R.string.align) {
         Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
     }
     Setting(stringResource(R.string.hyphenate), null, look.hyphenate) { onChange(look.copy(hyphenate = it)) }
+}
+
+@Composable
+private fun SpacingSettings(
+    look: Look,
+    onChange: (Look) -> Unit,
+) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Heading(stringResource(R.string.spacing))
+    Setting(R.string.lines) {
+        Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) { onChange(look.copy(lines = it)) }
+    }
+    Setting(R.string.paragraphs) {
+        Choice(Paragraphs.entries, look.paragraphs, { stringResource(it.label) }) { onChange(look.copy(paragraphs = it)) }
+    }
+    Setting(R.string.letters) {
+        Choice(Spacing.entries, look.letters, { stringResource(it.label) }) { onChange(look.copy(letters = it)) }
+    }
+    Setting(R.string.between_words) {
+        Choice(Spacing.entries, look.words, { stringResource(it.label) }) { onChange(look.copy(words = it)) }
+    }
+    Setting(R.string.margins) {
+        Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
+    }
 }
 
 @Composable
@@ -328,6 +349,23 @@ private val Margins.label
             Margins.Narrow -> R.string.narrow
             Margins.Medium -> R.string.medium
             Margins.Wide -> R.string.wide
+        }
+
+private val Paragraphs.label
+    get() =
+        when (this) {
+            Paragraphs.Book -> R.string.as_book
+            Paragraphs.Joined -> R.string.joined
+            Paragraphs.Small -> R.string.small
+            Paragraphs.Large -> R.string.large
+        }
+
+private val Spacing.label
+    get() =
+        when (this) {
+            Spacing.Normal -> R.string.normal
+            Spacing.Wide -> R.string.wide
+            Spacing.Wider -> R.string.wider
         }
 
 private val Align.label
