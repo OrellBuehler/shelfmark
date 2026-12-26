@@ -280,11 +280,13 @@ class CatalogTest {
     }
 
     private fun tuned(sent: JsonObject): JsonArray {
-        settings += sent["settings"]?.jsonArray.orEmpty().map { it.jsonObject }.associate { it.getValue("name").jsonPrimitive.content to it.getValue("value") }
+        val found = sent["settings"]?.jsonArray.orEmpty().map { it.jsonObject }
+        settings += found.associate { it.getValue("name").jsonPrimitive.content to it.getValue("value") }
         return JsonArray(settings.map { (name, value) -> JsonObject(mapOf("name" to JsonPrimitive(name), "value" to value)) })
     }
 
-    private fun String.with(settings: JsonArray) = JsonObject(json.parseToJsonElement(this).jsonObject + ("settings" to settings)).toString()
+    private fun String.with(settings: JsonArray) =
+        JsonObject(json.parseToJsonElement(this).jsonObject + ("settings" to settings)).toString()
 
     private fun open(): Catalog {
         val fresh = !File(folder, "library.db").exists()
@@ -476,7 +478,13 @@ class CatalogTest {
             assertEquals(look.copy(paper = Paper.Dark, size = 0.9), catalog.reader.value.look)
             assertEquals(JsonPrimitive("Dark"), settings["reader.paper"])
             catalog.sync()
-            assertEquals(0, sent.last().getValue("settings").jsonArray.size)
+            assertEquals(
+                0,
+                sent
+                    .last()
+                    .getValue("settings")
+                    .jsonArray.size,
+            )
 
             catalog.shareLook(false)
             catalog.setLook(look.larger())

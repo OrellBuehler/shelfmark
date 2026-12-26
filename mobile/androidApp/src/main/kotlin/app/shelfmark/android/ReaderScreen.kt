@@ -1,7 +1,5 @@
 package app.shelfmark.android
 
-import android.app.TimePickerDialog
-import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -12,16 +10,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -31,11 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
@@ -44,7 +36,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,7 +58,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -96,15 +87,10 @@ import app.shelfmark.library.Reminder
 import app.shelfmark.library.Spot
 import app.shelfmark.library.Status
 import app.shelfmark.library.bookmark
-import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
-import app.shelfmark.reader.Lines
+import app.shelfmark.reader.Footer
 import app.shelfmark.reader.Look
-import app.shelfmark.reader.Margins
-import app.shelfmark.reader.Night
-import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,7 +99,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private const val ALMOST = 0.9999
@@ -133,7 +118,8 @@ fun ReaderScreen(
 ) {
     val book = open.book
     val scope = rememberCoroutineScope()
-    var chosen by remember { mutableStateOf(library.shelf.look()) }
+    val settings by catalog.reader.collectAsState()
+    val chosen = settings.look
     val minute by produceState(minuteOfDay()) {
         while (true) {
             delay(30_000)
@@ -220,6 +206,12 @@ fun ReaderScreen(
                 engine?.turn(true)
             }
         }
+    }
+    val playing by catalog.player.playing.collectAsState()
+    val turnsByVolume = look.volumeKeys && !waits && speech != Speech.Playing && playing?.plays != true
+    DisposableEffect(turnsByVolume) {
+        if (turnsByVolume) activity.onVolume = { engine?.turn(it) }
+        onDispose { activity.onVolume = null }
     }
     LaunchedEffect(aloud) {
         val voice = aloud ?: return@LaunchedEffect
@@ -312,6 +304,9 @@ fun ReaderScreen(
             is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
             is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
+        place?.takeIf { look.footer != Footer.Off && engine?.isFixed() == false }?.let {
+            PageFooter(look, it.totalProgression, engine?.chapters.orEmpty(), reading, skipped, Modifier.align(Alignment.BottomCenter))
+        }
         AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
             TopControls(
@@ -403,10 +398,7 @@ fun ReaderScreen(
         }
 
         Sheet.Look -> {
-            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }) {
-                chosen = it
-                scope.launch(Dispatchers.IO) { library.shelf.saveLook(it) }
-            }
+            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }, onChange = catalog::setLook)
         }
 
         Sheet.Timer -> {
@@ -444,6 +436,38 @@ private fun SystemBars(
         if (visible) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(Unit) { onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) } }
+}
+
+@Composable
+private fun PageFooter(
+    look: Look,
+    progress: Double,
+    chapters: List<Chapter>,
+    reading: Reading,
+    skipped: Set<String>,
+    modifier: Modifier,
+) {
+    val outlook = remember(progress, chapters, skipped) { reading.outlook(chapters, progress) }
+    val text =
+        when (look.footer) {
+            Footer.Page -> outlook.page?.let { stringResource(R.string.page_number, it, outlook.pages ?: it) }
+            Footer.Chapter -> outlook.chapterMinutes?.let { stringResource(R.string.left_in_chapter, duration(it)) }
+            else -> outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) }
+        }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(look.bottom(pageEdges()).dp)
+            .background(if (look.scroll) Color(look.paper.background) else Color.Transparent),
+        Alignment.Center,
+    ) {
+        Text(
+            text ?: percent(progress),
+            color = Color(look.paper.ink).copy(alpha = 0.6f),
+            fontSize = with(LocalDensity.current) { 12.dp.toSp() },
+            maxLines = 1,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -699,155 +723,4 @@ private fun TimerSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LookSheet(
-    look: Look,
-    flows: Boolean,
-    onDismiss: () -> Unit,
-    onChange: (Look) -> Unit,
-) {
-    ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
-        LookSettings(look, flows, onChange)
-    }
-}
-
-@Composable
-private fun LookSettings(
-    look: Look,
-    flows: Boolean,
-    onChange: (Look) -> Unit,
-) {
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (flows) {
-            Setting(R.string.text_size) {
-                val smaller = stringResource(R.string.smaller)
-                val larger = stringResource(R.string.larger)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton({ onChange(look.smaller()) }, Modifier.semantics { contentDescription = smaller }) { Text("−") }
-                    Text(stringResource(R.string.percent, (look.size * 100).roundToInt()))
-                    OutlinedButton({ onChange(look.larger()) }, Modifier.semantics { contentDescription = larger }) { Text("+") }
-                }
-            }
-        }
-        Setting(R.string.paper) {
-            Choice(Paper.entries, look.paper, { stringResource(it.label) }) { onChange(look.copy(paper = it)) }
-        }
-        if (look.paper == Paper.Phone) {
-            Setting(R.string.night) {
-                Choice(listOf(false, true), look.night != null, { stringResource(if (it) R.string.set_times else R.string.phone) }) {
-                    onChange(look.copy(night = if (it) Night() else null))
-                }
-            }
-        }
-        look.night?.takeIf { look.paper == Paper.Phone }?.let { night ->
-            Row(Modifier.fillMaxWidth(), Arrangement.End) {
-                TimeButton(R.string.from, night.from) { onChange(look.copy(night = night.copy(from = it))) }
-                TimeButton(R.string.to, night.to) { onChange(look.copy(night = night.copy(to = it))) }
-            }
-        }
-        if (flows) {
-            Setting(R.string.font) {
-                Choice(Typeface.entries, look.font, { stringResource(it.label) }) { onChange(look.copy(font = it)) }
-            }
-            Setting(R.string.lines) {
-                Choice(Lines.entries, look.lines, { it.height?.toString() ?: stringResource(R.string.as_book) }) {
-                    onChange(look.copy(lines = it))
-                }
-            }
-            Setting(R.string.margins) {
-                Choice(Margins.entries, look.margins, { stringResource(it.label) }) { onChange(look.copy(margins = it)) }
-            }
-            Setting(R.string.align) {
-                Choice(Align.entries, look.align, { stringResource(it.label) }) { onChange(look.copy(align = it)) }
-            }
-        }
-        Setting(R.string.slide) { Switch(look.slide, { onChange(look.copy(slide = it)) }) }
-        Setting(R.string.edges_forward) { Switch(look.edgesForward, { onChange(look.copy(edgesForward = it)) }) }
-    }
-}
-
-@Composable
-private fun <T> Choice(
-    options: List<T>,
-    chosen: T,
-    label: @Composable (T) -> String,
-    onChoose: (T) -> Unit,
-) {
-    SingleChoiceSegmentedButtonRow {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == chosen,
-                onClick = { if (option != chosen) onChoose(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                contentPadding = PaddingValues(horizontal = 6.dp),
-                icon = {},
-            ) {
-                Text(label(option), maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-fun TimeButton(
-    label: Int,
-    minute: Int,
-    onChange: (Int) -> Unit,
-) {
-    val context = LocalContext.current
-    val full = DateFormat.is24HourFormat(context)
-    val time = LocalTime.of(minute / 60, minute % 60).format(DateTimeFormatter.ofPattern(if (full) "HH:mm" else "h:mm a"))
-    TextButton({
-        TimePickerDialog(context, { _, hour, rest -> onChange(hour * 60 + rest) }, minute / 60, minute % 60, full).show()
-    }) { Text(stringResource(label, time)) }
-}
-
-private fun minuteOfDay() = LocalTime.now().toSecondOfDay() / 60
-
-private val Typeface.label
-    get() =
-        when (this) {
-            Typeface.Book -> R.string.as_book
-            Typeface.Serif -> R.string.serif
-            Typeface.Sans -> R.string.sans
-        }
-
-private val Margins.label
-    get() =
-        when (this) {
-            Margins.Narrow -> R.string.narrow
-            Margins.Medium -> R.string.medium
-            Margins.Wide -> R.string.wide
-        }
-
-private val Align.label
-    get() =
-        when (this) {
-            Align.Book -> R.string.as_book
-            Align.Left -> R.string.left
-            Align.Justify -> R.string.justified
-        }
-
-private val Paper.label
-    get() =
-        when (this) {
-            Paper.Phone -> R.string.auto
-            Paper.Light -> R.string.light
-            Paper.Sepia -> R.string.sepia
-            Paper.Dark -> R.string.dark
-        }
-
-@Composable
-private fun Setting(
-    label: Int,
-    control: @Composable () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
-        control()
-    }
-}
+fun minuteOfDay() = LocalTime.now().toSecondOfDay() / 60

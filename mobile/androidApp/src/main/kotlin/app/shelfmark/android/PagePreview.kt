@@ -115,7 +115,7 @@ private fun Preview(
     )
 }
 
-private fun EpubReader.picture(
+fun EpubReader.picture(
     progress: Double,
     width: Int,
 ): ImageBitmap? {

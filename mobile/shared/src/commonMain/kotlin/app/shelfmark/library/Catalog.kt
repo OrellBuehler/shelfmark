@@ -554,6 +554,8 @@ class Catalog internal constructor(
 
     fun setLook(look: Look) = tune { it.with(look, now()) }
 
+    fun resetLook() = setLook(Look())
+
     fun shareLook(on: Boolean) = tune { it.sharing(on, now()) }
 
     private fun tune(change: (ReaderSettings) -> ReaderSettings) {

@@ -26,12 +26,23 @@ data class ReaderSettings(
     val shared: Boolean = true,
     internal val changed: Map<String, Long> = emptyMap(),
 ) {
+    val isStandard get() = look == Look()
+
     internal fun with(
         look: Look,
         at: Long,
     ): ReaderSettings {
         val before = this.look.parts()
-        return copy(look = look, changed = changed + look.parts().filter { (name, value) -> value != before[name] }.keys.at(at))
+        return copy(
+            look = look,
+            changed =
+                changed +
+                    look
+                        .parts()
+                        .filter { (name, value) -> value != before[name] }
+                        .keys
+                        .at(at),
+        )
     }
 
     internal fun sharing(

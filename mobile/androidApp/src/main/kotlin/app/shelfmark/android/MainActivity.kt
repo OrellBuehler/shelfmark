@@ -3,6 +3,7 @@ package app.shelfmark.android
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -39,8 +40,11 @@ import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Pick
 
+private val VOLUME = listOf(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_UP)
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as ShelfmarkApp
+    var onVolume: ((down: Boolean) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -51,6 +55,20 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     }
+
+    override fun onKeyDown(
+        code: Int,
+        event: KeyEvent,
+    ): Boolean {
+        val turn = onVolume?.takeIf { code in VOLUME } ?: return super.onKeyDown(code, event)
+        if (event.repeatCount == 0) turn(code == KeyEvent.KEYCODE_VOLUME_DOWN)
+        return true
+    }
+
+    override fun onKeyUp(
+        code: Int,
+        event: KeyEvent,
+    ) = onVolume != null && code in VOLUME || super.onKeyUp(code, event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

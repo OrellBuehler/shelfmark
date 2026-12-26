@@ -136,6 +136,9 @@
     </plurals>
     <string name="chapter_over">The chapter is over.</string>
     <string name="look">Look</string>
+    <string name="reader">Reader</string>
+    <string name="reader_hint">Paper, text and how pages turn</string>
+    <string name="text">Text</string>
     <string name="text_size">Text size</string>
     <string name="smaller">Smaller text</string>
     <string name="larger">Larger text</string>
@@ -144,6 +147,7 @@
     <string name="light">Light</string>
     <string name="sepia">Sepia</string>
     <string name="dark">Dark</string>
+    <string name="black">Black</string>
     <string name="night">Dark pages</string>
     <string name="phone">As phone</string>
     <string name="set_times">Set times</string>
@@ -161,8 +165,22 @@
     <string name="align">Alignment</string>
     <string name="left">Left</string>
     <string name="justified">Justified</string>
+    <string name="hyphenate">Hyphenation</string>
+    <string name="turning">Turning pages</string>
+    <string name="scroll">Scroll instead of turning pages</string>
     <string name="slide">Slide pages</string>
     <string name="edges_forward">Next page on both edges</string>
+    <string name="volume_keys">Turn pages with the volume buttons</string>
+    <string name="volume_keys_hint">They change the volume again while something plays.</string>
+    <string name="footer">At the bottom of the page</string>
+    <string name="footer_off">Nothing</string>
+    <string name="footer_page">Page number</string>
+    <string name="footer_chapter">Time left in the chapter</string>
+    <string name="footer_book">Time left in the book</string>
+    <string name="page_number">%1$d of %2$d</string>
+    <string name="share_look">Use these settings on all my devices</string>
+    <string name="share_look_hint">Saved with your account. Turn it off to use other settings on this phone.</string>
+    <string name="reset_look">Back to the defaults</string>
     <string name="previous_page">Previous page</string>
     <string name="next_page">Next page</string>
     <string name="menu">Menu</string>
