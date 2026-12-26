@@ -3,6 +3,7 @@ use std::time::SystemTime;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use shelfmark_convert::{Places, Spot};
 use shelfmark_model::*;
 use shelfmark_reading::{Changes, ListenSession, ReadAt, Session, Word};
@@ -29,6 +30,7 @@ const MAX_RATING: u8 = 10;
 const MAX_WORD: usize = 100;
 const MAX_AROUND: usize = 500;
 const MAX_STREAK: i64 = 1000;
+const MAX_SETTING: usize = 1000;
 pub(crate) const PAGED: &[&str] = &["PDF", "CBZ", "CBR", "CB7", "DJVU"];
 const MAX_PAGES: i64 = 100_000;
 
@@ -57,6 +59,8 @@ pub struct Sync {
     audio: bool,
     #[serde(default)]
     listened: Vec<SentListening>,
+    #[serde(default)]
+    settings: Vec<SentSetting>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -182,8 +186,15 @@ struct SentListening {
     fraction: f64,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct SentSetting {
+    name: String,
+    value: Value,
+    at: i64,
+}
+
 #[derive(Serialize, JsonSchema)]
-#[schemars(transform = later(["words", "listened", "books"]))]
+#[schemars(transform = later(["words", "listened", "books", "settings"]))]
 pub struct Synced {
     cursor: String,
     more: bool,
@@ -193,6 +204,7 @@ pub struct Synced {
     words: Vec<WordChange>,
     listened: Vec<Listened>,
     books: Vec<BookRead>,
+    settings: Vec<Setting>,
     refused: Vec<Refused>,
 }
 
@@ -289,6 +301,12 @@ struct BookRead {
     pages: i64,
     seconds: i64,
     fraction: f64,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Setting {
+    name: String,
+    value: Value,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -588,6 +606,7 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
         sent.words.len(),
         sent.books.len(),
         sent.listened.len(),
+        sent.settings.len(),
     ];
     if counts.iter().any(|count| *count > MAX_ENTRIES) {
         return Err(format!("At most {MAX_ENTRIES} entries of a kind at a time"));
@@ -817,6 +836,25 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
         }
     }
 
+    for s in sent.settings {
+        let value = s.value.to_string();
+        let reason = if !is_id(&s.name) {
+            Some("the name is not valid")
+        } else if value.len() > MAX_SETTING {
+            Some("the value is too long")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            refused.push(Refused::id("setting", s.name, reason));
+            continue;
+        }
+        reading
+            .sync_setting(user, &s.name, &value, on_time(s.at))
+            .map_err(e)?;
+    }
+    let settings = reading.settings(user).map_err(e)?;
+
     let found = if sent.pull {
         reading.changes(user, since).map_err(e)?
     } else {
@@ -933,6 +971,13 @@ pub fn sync(state: &AppState, user: i64, sent: Sync) -> R<Synced> {
         words,
         listened,
         books: reads,
+        settings: settings
+            .into_iter()
+            .map(|(name, value)| {
+                let value = serde_json::from_str(&value).map_err(e)?;
+                Ok(Setting { name, value })
+            })
+            .collect::<R<_>>()?,
         refused,
     })
 }

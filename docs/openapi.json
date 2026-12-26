@@ -9459,6 +9459,12 @@
               "$ref": "#/components/schemas/BookRead"
             }
           },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Setting"
+            }
+          },
           "refused": {
             "type": "array",
             "items": {
@@ -9694,6 +9700,19 @@
           "pages",
           "seconds",
           "fraction"
+        ]
+      },
+      "Setting": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "name",
+          "value"
         ]
       },
       "Refused": {
@@ -10379,6 +10398,12 @@
             "items": {
               "$ref": "#/components/schemas/SentListening"
             }
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SentSetting"
+            }
           }
         },
         "required": [
@@ -10761,6 +10786,24 @@
           "at",
           "position",
           "fraction"
+        ]
+      },
+      "SentSetting": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {},
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "at"
         ]
       },
       "BookPatch": {
