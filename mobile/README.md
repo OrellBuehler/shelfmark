@@ -35,7 +35,7 @@ Needs [Rust and the Android NDK](../reader/README.md#android).
 
 ## iPhone
 
-Needs Xcode, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `brew install xcodegen`.
+Needs Xcode 27 on a Mac with an Apple chip, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `brew install xcodegen`.
 
 1. `../reader/ios/build.sh`
 2. `cd iosApp && xcodegen && open Shelfmark.xcodeproj`
