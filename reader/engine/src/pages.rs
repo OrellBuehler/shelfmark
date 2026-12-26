@@ -47,6 +47,7 @@ pub struct Strip {
     pub above: u32,
     pub below: u32,
     pub fill: bool,
+    pub crop: bool,
 }
 
 struct Intervals(Vec<(f32, f32)>);
@@ -94,12 +95,16 @@ impl Flow {
     }
 
     pub fn cut_strip(mut self, strip: Strip, length: usize) -> Vec<Page> {
-        let end = (self.sort() * strip.scale).round() as u32;
+        let (mut top, mut end) = (0, (self.sort() * strip.scale).round() as u32);
+        if strip.crop && !self.atoms.is_empty() {
+            let bottom = self.atoms.iter().fold(0.0, |bottom: f32, atom| bottom.max(atom.bottom));
+            top = (self.atoms[0].top.max(0.0) * strip.scale).floor() as u32;
+            end = (bottom * strip.scale).ceil() as u32;
+        }
         let tallest = strip.height as f32 / strip.scale / 4.0;
         let lines = self.atoms.iter().filter(|atom| atom.bottom - atom.top < tallest);
         let lines = Intervals::new(lines.map(|atom| (atom.top, atom.bottom)).collect());
         let mut above = strip.above.min(strip.height / 2);
-        let mut top = 0;
         let mut pages = Vec::new();
         while top < end || pages.is_empty() {
             let limit = top + (strip.height - above).max(1);
@@ -402,6 +407,7 @@ mod tests {
             above: 20,
             below: 30,
             fill: false,
+            crop: false,
         };
         let mut flow = lines(4, 20.0);
         flow.height = 95.0;

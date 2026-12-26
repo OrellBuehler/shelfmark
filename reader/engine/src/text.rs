@@ -117,7 +117,7 @@ fn is_reading(name: &str) -> bool {
     matches!(name, "rt" | "rp" | "rtc")
 }
 
-fn is_inline(name: &str) -> bool {
+pub fn is_inline(name: &str) -> bool {
     is_reading(name)
         || matches!(
             name,
@@ -463,13 +463,13 @@ impl ChapterText {
                 continue;
             };
             let word = &text[start..at];
-            if word.len() < 7 || word.contains(SOFT_HYPHEN) || (!capitals && word.starts_with(char::is_uppercase)) {
+            if word.len() < 6 || word.contains(SOFT_HYPHEN) || (!capitals && word.starts_with(char::is_uppercase)) {
                 continue;
             }
             let mut position = start;
             for syllable in hypher::hyphenate(word, lang) {
                 position += syllable.len();
-                if position >= start + 3 && position + 3 <= at {
+                if position >= start + 2 && position + 3 <= at {
                     hyphens.push((position, SOFT_HYPHEN.len()));
                 }
             }

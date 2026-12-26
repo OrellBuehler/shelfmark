@@ -1,7 +1,9 @@
 use std::io::{Cursor, Write};
 use std::sync::Arc;
 
-use shelfmark_reader::{Book, Direction, Hit, Locator, Mark, Page, Place, Reader, Screen, Settings, Target, Theme};
+use shelfmark_reader::{
+    Book, Direction, Hit, Locator, Mark, Note, Page, Place, Reader, Screen, Settings, Target, Theme,
+};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -205,12 +207,17 @@ fn finds_a_page_by_its_progress() {
 fn follows_links_only_inside_the_book_or_to_the_web() {
     let reader = sample();
     let (page, x, y) = center(&reader, 2, "[1]");
-    let Some(Hit::Link { href, note: true, .. }) = reader.hit(page, x, y).unwrap() else {
+    let Some(Hit::Link {
+        href,
+        note: true,
+        offset,
+    }) = reader.hit(page, x, y).unwrap()
+    else {
         panic!("no note");
     };
     assert_eq!(
-        reader.note(2, &href).as_deref(),
-        Some("A note that explains the thing.")
+        reader.note(2, &href, offset).unwrap().text,
+        "A note that explains the thing."
     );
     let links = reader.links(page).unwrap();
     assert_eq!(links.len(), 4);
@@ -228,6 +235,145 @@ fn follows_links_only_inside_the_book_or_to_the_web() {
     );
     assert_eq!(reader.follow(2, "file:///etc/passwd"), None);
     assert_eq!(reader.follow(2, "javascript:alert(1)"), None);
+}
+
+fn noted(first: &str, second: &str) -> Reader {
+    let book = book(
+        r#"<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<spine><itemref idref="a"/><itemref idref="b"/></spine>"#,
+        &[
+            ("OPS/a.xhtml", page(first).into_bytes()),
+            ("OPS/b.xhtml", page(second).into_bytes()),
+        ],
+    );
+    Reader::new(book, SCREEN, Settings::default())
+}
+
+fn note_at(reader: &Reader, section: usize, word: &str) -> Option<Note> {
+    let (page, x, y) = center(reader, section, word);
+    match reader.hit(page, x, y).unwrap() {
+        Some(Hit::Link { href, offset, .. }) => reader.note(section, &href, offset),
+        hit => panic!("{word} isn't a link but {hit:?}"),
+    }
+}
+
+#[test]
+fn finds_notes_that_are_not_marked() {
+    let same = [
+        (
+            r##"<p>Text<a id="r1"></a><a href="#f1">[1]</a> goes<a id="r2"></a><a href="#f2">[2]</a> on.</p>
+<div class="footnote"><p><a id="f1"></a><a href="#r1"><span>[1]</span></a> First note.</p><p>More of it.</p></div>
+<div class="footnote"><p><a id="f2"></a><a href="#r2"><span>[2]</span></a> Second note.</p></div>"##,
+            "[1] First note.\nMore of it.",
+        ),
+        (
+            r##"<p>Text<sup><a href="#f1">[1]</a></sup> goes on.</p><p id="f1">1. First note.</p>
+<p>The text goes on after the note<sup><a href="#f2">2</a></sup>.</p><p id="f2">2. Second note.</p>"##,
+            "1. First note.",
+        ),
+        (
+            r##"<p>Text <a id="r1" href="#f1">[1]</a> goes on.</p><p class="note" id="f1"><a href="#r1">1</a> First note.</p>
+<p>The text goes on after the note.</p><h2>Next</h2><p>More<a href="#f2">2</a>.</p><p class="note" id="f2">2 Second note.</p>"##,
+            "1 First note.",
+        ),
+        (
+            r##"<p>Text <a id="r1" href="#f1">[1]</a>.</p><p><a id="f1"></a></p><p>1 (<a href="#r1">return</a>)<br/>First note.</p>"##,
+            "1 (return)\nFirst note.",
+        ),
+        (
+            r##"<p id="p">Text<a id="r1" href="#f1">[1]</a>.</p><ol><li>Other</li><li id="f1"><p>A note. <a href="#r1">↩</a></p></li></ol>"##,
+            "A note. ↩",
+        ),
+        (
+            r##"<p>Text<a id="r1" href="#f1">[1]</a>.</p><dl><dt id="f1"><a href="#r1">[1]</a></dt><dd>A note.</dd><dt id="f2">[2]</dt><dd>Other.</dd></dl>"##,
+            "[1]\nA note.",
+        ),
+        (
+            r##"<p>Text<a id="r1" href="#f1">[1]</a>.</p><table><tr><td><a id="f1" href="#r1">1</a></td><td>A note.</td></tr><tr><td>2</td><td>Other.</td></tr></table>"##,
+            "1\nA note.",
+        ),
+        (
+            r##"<p>Text <a href="#f1">[1]</a>.</p><p id="f1">[1] Ib.</p><p id="f2">[2] Other.</p>"##,
+            "[1] Ib.",
+        ),
+        (
+            r##"<p>Text<a href="#_f1" name="_r1">[1]</a>.</p><div><div id="f1"><p><a href="#_r1" name="_f1">[1]</a> A note.</p></div></div>"##,
+            "[1] A note.",
+        ),
+    ];
+    for (body, expected) in same {
+        let note = note_at(&single(body), 0, "[1]").unwrap_or_else(|| panic!("no note in {body}"));
+        assert_eq!(note.text, expected);
+    }
+    let list = r#"<h2>Notes</h2><p id="f1"><a href="a.xhtml#r1">1</a> First note.</p><p>More of it.</p>
+<p id="f2"><a href="a.xhtml#r2">2</a> Second note.</p><h2>Two</h2><p id="f3"><a href="a.xhtml#r3">1</a> Other.</p>"#;
+    let text = r#"<p>Text<a id="r1" href="b.xhtml#f1">[1]</a> goes<a id="r2" href="b.xhtml#f2">[2]</a> on.</p>"#;
+    let reader = noted(text, list);
+    assert_eq!(note_at(&reader, 0, "[1]").unwrap().text, "1 First note.\nMore of it.");
+    assert_eq!(note_at(&reader, 0, "[2]").unwrap().text, "2 Second note.");
+}
+
+#[test]
+fn follows_links_that_are_not_notes() {
+    let text = r#"<p>Text<a id="r1" href="b.xhtml#f1">[7]</a> goes on.</p>
+<p>Chapters: <a href="b.xhtml#c1">8</a> <a href="b.xhtml#c2">9</a></p><p><a href="b.xhtml#f1">10</a></p>"#;
+    let other = r#"<h2 id="c1">8</h2><p>The first chapter.</p><p id="c2">9 The second chapter.</p>
+<p id="f1"><a href="a.xhtml#r1">6</a> A note.</p>"#;
+    let reader = noted(text, other);
+    assert_eq!(note_at(&reader, 0, "[7]").unwrap().text, "6 A note.");
+    assert_eq!(
+        ["8", "9", "10"].map(|word| note_at(&reader, 0, word)),
+        [None, None, None]
+    );
+    assert_eq!(note_at(&reader, 1, "6"), None);
+}
+
+#[test]
+fn draws_a_note_alone() {
+    let filler = "<li><p>Something else that is long enough for a second line.</p></li>".repeat(40);
+    let body = format!(
+        r##"<p>Text<a id="r1" href="#f1">[1]</a>.</p><h2>Notes</h2><ol>{filler}<li id="f1"><p>A note with
+<i>its own</i> look. <a href="#r1">Back</a></p></li>{filler}</ol>"##
+    );
+    let reader = single(&body);
+    let note = note_at(&reader, 0, "[1]").unwrap();
+    let screen = Screen { width: 300, ..SCREEN };
+    let alone = reader
+        .open_note(note.section, note.range.clone(), screen, Settings::default())
+        .unwrap();
+    let page = alone.first_page().unwrap();
+    assert_eq!((page.count, page.width), (1, 300));
+    assert!(page.height > 100 && page.height < 170, "{page:?}");
+    assert_eq!(alone.next(page).unwrap(), None);
+    assert_eq!(alone.previous(page).unwrap(), None);
+    let pixels = alone.render(page, &[]).unwrap();
+    assert_eq!(pixels.len(), (page.width * page.height * 4) as usize);
+    let blocks = alone.page_blocks(page).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].1, "A note with its own look. Back");
+    let (x, y) = (blocks[0].0.x, blocks[0].0.y);
+    assert!(x > 40.0 && (40.0..50.0).contains(&y), "{x} {y}");
+    let (page, x, y) = center(&alone, 0, "Back");
+    let Some(Hit::Link { href, .. }) = alone.hit(page, x, y).unwrap() else {
+        panic!("no link");
+    };
+    let Some(Target::Place(back)) = alone.follow(0, &href) else {
+        panic!("no way back");
+    };
+    let there = alone.page_of(back).unwrap();
+    assert_eq!((there.section, there.start), (0, back.offset));
+}
+
+#[test]
+fn draws_small_previews() {
+    let reader = sample();
+    let page = all_pages(&reader)[3];
+    let whole = reader.render(page, &[]).unwrap();
+    let small = reader.preview(page, &[], 100).unwrap();
+    assert_eq!(small.len(), 100 * 175 * 4);
+    let mean = |pixels: &[u8]| pixels.iter().map(|v| *v as f64).sum::<f64>() / pixels.len() as f64;
+    assert!((mean(&whole) - mean(&small)).abs() < 1.0);
+    assert_eq!(reader.preview(page, &[], 400).unwrap(), whole);
 }
 
 #[test]
@@ -625,4 +771,50 @@ fn reads_a_sentence_with_ruby_as_one() {
     let blocks = reader.page_blocks(reader.first_page().unwrap()).unwrap();
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].1, parts[0]);
+}
+
+#[test]
+fn spacing_changes_with_the_settings() {
+    let body = "<h1>Heading</h1><p>one two</p><p>three</p><p>four</p><p style=\"margin-top:5em\">five</p>\
+        <ul><li><p>six</p></li><li><p>seven</p></li></ul>";
+    let reader = single(body);
+    let area = |word: &str| {
+        let found = reader.search(0, word).unwrap().remove(0);
+        reader.areas(reader.first_page().unwrap(), found.range).unwrap()[0]
+    };
+    let step = |from: &str, to: &str| area(to).y - area(from).y;
+    let measure = || {
+        (
+            area("one").width,
+            area("two").x - area("one").x - area("one").width,
+            step("three", "four"),
+            [step("Heading", "one"), step("four", "five"), step("six", "seven")],
+        )
+    };
+    let (letters, words, paragraphs, others) = measure();
+    let size = Settings::default().font_size;
+    let change = |settings: Settings| reader.set_settings(settings);
+    change(Settings {
+        letter_spacing: 0.1,
+        ..Settings::default()
+    });
+    assert!((measure().0 - letters - 0.2 * size).abs() < 0.15 * size);
+    change(Settings {
+        word_spacing: 0.5,
+        ..Settings::default()
+    });
+    assert!((measure().1 - words - 0.5 * size).abs() < 1.0);
+    change(Settings {
+        paragraph_spacing: Some(0.0),
+        ..Settings::default()
+    });
+    let (_, _, closer, unchanged) = measure();
+    assert!((paragraphs - closer - size).abs() < 2.0, "{paragraphs} {closer}");
+    assert_eq!(others[2], unchanged[2]);
+    assert!(others[1] - unchanged[1] < 2.0);
+    change(Settings {
+        paragraph_spacing: Some(2.0),
+        ..Settings::default()
+    });
+    assert!((measure().2 - closer - 2.0 * size).abs() < 2.0);
 }

@@ -39,6 +39,7 @@ avif-decode = { version = "3", default-features = false }
 avif-parse = "2"
 imgref = "1.12.3"
 jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
+whatlang = { version = "0.18.0", default-features = false }
 
 [dev-dependencies]
 png = "0.18"
