@@ -18,6 +18,7 @@ use parley_web::Affinity;
 use peniko::{BlendMode, Color, Compose, Fill, Mix};
 use style::properties::ComputedValues;
 use style::values::specified::box_::Display;
+use style::values::specified::text::WordBreak;
 
 use crate::book::Book;
 use crate::boxes;
@@ -29,6 +30,7 @@ use crate::error::{Error, Result};
 use crate::fixes::{self, custom};
 use crate::generated;
 use crate::letters::{self, FirstLines};
+use crate::lines;
 use crate::math;
 use crate::package::{self, Scrolling, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page, Strip};
@@ -48,6 +50,39 @@ const MAX_FRAMES: usize = 50;
 const MAX_HIDDEN: usize = 8;
 const ROUNDED: f32 = 1.5;
 const LONGEST_LINE: f32 = 45.0;
+const MIN_SAMPLE: usize = 150;
+const MAX_SAMPLE: usize = 3000;
+const LANGUAGES: [(&str, &str); 29] = [
+    ("eng", "en"),
+    ("deu", "de"),
+    ("fra", "fr"),
+    ("ita", "it"),
+    ("spa", "es"),
+    ("por", "pt"),
+    ("nld", "nl"),
+    ("cat", "ca"),
+    ("lat", "la"),
+    ("dan", "da"),
+    ("nob", "nb"),
+    ("swe", "sv"),
+    ("fin", "fi"),
+    ("est", "et"),
+    ("lit", "lt"),
+    ("pol", "pl"),
+    ("ces", "cs"),
+    ("slk", "sk"),
+    ("slv", "sl"),
+    ("hrv", "hr"),
+    ("hun", "hu"),
+    ("tur", "tr"),
+    ("ell", "el"),
+    ("rus", "ru"),
+    ("ukr", "uk"),
+    ("bel", "be"),
+    ("bul", "bg"),
+    ("afr", "af"),
+    ("kat", "ka"),
+];
 const DTBOOK_TYPE: &str = "application/x-dtbook+xml";
 
 #[derive(Debug, Clone, Copy)]
@@ -515,6 +550,12 @@ impl Chapter {
             if uses.vertical && turn.is_none() {
                 fixes::mark_vertical(&mut doc);
             }
+            if turn.is_none() {
+                lines::tighten(&mut doc);
+            }
+            if settings.paragraph_spacing.is_some() {
+                lines::space_paragraphs(&mut doc);
+            }
             if settings.hyphenate {
                 hyphenate(&mut doc, &mut text, settings.language.as_deref());
             }
@@ -559,6 +600,10 @@ impl Chapter {
         }
         if drawings::place_overlays(&mut doc) {
             settle(&mut doc, &files, &skip);
+        }
+
+        if !fixed && turn.is_none() {
+            lines::even_out(&mut doc, &text);
         }
 
         let whole = doc.viewport().window_size.1 as f32 / chapter_scale;
@@ -1857,8 +1902,30 @@ fn mark_languages(doc: &mut BaseDocument) {
     }
 }
 
+fn guess_language(text: &str) -> Option<&'static str> {
+    let is_kept = |c: &char| c.is_alphabetic() || c.is_whitespace() || *c == '\'';
+    let before = text.chars().count().saturating_sub(MAX_SAMPLE) / 4;
+    let sample: String = text.chars().skip(before).filter(is_kept).take(MAX_SAMPLE).collect();
+    if sample.chars().filter(|c| c.is_alphabetic()).count() < MIN_SAMPLE {
+        return None;
+    }
+    let found = whatlang::detect(&sample).filter(|found| found.is_reliable())?;
+    let known = LANGUAGES.iter().find(|(code, _)| *code == found.lang().code());
+    known.map(|(_, language)| *language)
+}
+
 fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&str>) {
     let mut languages = HashMap::new();
+    let guess = guess_language(&text.raw);
+    let stated = text.body.and_then(|body| language(doc, body, &mut languages));
+    let is_wrong = |stated: &str| {
+        let is_english = stated.starts_with("en") || stated.starts_with("und") || stated.trim().is_empty();
+        guess.is_some_and(|guess| is_english || guess == "en")
+    };
+    let main = match stated.as_deref() {
+        Some(stated) if !is_wrong(stated) => Some(stated),
+        _ => guess.or(fallback),
+    };
     let mut manual = HashMap::new();
     let mut changes = Vec::new();
     for index in 0..text.segments.len() {
@@ -1867,16 +1934,18 @@ fn hyphenate(doc: &mut HtmlDocument, text: &mut ChapterText, fallback: Option<&s
             continue;
         };
         let skip = *manual.entry(parent).or_insert_with(|| {
-            doc.get_node(parent)
-                .and_then(|node| custom(&*node.primary_styles()?, "hyphens"))
-                .map(|value| value.to_ascii_lowercase())
-                .is_some_and(|value| !value.starts_with("auto"))
+            let Some(styles) = doc.get_node(parent).and_then(Node::primary_styles) else {
+                return false;
+            };
+            let hyphens = custom(&styles, "hyphens").map(|value| value.to_ascii_lowercase());
+            styles.get_inherited_text().word_break != WordBreak::Normal
+                || hyphens.is_some_and(|value| !value.starts_with("auto"))
         });
         if skip {
             continue;
         }
-        let language = language(doc, parent, &mut languages);
-        let Some(language) = language.as_deref().or(fallback).and_then(|l| l.get(..2)) else {
+        let own = language(doc, parent, &mut languages).filter(|own| Some(own) != stated.as_ref());
+        let Some(language) = own.as_deref().or(main).and_then(|l| l.get(..2)) else {
             continue;
         };
         let bytes = language.as_bytes();

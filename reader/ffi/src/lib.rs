@@ -43,6 +43,12 @@ pub struct Style {
     pub font_family: Option<String>,
     #[uniffi(default = None)]
     pub line_height: Option<f32>,
+    #[uniffi(default = 0.0)]
+    pub letter_spacing: f32,
+    #[uniffi(default = 0.0)]
+    pub word_spacing: f32,
+    #[uniffi(default = None)]
+    pub paragraph_spacing: Option<f32>,
     #[uniffi(default = None)]
     pub justify: Option<bool>,
     #[uniffi(default = true)]
@@ -279,6 +285,9 @@ fn settings(style: Style) -> engine::Settings {
         font_size: style.font_size,
         font_family: style.font_family,
         line_height: style.line_height,
+        letter_spacing: style.letter_spacing,
+        word_spacing: style.word_spacing,
+        paragraph_spacing: style.paragraph_spacing,
         justify: style.justify,
         hyphenate: style.hyphenate,
         language: style.language,

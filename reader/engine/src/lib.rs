@@ -11,6 +11,7 @@ mod fixes;
 mod formats;
 mod generated;
 mod letters;
+mod lines;
 mod math;
 mod package;
 mod pages;

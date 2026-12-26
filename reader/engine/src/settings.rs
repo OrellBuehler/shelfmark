@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use crate::css::{Align, PROPERTIES};
 use crate::embeds::CONTROLS;
+use crate::lines::TIGHTER;
 use crate::package::{Scrolling, Section};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +47,9 @@ pub struct Settings {
     pub font_size: f32,
     pub font_family: Option<String>,
     pub line_height: Option<f32>,
+    pub letter_spacing: f32,
+    pub word_spacing: f32,
+    pub paragraph_spacing: Option<f32>,
     pub justify: Option<bool>,
     pub hyphenate: bool,
     pub language: Option<String>,
@@ -60,6 +64,9 @@ impl Default for Settings {
             font_size: 18.0,
             font_family: None,
             line_height: None,
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
+            paragraph_spacing: None,
             justify: None,
             hyphenate: true,
             language: None,
@@ -214,6 +221,19 @@ impl Settings {
         }
         if self.justify == Some(false) {
             css.push_str("html{text-align:start}");
+        }
+        let (letters, words) = (self.letter_spacing, self.word_spacing);
+        let _ = write!(
+            css,
+            "html{{letter-spacing:{letters}em;word-spacing:{words}em}}\
+             [data-words=tight]{{word-spacing:{}em!important}}[data-words=normal]{{word-spacing:{words}em!important}}",
+            words - TIGHTER
+        );
+        if let Some(space) = self.paragraph_spacing {
+            let _ = write!(
+                css,
+                "[data-paragraph]{{margin-top:{space}em!important;margin-bottom:{space}em!important}}"
+            );
         }
         if let Some(height) = self.line_height {
             let _ = write!(

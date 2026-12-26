@@ -626,3 +626,49 @@ fn reads_a_sentence_with_ruby_as_one() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].1, parts[0]);
 }
+
+#[test]
+fn spacing_changes_with_the_settings() {
+    let body = "<h1>Heading</h1><p>one two</p><p>three</p><p>four</p><p style=\"margin-top:5em\">five</p>\
+        <ul><li><p>six</p></li><li><p>seven</p></li></ul>";
+    let reader = single(body);
+    let area = |word: &str| {
+        let found = reader.search(0, word).unwrap().remove(0);
+        reader.areas(reader.first_page().unwrap(), found.range).unwrap()[0]
+    };
+    let step = |from: &str, to: &str| area(to).y - area(from).y;
+    let measure = || {
+        (
+            area("one").width,
+            area("two").x - area("one").x - area("one").width,
+            step("three", "four"),
+            [step("Heading", "one"), step("four", "five"), step("six", "seven")],
+        )
+    };
+    let (letters, words, paragraphs, others) = measure();
+    let size = Settings::default().font_size;
+    let change = |settings: Settings| reader.set_settings(settings);
+    change(Settings {
+        letter_spacing: 0.1,
+        ..Settings::default()
+    });
+    assert!((measure().0 - letters - 0.2 * size).abs() < 0.15 * size);
+    change(Settings {
+        word_spacing: 0.5,
+        ..Settings::default()
+    });
+    assert!((measure().1 - words - 0.5 * size).abs() < 1.0);
+    change(Settings {
+        paragraph_spacing: Some(0.0),
+        ..Settings::default()
+    });
+    let (_, _, closer, unchanged) = measure();
+    assert!((paragraphs - closer - size).abs() < 2.0, "{paragraphs} {closer}");
+    assert_eq!(others[2], unchanged[2]);
+    assert!(others[1] - unchanged[1] < 2.0);
+    change(Settings {
+        paragraph_spacing: Some(2.0),
+        ..Settings::default()
+    });
+    assert!((measure().2 - closer - 2.0 * size).abs() < 2.0);
+}

@@ -383,7 +383,8 @@ fn went_to(target: Option<Target>, section: usize) {
 fn framed(name: &str, after: &str) -> Area {
     let view = open(name);
     let shot = view.first();
-    let (top, bottom) = (view.area("and the test fails.").bottom(), view.area(after).y);
+    let before = view.paragraph("and the test fails.", "and the test fails.");
+    let (top, bottom) = (before.last().unwrap().1.bottom(), view.area(after).y);
     let frame = shot
         .bounds_in(area(0.0, top + 2.0, 400.0, bottom - top - 4.0), dark)
         .expect("a frame");
