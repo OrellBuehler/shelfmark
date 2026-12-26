@@ -1,7 +1,5 @@
 package app.shelfmark.library
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
@@ -28,22 +26,20 @@ class EditingTest {
 
     private val server =
         Server(
-            HttpClient(
-                MockEngine { request ->
-                    if (!online) throw IOException("offline")
-                    val path = request.url.fullPath
-                    asked += path.removePrefix("/api/").removePrefix("rpc/") + " " + request.body.toByteArray().decodeToString()
-                    refusal?.let { return@MockEngine respond(it, HttpStatusCode.BadRequest) }
-                    respond(
-                        when (path) {
-                            "/api/rpc/get_book" -> File("../sample/book.json").readText()
-                            "/api/rpc/identify" -> MATCHES
-                            "/api/rpc/add_books" -> """[{"path":"x","bookId":null,"error":"Already in the library"}]"""
-                            else -> if (path.startsWith("/api/uploads")) """{"token":"t1"}""" else "null"
-                        },
-                    )
-                },
-            ) { shelfmark("test") },
+            mock { request ->
+                if (!online) throw IOException("offline")
+                val path = request.url.fullPath
+                asked += path.removePrefix("/api/v1/").removePrefix("rpc/") + " " + request.body.toByteArray().decodeToString()
+                refusal?.let { return@mock respond(it, HttpStatusCode.BadRequest) }
+                respond(
+                    when (path) {
+                        "/api/v1/rpc/get_book" -> File("../sample/book.json").readText()
+                        "/api/v1/rpc/identify" -> MATCHES
+                        "/api/v1/rpc/add_books" -> """[{"path":"x","bookId":null,"error":"Already in the library"}]"""
+                        else -> if (path.startsWith("/api/v1/uploads")) """{"token":"t1"}""" else "null"
+                    },
+                )
+            },
             "https://books.example.com",
             "token",
         )
@@ -123,7 +119,7 @@ class EditingTest {
         runBlocking {
             val draft = open().copy(publisher = "")
             assertNull(editing.find("Alice", "Lewis Carroll & John Tenniel", ""))
-            assertEquals("""identify {"query":{"title":"Alice","authors":["Lewis Carroll","John Tenniel"],"isbn":null}}""", asked.single())
+            assertEquals("""identify {"query":{"title":"Alice","authors":["Lewis Carroll","John Tenniel"]}}""", asked.single())
             val match = editing.matches.value!!.single()
             assertEquals("2004 · Penguin · Open Library", match.detail)
 

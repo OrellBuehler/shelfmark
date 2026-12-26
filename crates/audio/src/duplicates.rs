@@ -8,8 +8,9 @@ use crate::store::AudioStore;
 use crate::tags::TagReader;
 use crate::walk::{AUDIO_EXTENSIONS, mtime_secs};
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "AudioCopy")]
 pub struct Copy {
     pub path: String,
     pub full_path: String,

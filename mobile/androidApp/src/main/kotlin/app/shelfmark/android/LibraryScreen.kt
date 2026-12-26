@@ -1,6 +1,5 @@
 package app.shelfmark.android
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
@@ -27,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -76,19 +74,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
+private val EDGE = 16.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     catalog: Catalog,
+    library: Library,
     onChoose: (Long) -> Unit,
+    onOpen: (OpenBook) -> Unit,
     onBrowse: () -> Unit,
+    onSettings: () -> Unit,
     onSignIn: () -> Unit,
-    onAdd: (List<Uri>) -> Unit,
     onImports: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val add = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) onAdd(it) }
+    val add = rememberLauncherForActivityResult(OpenMultipleDocuments()) { if (it.isNotEmpty()) library.add(it) }
     val imports by catalog.imports.all.collectAsState()
     val grid = rememberLazyGridState()
     val shown by catalog.shown.collectAsState()
@@ -98,7 +100,6 @@ fun LibraryScreen(
     val account by catalog.account.collectAsState()
     val hasAudio by catalog.hasAudio.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
-    var showsAccount by remember { mutableStateOf(false) }
 
     BackHandler(filter.pick != null) { catalog.browse(null) }
     LaunchedEffect(catalog) { snapshotFlow { filter }.drop(1).collect { grid.scrollToItem(0) } }
@@ -124,8 +125,8 @@ fun LibraryScreen(
                             Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_books))
                         }
                     }
-                    IconButton({ showsAccount = true }) {
-                        Icon(painterResource(R.drawable.ic_person), stringResource(R.string.account))
+                    IconButton(onSettings) {
+                        Icon(painterResource(R.drawable.ic_person), stringResource(R.string.settings))
                     }
                 },
                 colors =
@@ -152,12 +153,15 @@ fun LibraryScreen(
                 GridCells.Adaptive(98.dp),
                 Modifier.fillMaxSize(),
                 grid,
-                PaddingValues(16.dp, 0.dp, 16.dp, 16.dp + padding.calculateBottomPadding()),
+                PaddingValues(EDGE, 0.dp, EDGE, 16.dp + padding.calculateBottomPadding()),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Notice(problem, account, onSignIn)
+                        if (imports.isNotEmpty()) TextButton(onImports) { Text(summary(imports)) }
+                        if (!filter.narrows) ContinueRow(catalog, library, EDGE, onOpen)
                         Controls(filter, hasAudio, catalog::show, onBrowse = {
                             if (filter.pick ==
                                 null
@@ -167,8 +171,6 @@ fun LibraryScreen(
                                 catalog.browse(null)
                             }
                         })
-                        Notice(problem, account, onSignIn)
-                        if (imports.isNotEmpty()) TextButton(onImports) { Text(summary(imports)) }
                     }
                 }
                 items(shown.orEmpty(), { it.id }) { entry ->
@@ -177,9 +179,8 @@ fun LibraryScreen(
                 if (shown == null && problem == null) item(span = { GridItemSpan(maxLineSpan) }) { Loading() }
                 if (shown?.isEmpty() == true && !refreshing) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        val filtered = filter != Filter(order = filter.order)
                         Text(
-                            stringResource(if (filtered) R.string.no_matches else R.string.no_books),
+                            stringResource(if (filter.narrows) R.string.no_matches else R.string.no_books),
                             Modifier.padding(vertical = 48.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -187,12 +188,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-    }
-    account?.takeIf { showsAccount }?.let {
-        AccountDialog(it, onDismiss = { showsAccount = false }) {
-            showsAccount = false
-            scope.launch { catalog.signOut() }
         }
     }
 }
@@ -326,6 +321,7 @@ fun Notice(
         when {
             signedOut -> R.string.signed_out
             problem == Problem.Unreachable -> R.string.offline
+            problem == Problem.Outdated -> R.string.outdated
             else -> R.string.failed
         }
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -371,7 +367,7 @@ private fun BookCell(
 }
 
 @Composable
-private fun Badge(
+fun Badge(
     entry: Entry,
     progress: Float?,
 ) {
@@ -388,19 +384,4 @@ private fun Badge(
             )
         }
     }
-}
-
-@Composable
-private fun AccountDialog(
-    account: Account,
-    onDismiss: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onSignOut) { Text(stringResource(R.string.sign_out)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
-        title = { Text(account.name) },
-        text = { Text(account.address + "\n\n" + stringResource(R.string.sign_out_hint)) },
-    )
 }

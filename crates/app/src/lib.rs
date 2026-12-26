@@ -12,6 +12,8 @@ mod kindle;
 mod library;
 mod media;
 mod net;
+pub mod openapi;
+mod ops;
 mod policy;
 mod prefs;
 mod reading;
@@ -27,9 +29,11 @@ pub use caller::{Caller, Role};
 pub use device_files::DeviceReport;
 pub use device_library::{Browse, Grouping, MetaRequest};
 pub use kindle::{
-    DeviceCall, DeviceProgress, DeviceStore, DeviceSync, LinkedDevice, Pending, Security, Smtp,
+    DeviceCall, DeviceCondition, DeviceProgress, DeviceStore, DeviceSync, LinkedDevice, Pending,
+    Security, Smtp,
 };
 pub use media::audio_mime;
+pub use ops::describe;
 pub use policy::{Hosted, NEEDS_ADMIN};
 pub use prefs::PrefsStore;
 pub use service::Service;

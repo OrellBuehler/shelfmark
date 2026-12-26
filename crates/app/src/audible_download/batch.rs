@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_audible::Account;
 use shelfmark_audio::{AudioStore, LoftyReader, is_settled, scan_including};
@@ -11,7 +12,7 @@ use shelfmark_model::{AudioRoot, AudioState, AudiobookId};
 use super::pipeline::{Book, Stop, Target, run};
 use super::source::Source;
 use super::{R, e};
-use crate::jobs::JobEvent;
+use crate::jobs::End;
 
 pub(super) const SKIPPED: &str =
     "Not downloaded: Audible is limiting downloads for this account right now.";
@@ -32,16 +33,18 @@ impl Drop for Busy {
     }
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadFailure")]
 pub struct Failure {
     pub audiobook_id: AudiobookId,
     pub title: String,
     pub message: String,
 }
 
-#[derive(Serialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Default, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadSummary")]
 pub struct Summary {
     pub done: u32,
     pub failed: Vec<Failure>,
@@ -261,12 +264,10 @@ pub fn run_batch<S: Source>(
     summary
 }
 
-pub fn outcome(summary: Summary) -> JobEvent {
+pub fn outcome(summary: Summary) -> End<Summary> {
     if summary.cancelled && summary.done == 0 {
-        JobEvent::Cancelled
+        End::Cancelled
     } else {
-        JobEvent::Done {
-            result: serde_json::to_value(&summary).unwrap_or_default(),
-        }
+        End::Done(summary)
     }
 }

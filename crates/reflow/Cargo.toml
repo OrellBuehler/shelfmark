@@ -14,6 +14,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 oar-ocr = { version = "=0.12.0", default-features = false, features = ["simd"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
 regex = "1"
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"

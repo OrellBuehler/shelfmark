@@ -40,9 +40,9 @@ import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
-import app.shelfmark.reader.Palette
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
+import app.shelfmark.reader.Theme
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val FONT_SIZE = 16
+const val MARK = 0x80F5B83D
 private const val FAINT = 0x99000000u
 
 class RustEngine(
@@ -70,17 +71,20 @@ class RustEngine(
     override var place: Place? = null
         private set
 
+    override val aloud = ReadAloud(view)
     private val ranges = HashMap<String, TextRange?>()
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null
     private var page: Page? = null
     private val sections = reader.info().sections.size
+    override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
     override var selected by mutableStateOf<Selected?>(null)
         private set
 
     init {
         view.slide = look.slide
+        view.edgesForward = look.edgesForward
         view.onPage = { page, locator ->
             this.page = page
             locator.toPlace()?.let {
@@ -178,6 +182,7 @@ class RustEngine(
     override fun apply(look: Look) {
         this.look = look
         view.slide = look.slide
+        view.edgesForward = look.edgesForward
         view.restyle(look.toStyle(edges))
     }
 
@@ -189,7 +194,7 @@ class RustEngine(
 }
 
 @Composable
-fun RustPages(
+fun TextPages(
     reader: EpubReader,
     place: Place?,
     look: Look,
@@ -279,7 +284,11 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
         marginLeft = sides.value,
         background = paper.background.toUInt(),
         ink = paper.ink.toUInt(),
-        link = (if (paper == Paper.Dark) Palette.Dark else Palette.Light).accent.toUInt(),
+        link =
+            Theme.Spruce
+                .let { if (paper == Paper.Dark) it.dark else it.light }
+                .accent
+                .toUInt(),
         bookColors = paper == Paper.Light,
     )
 }

@@ -5,6 +5,8 @@ import kotlinx.io.files.SystemTemporaryDirectory
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ShelfTest {
     @Test
@@ -13,6 +15,14 @@ class ShelfTest {
         assertEquals(Look(), Shelf(folder).look())
         Shelf(folder).saveLook(Look().larger().copy(paper = Paper.Dark))
         assertEquals(Look(1.1, Paper.Dark), Shelf(folder).look())
+    }
+
+    @Test
+    fun theGuideIsShownOnce() {
+        val folder = Path(SystemTemporaryDirectory, "shelf-${Random.nextLong()}").toString()
+        assertTrue(Shelf(folder).needsGuide)
+        Shelf(folder).guided()
+        assertFalse(Shelf(folder).needsGuide)
     }
 
     @Test

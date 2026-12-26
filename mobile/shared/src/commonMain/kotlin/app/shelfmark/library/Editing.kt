@@ -1,17 +1,12 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.BookPatch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlin.time.Instant
 
 private const val ISBN = "isbn"
@@ -19,56 +14,43 @@ private const val SUGGESTED = 5
 private val years = Regex("""(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?""")
 private val unknown = Regex("^(0000|0101)-.*")
 
-@Serializable
-internal data class Metadata(
-    val title: String? = null,
-    val authors: List<String> = emptyList(),
-    val series: String? = null,
-    val seriesIndex: Double? = null,
-    val tags: List<String> = emptyList(),
-    val publisher: String? = null,
-    val pubdate: String? = null,
-    val languages: List<String> = emptyList(),
-    val identifiers: Map<String, String> = emptyMap(),
-    val comments: String? = null,
-    val hasCover: Boolean = false,
-) {
-    fun draft(cover: String? = null) =
-        Draft(
-            title = title.orEmpty(),
-            authors = authors,
-            series = series.orEmpty(),
-            number = seriesIndex.takeIf { series != null }?.plain().orEmpty(),
-            tags = tags,
-            publisher = publisher.orEmpty(),
-            published = pubdate?.take(10)?.takeIf { !unknown.matches(it) }.orEmpty(),
-            languages = languages,
-            identifiers = identifiers,
-            about = comments.orEmpty().withoutTags(),
-            cover = cover,
-            hasCover = hasCover,
-        )
-}
+internal fun draft(
+    title: String?,
+    authors: List<String>,
+    series: String?,
+    number: Double?,
+    tags: List<String>,
+    publisher: String?,
+    published: String?,
+    languages: List<String>,
+    identifiers: Map<String, String>,
+    about: String?,
+    cover: String?,
+    hasCover: Boolean,
+) = Draft(
+    title = title.orEmpty(),
+    authors = authors,
+    series = series.orEmpty(),
+    number = number.takeIf { series != null }?.plain().orEmpty(),
+    tags = tags,
+    publisher = publisher.orEmpty(),
+    published = published?.take(10)?.takeIf { !unknown.matches(it) }.orEmpty(),
+    languages = languages,
+    identifiers = identifiers,
+    about = about.orEmpty().withoutTags(),
+    cover = cover,
+    hasCover = hasCover,
+)
 
-@Serializable
 class Match internal constructor(
     val source: String,
-    internal val metadata: Metadata,
-    val coverUrl: String? = null,
+    internal val draft: Draft,
 ) {
-    val title get() = metadata.title.orEmpty()
-    val byline get() = metadata.authors.joinToString(" & ")
+    val title get() = draft.title
+    val byline get() = draft.authors.joinToString(" & ")
     val paint get() = paint(title.hashCode().toLong())
-    val detail get() =
-        listOfNotNull(
-            metadata
-                .draft()
-                .published
-                .take(4)
-                .ifEmpty { null },
-            metadata.publisher,
-            source,
-        ).joinToString(" · ")
+    val coverUrl get() = draft.cover
+    val detail get() = listOf(draft.published.take(4), draft.publisher, source).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 enum class Topic(
@@ -155,7 +137,7 @@ data class Draft(
     fun withIsbn(isbn: String) = copy(identifiers = identifiers + (ISBN to isbn))
 
     fun compare(match: Match): List<Difference> {
-        val other = match.metadata.draft(match.coverUrl)
+        val other = match.draft
         val taken = take(match, Topic.entries.toSet())
         return Topic.entries
             .filter { other.text(it).isNotEmpty() }
@@ -172,7 +154,7 @@ data class Draft(
         match: Match,
         topics: Set<Topic>,
     ): Draft {
-        val other = match.metadata.draft(match.coverUrl)
+        val other = match.draft
 
         fun <T> pick(
             topic: Topic,
@@ -208,29 +190,21 @@ data class Draft(
             Topic.About -> about
         }
 
-    internal fun changes(before: Draft): JsonObject =
-        JsonObject(
-            buildMap {
-                fun put(
-                    name: String,
-                    value: Draft.() -> JsonElement,
-                ) {
-                    if (value() != before.value()) put(name, value())
-                }
-                put("title") { JsonPrimitive(title.trim()) }
-                put("authors") { names(authors) }
-                put("series") { JsonPrimitive(series.trim()) }
-                if (series.isNotBlank()) put("seriesIndex") { JsonPrimitive(index() ?: 1.0) }
-                put("tags") { names(tags) }
-                put("publisher") { JsonPrimitive(publisher.trim()) }
-                put("pubdate") { JsonPrimitive(date()?.let { "${it}T00:00:00+00:00" }.orEmpty()) }
-                put("languages") { names(languages) }
-                put("identifiers") { json.encodeToJsonElement(known()) }
-                put("comments") { JsonPrimitive(about.trim().paragraphs()) }
-            },
+    internal fun changes(before: Draft): BookPatch {
+        fun <T> changed(value: Draft.() -> T) = value().takeIf { it != before.value() }
+        return BookPatch(
+            title = changed { title.trim() },
+            authors = changed { authors },
+            series = changed { series.trim() },
+            seriesIndex = changed { index() ?: 1.0 }.takeIf { series.isNotBlank() },
+            tags = changed { tags },
+            publisher = changed { publisher.trim() },
+            pubdate = changed { date()?.let { "${it}T00:00:00+00:00" }.orEmpty() },
+            languages = changed { languages },
+            identifiers = changed { known() },
+            comments = changed { about.trim().paragraphs() },
         )
-
-    private fun names(all: List<String>) = JsonArray(all.map(::JsonPrimitive))
+    }
 
     private fun known() = identifiers.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }
 
@@ -270,7 +244,7 @@ class Editing internal constructor(
     var saved: Draft? = null
         private set
 
-    suspend fun open(): String? = tell { saved = it.book(entry.id).draft() }
+    suspend fun open(): String? = tell { saved = it.book(entry.id) }
 
     suspend fun find(
         title: String,
@@ -302,9 +276,9 @@ class Editing internal constructor(
     suspend fun save(draft: Draft): String? {
         val before = saved ?: return null
         draft.problem?.let { return it }
-        val patch = draft.changes(before)
+        val patch = draft.changes(before).takeIf { it != BookPatch() }
         val cover = draft.cover
-        if (patch.isEmpty() && cover == null) return null
+        if (patch == null && cover == null) return null
         return change { server ->
             when {
                 cover == null -> {}
@@ -312,7 +286,7 @@ class Editing internal constructor(
                 "://" in cover -> server.fetchCover(entry.id, cover)
                 else -> server.setCover(entry.id, server.upload(Path(cover), "cover.jpg"))
             }
-            if (patch.isNotEmpty()) server.update(entry.id, patch)
+            if (patch != null) server.update(entry.id, patch)
         }
     }
 

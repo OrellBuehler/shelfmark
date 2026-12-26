@@ -2,11 +2,21 @@
 
 Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
-It reads EPUB, PDF and comics as CBZ. For EPUB there are two readers to compare: [Readium](https://readium.org), and [our own in Rust](../reader). Switch between them under *Look* in an open book. Readium is the default. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
+*Continue*, at the top of the library, lists the books and audiobooks you are in the middle of and opens them where you stopped. On Wi-Fi the app downloads the books you are reading and the next volume of their series, and removes them a day after you finish them. *Downloads* in the settings switches this off, shows how much space the books take and removes them.
 
-Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward and a sleep timer. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place is shared like the place in a book.
+It reads EPUB, PDF and comics as CBZ. EPUBs open in [our own reader](../reader), which is written in Rust. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
+
+Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
+
+*Appearance* in the settings has the color themes of the web, light or dark. The choice is shared with your account, unless you keep it for the phone only.
+
+*Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open.
+
+*Read aloud*, at the bottom of an open EPUB, reads the book with a voice of the phone from the page you are on. It marks the sentence, turns the pages and goes on with the screen off, with controls on the lock screen. The reading timer pauses it, and the time counts as reading time.
+
+The settings, behind the person icon in the library, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
@@ -37,13 +47,18 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
 - `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
 
-## Page turn test
+## Server API
 
-Open a book, tap the middle of the page, then choose *Look* and *Test page turns*. It turns 20 pages one by one, then goes back and makes 19 quick taps. If *Lost taps* is below zero, a tap turned two pages.
+`docs/openapi.json` describes the server's API. It is written from the server's code, and the server's tests fail when it is out of date or when an answer does not match it. After a change, run `cargo run -p shelfmark-server openapi > docs/openapi.json` in the main folder.
 
-- *Lost taps*: quick taps that turned no page
-- *Tap to new page*: time until the reader reports the new page. On Android, Readium waits a fixed 100 ms before it does that. The Rust reader reports a page as soon as it can slide in.
-- *Missed frames*, *Longest frame*: measured on the app's main thread
+The build generates the Kotlin client in `shared` from this file, so the app does not compile when the two do not fit.
+
+The API has a version in its paths, `/api/v1/…`. Paths without a version are version 1 too, for apps installed before there were versions. A version never changes in a way that an installed app does not understand, however old the app is. The `api` workflow compares the file with the one in `main` and fails when a pull request does that, without a way around it.
+
+- A new operation, a new optional field in a request, and a new field in an answer are fine. Name the new field in `#[schemars(transform = later([…]))]`, which marks it as optional, because the app also has to work with servers that do not send it yet.
+- Anything else, such as another type, a missing field or a new value in a list of fixed values, needs a new operation under `/api/v2/…`. The old one stays.
+
+The app asks for `/api/v1/…` first. A server up to 1.14.0 does not know these paths, so the app then uses the ones without a version.
 
 ## Tests
 

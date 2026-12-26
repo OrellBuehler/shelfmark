@@ -8,12 +8,11 @@ private struct Practice: Identifiable {
 
 struct WordsView: View {
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var looked: Word?
     @State private var practice: Practice?
 
     var body: some View {
-        let palette = scheme.palette
         let due = model.catalog.due()
         List {
             Section {
@@ -48,13 +47,13 @@ struct WordsView: View {
         if due.isEmpty {
             Text("Nothing to practise now. Words come back after a while.")
                 .font(.subheadline)
-                .foregroundStyle(Color(argb: scheme.palette.muted))
+                .foregroundStyle(Color(argb: palette.muted))
                 .multilineTextAlignment(.center)
         } else {
             Button { practice = Practice(cards: due) } label: {
                 Text(due.count == 1 ? "Practise 1 word" : "Practise \(due.count) words")
                     .font(.headline)
-                    .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                    .foregroundStyle(Color(argb: palette.onAccent))
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
@@ -67,9 +66,9 @@ struct WordsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(word.word).font(.headline)
                 Sentence(word: word)
-                if let entry { Text(entry.title).font(.footnote).foregroundStyle(Color(argb: scheme.palette.muted)).lineLimit(1) }
+                if let entry { Text(entry.title).font(.footnote).foregroundStyle(Color(argb: palette.muted)).lineLimit(1) }
             }
-            .foregroundStyle(Color(argb: scheme.palette.ink))
+            .foregroundStyle(Color(argb: palette.ink))
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
@@ -99,12 +98,11 @@ private struct PracticeView: View {
     let cards: [Vocable]
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var at = 0
     @State private var looked: Word?
 
     var body: some View {
-        let palette = scheme.palette
         let card = cards[at]
         NavigationStack {
             VStack(spacing: 16) {

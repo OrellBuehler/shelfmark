@@ -5,10 +5,9 @@ struct ImportsView: View {
     let onChoose: (Int64) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             List(Array(model.imports.enumerated()), id: \.offset) { _, item in
                 Button { if let book = item.book { onChoose(book.int64Value) } } label: { row(item) }
@@ -30,7 +29,7 @@ struct ImportsView: View {
     private func row(_ item: Import) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).foregroundStyle(Color(argb: scheme.palette.ink)).lineLimit(2)
+                Text(item.name).foregroundStyle(Color(argb: palette.ink)).lineLimit(2)
                 if let problem = item.problem { Text(problem).font(.footnote).foregroundStyle(.red) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

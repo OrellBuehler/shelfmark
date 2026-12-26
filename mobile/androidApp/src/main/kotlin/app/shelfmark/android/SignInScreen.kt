@@ -140,6 +140,7 @@ private val Problem.label
             Problem.NotSetUp -> R.string.not_set_up
             Problem.WrongLogin -> R.string.wrong_login
             Problem.TooManyTries -> R.string.too_many_tries
+            Problem.Outdated -> R.string.outdated
             Problem.SignedOut -> R.string.signed_out
             Problem.Failed -> R.string.failed
         }

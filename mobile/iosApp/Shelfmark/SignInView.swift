@@ -4,7 +4,7 @@ import SwiftUI
 struct SignInView: View {
     var onDone: () -> Void = {}
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var address = ""
     @State private var name = ""
     @State private var password = ""
@@ -19,7 +19,6 @@ struct SignInView: View {
     }
 
     var body: some View {
-        let palette = scheme.palette
         Form {
             VStack(spacing: 12) {
                 Image("Bookmark")
@@ -99,6 +98,7 @@ private extension Problem {
         case .notSetUp: "This server has no account yet. Open it in a browser to set it up."
         case .wrongLogin: "Wrong name or password."
         case .tooManyTries: "Too many tries. Wait a moment and try again."
+        case .outdated: "Your server is too old for this app. Update the server."
         case .signedOut: "Your sign-in has ended."
         case .failed: "The server reported an error."
         }

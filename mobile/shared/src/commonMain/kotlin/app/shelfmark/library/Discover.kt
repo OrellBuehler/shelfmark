@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 
 enum class Wish(
     internal val sent: String,
@@ -21,7 +20,6 @@ data class Shop(
     val url: String,
 )
 
-@Serializable
 data class Country(
     val code: String,
     val name: String,
@@ -31,7 +29,7 @@ data class Country(
 data class Tip(
     val key: String,
     val title: String,
-    private val kind: String = "ebook",
+    internal val kind: String = "ebook",
     val authors: List<String> = emptyList(),
     val narrators: List<String> = emptyList(),
     val series: String? = null,
@@ -40,12 +38,12 @@ data class Tip(
     internal val description: String? = null,
     val coverUrl: String? = null,
     val rating: Double? = null,
-    private val ratingCount: Long? = null,
+    internal val ratingCount: Long? = null,
     val subjects: List<String> = emptyList(),
-    private val language: String? = null,
-    private val isbn: String? = null,
-    private val asin: String? = null,
-    private val url: String? = null,
+    internal val language: String? = null,
+    internal val isbn: String? = null,
+    internal val asin: String? = null,
+    internal val url: String? = null,
     val links: List<Shop> = emptyList(),
     internal val gutenbergId: Long? = null,
     val owned: Long? = null,
@@ -61,14 +59,13 @@ data class Tip(
     val text get() = description?.withoutTags().orEmpty()
 }
 
-@Serializable
 data class Idea(
     val id: String,
     val title: String,
     private val group: String,
     val reason: String? = null,
-    @Transient internal val found: List<Tip>? = null,
-    @Transient val problem: Problem? = null,
+    internal val found: List<Tip>? = null,
+    val problem: Problem? = null,
 ) {
     val isPersonal get() = group == "forYou"
     val tips get() = found?.filter { it.wish != Wish.Hidden }
@@ -191,9 +188,8 @@ class Discover internal constructor(
         (hits.value?.tips.orEmpty() + shelves.value.orEmpty().flatMap { it.found.orEmpty() } + marked.value + listOfNotNull(last))
             .find { it.key == key }
 
-    private fun keep(answer: String) {
-        val found = json.decodeFromString<List<Tip>>(answer)
-        keep(WISHES, answer)
+    private fun keep(found: List<Tip>) {
+        keep(WISHES, json.encodeToString(found))
         marked.value = found
     }
 

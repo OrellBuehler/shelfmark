@@ -36,6 +36,15 @@
 		return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes / 60} h`;
 	}
 
+	function total(time: { seconds: number; listened: number }) {
+		return time.seconds + time.listened;
+	}
+
+	function spent(time: { seconds: number; listened: number }) {
+		if (!time.listened) return duration(time.seconds);
+		return `${time.seconds ? `${duration(time.seconds)} read, ` : ""}${duration(time.listened)} listened`;
+	}
+
 	function label(date: string, year = false) {
 		return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone: "UTC" });
 	}
@@ -81,18 +90,20 @@
 		return Array.from({ length: SHOWN }, (_, i) => {
 			const day = stats!.today - (SHOWN - 1 - i);
 			const date = new Date(day * 86_400_000).toISOString().slice(0, 10);
-			return known.get(day) ?? { day, date, seconds: 0, pages: 0, met: null };
+			return known.get(day) ?? { day, date, seconds: 0, pages: 0, listened: 0, met: null };
 		});
 	});
-	const most = $derived(Math.max(1, ...days.map((d) => d.pages)));
+	const most = $derived(Math.max(0, ...days.map((d) => d.pages)));
 	const shown = $derived(hovered === null ? null : (days[hovered] ?? null));
 	const daily = $derived(!!stats && (stats.goals.secondsDay > 0 || stats.goals.pagesDay > 0));
-	const longestMonth = $derived((stats?.months ?? []).reduce((a, m) => (m.seconds > (a?.seconds ?? 0) ? m : a), null as ReadingStats["months"][number] | null));
+	const listens = $derived(!!stats?.listened);
+	const longestMonth = $derived((stats?.months ?? []).reduce((a, m) => (total(m) > (a ? total(a) : 0) ? m : a), null as ReadingStats["months"][number] | null));
 	const shownMonth = $derived(month === null || !stats ? null : (stats.months[month] ?? null));
 	const tiles = $derived.by(() => {
 		if (!stats) return [];
 		return [
 			["Time read", duration(stats.seconds)],
+			...(listens ? [["Time listened", duration(stats.listened)]] : []),
 			["Pages", stats.pages.toLocaleString()],
 			["Current streak", plural(stats.streak, "day")],
 			["Longest streak", plural(stats.longestStreak, "day")],
@@ -122,7 +133,7 @@
 			<div class="min-w-60 flex-1">
 				<h1 class="text-2xl font-bold tracking-tight">Reading</h1>
 				<p class="mt-1 max-w-2xl text-[13px] text-muted-foreground">
-					Reading time and finished books come from the reader in Shelfmark and, at each sync, from your KOReader devices. Goals are shared with the reading goals on the device.
+					Reading time and finished books come from the reader in Shelfmark and, at each sync, from your KOReader devices. Listening to audiobooks counts towards your streak and time goals. Goals are shared with the reading goals on the device.
 				</p>
 			</div>
 			{#if stats}
@@ -213,7 +224,9 @@
 							<h2 class="text-base font-semibold">Pages per day</h2>
 							<p class="mt-0.5 text-[13px] text-muted-foreground tabular-nums" aria-live="polite">
 								{#if shown}
-									{label(shown.date)}: {plural(shown.pages, "page")}, {duration(shown.seconds)}{shown.met ? ", goal reached" : ""}
+									{label(shown.date)}: {plural(shown.pages, "page")}, {spent(shown)}{shown.met ? ", goal reached" : ""}
+								{:else if !most}
+									No pages in the last {SHOWN} days
 								{:else}
 									Most in a day: {most}{daily ? ". Full color: goal reached." : ""}
 								{/if}
@@ -221,7 +234,7 @@
 						</figcaption>
 						<div class="mt-4 flex h-36 items-stretch border-b" role="img" aria-label="Pages read per day over the last {SHOWN} days; the tables below have the numbers" onpointerleave={() => (hovered = null)}>
 							{#each days as d, i (d.day)}
-								<div class="flex flex-1 items-end justify-center px-px" role="presentation" onpointerenter={() => (hovered = i)} title="{label(d.date)}: {plural(d.pages, 'page')}, {duration(d.seconds)}{d.met ? ', goal reached' : ''}">
+								<div class="flex flex-1 items-end justify-center px-px" role="presentation" onpointerenter={() => (hovered = i)} title="{label(d.date)}: {plural(d.pages, 'page')}, {spent(d)}{d.met ? ', goal reached' : ''}">
 									<div
 										class={cn("w-full max-w-6 rounded-t-[4px] transition-opacity", daily && !d.met ? "bg-primary/45" : "bg-primary", hovered !== null && hovered !== i && "opacity-50")}
 										style:height="{d.pages ? Math.max(4, (d.pages / most) * 100) : 0}%"
@@ -236,24 +249,35 @@
 					</figure>
 					<figure class="min-w-0">
 						<figcaption>
-							<h2 class="text-base font-semibold">Hours per month</h2>
+							<div class="flex flex-wrap items-center gap-x-4">
+								<h2 class="text-base font-semibold">Hours per month</h2>
+								{#if listens}
+									<ul class="flex gap-3 text-xs text-muted-foreground" aria-label="Legend">
+										<li class="flex items-center gap-1.5"><span class="size-2.5 rounded-[2px] bg-primary"></span>Read</li>
+										<li class="flex items-center gap-1.5"><span class="listened size-2.5 rounded-[2px]"></span>Listened</li>
+									</ul>
+								{/if}
+							</div>
 							<p class="mt-0.5 text-[13px] text-muted-foreground tabular-nums" aria-live="polite">
 								{#if shownMonth}
-									{monthName(shownMonth.month, true)}: {duration(shownMonth.seconds)}, {plural(shownMonth.pages, "page")}, {plural(shownMonth.days, "day")}
+									{monthName(shownMonth.month, true)}: {spent(shownMonth)}, {plural(shownMonth.pages, "page")}, {plural(shownMonth.days, "day")}
 								{:else if longestMonth}
-									Most in {monthName(longestMonth.month, true)}: {duration(longestMonth.seconds)}
+									Most in {monthName(longestMonth.month, true)}: {duration(total(longestMonth))}
 								{:else}
 									Nothing in the last 12 months
 								{/if}
 							</p>
 						</figcaption>
-						<div class="mt-4 flex h-36 items-stretch border-b" role="img" aria-label="Reading time per month over the last 12 months; the tables below have the numbers" onpointerleave={() => (month = null)}>
+						<div class="mt-4 flex h-36 items-stretch border-b" role="img" aria-label="{listens ? 'Reading and listening' : 'Reading'} time per month over the last 12 months; the tables below have the numbers" onpointerleave={() => (month = null)}>
 							{#each stats.months as m, i (m.month)}
-								<div class="flex flex-1 items-end justify-center px-px sm:px-1" role="presentation" onpointerenter={() => (month = i)} title="{monthName(m.month, true)}: {duration(m.seconds)}">
+								<div class="flex flex-1 items-end justify-center px-px sm:px-1" role="presentation" onpointerenter={() => (month = i)} title="{monthName(m.month, true)}: {spent(m)}">
 									<div
-										class={cn("w-full max-w-6 rounded-t-[4px] bg-primary transition-opacity", month !== null && month !== i && "opacity-50")}
-										style:height="{longestMonth && m.seconds ? Math.max(4, (m.seconds / longestMonth.seconds) * 100) : 0}%"
-									></div>
+										class={cn("flex w-full max-w-6 flex-col gap-0.5 overflow-hidden rounded-t-[4px] transition-opacity", month !== null && month !== i && "opacity-50")}
+										style:height="{longestMonth && total(m) ? Math.max(4, (total(m) / total(longestMonth)) * 100) : 0}%"
+									>
+										{#if m.listened}<div class="listened min-h-0.5" style:flex="{m.listened} 0 0"></div>{/if}
+										{#if m.seconds}<div class="min-h-0.5 bg-primary" style:flex="{m.seconds} 0 0"></div>{/if}
+									</div>
 								</div>
 							{/each}
 						</div>
@@ -265,7 +289,7 @@
 					</figure>
 				</div>
 			{:else}
-				<p class="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">No reading time yet. It appears once you read a book in Shelfmark or a KOReader device with the Shelfmark plugin has synced.</p>
+				<p class="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">No reading time yet. It appears once you read or listen to a book in Shelfmark or a KOReader device with the Shelfmark plugin has synced.</p>
 			{/if}
 
 			{#if stats.finished.length}
@@ -306,11 +330,11 @@
 					<h2 id="years-title" class="text-base font-semibold">Years</h2>
 					<table class="mt-2 w-full text-left text-[13px]">
 						<thead class="text-xs text-muted-foreground">
-							<tr><th class="py-1.5 font-normal">Year</th><th class="py-1.5 text-right font-normal">Books finished</th><th class="py-1.5 text-right font-normal">Time</th><th class="py-1.5 text-right font-normal">Pages</th><th class="py-1.5 text-right font-normal">Days</th></tr>
+							<tr><th class="py-1.5 font-normal">Year</th><th class="py-1.5 text-right font-normal">Books finished</th><th class="py-1.5 text-right font-normal">Time</th>{#if listens}<th class="py-1.5 text-right font-normal">Listened</th>{/if}<th class="py-1.5 text-right font-normal">Pages</th><th class="py-1.5 text-right font-normal">Days</th></tr>
 						</thead>
 						<tbody class="divide-y border-t">
 							{#each stats.years as y (y.year)}
-								<tr><td class="py-1.5">{y.year || "Unknown"}</td><td class="py-1.5 text-right tabular-nums">{y.books}</td><td class="py-1.5 text-right whitespace-nowrap tabular-nums">{duration(y.seconds)}</td><td class="py-1.5 text-right tabular-nums">{y.pages.toLocaleString()}</td><td class="py-1.5 text-right tabular-nums">{y.days}</td></tr>
+								<tr><td class="py-1.5">{y.year || "Unknown"}</td><td class="py-1.5 text-right tabular-nums">{y.books}</td><td class="py-1.5 text-right whitespace-nowrap tabular-nums">{duration(y.seconds)}</td>{#if listens}<td class="py-1.5 text-right whitespace-nowrap tabular-nums">{duration(y.listened)}</td>{/if}<td class="py-1.5 text-right tabular-nums">{y.pages.toLocaleString()}</td><td class="py-1.5 text-right tabular-nums">{y.days}</td></tr>
 							{/each}
 						</tbody>
 					</table>
@@ -332,23 +356,35 @@
 						</tbody>
 					</table>
 				{/if}
+				{#if stats.audiobooks.length}
+					<table class="mt-4 w-full text-left">
+						<thead class="text-xs text-muted-foreground">
+							<tr><th class="py-1 font-normal">Audiobook</th><th class="py-1 text-right font-normal">Listened</th></tr>
+						</thead>
+						<tbody class="divide-y">
+							{#each stats.audiobooks as b (b.audiobookId)}
+								<tr><td class="max-w-0 truncate py-1 pr-2">{b.title}</td><td class="py-1 text-right whitespace-nowrap tabular-nums">{duration(b.listened)}</td></tr>
+							{/each}
+						</tbody>
+					</table>
+				{/if}
 				<table class="mt-4 w-full text-left">
 					<thead class="text-xs text-muted-foreground">
-						<tr><th class="py-1 font-normal">Month</th><th class="py-1 text-right font-normal">Time</th><th class="py-1 text-right font-normal">Pages</th><th class="py-1 text-right font-normal">Days</th></tr>
+						<tr><th class="py-1 font-normal">Month</th><th class="py-1 text-right font-normal">Time</th>{#if listens}<th class="py-1 text-right font-normal">Listened</th>{/if}<th class="py-1 text-right font-normal">Pages</th><th class="py-1 text-right font-normal">Days</th></tr>
 					</thead>
 					<tbody class="divide-y">
-						{#each stats.months.filter((m) => m.seconds).reverse() as m (m.month)}
-							<tr><td class="py-1">{monthName(m.month, true)}</td><td class="py-1 text-right tabular-nums">{duration(m.seconds)}</td><td class="py-1 text-right tabular-nums">{m.pages}</td><td class="py-1 text-right tabular-nums">{m.days}</td></tr>
+						{#each stats.months.filter(total).reverse() as m (m.month)}
+							<tr><td class="py-1">{monthName(m.month, true)}</td><td class="py-1 text-right tabular-nums">{duration(m.seconds)}</td>{#if listens}<td class="py-1 text-right tabular-nums">{duration(m.listened)}</td>{/if}<td class="py-1 text-right tabular-nums">{m.pages}</td><td class="py-1 text-right tabular-nums">{m.days}</td></tr>
 						{/each}
 					</tbody>
 				</table>
 				<table class="mt-4 w-full text-left">
 					<thead class="text-xs text-muted-foreground">
-						<tr><th class="py-1 font-normal">Day</th><th class="py-1 text-right font-normal">Time</th><th class="py-1 text-right font-normal">Pages</th>{#if daily}<th class="py-1 text-right font-normal">Goal</th>{/if}</tr>
+						<tr><th class="py-1 font-normal">Day</th><th class="py-1 text-right font-normal">Time</th>{#if listens}<th class="py-1 text-right font-normal">Listened</th>{/if}<th class="py-1 text-right font-normal">Pages</th>{#if daily}<th class="py-1 text-right font-normal">Goal</th>{/if}</tr>
 					</thead>
 					<tbody class="divide-y">
-						{#each days.filter((d) => d.pages).reverse() as d (d.day)}
-							<tr><td class="py-1">{label(d.date)}</td><td class="py-1 text-right tabular-nums">{duration(d.seconds)}</td><td class="py-1 text-right tabular-nums">{d.pages}</td>{#if daily}<td class="py-1 text-right">{d.met ? "Reached" : ""}</td>{/if}</tr>
+						{#each days.filter((d) => d.pages || d.listened).reverse() as d (d.day)}
+							<tr><td class="py-1">{label(d.date)}</td><td class="py-1 text-right tabular-nums">{duration(d.seconds)}</td>{#if listens}<td class="py-1 text-right tabular-nums">{duration(d.listened)}</td>{/if}<td class="py-1 text-right tabular-nums">{d.pages}</td>{#if daily}<td class="py-1 text-right">{d.met ? "Reached" : ""}</td>{/if}</tr>
 						{/each}
 					</tbody>
 				</table>
@@ -357,3 +393,9 @@
 		{/if}
 	</div>
 </div>
+
+<style>
+	.listened {
+		background: repeating-linear-gradient(-45deg, var(--primary) 0 2px, transparent 2px 5px);
+	}
+</style>

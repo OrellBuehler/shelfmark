@@ -229,11 +229,11 @@ class PagesViewTest {
             var before = start(reader)
             repeat(3) { view.tap(view.width * 0.95f, view.height / 2f) }
             wait("three screens later") { start(reader) > before + 900 }
-            SystemClock.sleep(1000)
+            rest(view)
             before = start(reader)
             view.tap(view.width * 0.05f, view.height / 2f)
             wait("one screen back") { start(reader) in 1..before - 200 }
-            SystemClock.sleep(1000)
+            rest(view)
             shot("7-scrolled")
 
             before = start(reader)
@@ -245,7 +245,7 @@ class PagesViewTest {
             tools.runOnMainSync { view.goTo("OPS/two.xhtml") }
             wait("the second chapter") { shown?.section == 1u }
             assertEquals(HEADING, start(reader))
-            SystemClock.sleep(1000)
+            rest(view)
             shot("8-chapter")
             view.swipe(view.height * 0.4f, view.height * 0.8f)
             wait("the end of the first chapter") { shown?.section == 0u }
@@ -284,11 +284,11 @@ class PagesViewTest {
             assertEquals(0, start(reader))
             view.swipe(view.width * 0.2f, view.width * 0.8f, view.height / 2f)
             wait("a place further left") { start(reader) > 0 }
-            SystemClock.sleep(1000)
+            rest(view)
             var before = start(reader)
             view.tap(view.width * 0.05f, view.height / 2f)
             wait("one screen further left") { start(reader) > before + 200 }
-            SystemClock.sleep(1000)
+            rest(view)
             shot("12-sideways")
             before = start(reader)
             view.tap(view.width * 0.95f, view.height / 2f)
@@ -594,6 +594,11 @@ class PagesViewTest {
             }
             SystemClock.sleep(10)
         }
+    }
+
+    private fun rest(view: PagesView) {
+        wait("the end of the movement") { view.rests }
+        SystemClock.sleep(500)
     }
 
     private fun PagesView.touch(points: List<Pair<Float, Float>>) =

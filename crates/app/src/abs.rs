@@ -11,6 +11,7 @@ use shelfmark_reading::{ListenSession, Listening};
 
 use crate::Service;
 use crate::state::OpenLibrary;
+use crate::sync::heard_at;
 
 pub const VERSION: &str = "2.39.0";
 const SECRET: &str = "abs_secret";
@@ -1548,8 +1549,15 @@ pub fn in_progress(service: &Service, who: &Listener, query: &Query) -> A<Value>
     Ok(json!({"libraryItems": items}))
 }
 
-fn mark_id(user: i64, audiobook: AudiobookId, time: f64) -> String {
-    format!("listen-{user}-{audiobook}-{}", (time * 1000.0).round() as i64)
+fn mark_at(shelf: &Shelf, audiobook: AudiobookId, at: i64) -> A<Option<Annotation>> {
+    let known = shelf
+        .open
+        .reading
+        .annotations(shelf.user, -audiobook)
+        .map_err(broken)?;
+    Ok(known
+        .into_iter()
+        .find(|mark| mark.kind == AnnotationKind::Bookmark && heard_at(mark) == Some(at)))
 }
 
 fn bookmark_list(shelf: &Shelf, only: Option<AudiobookId>) -> A<Vec<Value>> {
@@ -1562,7 +1570,7 @@ fn bookmark_list(shelf: &Shelf, only: Option<AudiobookId>) -> A<Vec<Value>> {
             out.push(json!({
                 "libraryItemId": shelf.id(ITEM, row.id),
                 "time": mark.position.parse::<f64>().unwrap_or(0.0),
-                "title": mark.text.unwrap_or_default(),
+                "title": mark.text.or(mark.chapter).unwrap_or_default(),
                 "createdAt": millis(&mark.created),
             }));
         }
@@ -1587,22 +1595,23 @@ pub fn bookmark_save(service: &Service, who: &Listener, id: &str, body: &Value, 
         .chars()
         .take(500)
         .collect();
-    let key = mark_id(who.id, row.id, time);
-    let known = shelf.open.reading.annotations(who.id, -row.id).map_err(broken)?;
-    let old = known.iter().find(|a| a.id == key);
+    let ms = (time * 1000.0).round() as i64;
+    let old = mark_at(&shelf, row.id, ms)?;
     if update && old.is_none() {
         return Err(missing());
     }
     let at = stamp(now());
     let mark = Annotation {
-        id: key,
-        book_id: -row.id,
-        kind: AnnotationKind::Bookmark,
-        position: format!("{time}"),
         text: Some(title.clone()),
-        created: old.map_or_else(|| at.clone(), |o| o.created.clone()),
-        updated: at,
-        ..Annotation::default()
+        updated: at.clone(),
+        ..old.unwrap_or_else(|| Annotation {
+            id: format!("listen-{}-{}-{ms}", who.id, row.id),
+            book_id: -row.id,
+            kind: AnnotationKind::Bookmark,
+            position: format!("{time}"),
+            created: at,
+            ..Annotation::default()
+        })
     };
     shelf.open.reading.save_annotation(who.id, &mark).map_err(broken)?;
     Ok(json!({"libraryItemId": shelf.id(ITEM, row.id), "time": time, "title": title, "createdAt": millis(&mark.created)}))
@@ -1611,11 +1620,15 @@ pub fn bookmark_save(service: &Service, who: &Listener, id: &str, body: &Value, 
 pub fn bookmark_delete(service: &Service, who: &Listener, id: &str, time: &str) -> A<()> {
     let shelf = shelf(service, who.id)?;
     let row = shelf.item(id)?;
-    let time: f64 = time.parse().ok().filter(|t: &f64| t.is_finite()).ok_or_else(|| bad("Invalid time"))?;
-    let key = mark_id(who.id, row.id, time);
-    let known = shelf.open.reading.annotations(who.id, -row.id).map_err(broken)?;
-    if !known.iter().any(|a| a.id == key) {
-        return Err(missing());
-    }
-    shelf.open.reading.delete_annotation(who.id, &key).map_err(broken)
+    let time: f64 = time
+        .parse()
+        .ok()
+        .filter(|t: &f64| t.is_finite())
+        .ok_or_else(|| bad("Invalid time"))?;
+    let mark = mark_at(&shelf, row.id, (time * 1000.0).round() as i64)?.ok_or_else(missing)?;
+    shelf
+        .open
+        .reading
+        .delete_annotation(who.id, &mark.id)
+        .map_err(broken)
 }

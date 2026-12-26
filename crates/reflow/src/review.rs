@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use shelfmark_model::Metadata;
@@ -21,13 +22,13 @@ const CLOSEUP_HEIGHT: u32 = 1600;
 
 type Zip = ZipArchive<BufReader<File>>;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Origin {
     pub(crate) page: usize,
     pub(crate) rect: [f32; 4],
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Spot {
     pub(crate) page: usize,
     pub(crate) rect: [f32; 4],
@@ -35,13 +36,13 @@ pub(crate) struct Spot {
     pub(crate) done: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct Saved {
     pub(crate) digest: String,
     pub(crate) book: Book,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct Review {
     version: String,
     pages: usize,
@@ -55,14 +56,14 @@ pub struct Closeups {
     pub spots: Vec<Vec<u8>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
 enum Entry {
     Kept(usize),
     New(Box<Block>),
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct Changes {
     version: String,
     blocks: Vec<Entry>,

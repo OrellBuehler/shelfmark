@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shelfmark_model::*;
 
@@ -11,22 +12,24 @@ const MAX_MATCHES: usize = 50;
 const MAX_VALUE: usize = 200;
 const MAX_KEEP: usize = 50;
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(rename = "SendRuleField")]
 enum Field {
     Series,
     Author,
     Tag,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "SendRule")]
 struct Match {
     field: Field,
     value: String,
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendRules {
     #[serde(default, rename = "match")]

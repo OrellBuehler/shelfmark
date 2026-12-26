@@ -23,25 +23,31 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private var look: Look
     private var edges: UIEdgeInsets?
     private let sections: Int
+    let isRightToLeft: Bool
     private var page: Page?
     private var ranges: [String: TextRange] = [:]
     private var drawn: [(id: String, mark: Mark)] = []
     private var asking: Task<Void, Never>?
     private var shown: Mark?
+    private(set) lazy var aloud: ReadAloud? = ReadAloud(view: host.pages)
 
     init(path: String, place: Place?, look: Look) throws {
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
-        sections = reader.info().sections.count
+        let info = reader.info()
+        sections = info.sections.count
+        isRightToLeft = info.rightToLeft
         chapters = reader.contents().compactMap(\.chapter)
         self.place = place
         self.look = look
         super.init()
         host.pages.slides = look.slide
+        host.pages.edgesForward = look.edgesForward
         host.pages.onPage = { [weak self] page, locator in
             self?.page = page
             self?.place = locator.place
+            if let place = locator.place { self?.aloud?.onPlace(place) }
         }
         host.pages.onSelect = { [weak self] selection in self?.select(selection) }
         host.pages.onMark = { [weak self] index, _ in self?.open(index) }
@@ -169,6 +175,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     func apply(look: Look) {
         self.look = look
         host.pages.slides = look.slide
+        host.pages.edgesForward = look.edgesForward
         host.pages.restyle(look.style(edges: edges ?? .zero))
     }
 
@@ -260,7 +267,7 @@ extension Look {
             marginLeft: sides,
             background: UInt32(truncatingIfNeeded: paper.background),
             ink: UInt32(truncatingIfNeeded: paper.ink),
-            link: UInt32(truncatingIfNeeded: (paper == .dark ? Palette.dark : Palette.light).accent),
+            link: UInt32(truncatingIfNeeded: (paper == .dark ? Theme.spruce.dark : Theme.spruce.light).accent),
             bookColors: paper == .light,
             scroll: scroll
         )

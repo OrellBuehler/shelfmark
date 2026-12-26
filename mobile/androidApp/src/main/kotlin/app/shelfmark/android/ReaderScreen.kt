@@ -2,19 +2,19 @@ package app.shelfmark.android
 
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
-import android.view.Choreographer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -73,12 +76,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -94,24 +98,19 @@ import app.shelfmark.library.Status
 import app.shelfmark.library.bookmark
 import app.shelfmark.reader.Align
 import app.shelfmark.reader.Chapter
-import app.shelfmark.reader.Engine
-import app.shelfmark.reader.FrameMeter
 import app.shelfmark.reader.Lines
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Margins
 import app.shelfmark.reader.Night
-import app.shelfmark.reader.PageTurnReport
-import app.shelfmark.reader.PageTurnTest
 import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
-import app.shelfmark.reader.Shelf
 import app.shelfmark.reader.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -128,22 +127,20 @@ private enum class Sheet { Contents, Look, Timer }
 fun ReaderScreen(
     activity: MainActivity,
     catalog: Catalog,
-    shelf: Shelf,
+    library: Library,
     open: OpenBook,
-    onReopen: () -> Unit,
     onClose: () -> Unit,
 ) {
     val book = open.book
     val scope = rememberCoroutineScope()
-    val meter = remember { FrameMeter() }
-    var chosen by remember { mutableStateOf(shelf.look()) }
+    var chosen by remember { mutableStateOf(library.shelf.look()) }
     val minute by produceState(minuteOfDay()) {
         while (true) {
             delay(30_000)
             value = minuteOfDay()
         }
     }
-    val look = chosen.shown(isSystemInDarkTheme(), minute)
+    val look = chosen.shown(LocalDark.current, minute)
     val opened = remember { catalog.spots.value[book.id] }
     val reading = remember { catalog.reading(book.id).also { if (open is SheetBook) it.count(open.sheets.count) } }
     val messages = remember { SnackbarHostState() }
@@ -152,7 +149,7 @@ fun ReaderScreen(
     var engine by remember { mutableStateOf<Pages?>(null) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
-    var testing by remember { mutableStateOf(false) }
+    var guides by remember { mutableStateOf(library.shelf.needsGuide) }
     var back by remember { mutableStateOf<Place?>(null) }
     val finder = remember { Finder() }
     val entry by remember { catalog.entry(book.id) }.collectAsState(null)
@@ -165,16 +162,18 @@ fun ReaderScreen(
     var paging by remember { mutableStateOf<Int?>(null) }
     var skipped by remember { mutableStateOf(reading.skipped) }
     var finished by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Result<PageTurnReport>?>(null) }
+
+    val aloud = engine?.aloud
+    val speech by remember(aloud) { aloud?.speech ?: MutableStateFlow(Speech.Off) }.collectAsState()
 
     BackHandler(onBack = onClose)
     SystemBars(activity, visible = controls)
-    Frames(activity, meter, running = testing)
 
     val continuedOn = stringResource(R.string.continued)
     val finishedLabel = stringResource(R.string.finished)
     val readLabel = stringResource(R.string.mark_as_read)
     val backLabel = stringResource(R.string.go_back)
+    val noVoice = stringResource(R.string.no_voice)
     val timeUp = reminder?.minutes?.let { pluralStringResource(R.plurals.time_up, it, it) } ?: stringResource(R.string.chapter_over)
 
     fun jump(go: (Pages) -> Unit) {
@@ -193,6 +192,7 @@ fun ReaderScreen(
         spot: Spot,
         back: Place?,
     ) {
+        snapshotFlow { guides }.first { !it }
         val answer =
             messages.showSnackbar(
                 continuedOn.format(spot.device),
@@ -206,12 +206,12 @@ fun ReaderScreen(
     LaunchedEffect(engine, marks) { engine?.draw(marks) }
     LaunchedEffect(engine, place) {
         end = engine?.pageEnd()
-        val pages = engine?.takeIf { !testing } ?: return@LaunchedEffect
+        val pages = engine ?: return@LaunchedEffect
         val last = end ?: return@LaunchedEffect
         if (last.progression > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, last.totalProgression)) finished = true
     }
     val lifecycle = LocalLifecycleOwner.current
-    val waits = controls || sheet != null || testing || editing != null || sharing != null || engine?.selected != null
+    val waits = controls || sheet != null || guides || editing != null || sharing != null || engine?.selected != null
     LaunchedEffect(paging, place, waits) {
         val seconds = paging?.takeIf { !waits } ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -221,8 +221,32 @@ fun ReaderScreen(
             }
         }
     }
+    LaunchedEffect(aloud) {
+        val voice = aloud ?: return@LaunchedEffect
+        voice.speed = catalog.voiceSpeed.value
+        launch { voice.failures.collect { scope.launch { messages.showSnackbar(noVoice, duration = SnackbarDuration.Long) } } }
+        launch {
+            voice.speech.collect {
+                if (it == Speech.Playing) {
+                    catalog.player.close()
+                    paging = null
+                    reading.resume()
+                } else if (!lifecycle.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    reading.pause()
+                    catalog.send()
+                }
+            }
+        }
+        library.voice.follow(voice, book)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            engine?.aloud?.close()
+            reading.pause()
+        }
+    }
     val view = LocalView.current
-    LaunchedEffect(place) {
+    LaunchedEffect(if (speech == Speech.Playing) speech else place) {
         view.keepScreenOn = true
         delay(AWAKE)
         view.keepScreenOn = false
@@ -234,12 +258,20 @@ fun ReaderScreen(
         val answer = messages.showSnackbar(finishedLabel, readLabel, duration = SnackbarDuration.Long, withDismissAction = true)
         if (answer == SnackbarResult.ActionPerformed) catalog.setStatus(done, Status.Read)
     }
+    val pagingLabel = stringResource(R.string.paging_on, pause(paging ?: 0))
+    val stopLabel = stringResource(R.string.stop)
+    LaunchedEffect(paging) {
+        if (paging == null) return@LaunchedEffect
+        val answer = messages.showSnackbar(pagingLabel, stopLabel, duration = SnackbarDuration.Long)
+        if (answer == SnackbarResult.ActionPerformed) paging = null
+    }
     LaunchedEffect(engine?.selected != null) { if (engine?.selected != null) controls = false }
     LaunchedEffect(reminder) {
         if (reminder == null) return@LaunchedEffect
         while (!reading.isTimeUp()) delay(1_000)
         reading.forgetReminder()
         paging = null
+        engine?.aloud?.pause()
         val text = timeUp
         scope.launch { messages.showSnackbar(text, duration = SnackbarDuration.Long) }
         reminder = null
@@ -259,7 +291,7 @@ fun ReaderScreen(
             }
         onStopOrDispose {
             check.cancel()
-            reading.pause()
+            if (engine?.aloud?.speech?.value != Speech.Playing) reading.pause()
             catalog.send()
         }
     }
@@ -268,7 +300,7 @@ fun ReaderScreen(
         val onEngine = { opened: Pages -> engine = opened }
         val onPlace = { reached: Place ->
             place = reached
-            if (!testing) reading.reached(reached)
+            reading.reached(reached)
             back = reading.back
         }
         val onMiddleTap = {
@@ -277,11 +309,10 @@ fun ReaderScreen(
         }
         val onMark = { id: String -> editing = id }
         when (open) {
-            is ReadiumBook -> ReadiumPages(activity, open.publication, place, look, onEngine, onPlace, onMiddleTap, onMark)
-            is RustBook -> RustPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
+            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, onMark)
             is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
-        AnimatedVisibility(controls && !testing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+        AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             val bookmark = place?.let { marks.bookmark(it, end?.progression ?: 0.0) }
             TopControls(
                 title = book.title,
@@ -325,10 +356,19 @@ fun ReaderScreen(
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
             SnackbarHost(messages, if (controls) Modifier else Modifier.navigationBarsPadding())
-            AnimatedVisibility(controls && !testing, enter = fadeIn(), exit = fadeOut()) {
-                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, back, ::goBack) {
+            AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
+                val stop = { paging = null }.takeIf { paging != null }
+                BottomControls(open, look, place, engine?.chapters.orEmpty(), marks, reading, skipped, stop, back, ::goBack, {
                     jump { pages -> pages.goTo(it) }
+                }) {
+                    if (aloud != null) VoiceBar(catalog, aloud, speech)
                 }
+            }
+        }
+        if (guides) {
+            TapGuide(look, engine?.isRightToLeft == true) {
+                guides = false
+                scope.launch(Dispatchers.IO) { library.shelf.guided() }
             }
         }
     }
@@ -363,32 +403,16 @@ fun ReaderScreen(
         }
 
         Sheet.Look -> {
-            val test = {
-                sheet = null
-                testing = true
-                reading.pause()
-                scope.launch {
-                    val report = engine?.let { PageTurnTest(it, meter).run() }
-                    result = if (report == null) Result.failure(IllegalStateException()) else Result.success(report)
-                    testing = false
-                    reading.resume()
-                }
-                Unit
-            }
-            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }, onTest = test) {
-                val switched = it.engine != chosen.engine
+            LookSheet(chosen, open !is SheetBook, onDismiss = { sheet = null }) {
                 chosen = it
-                if (switched) sheet = null
-                scope.launch {
-                    withContext(Dispatchers.IO) { shelf.saveLook(it) }
-                    if (switched) onReopen()
-                }
+                scope.launch(Dispatchers.IO) { library.shelf.saveLook(it) }
             }
         }
 
         Sheet.Timer -> {
             val turn = { seconds: Int? ->
                 paging = seconds
+                if (seconds != null) aloud?.stop()
                 sheet = null
                 controls = controls && seconds == null
             }
@@ -407,12 +431,11 @@ fun ReaderScreen(
     }
     marks.find { it.id == editing }?.let { MarkSheet(catalog, entry, it, onDismiss = { editing = null }) }
     sharing?.let { text -> entry?.let { ShareSheet(text, it, onDismiss = { sharing = null }) } }
-    result?.let { ReportDialog(it.getOrNull(), onDismiss = { result = null }) }
 }
 
 @Composable
 private fun SystemBars(
-    activity: FragmentActivity,
+    activity: MainActivity,
     visible: Boolean,
 ) {
     val bars = remember { WindowCompat.getInsetsController(activity.window, activity.window.decorView) }
@@ -421,27 +444,6 @@ private fun SystemBars(
         if (visible) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
     }
     DisposableEffect(Unit) { onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) } }
-}
-
-@Composable
-private fun Frames(
-    activity: FragmentActivity,
-    meter: FrameMeter,
-    running: Boolean,
-) {
-    DisposableEffect(running) {
-        val choreographer = Choreographer.getInstance()
-        val interval = 1.0 / activity.window.decorView.display.refreshRate
-        val callback =
-            object : Choreographer.FrameCallback {
-                override fun doFrame(nanoseconds: Long) {
-                    meter.frame(nanoseconds / 1e9, interval)
-                    choreographer.postFrameCallback(this)
-                }
-            }
-        if (running) choreographer.postFrameCallback(callback)
-        onDispose { choreographer.removeFrameCallback(callback) }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -491,9 +493,11 @@ private fun BottomControls(
     marks: List<Marking>,
     reading: Reading,
     skipped: Set<String>,
+    onStop: (() -> Unit)?,
     back: Place?,
     onBack: (Place) -> Unit,
     onJump: (Double) -> Unit,
+    voice: @Composable () -> Unit,
 ) {
     var sliding by remember(place) { mutableStateOf<Double?>(null) }
     var skims by remember { mutableStateOf(false) }
@@ -549,6 +553,8 @@ private fun BottomControls(
                     outlook.page?.let { stringResource(R.string.page_of, it, outlook.pages ?: it, here) } ?: here,
                     outlook.bookMinutes?.let { stringResource(R.string.left_in_book, duration(it)) },
                 )
+                voice()
+                if (onStop != null) TextButton(onStop) { Text(stringResource(R.string.paging_stop)) }
                 if (back != null) {
                     val page = reading.page(back.totalProgression)
                     TextButton({ onBack(back) }) {
@@ -563,6 +569,36 @@ private fun BottomControls(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceBar(
+    catalog: Catalog,
+    voice: ReadAloud,
+    speech: Speech,
+) {
+    if (speech == Speech.Off) {
+        TextButton(voice::play) {
+            Icon(painterResource(R.drawable.ic_aloud), null, Modifier.padding(end = 8.dp))
+            Text(stringResource(R.string.read_aloud))
+        }
+        return
+    }
+    val speed by catalog.voiceSpeed.collectAsState()
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        SpeedMenu(speed, catalog.voiceSpeeds) {
+            catalog.setVoiceSpeed(it)
+            voice.speed = it
+        }
+        Action(R.drawable.ic_chapter_back, R.string.previous_sentence, onClick = voice::previous)
+        if (speech == Speech.Playing) {
+            Action(R.drawable.ic_pause, R.string.pause, onClick = voice::pause)
+        } else {
+            Action(R.drawable.ic_play, R.string.play, onClick = voice::play)
+        }
+        Action(R.drawable.ic_chapter_next, R.string.next_sentence, onClick = voice::next)
+        Action(R.drawable.ic_stop, R.string.stop_reading, onClick = voice::stop)
     }
 }
 
@@ -588,6 +624,53 @@ private fun duration(minutes: Int) =
         else -> stringResource(R.string.hours_and_minutes, minutes / 60, minutes % 60)
     }
 
+@Composable
+private fun pause(seconds: Int) =
+    if (seconds < 60) {
+        stringResource(R.string.seconds, seconds)
+    } else {
+        stringResource(R.string.minutes_part, DecimalFormat("#.#").format(seconds / 60.0))
+    }
+
+@Composable
+private fun TapGuide(
+    look: Look,
+    isRightToLeft: Boolean,
+    onDone: () -> Unit,
+) {
+    val ink = Color(look.paper.ink)
+    val paper = Color(look.paper.background).copy(alpha = 0.95f)
+    val sides = listOf(R.string.previous_page, R.string.next_page).let { if (isRightToLeft) it.reversed() else it }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { onDone() } }) {
+            Row(Modifier.weight(1f)) {
+                TapZone(sides[0], ink, Modifier.weight(3f).background(ink.copy(alpha = 0.08f)))
+                TapZone(R.string.menu, ink, Modifier.weight(4f))
+                TapZone(sides[1], ink, Modifier.weight(3f).background(ink.copy(alpha = 0.08f)))
+            }
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(24.dp),
+                Arrangement.spacedBy(16.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(R.string.guide), color = ink, textAlign = TextAlign.Center)
+                Button(onDone) { Text(stringResource(R.string.got_it)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TapZone(
+    label: Int,
+    ink: Color,
+    modifier: Modifier,
+) {
+    Box(modifier.fillMaxHeight().padding(8.dp), Alignment.Center) {
+        Text(stringResource(label), color = ink, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimerSheet(
@@ -609,13 +692,7 @@ private fun TimerSheet(
             Text(stringResource(R.string.paging), Modifier.padding(16.dp, 8.dp))
             FlowRow(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 PAUSES.forEach { seconds ->
-                    val label =
-                        when {
-                            seconds == null -> stringResource(R.string.off)
-                            seconds < 60 -> stringResource(R.string.seconds, seconds)
-                            else -> stringResource(R.string.minutes_part, DecimalFormat("#.#").format(seconds / 60.0))
-                        }
-                    FilterChip(seconds == paging, { onTurn(seconds) }, { Text(label) })
+                    FilterChip(seconds == paging, { onTurn(seconds) }, { Text(seconds?.let { pause(it) } ?: stringResource(R.string.off)) })
                 }
             }
         }
@@ -628,11 +705,10 @@ private fun LookSheet(
     look: Look,
     flows: Boolean,
     onDismiss: () -> Unit,
-    onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
     ModalBottomSheet(onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, FULL)) {
-        LookSettings(look, flows, onTest, onChange)
+        LookSettings(look, flows, onChange)
     }
 }
 
@@ -640,7 +716,6 @@ private fun LookSheet(
 private fun LookSettings(
     look: Look,
     flows: Boolean,
-    onTest: () -> Unit,
     onChange: (Look) -> Unit,
 ) {
     Column(
@@ -691,12 +766,7 @@ private fun LookSettings(
             }
         }
         Setting(R.string.slide) { Switch(look.slide, { onChange(look.copy(slide = it)) }) }
-        if (flows) {
-            Setting(R.string.engine) {
-                Choice(Engine.entries, look.engine, { it.name }) { onChange(look.copy(engine = it)) }
-            }
-        }
-        TextButton(onTest) { Text(stringResource(R.string.test)) }
+        Setting(R.string.edges_forward) { Switch(look.edgesForward, { onChange(look.copy(edgesForward = it)) }) }
     }
 }
 
@@ -723,7 +793,7 @@ private fun <T> Choice(
 }
 
 @Composable
-private fun TimeButton(
+fun TimeButton(
     label: Int,
     minute: Int,
     onChange: (Int) -> Unit,
@@ -780,29 +850,4 @@ private fun Setting(
         Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
         control()
     }
-}
-
-@Composable
-private fun ReportDialog(
-    report: PageTurnReport?,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
-        title = { Text(stringResource(R.string.test)) },
-        text = {
-            if (report == null) {
-                Text(stringResource(R.string.test_failed))
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Setting(R.string.turns) { Text("${report.turns}") }
-                    Setting(R.string.lost) { Text(report.lostTaps?.toString() ?: stringResource(R.string.not_measured)) }
-                    Setting(R.string.turn_time) { Text(stringResource(R.string.milliseconds, report.turnMilliseconds)) }
-                    Setting(R.string.missed) { Text(stringResource(R.string.missed_of, report.missedFrames, report.frames)) }
-                    Setting(R.string.longest) { Text(stringResource(R.string.milliseconds, report.longestFrameMilliseconds)) }
-                }
-            }
-        },
-    )
 }

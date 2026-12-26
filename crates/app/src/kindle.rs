@@ -9,6 +9,7 @@ use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{Address, Message, SmtpTransport, Transport};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_convert::Places;
@@ -46,7 +47,25 @@ pub struct LinkedDevice {
     pub last_crash: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Serialize, JsonSchema)]
+pub struct DeviceCondition {
+    pub battery: Option<u64>,
+    pub charging: Option<bool>,
+    pub model: Option<String>,
+    pub koreader: Option<String>,
+    pub plugin: Option<u64>,
+    pub free: Option<u64>,
+    pub total: Option<u64>,
+    pub wifi: Option<String>,
+    pub books: Option<u64>,
+    pub firmware: Option<String>,
+    pub memory: Option<u64>,
+    pub available: Option<u64>,
+    pub used: Option<u64>,
+    pub started: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DeviceSync {
     pub at: i64,
     pub ok: bool,
@@ -88,8 +107,9 @@ pub struct Hub {
     pub(crate) wake: tokio::sync::Notify,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "KindleStatus")]
 pub struct Status {
     smtp: bool,
     sender: Option<String>,
@@ -98,7 +118,7 @@ pub struct Status {
     queue: Vec<QueueRow>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct EmailTarget {
     address: String,
@@ -106,7 +126,7 @@ struct EmailTarget {
     rules: Option<SendRules>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DeviceTarget {
     id: i64,
@@ -114,6 +134,7 @@ struct DeviceTarget {
     name: String,
     kind: &'static str,
     last_seen: Option<i64>,
+    #[schemars(with = "Option<DeviceCondition>")]
     state: Option<Value>,
     state_at: Option<i64>,
     auto: bool,
@@ -126,7 +147,7 @@ struct DeviceTarget {
     last_crash: Option<i64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct QueueRow {
     target: String,

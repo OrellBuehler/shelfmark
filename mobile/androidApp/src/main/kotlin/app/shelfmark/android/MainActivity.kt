@@ -3,8 +3,8 @@ package app.shelfmark.android
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.ActionMode
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,34 +28,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Pick
-import kotlinx.coroutines.launch
 
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     private val app get() = application as ShelfmarkApp
-    var onSelecting: ((ActionMode.Callback) -> ActionMode)? = null
-
-    override fun onWindowStartingActionMode(
-        callback: ActionMode.Callback,
-        type: Int,
-    ): ActionMode? =
-        onSelecting?.takeIf { type == ActionMode.TYPE_FLOATING }?.invoke(callback) ?: super.onWindowStartingActionMode(callback, type)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(null)
-        setContent { ShelfmarkTheme { Screens(app.catalog, app.library) } }
+        setContent {
+            val appearance by app.catalog.appearance.collectAsState()
+            ShelfmarkTheme(appearance) { Screens(app.catalog, app.library) }
+        }
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     }
 
@@ -94,12 +87,12 @@ class MainActivity : FragmentActivity() {
         library: Library,
     ) {
         val account by catalog.account.collectAsState()
-        val scope = rememberCoroutineScope()
         val pages = rememberSaveableStateHolder()
         var chosen by remember { mutableStateOf<Long?>(null) }
         var edits by remember { mutableStateOf<Entry?>(null) }
         var browses by remember { mutableStateOf(false) }
         var learns by remember { mutableStateOf(false) }
+        var settles by remember { mutableStateOf(false) }
         var files by remember { mutableStateOf<String?>(null) }
         var page by remember { mutableStateOf(Page.Library) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
@@ -120,9 +113,8 @@ class MainActivity : FragmentActivity() {
                     ReaderScreen(
                         activity = this,
                         catalog = catalog,
-                        shelf = library.shelf,
+                        library = library,
                         open = book,
-                        onReopen = { scope.launch { open = library.open(book.book) } },
                         onClose = { open = null },
                     )
                 }
@@ -140,6 +132,7 @@ class MainActivity : FragmentActivity() {
                     browses = false
                     files = null
                     learns = false
+                    settles = false
                     chosen = null
                 }
                 val choose = { id: Long -> chosen = id }
@@ -150,14 +143,19 @@ class MainActivity : FragmentActivity() {
                         browses -> browses = false
                         files != null -> files = null
                         learns -> learns = false
+                        settles -> settles = false
                         else -> page = Page.Library
                     }
                 }
-                BackHandler(edits == null && (chosen != null || browses || files != null || learns || page != Page.Library), back)
+                BackHandler(
+                    edits == null && (chosen != null || browses || files != null || learns || settles || page != Page.Library),
+                    back,
+                )
                 val top =
                     when {
                         browses -> BROWSE
                         learns -> WORDS
+                        settles -> SETTINGS
                         else -> page
                     }
                 val mini = @Composable { MiniPlayer(catalog.player, onOpen = { listens = true }) }
@@ -197,7 +195,7 @@ class MainActivity : FragmentActivity() {
                     if (listening) {
                         val now = remember { mutableStateOf(playing) }
                         playing?.let { now.value = it }
-                        now.value?.let { PlayerScreen(catalog.player, it, onClose = { listens = false }) }
+                        now.value?.let { PlayerScreen(catalog, it, onClose = { listens = false }) }
                     } else {
                         Crossfade(edits ?: chosen ?: files ?: top) { shown ->
                             pages.SaveableStateProvider(if (shown is Entry) EDIT else shown) {
@@ -216,11 +214,25 @@ class MainActivity : FragmentActivity() {
 
                                     BROWSE -> BrowseScreen(catalog, pick, back)
                                     WORDS -> WordsScreen(catalog, choose, back)
+                                    SETTINGS -> SettingsScreen(catalog, signIn, back)
                                     is String -> FilesScreen(catalog, shown, back)
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
                                     Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn, bar)
                                     Page.Devices -> DevicesScreen(catalog, { files = it }, signIn, bar)
-                                    else -> LibraryScreen(catalog, choose, { browses = true }, signIn, library::add, { adds = true }, bar)
+                                    else -> {
+                                        val browse = { browses = true }
+                                        LibraryScreen(
+                                            catalog,
+                                            library,
+                                            choose,
+                                            { open = it },
+                                            browse,
+                                            { settles = true },
+                                            signIn,
+                                            { adds = true },
+                                            bar,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -233,6 +245,7 @@ class MainActivity : FragmentActivity() {
 
 private const val BROWSE = "browse"
 private const val WORDS = "words"
+private const val SETTINGS = "settings"
 private const val EDIT = "edit"
 
 private enum class Page(

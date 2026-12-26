@@ -22,7 +22,9 @@ data class Filter(
     val downloaded: Boolean = false,
     val pick: Pick? = null,
     val audio: Boolean = false,
-)
+) {
+    val narrows get() = this != Filter(order = order)
+}
 
 @Serializable
 internal data class Search(
@@ -34,6 +36,8 @@ internal data class Search(
 internal expect fun String.folded(): String
 
 internal fun String.words() = folded().split(' ').filter { it.isNotEmpty() }
+
+fun List<Entry>.matching(search: String) = Index(this).find(Filter(search, Order.Title)).orEmpty()
 
 internal class Index(
     entries: List<Entry>,

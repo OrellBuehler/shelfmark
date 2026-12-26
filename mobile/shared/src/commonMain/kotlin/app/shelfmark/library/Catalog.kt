@@ -1,7 +1,11 @@
 package app.shelfmark.library
 
 import app.cash.sqldelight.db.SqlDriver
+import app.shelfmark.api.models.SentDevice
+import app.shelfmark.api.models.Sync
+import app.shelfmark.api.models.UserRole
 import app.shelfmark.library.db.Database
+import app.shelfmark.library.db.Listening
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -34,7 +40,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -66,6 +71,7 @@ class Catalog internal constructor(
     private val phone: String,
     private val country: String = "us",
     private val offset: () -> Int = { 0 },
+    private val unmetered: () -> Boolean = { false },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -75,10 +81,12 @@ class Catalog internal constructor(
     private val listenings = Listenings(table)
     private val changing = Mutex()
     private val syncing = Mutex()
+    private val dressing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
     private var later: Job? = null
     private val jobs = mutableMapOf<Long, Job>()
     private val entries = MutableStateFlow<List<Entry>?>(null)
+    private val purchased = MutableStateFlow(emptyList<Entry>())
     private val current = MutableStateFlow(vault.load()?.let { runCatching { json.decodeFromString<Account>(it) }.getOrNull() })
     private val filtering = MutableStateFlow(Filter())
     private val trouble = MutableStateFlow<Problem?>(null)
@@ -86,7 +94,20 @@ class Catalog internal constructor(
     private val searches = MutableStateFlow(emptyList<Search>())
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
+    private val ready = MutableStateFlow(Offline())
+    private val look =
+        MutableStateFlow(
+            table.setting(APPEARANCE).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Appearance>(it) }.getOrNull() }
+                ?: Appearance(),
+        )
+    private val reminding =
+        MutableStateFlow(
+            table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
+                ?: DailyReminder(),
+        )
+    private val voicing = MutableStateFlow(table.setting(VOICE).executeAsOneOrNull()?.toFloatOrNull() ?: 1f)
     private var pace = 1f
+    private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
@@ -105,6 +126,15 @@ class Catalog internal constructor(
         combine(index, searches) { index, searches -> index?.choices.orEmpty() + searches.map { Choice(Pick(Kind.Saved, it.name)) } }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val started: StateFlow<List<Started>> =
+        combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val appearance: StateFlow<Appearance> = look.asStateFlow()
+    val reminder: StateFlow<DailyReminder> = reminding.asStateFlow()
+    val offline: StateFlow<Offline> = ready.asStateFlow()
+    val saved: StateFlow<List<Saved>> =
+        entries.map { saved(it.orEmpty()) }.flowOn(Dispatchers.IO).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val purchases: StateFlow<List<Entry>> = purchased.asStateFlow()
     val hasAudio: StateFlow<Boolean> =
         entries.map { all -> all.orEmpty().any { it.playable } }.stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -112,8 +142,13 @@ class Catalog internal constructor(
     val devices = Devices(::reach) { keep(DEVICES, it) }
 
     val imports = Imports(scope, ::tell) { refresh() }
+    val people = People(::tell)
+    val audible = Audible(country, child(), ::ask) { refresh() }
+    val audioFolders = AudioFolders(child(), ::ask) { refresh() }
 
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
+    val voiceSpeed: StateFlow<Float> = voicing.asStateFlow()
+    val voiceSpeeds = player.speeds.filter { it <= FASTEST }
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -130,6 +165,7 @@ class Catalog internal constructor(
                     table.setting(Discover.WISHES).executeAsOneOrNull(),
                 )
                 table.setting(SKIPPED).executeAsOneOrNull()?.let { skipped.value = json.decodeFromString(it) }
+                table.setting(OFFLINE).executeAsOneOrNull()?.let { ready.value = json.decodeFromString(it) }
                 devices.load(table.setting(DEVICES).executeAsOneOrNull())
                 journal.load()
                 vocabulary.load()
@@ -197,7 +233,7 @@ class Catalog internal constructor(
                 }
                 val token = Server(http, found).login(name.trim(), password)
                 val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
-                val next = Account(found, user.id, user.name, token, user.role == "admin")
+                val next = Account(found, user.id, user.name, token, user.role == UserRole.admin)
                 changing.withLock {
                     val before = current.value
                     if (before != null && (before.address != next.address || before.user != next.user)) wipe()
@@ -206,6 +242,8 @@ class Catalog internal constructor(
                 refresh(next)
             }.also {
                 sync()
+                dress()
+                prepare()
                 devices.refresh()
             }
         }
@@ -220,13 +258,15 @@ class Catalog internal constructor(
                 wipe()
                 keep(null)
             }
-            runCatching { Server(http, before.address, before.token).logout() }
+            runCatching { server(before).logout() }
         }
     }
 
     suspend fun refresh(): Problem? =
         attempt { refresh(signedIn()) }.also {
             sync()
+            dress()
+            prepare()
             devices.refresh()
         }
 
@@ -374,8 +414,8 @@ class Catalog internal constructor(
             val words = vocabulary.waiting()
             val listened = listenings.waiting()
             val sent =
-                Sent(
-                    device = Device(id, phone),
+                Sync(
+                    device = SentDevice(id, phone),
                     sentAt = now(),
                     cursor = table.setting(CURSOR).executeAsOneOrNull(),
                     positions = journal.positions(),
@@ -391,13 +431,12 @@ class Catalog internal constructor(
             changing.withLock {
                 if (current.value != account) return
                 journal.keep(sent, news)
-                vocabulary.keep(words, news.words)
-                listenings.keep(listened, news.listened)
+                news.words?.let { vocabulary.keep(words, it) }
+                news.listened?.let { listenings.keep(listened, it) }
                 entries.update { it?.let(journal::rated) }
                 table.setSetting(CURSOR, news.cursor)
             }
-            val full = words.size == 200 && news.words != null || listened.size == 200 && news.listened != null
-        } while (news.more || spans.size == 500 || annotations.size == 200 || full)
+        } while (news.more || spans.size == 500 || news.listened != null && listOf(annotations, words, listened).any { it.size == 200 })
     }
 
     suspend fun refreshStats(): Problem? {
@@ -413,10 +452,10 @@ class Catalog internal constructor(
         }
 
     private suspend fun count(account: Account) {
-        val (answer, found) = server(account).stats(offset())
+        val found = server(account).stats(offset())
         changing.withLock {
             if (current.value != account) return
-            table.setSetting(STATS, answer)
+            table.setSetting(STATS, json.encodeToString(found))
             figures.value = found
         }
     }
@@ -446,7 +485,7 @@ class Catalog internal constructor(
             if (!SystemFileSystem.exists(file)) {
                 val account = current.value?.takeIf { it.signedIn && entry.pictured } ?: return@withContext null
                 try {
-                    server(account).save("/api/covers/${entry.cover}?w=$width", file)
+                    server(account).save("/api/v1/covers/${entry.cover}?w=$width", file)
                 } catch (_: Refused) {
                     return@withContext null
                 }
@@ -454,7 +493,94 @@ class Catalog internal constructor(
             file.toString()
         }
 
+    fun setVoiceSpeed(speed: Float) {
+        voicing.value = speed
+        scope.launch(writing) { changing.withLock { keep(VOICE, speed.toString()) } }
+    }
+
+    fun setReminder(reminder: DailyReminder) {
+        reminding.value = reminder
+        scope.launch(writing) { changing.withLock { keep(REMINDER, json.encodeToString(reminder)) } }
+    }
+
+    fun hasReadToday(): Boolean {
+        val last = (spots.value.values.map { it.at } + heard.value.values.map { it.at }).maxOrNull() ?: return false
+        return day(last, offset()) == day(now(), offset())
+    }
+
+    fun nudge(): String = started(entries.value.orEmpty(), spots.value, heard.value).firstOrNull()?.label ?: "Open a book for a few minutes"
+
+    suspend fun missed(): String? {
+        entries.filterNotNull().first()
+        settle()
+        return if (hasReadToday()) null else nudge()
+    }
+
+    fun setAppearance(appearance: Appearance) {
+        look.value = appearance.copy(waiting = true)
+        scope.launch(writing) { changing.withLock { keep(APPEARANCE, json.encodeToString(look.value)) } }
+        scope.launch { dress() }
+    }
+
+    private suspend fun dress() =
+        dressing.withLock {
+            run {
+                val account = signedIn()
+                val own = look.value
+                if (!own.shared) return@run
+                val answer = server(account).appearance()
+                if (own.waiting) server(account).setAppearance(own.sent(answer))
+                changing.withLock {
+                    if (current.value != account || look.value != own) return@run
+                    look.value = if (own.waiting) own.copy(waiting = false) else own.following(answer ?: return@run)
+                    keep(APPEARANCE, json.encodeToString(look.value))
+                }
+            }
+        }
+
+    fun setOffline(on: Boolean) {
+        remember { it.copy(on = on) }
+        prepare()
+    }
+
+    private fun remember(change: (Offline) -> Offline) {
+        ready.update(change)
+        scope.launch(writing) { changing.withLock { keep(OFFLINE, json.encodeToString(ready.value)) } }
+    }
+
+    private fun prepare() {
+        scope.launch(Dispatchers.IO) {
+            if (!ready.value.on) return@launch
+            val all = entries.value ?: return@launch
+            ready.value.finished(all, spots.value, now()).forEach { discard(it.id) }
+            for (entry in ready.value.missing(all, started(all, spots.value, heard.value))) {
+                if (!unmetered()) break
+                val current = find(entry.id) ?: break
+                if (current.file != null) continue
+                start(entry.id, quiet = true) {
+                    save(current, it)
+                    remember { offline -> offline.fetch(entry.id) }
+                }?.join()
+            }
+        }
+    }
+
+    private fun saved(entries: List<Entry>) =
+        entries
+            .flatMap { entry ->
+                val file = entry.file?.let { SystemFileSystem.metadataOrNull(Path(it)) }
+                listOfNotNull(
+                    file?.let { Saved(entry, it.size) },
+                    entry.audio?.takeIf { entry.audioSaved }?.let { Saved(entry, it.size, listens = true) },
+                )
+            }.sortedByDescending { it.size }
+
+    suspend fun remove(saved: Saved) = if (saved.listens) removeAudio(saved.entry) else removeDownload(saved.entry.id)
+
+    suspend fun removeDownloads() = saved.value.forEach { remove(it) }
+
     suspend fun download(entry: Entry): String? {
+        remember { it.ask(entry.id) }
         start(entry.id) { save(entry, it) }?.join()
         return entries.value?.find { it.id == entry.id }?.file
     }
@@ -462,7 +588,9 @@ class Catalog internal constructor(
     fun cancelDownload(id: Long) {
         val job = jobs[id] ?: return
         job.cancel()
-        if (id < 0) {
+        if (id > 0) {
+            remember { it.drop(id) }
+        } else {
             jobs[id] =
                 scope.launch(Dispatchers.IO) {
                     job.join()
@@ -501,13 +629,13 @@ class Catalog internal constructor(
         val before = table.audiobook(id).executeAsOneOrNull()
         if (before?.saved == 1L) return json.decodeFromString(before.answer)
         val account = signedIn()
-        val answer =
+        val found =
             try {
                 server(account).audiobook(id)
             } catch (refused: Refused) {
-                before?.answer ?: throw refused
+                return json.decodeFromString(before?.answer ?: throw refused)
             }
-        val found = json.decodeFromString<Audiobook>(answer)
+        val answer = json.encodeToString(found)
         changing.withLock {
             if (current.value?.user == account.user) table.setAudiobook(before?.copy(answer = answer) ?: Tape(id, answer, 0, 0))
         }
@@ -562,7 +690,7 @@ class Catalog internal constructor(
             override fun heard(audiobook: Long) = listenings.heard.value[audiobook]
 
             override fun save(
-                listening: SentListening,
+                listening: Listening,
                 entry: Entry,
                 send: Boolean,
             ) = write(send) {
@@ -595,7 +723,12 @@ class Catalog internal constructor(
         return Sound(entry.title, entry.byline, cover(entry, 800), cookie, tracks, book.sections(), book.duration)
     }
 
-    suspend fun removeDownload(id: Long) =
+    suspend fun removeDownload(id: Long) {
+        remember { it.drop(id) }
+        discard(id)
+    }
+
+    private suspend fun discard(id: Long) =
         withContext(Dispatchers.IO) {
             changing.withLock {
                 val file = find(id)?.file
@@ -607,6 +740,7 @@ class Catalog internal constructor(
 
     private fun start(
         id: Long,
+        quiet: Boolean = false,
         work: suspend (Account) -> Unit,
     ): Job? {
         if (id in running.value) return jobs[id]
@@ -615,7 +749,7 @@ class Catalog internal constructor(
         val job =
             scope.launch(Dispatchers.IO) {
                 before?.join()
-                attempt { work(signedIn()) }
+                if (quiet) run { work(signedIn()) } else attempt { work(signedIn()) }
             }
         job.invokeOnCompletion { running.update { it - id } }
         jobs[id] = job
@@ -629,7 +763,7 @@ class Catalog internal constructor(
         val format = entry.format ?: return
         val name = "${entry.id}.${format.lowercase()}"
         var shown = 0f
-        server(account).save("/api/books/${entry.id}/$format", Path(books, name)) { progress ->
+        server(account).save("/api/v1/books/${entry.id}/$format", Path(books, name)) { progress ->
             if (progress - shown >= STEP) {
                 shown = progress
                 running.update { it + (entry.id to progress) }
@@ -647,12 +781,17 @@ class Catalog internal constructor(
         val found = server(account).searches()
         changing.withLock {
             if (current.value != account) return
-            keep(found.map { search -> searches.value.find { it.name == search.name && it.query == search.query } ?: search })
+            keep(found.map { (name, query) -> searches.value.find { it.name == name && it.query == query } ?: Search(name, query) })
         }
         filtering.value.pick
             ?.takeIf { it.kind == Kind.Saved }
             ?.let { find(it.name, account) }
         table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
+        server(account).session().second.user?.let { user ->
+            changing.withLock {
+                if (current.value == account) keep(account.copy(name = user.name, isAdmin = user.role == UserRole.admin))
+            }
+        }
     }
 
     private suspend fun find(
@@ -673,16 +812,15 @@ class Catalog internal constructor(
     }
 
     private suspend fun keep(
-        answer: Books,
+        found: Books,
         account: Account,
     ) {
-        val found = answer.answers.map { json.decodeFromJsonElement<Entry>(it).id to it.toString() }
         changing.withLock {
             if (current.value != account) return
             table.transaction {
                 table.forgetEntries()
-                found.forEach { (id, text) -> table.addEntry(id, text) }
-                table.setSetting(TAG, answer.tag.orEmpty())
+                found.entries.forEach { table.addEntry(it.id, json.encodeToString(it)) }
+                table.setSetting(TAG, found.tag.orEmpty())
                 table.removeSentStatuses()
             }
             load()
@@ -692,9 +830,11 @@ class Catalog internal constructor(
 
     private suspend fun attempt(work: suspend () -> Unit): Problem? = run(work)?.problem.also { trouble.value = it }
 
-    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = run { work(server(signedIn())) }?.problem
+    private suspend fun ask(work: suspend (Server) -> Unit): Refused? = run { work(server(signedIn())) }
 
-    private suspend fun tell(work: suspend (Server) -> Unit): String? = run { work(server(signedIn())) }?.text
+    private suspend fun reach(work: suspend (Server) -> Unit): Problem? = ask(work)?.problem
+
+    private suspend fun tell(work: suspend (Server) -> Unit): String? = ask(work)?.text
 
     private suspend fun run(work: suspend () -> Unit): Refused? =
         withContext(Dispatchers.IO) {
@@ -709,9 +849,13 @@ class Catalog internal constructor(
             found
         }
 
+    private fun child() = CoroutineScope(SupervisorJob(scope.coroutineContext.job) + Dispatchers.Default)
+
     private fun signedIn() = current.value?.takeIf { it.signedIn } ?: throw Refused(Problem.SignedOut)
 
-    private fun server(account: Account) = Server(http, account.address, account.token)
+    private fun server(account: Account) =
+        reached?.takeIf { it.address == account.address && it.token == account.token }
+            ?: Server(http, account.address, account.token).also { reached = it }
 
     private fun keep(account: Account?) {
         vault.save(account?.let { json.encodeToString(it) })
@@ -741,6 +885,7 @@ class Catalog internal constructor(
                 entry.copy(file = file?.let { Path(books, it).toString() }, audioSaved = entry.audiobookId in saved)
             }
         val paired = found.mapNotNullTo(mutableSetOf()) { entry -> entry.audiobookId.takeIf { !entry.isAudiobook } }
+        purchased.value = found.filter { it.audio?.state == REMOTE && !(it.isAudiobook && it.audiobookId in paired) }
         entries.value = journal.rated(found.filter { !it.isAudiobook || it.playable && it.audiobookId !in paired })
     }
 
@@ -762,14 +907,21 @@ class Catalog internal constructor(
         searches.value = emptyList()
         figures.value = null
         skipped.value = emptyMap()
+        ready.value = Offline()
+        look.value = Appearance()
+        reminding.value = DailyReminder()
         discover.clear()
         devices.clear()
         imports.clear()
+        people.clear()
+        audible.clear()
+        audioFolders.clear()
+        purchased.value = emptyList()
         filtering.value = Filter()
     }
 
     private fun tidyCovers() {
-        val current = entries.value.orEmpty().mapTo(mutableSetOf()) { it.coverName(0) }
+        val current = (entries.value.orEmpty() + purchased.value).mapTo(mutableSetOf()) { it.coverName(0) }
         SystemFileSystem
             .list(Path(covers))
             .filter { "${it.name.substringBeforeLast('-')}-0" !in current }
@@ -780,16 +932,20 @@ class Catalog internal constructor(
 
     private companion object {
         const val ORDER = "order"
+        const val OFFLINE = "offline"
         const val CURSOR = "cursor"
         const val DEVICE = "device"
         const val DEVICES = "devices"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SKIPPED = "skipped"
+        const val REMINDER = "reminder"
         const val PATIENCE = 3_000L
         const val SPEED = "speed"
         const val STATS = "stats"
         const val TAG = "tag"
+        const val VOICE = "voice"
+        const val FASTEST = 2f
         const val STEP = 0.01f
     }
 }

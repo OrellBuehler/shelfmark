@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from settings import Settings
+
 FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 COOKIE = "shelfmark_session=" + "a" * 64
@@ -26,12 +28,18 @@ def stats(goals):
             continue
         seconds = 600 + back * 37 % 50 * 60 * (1 + back // 40 % 3)
         day = today - timedelta(days=back)
-        met = seconds >= goals["secondsDay"] if goals["secondsDay"] else None
-        days.append({"day": (day - epoch).days, "date": str(day), "seconds": seconds, "pages": seconds // 80, "met": met})
+        listened = 1500 if back % 5 == 0 else 0
+        met = seconds + listened >= goals["secondsDay"] if goals["secondsDay"] else None
+        found = {"day": (day - epoch).days, "date": str(day), "seconds": seconds, "listened": listened, "pages": seconds // 80, "met": met}
+        days.append(found)
 
     def total(start):
         found = [day for day in days if day["date"].startswith(start)]
-        return {"seconds": sum(day["seconds"] for day in found), "pages": sum(day["pages"] for day in found), "days": len(found)}
+        return {**{part: sum(day[part] for day in found) for part in ("seconds", "listened", "pages")}, "days": len(found)}
+
+    def reached(start, **more):
+        found = total(start)
+        return {"seconds": found["seconds"] + found["listened"], "pages": found["pages"], "days": found["days"], **more}
 
     months = [divmod(today.year * 12 + today.month - 1 - back, 12) for back in range(11, -1, -1)]
     week = [day for day in days if day["day"] >= (today - epoch).days - today.weekday()]
@@ -39,13 +47,13 @@ def stats(goals):
     read = {str(year): total(str(year)) for year in (today.year, today.year - 1)}
     return {
         **ANSWERS["stats"],
-        **{"seconds": sum(day["seconds"] for day in days), "pages": sum(day["pages"] for day in days)},
+        **{part: sum(day[part] for day in days) for part in ("seconds", "listened", "pages")},
         **{"streak": 3, "longestStreak": 4, "goalStreak": 1, "today": (today - epoch).days, "days": days, "goals": goals},
         "progress": {
-            "today": total(str(today)),
-            "week": {"days": len(week), "seconds": sum(day["seconds"] for day in week)},
-            "month": total(str(today)[:7]),
-            "year": {**total(str(today.year)), "books": 3},
+            "today": reached(str(today)),
+            "week": {"days": len(week), "seconds": sum(day["seconds"] + day["listened"] for day in week)},
+            "month": reached(str(today)[:7]),
+            "year": reached(str(today.year), books=3),
         },
         "months": [{"month": f"{year}-{month + 1:02}", **total(f"{year}-{month + 1:02}")} for year, month in months],
         "years": [{"year": int(year), **found, "books": 3} for year, found in read.items() if found["days"]],
@@ -56,6 +64,11 @@ def stats(goals):
         "books": [
             {"bookId": book["id"], "title": book["title"], "seconds": 30000 - back * 7000, "pages": 380 - back * 90}
             for back, book in enumerate(books)
+        ],
+        "audiobooks": [
+            {"audiobookId": book["audiobookId"], "title": book["title"], "listened": 41000}
+            for book in ANSWERS["books"]
+            if book["audiobookId"]
         ],
     }
 
@@ -129,6 +142,8 @@ def edit(books, name, asked):
 
 EDITS = ("update_book", "set_cover_from_url", "set_cover_from_file", "remove_cover", "add_format", "remove_format", "delete_books")
 
+SETTINGS = ("/api/rpc/audible_", "/api/rpc/audio_", "/api/rpc/browse_dirs", "/api/rpc/job_cancel")
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -137,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
     goals = ANSWERS["stats"]["goals"]
     tips = tips()
     books = Books()
+    settings = Settings()
+    prefs = {}
 
     def send_tips(self, wanted):
         host = self.headers["Host"]
@@ -162,13 +179,20 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(206, sound[start : end + 1], "audio/mp4", **headers)
 
     def respond(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        path = self.path.split("?")[0]
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
+        path = self.path.split("?")[0].replace("/api/v1/", "/api/", 1)
         if path in ("/offline", "/online"):
             Handler.online = path == "/online"
             return self.answer(204)
         if path == "/read":
             Handler.read = True
+            return self.answer(204)
+        if path == "/fresh":
+            Handler.settings = Settings()
+            return self.answer(204)
+        if path == "/connect":
+            Handler.settings.connect()
+            Handler.books.version += 1
             return self.answer(204)
         if path == "/cover.jpg":
             return self.answer(200, COVER, "image/jpeg")
@@ -185,11 +209,24 @@ class Handler(BaseHTTPRequestHandler):
             if json.loads(body) != {"name": "admin", "password": "correct horse"}:
                 return self.answer(401, b'{"error":"Wrong name or password"}')
             Handler.books = Books(Handler.books.version + 1)
+            Handler.settings = Settings()
+            Handler.prefs = {}
             return self.answer(204, Set_Cookie=f"{COOKIE}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         if not signed_in:
             return self.answer(401, b'{"error":"unauthorized"}')
         if path == "/api/logout":
             return self.answer(204)
+        if path.startswith(("/api/jobs/", "/api/account/", "/api/users")):
+            found = Handler.settings.rest(self.command, path, json.loads(body))
+            return self.answer(400 if found and "error" in found else 200, json.dumps(found).encode())
+        if path.startswith(SETTINGS):
+            return self.answer(200, json.dumps(Handler.settings.rpc(path.removeprefix("/api/rpc/"), json.loads(body))).encode())
+        if path == "/api/rpc/get_prefs":
+            return self.answer(200, json.dumps(Handler.prefs).encode())
+        if path == "/api/rpc/set_prefs":
+            asked = json.loads(body)
+            Handler.prefs = {**Handler.prefs, asked["key"]: asked["value"]}
+            return self.answer(200, b"null")
         if path == "/api/rpc/saved_searches":
             return self.answer(200, json.dumps(ANSWERS["searches"]).encode())
         if path == "/api/rpc/sync":
@@ -198,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                 Handler.read = False
                 at = time.time_ns() // 1_000_000
                 news = {**news, "positions": [{**position, "at": at} for position in news["positions"]]}
-            elif json.loads(body)["cursor"]:
+            elif json.loads(body).get("cursor"):
                 news = {**news, "positions": [], "annotations": [], "statuses": [], "words": [], "listened": []}
             return self.answer(200, json.dumps(news).encode())
         if path == "/api/rpc/set_reading_goals":
@@ -209,13 +246,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":
-            tag = f'W/"{Handler.books.version}"'
+            tag = f'W/"{Handler.books.version}-{len(Handler.settings.owned)}-{Handler.settings.audible["source"]}"'
             if self.headers.get("If-None-Match") == tag:
                 return self.answer(304, ETag=tag)
-            return self.answer(200, json.dumps(Handler.books.all).encode(), ETag=tag)
+            found = Handler.books.all + Handler.settings.purchases(ANSWERS["books"][-1])
+            return self.answer(200, json.dumps(found).encode(), ETag=tag)
         if path == "/api/rpc/get_book":
             found = Handler.books.find(json.loads(body)["id"])
-            return self.answer(200, json.dumps({**(ANSWERS["book"] if found["id"] == 1 else {}), **found}).encode())
+            comments = ANSWERS["book"]["comments"] if found["id"] == 1 else None
+            return self.answer(200, json.dumps({**ANSWERS["book"], "comments": comments, **found}).encode())
         if path == "/api/rpc/identify":
             found = json.dumps(ANSWERS["matches"]).replace("https://example.com/cover.jpg", f"http://{self.headers['Host']}/cover.jpg")
             return self.answer(200, found.encode())
@@ -243,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_tips(lambda tip: tip["mark"])
         if path == "/api/rpc/wishlist_set":
             asked = json.loads(body)
-            Handler.tips[asked["item"]["key"]]["mark"] = asked["mark"]
+            Handler.tips[asked["item"]["key"]]["mark"] = asked.get("mark")
             return self.answer(200, b"null")
         if path == "/api/rpc/discover_description":
             return self.answer(200, b'"A lighthouse keeper finds letters that were never sent."')
@@ -265,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, next(FOLDER.glob(f"*.{kind}")).read_bytes(), "application/octet-stream")
         self.answer(404, b'{"error":"not found"}')
 
-    do_GET = do_POST = respond
+    do_GET = do_POST = do_PATCH = do_DELETE = respond
 
 
 ThreadingHTTPServer(("", 8765), Handler).serve_forever()

@@ -1,0 +1,44 @@
+name: api
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/openapi.json, .github/api-checks.txt, .github/workflows/api.yml]
+  pull_request:
+    paths: [docs/openapi.json, .github/api-checks.txt, .github/workflows/api.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatible:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: every app and server version still understand each other
+        run: |
+          git cat-file -e HEAD^1:docs/openapi.json || exit 0
+          mkdir "$RUNNER_TEMP/api"
+          git show HEAD^1:docs/openapi.json > "$RUNNER_TEMP/api/before.json"
+          cp docs/openapi.json "$RUNNER_TEMP/api/after.json"
+          cp .github/api-checks.txt "$RUNNER_TEMP/api/checks.txt"
+          docker run --rm -v "$RUNNER_TEMP/api:/api:ro" tufin/oasdiff:v1.32.1 breaking --fail-on WARN --severity-levels /api/checks.txt /api/before.json /api/after.json
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew :shared:testAndroidHostTest
+        working-directory: mobile

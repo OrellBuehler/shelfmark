@@ -62,7 +62,6 @@ import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
 import app.shelfmark.library.Status
 import app.shelfmark.library.duration
-import app.shelfmark.reader.Book
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -115,7 +114,7 @@ fun BookScreen(
         ) {
             Cover(entry, Modifier.width(200.dp).shadow(12.dp, RoundedCornerShape(8.dp)), width = 800)
             Heading(entry, browse)
-            if (!entry.isAudiobook) Actions(catalog, library, entry, snackbar, onOpen)
+            if (!entry.isAudiobook) Actions(catalog, library, entry, onOpen)
             if (entry.playable) Listening(catalog, library, entry)
             Opinion(catalog, entry)
             if (!entry.isAudiobook) Deliveries(catalog, entry, snackbar)
@@ -160,12 +159,10 @@ private fun Actions(
     catalog: Catalog,
     library: Library,
     entry: Entry,
-    snackbar: SnackbarHostState,
     onOpen: (OpenBook) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val downloads by catalog.downloads.collectAsState()
-    val cannotOpen = stringResource(R.string.cannot_open)
     val progress = downloads[entry.id]
     val spots by catalog.spots.collectAsState()
     val spot = spots[entry.id]
@@ -174,14 +171,8 @@ private fun Actions(
     val read: () -> Unit = {
         opens = true
         scope.launch {
-            val file = entry.file ?: catalog.download(entry)
-            val open = file?.let { library.open(Book(entry.id, entry.title, it)) }
+            library.open(entry)?.let(onOpen)
             opens = false
-            if (open != null) {
-                onOpen(open)
-            } else if (file != null) {
-                snackbar.showSnackbar(cannotOpen)
-            }
         }
     }
 
@@ -344,7 +335,7 @@ private fun Highlights(
     entry: Entry,
 ) {
     val all by catalog.marks.collectAsState()
-    val marks = all[entry.id] ?: return
+    val marks = all[entry.id]?.takeIf { entry.id > 0 } ?: return
     val reading = remember { catalog.reading(entry.id) }
     var shows by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }

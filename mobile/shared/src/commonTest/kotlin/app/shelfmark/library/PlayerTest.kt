@@ -2,6 +2,7 @@
 
 package app.shelfmark.library
 
+import app.shelfmark.library.db.Listening
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -74,7 +75,7 @@ private class Room(
     private val book: Audiobook,
 ) : Recorder {
     val heard = mutableMapOf<Long, Heard>()
-    val listenings = linkedMapOf<String, SentListening>()
+    val listenings = linkedMapOf<String, Listening>()
     val sent = mutableListOf<Long>()
     val finished = mutableListOf<Long>()
     var broken = false
@@ -102,7 +103,7 @@ private class Room(
     override fun heard(audiobook: Long) = heard[audiobook]
 
     override fun save(
-        listening: SentListening,
+        listening: Listening,
         entry: Entry,
         send: Boolean,
     ) {

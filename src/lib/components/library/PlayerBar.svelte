@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Bookmark from "@lucide/svelte/icons/bookmark";
+	import BookmarkPlus from "@lucide/svelte/icons/bookmark-plus";
 	import ListOrdered from "@lucide/svelte/icons/list-ordered";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import Moon from "@lucide/svelte/icons/moon";
@@ -8,6 +10,7 @@
 	import RotateCw from "@lucide/svelte/icons/rotate-cw";
 	import SkipBack from "@lucide/svelte/icons/skip-back";
 	import SkipForward from "@lucide/svelte/icons/skip-forward";
+	import Trash2 from "@lucide/svelte/icons/trash-2";
 	import X from "@lucide/svelte/icons/x";
 	import { tick } from "svelte";
 	import { appearance } from "#lib/appearance.svelte";
@@ -26,6 +29,7 @@
 
 	let dragging = $state<number | null>(null);
 	let listOpen = $state(false);
+	let marksOpen = $state(false);
 	let expanded = $state(false);
 	let list = $state<HTMLOListElement | null>(null);
 
@@ -132,6 +136,43 @@
 			</Popover.Content>
 		</Popover.Root>
 	{/if}
+	<Popover.Root bind:open={marksOpen}>
+		<Popover.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="ghost" size="icon-sm" aria-label="Bookmarks" title="Bookmarks">
+					<Bookmark class={player.bookmarks.length ? "fill-ribbon text-ribbon" : ""} />
+				</Button>
+			{/snippet}
+		</Popover.Trigger>
+		<Popover.Content side="top" align="end" collisionPadding={8} class="w-80 gap-0 p-1 text-[13px]">
+			<Button variant="ghost" size="sm" class="w-full justify-start px-2" onclick={() => player.bookmark()}>
+				<BookmarkPlus />Bookmark {formatClock(player.position)}
+			</Button>
+			{#if player.bookmarks.length}
+				<ul class="mt-1 max-h-96 overflow-y-auto border-t pt-1">
+					{#each player.bookmarks as b (b.id)}
+						{@const name = b.text || b.chapter || "Bookmark"}
+						{@const at = Number(b.position) * 1000}
+						<li class="flex items-center">
+							<button
+								type="button"
+								class="flex min-w-0 flex-1 items-baseline gap-2 rounded-sm px-2 py-1 pointer-coarse:py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+								onclick={() => {
+									player.seek(at);
+									player.play();
+									marksOpen = false;
+								}}
+							>
+								<span class="min-w-0 flex-1 truncate" title={name}>{name}</span>
+								<span class="text-xs text-muted-foreground tabular-nums">{formatClock(at)}</span>
+							</button>
+							<IconButton label="Delete bookmark at {formatClock(at)}" side="left" icon={Trash2} onclick={() => player.removeBookmark(b)} />
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Popover.Content>
+	</Popover.Root>
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger>
 			{#snippet child({ props })}

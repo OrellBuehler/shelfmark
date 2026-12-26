@@ -1,17 +1,83 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.apis.ShelfmarkApi
+import app.shelfmark.api.models.AddBooksRequest
+import app.shelfmark.api.models.AddFormatRequest
+import app.shelfmark.api.models.AddOutcome
+import app.shelfmark.api.models.AudibleLoginCancelRequest
+import app.shelfmark.api.models.AudibleLoginFinishRequest
+import app.shelfmark.api.models.AudibleLoginStartRequest
+import app.shelfmark.api.models.AudibleRemoveAccountRequest
+import app.shelfmark.api.models.AudibleSetDownloadTargetRequest
+import app.shelfmark.api.models.AudioAddRootRequest
+import app.shelfmark.api.models.AudioForgetMissingRequest
+import app.shelfmark.api.models.AudioLocateRootRequest
+import app.shelfmark.api.models.AudioRemoveRootRequest
+import app.shelfmark.api.models.AudioUpdateRootRequest
+import app.shelfmark.api.models.AudiobookRequest
+import app.shelfmark.api.models.BookPatch
+import app.shelfmark.api.models.BrowseDirsRequest
+import app.shelfmark.api.models.Credentials
+import app.shelfmark.api.models.DeleteBooksRequest
+import app.shelfmark.api.models.DiscoverAddRequest
+import app.shelfmark.api.models.DiscoverDescriptionRequest
+import app.shelfmark.api.models.DiscoverMark
+import app.shelfmark.api.models.DiscoverSearchRequest
+import app.shelfmark.api.models.DiscoverShelfRequest
+import app.shelfmark.api.models.DiscoverShelvesRequest
+import app.shelfmark.api.models.GetBookRequest
+import app.shelfmark.api.models.IdentifyQuery
+import app.shelfmark.api.models.IdentifyRequest
+import app.shelfmark.api.models.JobCancelRequest
+import app.shelfmark.api.models.KindleDeviceFilesRequest
+import app.shelfmark.api.models.KindleRemoveFilesRequest
+import app.shelfmark.api.models.KindleRemoveFromDeviceRequest
+import app.shelfmark.api.models.KindleRemoveRequest
+import app.shelfmark.api.models.KindleSendRequest
+import app.shelfmark.api.models.KindleSetAutoRequest
+import app.shelfmark.api.models.KindleSetRemoveFinishedRequest
+import app.shelfmark.api.models.ListBooksRequest
+import app.shelfmark.api.models.ListQuery
+import app.shelfmark.api.models.NewUser
+import app.shelfmark.api.models.PasswordChange
+import app.shelfmark.api.models.ReadingStatsRequest
+import app.shelfmark.api.models.Refusal
+import app.shelfmark.api.models.RemoveCoverRequest
+import app.shelfmark.api.models.RemoveFormatRequest
+import app.shelfmark.api.models.RootUpdate
+import app.shelfmark.api.models.SavedSearch
+import app.shelfmark.api.models.Scope
+import app.shelfmark.api.models.Session
+import app.shelfmark.api.models.SetCoverFromFileRequest
+import app.shelfmark.api.models.SetCoverFromUrlRequest
+import app.shelfmark.api.models.SetPrefsRequest
+import app.shelfmark.api.models.SetReadingGoalsRequest
+import app.shelfmark.api.models.StartAudibleDownloadRequest
+import app.shelfmark.api.models.StartAudioScanRequest
+import app.shelfmark.api.models.Sync
+import app.shelfmark.api.models.Synced
+import app.shelfmark.api.models.UpdateBookRequest
+import app.shelfmark.api.models.Uploaded
+import app.shelfmark.api.models.UserChange
+import app.shelfmark.api.models.UserRole
+import app.shelfmark.api.models.WishlistRequest
+import app.shelfmark.api.models.WishlistSetRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
+import io.ktor.client.call.NoTransformationFoundException
+import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.UserAgent
-import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
-import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -19,34 +85,32 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentLength
-import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
 import io.ktor.http.setCookie
+import io.ktor.serialization.ContentConvertException
+import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.exhausted
 import io.ktor.utils.io.readBuffer
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import app.shelfmark.api.infrastructure.HttpResponse as Answer
 
 internal const val COOKIE = "shelfmark_session"
+internal const val APPEARANCE = "appearance"
+private const val VERSIONED = "/api/v1/"
+private const val UNVERSIONED = "/api/"
 private const val CHUNK = 64L * 1024
 private const val PATIENCE = 180_000L
 
@@ -58,6 +122,7 @@ enum class Problem {
     WrongLogin,
     TooManyTries,
     SignedOut,
+    Outdated,
     Failed,
 }
 
@@ -69,27 +134,14 @@ internal class Refused(
         message ?: when (problem) {
             Problem.Unreachable -> "The server can't be reached. Check your connection and try again."
             Problem.SignedOut -> "Your sign-in has ended."
+            Problem.Outdated -> "Your server is too old for this app. Update the server."
             else -> "The server reported an error."
         }
 }
 
-@Serializable
-internal data class Session(
-    val auth: String,
-    val setup: Boolean = false,
-    val user: User? = null,
-)
-
-@Serializable
-internal data class User(
-    val id: Long,
-    val name: String,
-    val role: String? = null,
-)
-
 internal class Books(
     val tag: String?,
-    val answers: List<JsonElement>,
+    val entries: List<Entry>,
 )
 
 internal val json = Json { ignoreUnknownKeys = true }
@@ -103,25 +155,68 @@ internal fun HttpClientConfig<*>.shelfmark(agent: String) {
 }
 
 internal class Server(
-    private val http: HttpClient,
-    private val address: String,
-    private val token: String? = null,
+    http: HttpClient,
+    val address: String,
+    val token: String? = null,
 ) {
+    private var base: String? = null
+
+    private val versions =
+        createClientPlugin("Versions") {
+            on(Send) { request ->
+                val known = base
+                val path = request.url.encodedPath
+                request.url.encodedPath = path.replace(VERSIONED, known ?: VERSIONED)
+                val call = proceed(request)
+                val status = call.response.status
+                if (known != null || VERSIONED !in path) return@on call
+                if (status.isSuccess()) base = VERSIONED
+                val old = status == HttpStatusCode.NotFound || status == HttpStatusCode.Unauthorized && path.endsWith("/session")
+                if (!old) return@on call
+                request.url.encodedPath = path.replace(VERSIONED, UNVERSIONED)
+                proceed(request).also { if (it.response.status.isSuccess()) base = UNVERSIONED }
+            }
+        }
+
+    private val quick =
+        http.config {
+            install(versions)
+            install(ContentNegotiation) {
+                json(json)
+                removeIgnoredType<String>()
+            }
+            defaultRequest {
+                header("X-Shelfmark", "1")
+                if (token != null) header(HttpHeaders.Cookie, "$COOKIE=$token")
+            }
+        }
+    private val patient = quick.config { install(HttpTimeout) { socketTimeoutMillis = PATIENCE } }
+    private val api = ShelfmarkApi(address, quick)
+    private val slow = ShelfmarkApi(address, patient)
+
     suspend fun session(): Pair<String, Session> =
-        send(HttpMethod.Get, SESSION, { timeout { requestTimeoutMillis = 15_000 } }) { response ->
-            val session = runCatching { json.decodeFromString<Session>(response.bodyAsText()) }.getOrNull()
-            if (session == null) throw Refused(Problem.NotShelfmark)
-            response.request.url
+        reach {
+            val found = withTimeoutOrNull(15.seconds) { api.session() } ?: throw Refused(Problem.Unreachable)
+            val session =
+                try {
+                    found.body()
+                } catch (_: ContentConvertException) {
+                    throw Refused(Problem.NotShelfmark)
+                } catch (_: NoTransformationFoundException) {
+                    throw Refused(Problem.NotShelfmark)
+                }
+            found.response.request.url
                 .toString()
-                .removeSuffix(SESSION) to session
+                .substringBeforeLast("/api/") to session
         }
 
     suspend fun login(
         name: String,
         password: String,
-    ): String {
-        val login = JsonObject(mapOf("name" to JsonPrimitive(name), "password" to JsonPrimitive(password)))
-        return send(HttpMethod.Post, "/api/login", { json(login) }) { response ->
+    ): String =
+        reach {
+            if (base == null) session()
+            val response = api.login(Credentials(name, password)).response
             when {
                 response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.WrongLogin)
                 response.status == HttpStatusCode.TooManyRequests -> throw Refused(Problem.TooManyTries)
@@ -129,167 +224,216 @@ internal class Server(
             }
             response.setCookie().firstOrNull { it.name == COOKIE }?.value ?: throw Refused(Problem.Failed)
         }
-    }
 
-    suspend fun logout() = send(HttpMethod.Post, "/api/logout") {}
+    suspend fun logout() = tell { api.logout() }
 
     suspend fun books(known: String?): Books? =
-        call("list_books", mapOf("query" to JsonObject(mapOf("scope" to JsonPrimitive("all")))), known) { response ->
-            if (response.status == HttpStatusCode.NotModified) {
-                null
-            } else {
-                Books(response.headers[HttpHeaders.ETag], json.parseToJsonElement(response.bodyAsText()).jsonArray)
-            }
+        reach {
+            val found = api.listBooks(ListBooksRequest(ListQuery(scope = Scope.all)), ifNoneMatch = known)
+            if (found.response.status == HttpStatusCode.NotModified) return@reach null
+            check(found.response)
+            Books(found.response.headers[HttpHeaders.ETag], found.body().map { it.entry() })
         }
 
-    suspend fun searches(): List<Search> = call("saved_searches", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun searches(): List<SavedSearch> = ask { api.savedSearches() }
 
-    suspend fun find(query: String): Set<Long> {
-        val search = mapOf("scope" to JsonPrimitive("all"), "search" to JsonPrimitive(query))
-        return call("list_books", mapOf("query" to JsonObject(search))) { response ->
-            json.decodeFromString<List<Entry>>(response.bodyAsText()).mapTo(mutableSetOf()) { it.id }
-        }
-    }
+    suspend fun find(query: String): Set<Long> =
+        ask { api.listBooks(ListBooksRequest(ListQuery(search = query, scope = Scope.all))) }.mapTo(mutableSetOf()) { it.id }
 
-    suspend fun sync(sent: Sent): News = call("sync", json.encodeToJsonElement(sent).jsonObject) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun sync(sent: Sync): Synced = ask { api.sync(sent) }
 
-    suspend fun stats(offset: Int): Pair<String, Stats> =
-        call("reading_stats", mapOf("offset" to JsonPrimitive(offset))) { response ->
-            response.bodyAsText().let { it to json.decodeFromString(it) }
-        }
+    suspend fun stats(offset: Int): Stats = ask { api.readingStats(ReadingStatsRequest(offset.toLong())) }.stats()
 
-    suspend fun setGoals(goals: Map<String, Long>) = call("set_reading_goals", mapOf("goals" to json.encodeToJsonElement(goals))) {}
+    suspend fun setGoals(goals: Map<String, Long>) = tell { api.setReadingGoals(SetReadingGoalsRequest(goals)) }
 
-    suspend fun countries(): List<Country> = call("discover_countries", emptyMap()) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun countries(): List<Country> = ask { api.discoverCountries() }.map { it.country() }
 
-    suspend fun ideas(country: String): List<Idea> = call("discover_shelves", ebooks(country)) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun ideas(country: String): List<Idea> =
+        ask { api.discoverShelves(discoverShelvesRequest = DiscoverShelvesRequest(Scope.ebooks, country)) }.map { it.idea() }
 
     suspend fun tips(
         shelf: String,
         country: String,
-    ): List<Tip> =
-        call("discover_shelf", ebooks(country) + ("id" to JsonPrimitive(shelf)), patient = true) {
-            json.decodeFromString(it.bodyAsText())
-        }
+    ): List<Tip> = ask { slow.discoverShelf(DiscoverShelfRequest(shelf, Scope.ebooks, country)) }.map { it.tip() }
 
     suspend fun search(
         text: String,
         country: String,
-    ): List<Tip> =
-        call("discover_search", ebooks(country) + ("text" to JsonPrimitive(text)), patient = true) {
-            json.decodeFromString(it.bodyAsText())
-        }
+    ): List<Tip> = ask { slow.discoverSearch(DiscoverSearchRequest(text, Scope.ebooks, country)) }.map { it.tip() }
 
-    suspend fun wishes(country: String): String = call("wishlist", mapOf("country" to JsonPrimitive(country))) { it.bodyAsText() }
+    suspend fun wishes(country: String): List<Tip> = ask { api.wishlist(wishlistRequest = WishlistRequest(country)) }.map { it.tip() }
 
     suspend fun setWish(
         tip: Tip,
         wish: Wish?,
-    ) = call("wishlist_set", mapOf("item" to json.encodeToJsonElement(tip), "mark" to JsonPrimitive(wish?.sent))) {}
+    ) = tell { api.wishlistSet(WishlistSetRequest(tip.item(), DiscoverMark.decode(wish?.sent))) }
 
-    suspend fun text(key: String): String =
-        call("discover_description", mapOf("key" to JsonPrimitive(key)), patient = true) { response ->
-            json
-                .parseToJsonElement(response.bodyAsText())
-                .jsonPrimitive.contentOrNull
-                .orEmpty()
-        }
+    suspend fun text(key: String): String = ask { slow.discoverDescription(DiscoverDescriptionRequest(key)) }
 
-    suspend fun add(book: Long): Long =
-        call("discover_add", mapOf("gutenbergId" to JsonPrimitive(book)), patient = true) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun add(book: Long): Long = ask { slow.discoverAdd(DiscoverAddRequest(book)) }
 
-    suspend fun fleet(): String = call("kindle_status", emptyMap()) { it.bodyAsText() }
+    suspend fun fleet(): Fleet = ask { api.kindleStatus() }.fleet()
 
-    suspend fun send(parcel: Parcel) =
-        call("kindle_send", mapOf("target" to JsonPrimitive(parcel.target), "ids" to JsonArray(listOf(JsonPrimitive(parcel.bookId))))) {}
+    suspend fun send(parcel: Parcel) = tell { api.kindleSend(KindleSendRequest(listOf(parcel.bookId), parcel.target)) }
 
-    suspend fun unsend(parcel: Parcel) = call("kindle_remove", parcel.address()) {}
+    suspend fun unsend(parcel: Parcel) = tell { api.kindleRemove(KindleRemoveRequest(parcel.target, parcel.bookId)) }
 
-    suspend fun takeOff(parcel: Parcel) = call("kindle_remove_from_device", parcel.address()) {}
-
-    private fun Parcel.address() = mapOf("target" to JsonPrimitive(target), "bookId" to JsonPrimitive(bookId))
+    suspend fun takeOff(parcel: Parcel) = tell { api.kindleRemoveFromDevice(KindleRemoveFromDeviceRequest(parcel.target, parcel.bookId)) }
 
     suspend fun setAuto(
         target: String,
         on: Boolean,
-    ) = call("kindle_set_auto", mapOf("target" to JsonPrimitive(target), "auto" to JsonPrimitive(on))) {}
+    ) = tell { api.kindleSetAuto(KindleSetAutoRequest(target, on)) }
 
     suspend fun setRemoveFinished(
         target: String,
         on: Boolean,
-    ) = call("kindle_set_remove_finished", mapOf("target" to JsonPrimitive(target), "on" to JsonPrimitive(on))) {}
+    ) = tell { api.kindleSetRemoveFinished(KindleSetRemoveFinishedRequest(target, on)) }
 
-    suspend fun files(target: String): Listing =
-        call("kindle_device_files", mapOf("target" to JsonPrimitive(target))) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun files(target: String): Folder =
+        ask { api.kindleDeviceFiles(KindleDeviceFilesRequest(target)) }.let { Folder(target, it.more, all = it.found()) }
 
     suspend fun removeFiles(
         target: String,
         paths: List<String>,
         remove: Boolean,
-    ) = call(
-        "kindle_remove_files",
-        mapOf("target" to JsonPrimitive(target), "paths" to JsonArray(paths.map(::JsonPrimitive)), "remove" to JsonPrimitive(remove)),
-    ) {}
+    ) = tell { api.kindleRemoveFiles(KindleRemoveFilesRequest(target, paths, remove)) }
 
-    private fun ebooks(country: String) = mapOf("scope" to JsonPrimitive("ebooks"), "country" to JsonPrimitive(country))
+    suspend fun about(id: Long): String = ask { api.getBook(GetBookRequest(id)) }.comments.orEmpty()
 
-    suspend fun about(id: Long): String =
-        call("get_book", mapOf("id" to JsonPrimitive(id))) { response ->
-            val book = json.parseToJsonElement(response.bodyAsText()).jsonObject
-            book["comments"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        }
-
-    suspend fun book(id: Long): Metadata = call("get_book", mapOf("id" to JsonPrimitive(id))) { json.decodeFromString(it.bodyAsText()) }
+    suspend fun book(id: Long): Draft = ask { api.getBook(GetBookRequest(id)) }.draft()
 
     suspend fun update(
         id: Long,
-        patch: JsonObject,
-    ) = call("update_book", mapOf("id" to JsonPrimitive(id), "patch" to patch)) {}
+        patch: BookPatch,
+    ) = tell { api.updateBook(UpdateBookRequest(id, patch)) }
 
-    suspend fun delete(id: Long) = call("delete_books", mapOf("ids" to JsonArray(listOf(JsonPrimitive(id))))) {}
+    suspend fun delete(id: Long) = tell { api.deleteBooks(DeleteBooksRequest(listOf(id))) }
 
     suspend fun identify(
         title: String,
         authors: List<String>,
         isbn: String,
     ): List<Match> {
-        val query =
-            JsonObject(
-                mapOf(
-                    "title" to JsonPrimitive(title.ifEmpty { null }),
-                    "authors" to JsonArray(authors.map(::JsonPrimitive)),
-                    "isbn" to JsonPrimitive(isbn.ifEmpty { null }),
-                ),
-            )
-        return call("identify", mapOf("query" to query), patient = true) { json.decodeFromString(it.bodyAsText()) }
+        val query = IdentifyQuery(title.ifEmpty { null }, authors, isbn.ifEmpty { null })
+        return ask { slow.identify(IdentifyRequest(query)) }.map { it.match() }
     }
 
     suspend fun fetchCover(
         id: Long,
         url: String,
-    ) = call("set_cover_from_url", mapOf("id" to JsonPrimitive(id), "url" to JsonPrimitive(url)), patient = true) {}
+    ) = tell { slow.setCoverFromUrl(SetCoverFromUrlRequest(id, url)) }
 
     suspend fun setCover(
         id: Long,
         token: String,
-    ) = call("set_cover_from_file", mapOf("id" to JsonPrimitive(id), "path" to JsonPrimitive(token))) {}
+    ) = tell { api.setCoverFromFile(SetCoverFromFileRequest(id, token)) }
 
-    suspend fun removeCover(id: Long) = call("remove_cover", mapOf("id" to JsonPrimitive(id))) {}
+    suspend fun removeCover(id: Long) = tell { api.removeCover(RemoveCoverRequest(id)) }
 
     suspend fun addFormat(
         id: Long,
         token: String,
-    ) = call("add_format", mapOf("id" to JsonPrimitive(id), "path" to JsonPrimitive(token)), patient = true) {}
+    ) = tell { slow.addFormat(AddFormatRequest(id, token)) }
 
     suspend fun removeFormat(
         id: Long,
         format: String,
-    ) = call("remove_format", mapOf("id" to JsonPrimitive(id), "format" to JsonPrimitive(format))) {}
+    ) = tell { api.removeFormat(RemoveFormatRequest(id, format)) }
 
-    suspend fun addBook(token: String): Outcome =
-        call("add_books", mapOf("paths" to JsonArray(listOf(JsonPrimitive(token)))), patient = true) {
-            json.decodeFromString<List<Outcome>>(it.bodyAsText()).first()
+    suspend fun addBook(token: String): AddOutcome = ask { slow.addBooks(AddBooksRequest(listOf(token))) }.first()
+
+    suspend fun scan(folders: List<Long>?): Long = ask { api.startAudioScan(StartAudioScanRequest(folders)) }.id
+
+    suspend fun syncAudible(): Long = ask { api.startAudibleSync() }.id
+
+    suspend fun downloadAudible(titles: List<Long>): Long = ask { api.startAudibleDownload(StartAudibleDownloadRequest(titles)) }.id
+
+    suspend fun step(job: Long): Step? =
+        reach {
+            val found = api.job(job)
+            if (found.response.status == HttpStatusCode.NotFound) {
+                return@reach Step.failed("The server was restarted, so this stopped early.")
+            }
+            check(found.response)
+            found.body().event?.step()
         }
+
+    suspend fun stop(job: Long) = tell { api.jobCancel(JobCancelRequest(job)) }
+
+    suspend fun appearance(): JsonObject? = (ask { api.getPrefs() } as? JsonObject)?.get(APPEARANCE) as? JsonObject
+
+    suspend fun setAppearance(value: JsonObject) = tell { api.setPrefs(SetPrefsRequest(APPEARANCE, value)) }
+
+    suspend fun audible(): AudibleStatus = ask { slow.audibleStatus() }.status()
+
+    suspend fun startSignIn(market: Market): SignIn = ask { api.audibleLoginStart(AudibleLoginStartRequest(market.key)) }.page()
+
+    suspend fun finishSignIn(
+        id: String,
+        address: String,
+    ): AudibleStatus = ask { slow.audibleLoginFinish(AudibleLoginFinishRequest(id, address)) }.status()
+
+    suspend fun cancelSignIn(id: String) = tell { api.audibleLoginCancel(AudibleLoginCancelRequest(id)) }
+
+    suspend fun removeAudible(key: String): AudibleStatus = ask { slow.audibleRemoveAccount(AudibleRemoveAccountRequest(key)) }.status()
+
+    suspend fun disconnectAudible(): AudibleStatus = ask { slow.audibleDisconnect() }.status()
+
+    suspend fun audibleFolders(): AudibleFolders = ask { api.audibleDownloadTarget() }.folders()
+
+    suspend fun setAudibleFolder(root: Long): AudibleFolders =
+        ask { api.audibleSetDownloadTarget(AudibleSetDownloadTargetRequest(root)) }.folders()
+
+    suspend fun audioFolders(): Pair<List<AudioFolder>, Int> {
+        val status = ask { api.audioStatus() }
+        return status.roots.map { it.folder() } to status.issues.distinctBy { it.set ?: "${it.rootId}|${it.path}" }.size
+    }
+
+    suspend fun directory(path: String?): Directory = ask { api.browseDirs(browseDirsRequest = BrowseDirsRequest(path)) }.directory()
+
+    suspend fun addAudioFolder(path: String?): Long =
+        ask { api.audioAddRoot(AudioAddRootRequest(inLibrary = path == null, path = path)) }.id
+
+    suspend fun setAudioFolder(
+        id: Long,
+        patch: RootUpdate,
+    ) = tell { api.audioUpdateRoot(AudioUpdateRootRequest(id, patch)) }
+
+    suspend fun locateAudioFolder(
+        id: Long,
+        path: String,
+    ) = tell { api.audioLocateRoot(AudioLocateRootRequest(id, path)) }
+
+    suspend fun removeAudioFolder(id: Long) = tell { api.audioRemoveRoot(AudioRemoveRootRequest(id)) }
+
+    suspend fun forgetMissing(id: Long) = tell { api.audioForgetMissing(AudioForgetMissingRequest(id)) }
+
+    suspend fun logins(): List<Login> = ask { api.sessions() }.map { it.login() }
+
+    suspend fun removeLogin(id: String) = tell { api.endSession(id) }
+
+    suspend fun changePassword(
+        current: String,
+        password: String,
+    ) = tell { api.changePassword(PasswordChange(current, password)) }
+
+    suspend fun members(): List<Member> = ask { api.users() }.map { it.member() }
+
+    suspend fun addMember(
+        name: String,
+        password: String,
+        role: UserRole,
+    ): Member = ask { api.createUser(NewUser(name, role, password)) }.member()
+
+    suspend fun changeMember(
+        id: Long,
+        change: UserChange,
+    ): Member = ask { api.updateUser(id, change) }.member()
+
+    suspend fun deleteMember(id: Long) = tell { api.deleteUser(id) }
+
+    suspend fun audiobook(id: Long): Audiobook = ask { api.audiobook(AudiobookRequest(id)) }.audiobook()
 
     suspend fun upload(
         file: Path,
@@ -297,13 +441,9 @@ internal class Server(
         onProgress: (Float) -> Unit = {},
     ): String {
         val size = SystemFileSystem.metadataOrNull(file)?.size ?: throw Refused(Problem.Failed, "The file can't be read.")
-        return send(HttpMethod.Post, "/api/uploads?name=${name.encodeURLParameter()}", {
-            timeout { socketTimeoutMillis = PATIENCE }
+        return stream(patient, HttpMethod.Post, "/api/v1/uploads?name=${name.encodeURLParameter()}", {
             setBody(Sending(file, size, onProgress))
-        }) { response ->
-            check(response)
-            json.decodeFromString<Map<String, String>>(response.bodyAsText()).getValue("token")
-        }
+        }) { it.body<Uploaded>().token }
     }
 
     private class Sending(
@@ -328,8 +468,6 @@ internal class Server(
         }
     }
 
-    suspend fun audiobook(id: Long): String = call("audiobook", mapOf("id" to JsonPrimitive(id))) { it.bodyAsText() }
-
     @OptIn(ExperimentalUuidApi::class)
     suspend fun save(
         path: String,
@@ -341,8 +479,7 @@ internal class Server(
         val before = size?.let { SystemFileSystem.metadataOrNull(part)?.size?.takeIf { it < size } } ?: 0
         try {
             val saved =
-                send(HttpMethod.Get, path, { if (before > 0) header(HttpHeaders.Range, "bytes=$before-") }) { response ->
-                    check(response)
+                stream(quick, HttpMethod.Get, path, { if (before > 0) header(HttpHeaders.Range, "bytes=$before-") }) { response ->
                     write(response, part, if (response.status == HttpStatusCode.PartialContent) before else 0, size, onProgress)
                 }
             if (size != null && saved != size) {
@@ -374,68 +511,56 @@ internal class Server(
         return saved
     }
 
-    private suspend fun <T> call(
-        op: String,
-        args: Map<String, JsonElement>,
-        known: String? = null,
-        patient: Boolean = false,
+    private suspend fun <T> stream(
+        http: HttpClient,
+        method: HttpMethod,
+        path: String,
+        prepare: HttpRequestBuilder.() -> Unit,
         read: suspend (HttpResponse) -> T,
     ): T =
-        send(HttpMethod.Post, "/api/rpc/$op", {
-            json(JsonObject(args))
-            if (patient) timeout { socketTimeoutMillis = PATIENCE }
-            if (known != null) header(HttpHeaders.IfNoneMatch, known)
-        }) { response ->
-            check(response)
-            read(response)
+        reach {
+            http
+                .prepareRequest(address + path) {
+                    this.method = method
+                    prepare()
+                }.execute { response ->
+                    check(response)
+                    read(response)
+                }
         }
+
+    private suspend fun <T : Any> ask(call: suspend () -> Answer<T>): T =
+        reach {
+            val answer = call()
+            check(answer.response)
+            answer.body()
+        }
+
+    private suspend fun tell(call: suspend () -> Answer<*>) = reach { check(call().response) }
 
     private suspend fun check(response: HttpResponse) =
         when {
             response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.SignedOut)
-            response.status == HttpStatusCode.NotModified || response.status.isSuccess() -> {}
+            response.status.isSuccess() -> {}
             else -> throw Refused(Problem.Failed, reason(response))
         }
 
     private suspend fun reason(response: HttpResponse) =
-        runCatching {
-            json
-                .parseToJsonElement(response.bodyAsText())
-                .jsonObject["error"]
-                ?.jsonPrimitive
-                ?.contentOrNull
-        }.getOrNull() ?: "This is too large for your server.".takeIf { response.status == HttpStatusCode.PayloadTooLarge }
+        runCatching { response.body<Refusal>().error }.getOrNull()
+            ?: "This is too large for your server.".takeIf { response.status == HttpStatusCode.PayloadTooLarge }
 
-    private suspend fun <T> send(
-        method: HttpMethod,
-        path: String,
-        prepare: HttpRequestBuilder.() -> Unit = {},
-        read: suspend (HttpResponse) -> T,
-    ): T =
+    private suspend fun <T> reach(work: suspend () -> T): T =
         try {
-            http
-                .prepareRequest(address + path) {
-                    this.method = method
-                    header("X-Shelfmark", "1")
-                    if (token != null) header(HttpHeaders.Cookie, "$COOKIE=$token")
-                    prepare()
-                }.execute(read)
+            work()
         } catch (stopped: CancellationException) {
             throw stopped
         } catch (refused: Refused) {
             throw refused
-        } catch (_: SerializationException) {
+        } catch (_: ContentConvertException) {
+            throw Refused(Problem.Outdated)
+        } catch (_: NoTransformationFoundException) {
             throw Refused(Problem.Failed)
         } catch (_: Exception) {
             throw Refused(Problem.Unreachable)
         }
-
-    private fun HttpRequestBuilder.json(body: JsonElement) {
-        contentType(ContentType.Application.Json)
-        setBody(body.toString())
-    }
-
-    private companion object {
-        const val SESSION = "/api/session"
-    }
 }

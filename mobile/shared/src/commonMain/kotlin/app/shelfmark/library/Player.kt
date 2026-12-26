@@ -1,5 +1,7 @@
 package app.shelfmark.library
 
+import app.shelfmark.library.db.Listening
+import app.shelfmark.reader.Place
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,6 +79,8 @@ data class Playing(
 ) {
     val fraction get() = if (duration > 0) (position.toDouble() / duration).coerceIn(0.0, 1.0) else 0.0
     val left get() = ((duration - position) / speed).toLong().coerceAtLeast(0)
+    val book get() = -(entry.audiobookId ?: 0)
+    val here get() = Quote(Place("$position", 0.0, fraction), "", "", "", section?.title)
 }
 
 data class Sleep(
@@ -93,7 +97,7 @@ internal interface Recorder {
     fun heard(audiobook: Long): Heard?
 
     fun save(
-        listening: SentListening,
+        listening: Listening,
         entry: Entry,
         send: Boolean,
     )
@@ -112,7 +116,7 @@ class Player internal constructor(
     private val current = MutableStateFlow<Playing?>(null)
     private val trouble = MutableStateFlow<Problem?>(null)
     private var sound: Sound? = null
-    private var session: SentListening? = null
+    private var session: Listening? = null
     private var listened = 0L
     private var ticked = 0L
     private var saved = 0L
@@ -298,7 +302,7 @@ class Player internal constructor(
             }
     }
 
-    private fun adopt(last: SentListening?) {
+    private fun adopt(last: Listening?) {
         val heard = recorder.heard(last?.audiobook ?: return) ?: return
         if (heard.at > last.at && abs(heard.position - last.position) > APART) seek(heard.position)
     }
@@ -328,7 +332,7 @@ class Player internal constructor(
         val time = now()
         val before = session
         val next =
-            SentListening(
+            Listening(
                 id = before?.id ?: Uuid.random().toHexString(),
                 audiobook = audiobook,
                 start = before?.start ?: (time - listened),

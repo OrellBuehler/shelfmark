@@ -1,15 +1,18 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.Listened
+import app.shelfmark.api.models.SentListening
 import app.shelfmark.library.db.LibraryQueries
+import app.shelfmark.library.db.Listening
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import app.shelfmark.library.db.Heard as Place
-import app.shelfmark.library.db.Listening as Row
 
 internal const val PRESENT = "present"
+internal const val REMOTE = "remote"
 private const val AUDIO = "audio"
 
 fun clock(time: Long): String {
@@ -44,7 +47,6 @@ data class AudioChapter(
 internal data class Audiobook(
     val id: Long,
     val durationMs: Long = 0,
-    val state: String = PRESENT,
     val files: List<File> = emptyList(),
     val chapters: List<Chapter> = emptyList(),
     val description: String? = null,
@@ -99,25 +101,6 @@ internal data class Audiobook(
     }
 }
 
-@Serializable
-internal data class SentListening(
-    val id: String,
-    val audiobook: Long,
-    val start: Long,
-    val at: Long,
-    val seconds: Long,
-    val position: Long,
-    val fraction: Double,
-)
-
-@Serializable
-internal data class FoundListening(
-    val audiobook: Long,
-    val at: Long,
-    val position: Long,
-    val fraction: Double,
-)
-
 internal class Listenings(
     private val table: LibraryQueries,
 ) {
@@ -128,11 +111,9 @@ internal class Listenings(
         places.value = table.heard().executeAsList().associate { it.audiobook to Heard(it.position, it.fraction, it.at) }
     }
 
-    fun save(listening: SentListening) {
-        with(listening) {
-            table.setListening(Row(id, audiobook, start, at, seconds, position, fraction))
-            put(audiobook, Heard(position, fraction, at))
-        }
+    fun save(listening: Listening) {
+        table.setListening(listening)
+        put(listening.audiobook, Heard(listening.position, listening.fraction, listening.at))
     }
 
     private fun put(
@@ -145,14 +126,13 @@ internal class Listenings(
 
     fun waiting() =
         table.listenings().executeAsList().map {
-            SentListening(it.id, it.audiobook, it.start, it.at, it.seconds, it.position, it.fraction)
+            SentListening(it.id, it.audiobook, it.start, it.at, it.position.toDouble(), it.fraction, it.seconds.toDouble())
         }
 
     fun keep(
         sent: List<SentListening>,
-        news: List<FoundListening>?,
+        news: List<Listened>,
     ) {
-        if (news == null) return
         sent.forEach { table.listeningSent(it.id, it.at) }
         for (found in news) {
             if (table.listeningTo(found.audiobook).executeAsOne() > 0) continue

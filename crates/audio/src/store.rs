@@ -126,7 +126,7 @@ pub struct RemoteSync {
     pub without_cover: Vec<(AudiobookId, String)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Issue {
     pub root_id: i64,

@@ -54,8 +54,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -175,6 +179,7 @@ private fun LazyGridScope.numbers(
         wide { Months(stats.months) }
     }
     wide { Facts(stringResource(R.string.most_read), stats.books.map { it.fact }) }
+    wide { Facts(stringResource(R.string.most_heard), stats.audiobooks.map { it.fact }) }
     wide { Facts(stringResource(R.string.years), stats.years.map { it.fact }) }
     wide { Facts(stringResource(R.string.devices), stats.devices.map { it.fact }) }
     if (stats.finished.isNotEmpty()) {
@@ -188,9 +193,6 @@ private fun Title(
     text: String,
     modifier: Modifier = Modifier,
 ) = Text(text, modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-
-@Composable
-private fun Muted(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun Panel(content: @Composable () -> Unit) =
@@ -396,14 +398,14 @@ private fun LegendEntry(
 
 @Composable
 private fun Months(months: List<MonthRead>) {
-    val most = months.maxByOrNull { it.seconds }?.takeIf { it.seconds > 0 } ?: return
+    val most = months.maxByOrNull { it.total }?.takeIf { it.total > 0 } ?: return
     var chosen by remember(months) { mutableStateOf<MonthRead?>(null) }
     val shown = chosen
     Panel {
         Title(stringResource(R.string.time_per_month))
         Muted(
             if (shown == null) {
-                stringResource(R.string.most_in, most.first.date("MMMMy"), duration(most.seconds))
+                stringResource(R.string.most_in, most.first.date("MMMMy"), duration(most.total))
             } else {
                 stringResource(R.string.on_day, shown.first.date("MMMMy"), shown.text)
             },
@@ -419,18 +421,20 @@ private fun Months(months: List<MonthRead>) {
                         .clearAndSetSemantics { contentDescription = text },
                     Alignment.BottomCenter,
                 ) {
-                    if (month.seconds > 0) {
-                        Box(
+                    if (month.total > 0) {
+                        val color = if (shown == null || month == shown) MaterialTheme.colorScheme.primary else someReading()
+                        Column(
                             Modifier
                                 .padding(horizontal = 4.dp)
                                 .widthIn(max = 24.dp)
                                 .fillMaxWidth()
-                                .fillMaxHeight((month.seconds.toFloat() / most.seconds).coerceAtLeast(0.04f))
-                                .background(
-                                    if (shown == null || month == shown) MaterialTheme.colorScheme.primary else someReading(),
-                                    RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
-                                ),
-                        )
+                                .fillMaxHeight((month.total.toFloat() / most.total).coerceAtLeast(0.04f))
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+                            Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (month.listened > 0) Box(Modifier.weight(month.listened.toFloat()).fillMaxWidth().background(stripes(color)))
+                            if (month.seconds > 0) Box(Modifier.weight(month.seconds.toFloat()).fillMaxWidth().background(color))
+                        }
                     }
                 }
             }
@@ -447,7 +451,29 @@ private fun Months(months: List<MonthRead>) {
                 )
             }
         }
+        if (months.any { it.listened > 0 }) {
+            val sign = Modifier.size(12.dp).clip(RoundedCornerShape(3.dp))
+            Row(Modifier.padding(top = 10.dp).clearAndSetSemantics {}, Arrangement.spacedBy(16.dp)) {
+                LegendEntry(R.string.day_read) { Box(sign.background(MaterialTheme.colorScheme.primary)) }
+                LegendEntry(R.string.listened) { Box(sign.background(stripes(MaterialTheme.colorScheme.primary))) }
+            }
+        }
     }
+}
+
+@Composable
+private fun stripes(color: Color): Brush {
+    val end = with(LocalDensity.current) { 4.dp.toPx() }
+    val light = color.copy(alpha = 0.35f)
+    return Brush.linearGradient(
+        0f to color,
+        0.5f to color,
+        0.5f to light,
+        1f to light,
+        start = Offset.Zero,
+        end = Offset(end, end),
+        tileMode = TileMode.Repeated,
+    )
 }
 
 @Composable

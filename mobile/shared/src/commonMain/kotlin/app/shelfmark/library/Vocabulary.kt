@@ -1,10 +1,11 @@
 package app.shelfmark.library
 
+import app.shelfmark.api.models.SentWord
+import app.shelfmark.api.models.WordChange
 import app.shelfmark.library.db.LibraryQueries
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.Serializable
 import app.shelfmark.library.db.Word as Row
 
 private const val LONGEST = 60
@@ -30,19 +31,6 @@ data class Vocable(
             if (after.firstOrNull()?.isLetterOrDigit() == true) " $after" else after,
         )
 }
-
-@Serializable
-internal data class SentWord(
-    val word: String,
-    val book: Long? = null,
-    val before: String = "",
-    val after: String = "",
-    val looked: Long = 0,
-    val streak: Int = 0,
-    val due: Long = 0,
-    val updated: Long,
-    val deleted: Boolean = false,
-)
 
 internal class Vocabulary(
     private val table: LibraryQueries,
@@ -98,14 +86,13 @@ internal class Vocabulary(
 
     fun waiting() =
         table.waitingWords().executeAsList().map {
-            SentWord(it.word, it.entry, it.before, it.after, it.looked, it.streak.toInt(), it.due, it.updated, it.gone == 1L)
+            SentWord(it.word, it.updated, it.entry, it.before, it.after, it.looked, it.streak, it.due, it.gone == 1L)
         }
 
     fun keep(
         sent: List<SentWord>,
-        news: List<SentWord>?,
+        news: List<WordChange>,
     ) {
-        if (news == null) return
         sent.forEach { table.wordSent(it.word, it.updated) }
         table.removeGoneWords()
         for (one in news) {
@@ -114,7 +101,7 @@ internal class Vocabulary(
                 table.removeWord(one.word)
             } else {
                 table.setWord(
-                    Row(one.word, one.book, one.before, one.after, one.looked, one.streak.toLong(), one.due, one.updated, 0, 0),
+                    Row(one.word, one.book, one.before, one.after, one.looked, one.streak, one.due, one.updated, 0, 0),
                 )
             }
         }

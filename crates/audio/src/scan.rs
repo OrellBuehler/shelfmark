@@ -32,7 +32,7 @@ pub struct ScanProgress {
     pub current: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
     pub audiobooks: u32,

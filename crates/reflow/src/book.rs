@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::contents::{self, Contents, Entry, chapter, key};
@@ -44,7 +45,7 @@ static TIGHT: LazyLock<Regex> = LazyLock::new(|| {
 static SENTENCES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\p{Ll}[.!?]\s+\p{Lu}").expect("the pattern is valid"));
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Inline {
     Text(String, Style),
@@ -52,7 +53,7 @@ pub(crate) enum Inline {
     Page(usize),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Shape {
     Page(usize),
@@ -68,7 +69,7 @@ pub(crate) enum Shape {
     Pictures(Vec<Figure>),
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Figure {
     pub(crate) picture: usize,
     pub(crate) width: f32,
@@ -76,7 +77,7 @@ pub(crate) struct Figure {
     pub(crate) caption: Vec<Inline>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Block {
     pub(crate) shape: Shape,
     pub(crate) text: Vec<Inline>,
@@ -92,7 +93,7 @@ impl Block {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub(crate) struct Book {
     pub(crate) blocks: Vec<Block>,
     #[serde(skip)]

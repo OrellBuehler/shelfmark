@@ -7,18 +7,19 @@ struct LibraryView: View {
     let onSignIn: () -> Void
     let onImports: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var browses = false
-    @State private var showsAccount = false
+    @State private var settles = false
     @State private var adds = false
+    @State private var open: OpenBook?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack(path: $opened) {
             ScrollView {
                 VStack(spacing: 16) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
                     if !model.imports.isEmpty { Button(ImportsKt.summary(imports: model.imports), action: onImports) }
+                    if !model.filter.narrows { ContinueRow(open: $open) }
                     if let pick = model.filter.pick {
                         Button { model.browse(nil) } label: {
                             Label(pick.name, systemImage: "xmark").lineLimit(1)
@@ -42,7 +43,7 @@ struct LibraryView: View {
                 if model.books == nil, model.problem == nil {
                     Loading()
                 } else if model.books?.isEmpty == true {
-                    Text(model.search.isEmpty && !model.filter.downloaded && !model.filter.audio && model.filter.pick == nil ? "Your library is empty." : "No books found.")
+                    Text(model.filter.narrows ? "No books found." : "Your library is empty.")
                         .foregroundStyle(Color(argb: palette.muted))
                 }
             }
@@ -74,7 +75,7 @@ struct LibraryView: View {
                     }
                 }
                 if model.account?.isAdmin == true { Button("Add books", systemImage: "plus") { adds = true } }
-                Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
+                Button("Settings", systemImage: "person.crop.circle") { settles = true }
             }
             .opensBooks(onBrowse)
         }
@@ -82,12 +83,8 @@ struct LibraryView: View {
             if case let .success(files) = result, !files.isEmpty { model.add(files) }
         }
         .sheet(isPresented: $browses) { BrowseView(onPick: onBrowse) }
-        .alert(model.account?.name ?? "", isPresented: $showsAccount) {
-            Button("Sign out", role: .destructive) { Task { try? await model.catalog.signOut() } }
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text("\(model.account?.address ?? "")\nDownloaded books are removed from this phone when you sign out.")
-        }
+        .sheet(isPresented: $settles) { SettingsView() }
+        .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
     }
 
     private var prompt: String {
@@ -103,7 +100,7 @@ struct ConnectionNotice: View {
     let problem: Problem?
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let signedOut = model.account?.signedIn == false
@@ -113,6 +110,8 @@ struct ConnectionNotice: View {
                     ? "Your sign-in has ended."
                     : problem == .unreachable
                     ? "No connection to your server. Downloaded books still open."
+                    : problem == .outdated
+                    ? "Your server is too old for this app. Update the server."
                     : "The server reported an error.")
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,8 +119,8 @@ struct ConnectionNotice: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .foregroundStyle(Color(argb: scheme.palette.softInk))
-            .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 12))
+            .foregroundStyle(Color(argb: palette.softInk))
+            .background(Color(argb: palette.soft), in: .rect(cornerRadius: 12))
         }
     }
 }
@@ -142,10 +141,9 @@ struct Loading: View {
 private struct BookCell: View {
     let entry: Entry
     let progress: Double?
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        let palette = scheme.palette
         VStack(alignment: .leading, spacing: 2) {
             CoverView(entry: entry)
                 .overlay(alignment: .bottomTrailing) { badges.padding(6) }
@@ -181,18 +179,18 @@ private struct BookCell: View {
                 if let progress {
                     Circle()
                         .trim(from: 0, to: max(progress, 0.05))
-                        .stroke(Color(argb: scheme.palette.onAccent), lineWidth: 2)
+                        .stroke(Color(argb: palette.onAccent), lineWidth: 2)
                         .rotationEffect(.degrees(-90))
                         .padding(5)
                 } else {
                     Image(systemName: "checkmark")
                         .font(.caption2.bold())
-                        .foregroundStyle(Color(argb: scheme.palette.onAccent))
+                        .foregroundStyle(Color(argb: palette.onAccent))
                         .accessibilityLabel("Downloaded")
                 }
             }
             .frame(width: 24, height: 24)
-            .background(Color(argb: scheme.palette.accent), in: .circle)
+            .background(Color(argb: palette.accent), in: .circle)
         }
     }
 }

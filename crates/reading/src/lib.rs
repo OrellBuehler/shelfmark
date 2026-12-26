@@ -104,6 +104,7 @@ pub struct DayRead {
     pub date: String,
     pub seconds: i64,
     pub pages: i64,
+    pub listened: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -915,11 +916,15 @@ impl ReadingStore {
     pub fn days_read(&self, user: i64, offset: i64) -> Result<Vec<DayRead>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT (start + ?2) / 86400 AS day,
-                    date((start + ?2) / 86400 * 86400, 'unixepoch'),
-                    SUM(duration),
-                    COUNT(DISTINCT book_id || ':' || page)
-             FROM reading_session WHERE user_id = ?1 GROUP BY day ORDER BY day",
+            "SELECT day, date(day * 86400, 'unixepoch'), SUM(seconds), SUM(pages), SUM(listened)
+             FROM (SELECT (start + ?2) / 86400 AS day, SUM(duration) AS seconds,
+                          COUNT(DISTINCT book_id || ':' || page) AS pages, 0 AS listened
+                   FROM reading_session WHERE user_id = ?1 GROUP BY day
+                   UNION ALL
+                   SELECT (started / 1000 + ?2) / 86400 AS day, 0, 0,
+                          CAST(round(SUM(seconds)) AS INTEGER)
+                   FROM listen_session WHERE user_id = ?1 AND seconds >= 1 GROUP BY day)
+             GROUP BY day ORDER BY day",
         )?;
         let rows = stmt.query_map(params![user, offset], |r| {
             Ok(DayRead {
@@ -927,8 +932,20 @@ impl ReadingStore {
                 date: r.get(1)?,
                 seconds: r.get(2)?,
                 pages: r.get(3)?,
+                listened: r.get(4)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn books_heard(&self, user: i64, limit: usize) -> Result<Vec<(BookId, i64)>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT audiobook_id, CAST(round(SUM(seconds)) AS INTEGER) AS total
+             FROM listen_session WHERE user_id = ?1 AND seconds >= 1
+             GROUP BY audiobook_id ORDER BY total DESC, audiobook_id LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![user, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -2779,6 +2796,33 @@ mod tests {
         assert_eq!(store.days_read(1, -3600).unwrap()[0].date, "2027-01-14");
         assert_eq!(store.days_read(2, 0).unwrap()[0].seconds, 500);
         assert_eq!(store.books_read(1, 10).unwrap(), [(4, 75, 2), (5, 20, 1)]);
+
+        for (id, audiobook, start, seconds) in [
+            ("a", 7, day + 100, 30.4),
+            ("b", 8, day + 200, 40.0),
+            ("c", 7, day + 3 * 86400, 50.0),
+            ("d", 7, day + 4 * 86400, 0.4),
+        ] {
+            let session = ListenSession {
+                id: id.into(),
+                audiobook,
+                client: String::new(),
+                started: start * 1000,
+                updated: start * 1000,
+                seconds,
+                position: 0.0,
+            };
+            store.save_listen_session(1, &session).unwrap();
+        }
+        let days = store.days_read(1, 0).unwrap();
+        let all: Vec<_> = days
+            .iter()
+            .map(|d| (d.day - days[0].day, d.seconds, d.pages, d.listened))
+            .collect();
+        assert_eq!(all, [(0, 75, 2, 70), (1, 20, 1, 0), (3, 0, 0, 50)]);
+        assert_eq!(store.books_heard(1, 10).unwrap(), [(7, 80), (8, 40)]);
+        assert!(store.books_heard(2, 10).unwrap().is_empty());
+        store.forget_audiobooks_except(&HashSet::new()).unwrap();
 
         store.delete_book(5).unwrap();
         assert_eq!(store.days_read(1, 0).unwrap().len(), 1);

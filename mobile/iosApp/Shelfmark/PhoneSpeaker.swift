@@ -117,6 +117,7 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         parts = [:]
         goal = nil
         lands = false
+        clear()
         linger()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -244,13 +245,14 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         }
     }
 
+    private func clear() {
+        if shown != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+        shown = nil
+    }
+
     private func show(_ now: Playing?) {
         playing = now
-        guard let now, let sound else {
-            if shown != nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
-            shown = nil
-            return
-        }
+        guard let now, let sound else { return clear() }
         let start = now.section?.start ?? 0
         let end = now.section?.end ?? now.duration
         let next = Shown(
@@ -276,6 +278,6 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
     }
 }
 
-private func picture(_ image: UIImage) -> MPMediaItemArtwork {
+func picture(_ image: UIImage) -> MPMediaItemArtwork {
     MPMediaItemArtwork(boundsSize: image.size) { _ in image }
 }

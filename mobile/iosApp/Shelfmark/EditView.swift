@@ -57,7 +57,7 @@ struct EditView: View {
     let onDeleted: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var editing: Editing?
     @State private var fields: Fields?
     @State private var typed: [Topic: String] = [:]
@@ -72,7 +72,6 @@ struct EditView: View {
     @FocusState private var focus: Topic?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             Form {
                 if let editing, let form = Binding($fields) {
@@ -220,7 +219,7 @@ struct EditView: View {
                         Button("Remove \(name)", systemImage: "xmark") { fields = Fields(draft.remove(topic: topic, name: name)) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
-                            .foregroundStyle(Color(argb: scheme.palette.muted))
+                            .foregroundStyle(Color(argb: palette.muted))
                     }
                 }
                 TextField(hint, text: Binding(get: { text }, set: { typed[topic] = $0 }))
@@ -292,7 +291,7 @@ private struct FindView: View {
     let draft: Draft
     let onTake: (Draft) -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var title = ""
     @State private var authors = ""
     @State private var isbn = ""
@@ -302,7 +301,6 @@ private struct FindView: View {
     @State private var match: Match?
 
     var body: some View {
-        let palette = scheme.palette
         Form {
             Group {
                 Section {
@@ -351,9 +349,9 @@ private struct FindView: View {
         HStack(spacing: 12) {
             MatchCover(match: match).frame(width: 52)
             VStack(alignment: .leading, spacing: 2) {
-                Text(match.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(argb: scheme.palette.ink)).lineLimit(2)
-                Text(match.byline).font(.footnote).foregroundStyle(Color(argb: scheme.palette.ink))
-                Text(match.detail).font(.footnote).foregroundStyle(Color(argb: scheme.palette.muted))
+                Text(match.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color(argb: palette.ink)).lineLimit(2)
+                Text(match.byline).font(.footnote).foregroundStyle(Color(argb: palette.ink))
+                Text(match.detail).font(.footnote).foregroundStyle(Color(argb: palette.muted))
             }
             .lineLimit(1)
         }
@@ -364,7 +362,7 @@ private struct OffersView: View {
     let match: Match
     let offers: [Difference]
     let onTake: ([Difference]) -> Void
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var taken: Set<Topic>
 
     init(match: Match, offers: [Difference], onTake: @escaping ([Difference]) -> Void) {
@@ -375,7 +373,6 @@ private struct OffersView: View {
     }
 
     var body: some View {
-        let palette = scheme.palette
         List {
             ForEach(offers, id: \.topic) { offer in
                 Toggle(isOn: Binding(get: { taken.contains(offer.topic) }, set: { on in

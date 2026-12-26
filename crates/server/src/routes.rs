@@ -13,7 +13,7 @@ use axum::http::header::{
     ETAG, IF_NONE_MATCH, REFERRER_POLICY, RETRY_AFTER, SET_COOKIE, USER_AGENT, WWW_AUTHENTICATE,
     X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch, post, put};
@@ -22,18 +22,22 @@ use axum::{Json, extract::Path as Params};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
-use serde::Deserialize;
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_accounts::{
     Device, DeviceKind, Error as AccountsError, MAX_SCREEN, MAX_SYNCS, MAX_WALLPAPER, Patch, User,
     now,
 };
+use shelfmark_app::jobs::Started;
 use shelfmark_app::{
-    Browse, DeviceCall, DeviceReport, DeviceSync, Grouping, MetaRequest, NEEDS_ADMIN, Role, Service,
+    Browse, DeviceCall, DeviceCondition, DeviceReport, DeviceSync, Grouping, MetaRequest,
+    NEEDS_ADMIN, Role, Service,
 };
 use tokio::io::AsyncWriteExt;
-use tower::ServiceExt;
+use tower::util::MapRequestLayer;
+use tower::{Layer, ServiceExt};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
@@ -152,34 +156,78 @@ impl IntoResponse for Denied {
     }
 }
 
-#[derive(Deserialize)]
-struct Setup {
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct Setup {
     code: String,
     name: String,
     password: String,
 }
 
-#[derive(Deserialize)]
-struct Credentials {
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct Credentials {
     name: String,
     password: String,
 }
 
-#[derive(Deserialize)]
-struct Change {
+#[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "PasswordChange")]
+pub(crate) struct Change {
     current: String,
     password: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(rename = "UserRole")]
 enum Kind {
     Admin,
     Member,
 }
 
-#[derive(Deserialize)]
-struct NewUser {
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct Session {
+    authenticated: bool,
+    auth: &'static str,
+    version: &'static str,
+    setup: bool,
+    user: Option<SessionUser>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct SessionUser {
+    id: i64,
+    name: String,
+    role: Kind,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SignIn {
+    id: String,
+    created: i64,
+    last_seen: i64,
+    agent: String,
+    current: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Account {
+    id: i64,
+    name: String,
+    role: Kind,
+    disabled: bool,
+    created: i64,
+    has_password: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct Uploaded {
+    token: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct NewUser {
     name: String,
     password: Option<String>,
     role: Kind,
@@ -310,8 +358,9 @@ struct Rename {
     name: String,
 }
 
-#[derive(Deserialize)]
-struct Edit {
+#[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "UserChange")]
+pub(crate) struct Edit {
     role: Option<Kind>,
     disabled: Option<bool>,
     password: Option<String>,
@@ -360,7 +409,7 @@ pub fn router(server: Server) -> Router {
         .route("/api/jobs/{key}", get(job).post(start_job))
         .fallback(static_files)
         .layer(CompressionLayer::new());
-    Router::new()
+    let app = Router::new()
         .route("/api/session", get(session))
         .route(
             "/api/setup",
@@ -576,7 +625,23 @@ pub fn router(server: Server) -> Router {
         }))
         .layer(RequestBodyTimeoutLayer::new(BODY_IDLE))
         .layer(middleware::from_fn_with_state(server.clone(), headers))
-        .with_state(server)
+        .with_state(server);
+    Router::new().fallback_service(MapRequestLayer::new(first_version).layer(app))
+}
+
+fn first_version(mut request: Request) -> Request {
+    let mut parts = request.uri().clone().into_parts();
+    let rest = parts
+        .path_and_query
+        .as_ref()
+        .and_then(|path| path.as_str().strip_prefix("/api/v1/"));
+    if let Some(rest) = rest {
+        parts.path_and_query = format!("/api/{rest}").parse().ok();
+        if let Ok(uri) = Uri::from_parts(parts) {
+            *request.uri_mut() = uri;
+        }
+    }
+    request
 }
 
 impl Server {
@@ -745,22 +810,26 @@ async fn headers(State(server): State<Server>, request: Request, next: Next) -> 
     response
 }
 
-fn role_name(role: Role) -> &'static str {
-    match role {
-        Role::Admin => "admin",
-        Role::Member => "member",
+impl From<Role> for Kind {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Admin => Kind::Admin,
+            Role::Member => Kind::Member,
+        }
     }
 }
 
-fn user_json(user: &User) -> Value {
-    json!({
-        "id": user.id,
-        "name": user.name,
-        "role": role_name(user.role),
-        "disabled": user.disabled,
-        "created": user.created,
-        "hasPassword": user.has_password,
-    })
+impl From<User> for Account {
+    fn from(user: User) -> Self {
+        Account {
+            id: user.id,
+            name: user.name,
+            role: user.role.into(),
+            disabled: user.disabled,
+            created: user.created,
+            has_password: user.has_password,
+        }
+    }
 }
 
 pub(crate) fn failure(err: AccountsError) -> Response {
@@ -822,17 +891,17 @@ fn signed_in(token: &str, secure: bool) -> Response {
 
 async fn session(State(server): State<Server>, headers: HeaderMap) -> Response {
     let authed = server.caller(&headers).await;
-    Json(json!({
-        "authenticated": authed.is_some(),
-        "auth": server.gate.kind(),
-        "version": env!("CARGO_PKG_VERSION"),
-        "setup": server.gate.setup(),
-        "user": authed.map(|a| json!({
-            "id": a.user.id,
-            "name": a.user.name,
-            "role": role_name(a.user.role),
-        })),
-    }))
+    Json(Session {
+        authenticated: authed.is_some(),
+        auth: server.gate.kind(),
+        version: env!("CARGO_PKG_VERSION"),
+        setup: server.gate.setup(),
+        user: authed.map(|a| SessionUser {
+            id: a.user.id,
+            name: a.user.name,
+            role: a.user.role.into(),
+        }),
+    })
     .into_response()
 }
 
@@ -957,16 +1026,14 @@ async fn own_sessions(State(server): State<Server>, Extension(authed): Extension
     let listed = blocking(move || accounts.sessions(id, &session, now()))
         .await
         .map_err(failure)?;
-    let listed: Vec<Value> = listed
+    let listed: Vec<SignIn> = listed
         .into_iter()
-        .map(|s| {
-            json!({
-                "id": s.id,
-                "created": s.created,
-                "lastSeen": s.last_seen,
-                "agent": s.agent,
-                "current": s.current,
-            })
+        .map(|s| SignIn {
+            id: s.id,
+            created: s.created,
+            last_seen: s.last_seen,
+            agent: s.agent,
+            current: s.current,
         })
         .collect();
     Ok(Json(listed).into_response())
@@ -1403,7 +1470,7 @@ async fn device_stats(
 }
 
 #[derive(Deserialize)]
-struct DeviceState {
+struct SentState {
     battery: Option<f64>,
     charging: Option<bool>,
     model: Option<String>,
@@ -1505,23 +1572,23 @@ async fn device_state(
     Extension(linked): Extension<DeviceAuthed>,
     body: Bytes,
 ) -> Reply {
-    let state: DeviceState = parse(&body)?;
+    let state: SentState = parse(&body)?;
     let switch = linked.kindle && state.plugin.is_some();
-    let state = json!({
-        "battery": whole(state.battery, 100.0),
-        "charging": state.charging,
-        "model": short(state.model),
-        "koreader": short(state.koreader),
-        "plugin": whole(state.plugin, 1e9),
-        "free": whole(state.free, 1e18),
-        "total": whole(state.total, 1e18),
-        "wifi": short(state.wifi),
-        "books": whole(state.books, 1e9),
-        "firmware": short(state.firmware),
-        "memory": whole(state.memory, 1e18),
-        "available": whole(state.available, 1e18),
-        "used": whole(state.used, 1e18),
-        "started": whole(state.started, 1e12).map(|at| at * 1000),
+    let state = json!(DeviceCondition {
+        battery: whole(state.battery, 100.0),
+        charging: state.charging,
+        model: short(state.model),
+        koreader: short(state.koreader),
+        plugin: whole(state.plugin, 1e9),
+        free: whole(state.free, 1e18),
+        total: whole(state.total, 1e18),
+        wifi: short(state.wifi),
+        books: whole(state.books, 1e9),
+        firmware: short(state.firmware),
+        memory: whole(state.memory, 1e18),
+        available: whole(state.available, 1e18),
+        used: whole(state.used, 1e18),
+        started: whole(state.started, 1e12).map(|at| at * 1000),
     });
     let accounts = server.gate.users().clone();
     let (user, device) = (linked.user.id, linked.device);
@@ -1615,7 +1682,7 @@ async fn users(State(server): State<Server>, Extension(authed): Extension<Authed
     admin(&authed)?;
     let accounts = server.gate.users().clone();
     let all = blocking(move || accounts.list()).await.map_err(failure)?;
-    let all: Vec<Value> = all.iter().map(user_json).collect();
+    let all: Vec<Account> = all.into_iter().map(Account::from).collect();
     Ok(Json(all).into_response())
 }
 
@@ -1639,7 +1706,7 @@ async fn create_user(
     })
     .await
     .map_err(failure)?;
-    Ok((StatusCode::CREATED, Json(user_json(&user))).into_response())
+    Ok((StatusCode::CREATED, Json(Account::from(user))).into_response())
 }
 
 async fn update_user(
@@ -1670,7 +1737,7 @@ async fn update_user(
     })
     .await
     .map_err(failure)?;
-    Ok(Json(user_json(&user)).into_response())
+    Ok(Json(Account::from(user)).into_response())
 }
 
 async fn delete_user(
@@ -1754,7 +1821,7 @@ async fn start_job(
     let service = server.service.clone();
     let caller = authed.caller();
     match tokio::task::spawn_blocking(move || service.start(&caller, &op, args, |_| {})).await {
-        Ok(Ok(id)) => Json(json!({ "id": id })).into_response(),
+        Ok(Ok(id)) => Json(Started { id }).into_response(),
         Ok(Err(err)) => refusal(&err),
         Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     }
@@ -2043,7 +2110,7 @@ async fn upload(
     match receive(&path, body, limit).await {
         Ok(()) => {
             staging.keep();
-            Json(json!({ "token": token })).into_response()
+            Json(Uploaded { token }).into_response()
         }
         Err(response) => response.into_response(),
     }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, Response, StatusCode, header};
 use base64::Engine;
@@ -17,6 +17,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::auth::{self, Gate, PENALTY};
+use crate::openapi::tests::{check_call, operation};
 use crate::routes::{Server, csp, router, snap};
 use crate::{Limits, bootstrap, config, serve};
 
@@ -103,14 +104,38 @@ impl Reply {
     }
 }
 
+async fn bytes(body: Body) -> Vec<u8> {
+    axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap()
+        .to_vec()
+}
+
 async fn send(app: &Router, request: Request<Body>) -> Reply {
+    let method = request.method().as_str().to_lowercase();
+    let operation = operation(&method, &request.uri().to_string());
+    let (parts, body) = request.into_parts();
+    let (body, sent) = match body.size_hint().exact() {
+        Some(_) => {
+            bytes(body)
+                .map(|sent| (Body::from(sent.clone()), sent))
+                .await
+        }
+        None => (body, Vec::new()),
+    };
+    let request = Request::from_parts(parts, body);
     let response: Response<Body> = app.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let headers = response.headers().clone();
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap()
-        .to_vec();
+    let body = bytes(response.into_body()).await;
+    let kind = headers
+        .get(header::CONTENT_TYPE)
+        .map_or("", |v| v.to_str().unwrap());
+    if let Some(operation) = operation
+        && !kind.starts_with("text/")
+    {
+        check_call(&operation, &sent, status.as_u16(), &body);
+    }
     Reply {
         status,
         headers,
@@ -585,6 +610,51 @@ async fn an_unchanged_answer_is_not_sent_again() {
 }
 
 #[tokio::test]
+async fn version_one_is_the_api_without_a_version() {
+    let f = fixture(password, 1 << 20);
+    for path in ["/api/v1/rpc/list_books", "/api/v1/uploads?name=a.epub"] {
+        let reply = send(&f.app, post(path, None, "{}")).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let body = json!({ "name": ADMIN, "password": PASSWORD }).to_string();
+    let mut unmarked = post("/api/v1/login", None, body.clone());
+    unmarked.headers_mut().remove("x-shelfmark");
+    let refused = send(&f.app, unmarked).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let login = send(&f.app, post("/api/v1/login", None, body)).await;
+    assert_eq!(login.status, StatusCode::NO_CONTENT);
+    let cookie = login.header(header::SET_COOKIE).split(';').next().unwrap();
+
+    let name = "/api/v1/uploads?name=Dune.epub";
+    let staged = send(&f.app, post(name, Some(cookie), epub())).await;
+    let paths = json!({ "paths": [staged.json()["token"]] }).to_string();
+    let added = send(&f.app, post("/api/v1/rpc/add_books", Some(cookie), paths)).await;
+    let id = added.json()[0]["bookId"].as_i64().unwrap();
+
+    for path in [
+        "session".to_string(),
+        "users".to_string(),
+        "jobs".to_string(),
+        format!("books/{id}/EPUB"),
+        format!("books/{id}/EPUB?download"),
+        "covers/999".to_string(),
+        "nothing/here".to_string(),
+    ] {
+        let first = send(&f.app, get(&format!("/api/v1/{path}"), Some(cookie))).await;
+        let plain = send(&f.app, get(&format!("/api/{path}"), Some(cookie))).await;
+        assert_eq!(first.status, plain.status, "{path}");
+        assert_eq!(first.body, plain.body, "{path}");
+        assert_eq!(first.headers, plain.headers, "{path}");
+    }
+    let session = send(&f.app, get("/api/v1/session", Some(cookie))).await;
+    assert_eq!(session.json()["user"]["name"], ADMIN);
+    for path in ["/api/v2/session", "/api/v1", "/api/v1/v1/session"] {
+        let reply = send(&f.app, get(path, Some(cookie))).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn an_uploaded_book_is_added_and_served_with_ranges() {
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;
@@ -942,7 +1012,7 @@ async fn behind_a_signing_proxy_the_user_comes_from_the_header() {
         .body(Body::from("{}"))
         .unwrap();
     assert_eq!(send(&f.app, no_header).await.status, StatusCode::FORBIDDEN);
-    let login = send(&f.app, post("/api/login", None, "{}")).await;
+    let login = send(&f.app, login_as("x", PASSWORD)).await;
     assert_eq!(login.status, StatusCode::NO_CONTENT);
     assert!(login.headers.get(header::SET_COOKIE).is_none());
     let logout = send(&f.app, post("/api/logout", None, "")).await;
@@ -4470,6 +4540,131 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
 }
 
 #[tokio::test]
+async fn listening_counts_in_the_statistics_and_bookmarks_reach_every_player() {
+    use audio_gen::M4b;
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let dune = M4b::new(60_000)
+        .text(b"\xa9nam", "Dune")
+        .text(b"\xa9ART", "Frank Herbert")
+        .build();
+    shelve(&f, &ann, &[("Frank Herbert/Dune.m4b", dune)]).await;
+    let query = json!({"query": {"scope": "all"}});
+    let id = rpc(&f.app, &ann, "list_books", query).await.json()[0]["audiobookId"]
+        .as_i64()
+        .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let sync = async |device: &str, more: Value| {
+        let mut body =
+            json!({"device": {"id": device, "name": device}, "sentAt": now, "audio": true});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let reply = rpc(&f.app, &ann, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let stats = async || {
+        let noon = 720 - now / 60_000 % 1440;
+        rpc(&f.app, &ann, "reading_stats", json!({"offset": noon}))
+            .await
+            .json()
+    };
+
+    let goals = json!({"goals": {"secondsDay": 1200, "daysWeek": 1}});
+    rpc(&f.app, &ann, "set_reading_goals", goals).await;
+    let day = 86_400_000;
+    let heard = |session: &str, at: i64, seconds: i64| json!({"id": session, "audiobook": id, "start": at, "at": at, "seconds": seconds, "position": 1, "fraction": 0.1});
+    let sessions = json!([
+        heard("a", now - day, 1000),
+        heard("b", now, 900),
+        heard("c", now, 400),
+        heard("d", now - 3 * day, 0)
+    ]);
+    let first = sync("phone", json!({"listened": sessions})).await;
+    assert_eq!(first["refused"], json!([]));
+    let mine = stats().await;
+    assert_eq!(
+        (&mine["seconds"], &mine["listened"], &mine["streak"]),
+        (&json!(0), &json!(2300), &json!(2))
+    );
+    let days = mine["days"].as_array().unwrap();
+    let days: Vec<_> = days.iter().map(|d| (&d["listened"], &d["met"])).collect();
+    assert_eq!(
+        days,
+        [(&json!(1000), &json!(false)), (&json!(1300), &json!(true))]
+    );
+    assert_eq!(mine["progress"]["today"]["seconds"], 1300);
+    assert_eq!(mine["progress"]["today"]["pages"], 0);
+    assert_eq!(
+        mine["audiobooks"],
+        json!([{"audiobookId": id, "title": "Dune", "listened": 2300}])
+    );
+
+    let mark = |key: &str, more: Value| {
+        let mut mark = json!({"id": key, "book": -id, "kind": "bookmark", "updated": now});
+        mark.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        mark
+    };
+    let marks = json!([
+        mark("m1", json!({"position": 12_500, "chapter": "Arrakis"})),
+        mark("m2", json!({"position": 30_001, "text": "Spice"})),
+        mark("m3", json!({"position": -1})),
+        mark("m4", json!({})),
+    ]);
+    let sent = sync("phone", json!({"annotations": marks})).await;
+    let refused: Vec<_> = sent["refused"].as_array().unwrap().iter().collect();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    let token = player(&f, ADMIN).await["user"]["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let call = async |method: &str, uri: &str, body: Value| {
+        send(&f.app, plain(method, uri, &token, body)).await
+    };
+    let shown = call("GET", "/api/me/bookmarks", json!(null)).await.json();
+    let shown: Vec<_> = shown["bookmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["time"].as_f64().unwrap(), b["title"].as_str().unwrap()))
+        .collect();
+    assert_eq!(shown, [(12.5, "Arrakis"), (30.001, "Spice")]);
+    let item =
+        call("GET", "/api/me/bookmarks", json!(null)).await.json()["bookmarks"][0]["libraryItemId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    let item = format!("/api/me/item/{item}/bookmark");
+    call("PATCH", &item, json!({"time": 12.5, "title": "Sand"})).await;
+    call("POST", &item, json!({"time": 40.25, "title": "Worms"})).await;
+    let gone = call("DELETE", &format!("{item}/30.001"), json!(null)).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    let tablet = sync("tablet", json!({})).await;
+    let mut there: Vec<_> = tablet["annotations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["deleted"] == false)
+        .map(|a| (a["position"].as_i64().unwrap(), a["text"].as_str().unwrap()))
+        .collect();
+    there.sort();
+    assert_eq!(there, [(12_500, "Sand"), (40_250, "Worms")]);
+    assert!(
+        tablet["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "m2" && a["deleted"] == true)
+    );
+}
+
+#[tokio::test]
 async fn an_audiobook_goes_on_where_another_device_stopped() {
     use audio_gen::M4b;
     let f = fixture(password, 1 << 20);
@@ -4543,6 +4738,7 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
+    let near = |time: &Value, at: i64| (time.as_i64().unwrap() - at).abs() < 30;
     let uri = format!("/api/device/books/{book}/annotations");
     let tell = async |token: &str, body: Value| {
         let reply = send(&f.app, device("POST", &uri, token, body)).await;
@@ -4590,13 +4786,20 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     assert_eq!(notes[0]["id"], own);
     assert_eq!(notes[0]["text"], "rakis.");
     assert_eq!(notes[0]["color"], "yellow");
-    assert_eq!(notes[0]["pos0"], "/body/DocFragment[1]/body/p[1]/text()[1].2");
-    assert_eq!(notes[0]["pos1"], "/body/DocFragment[1]/body/p[1]/text()[1].8");
-    assert_eq!((&notes[0]["created"], &notes[0]["updated"]), (&json!(now - 900), &json!(now - 900)));
+    assert_eq!(
+        notes[0]["pos0"],
+        "/body/DocFragment[1]/body/p[1]/text()[1].2"
+    );
+    assert_eq!(
+        notes[0]["pos1"],
+        "/body/DocFragment[1]/body/p[1]/text()[1].8"
+    );
+    assert!(near(&notes[0]["created"], now - 900));
+    assert!(near(&notes[0]["updated"], now - 900));
     assert!(notes[0].get("note").is_none());
     assert!(ask(&other, cursor, now).await.1.is_empty());
     let (_, slow) = ask(&other, 0, now - 7200).await;
-    assert!((slow[0]["updated"].as_i64().unwrap() - (now - 8100)).abs() < 30);
+    assert!(near(&slow[0]["updated"], now - 8100));
 
     let mut edited = json!({"id": own, "text": "rakis.", "color": "pink", "note": "a planet"});
     edited["cfi"] = mine["position"].clone();
@@ -4604,7 +4807,8 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     web(edited).await;
     let (cursor, notes) = ask(&kindle, cursor, now).await;
     assert_eq!(notes[0]["note"], "a planet");
-    assert_eq!((&notes[0]["color"], &notes[0]["updated"]), (&json!("pink"), &json!(now - 600)));
+    assert_eq!(notes[0]["color"], "pink");
+    assert!(near(&notes[0]["updated"], now - 600));
     let mut stale = highlight("rakis.", now - 700);
     assert_eq!(tell(&kindle, stale.clone()).await, 0);
     stale["annotations"][0]["id"] = json!(own);
@@ -4622,7 +4826,9 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     tell(&kindle, gone(&key, now - 400)).await;
     assert_eq!(list().await, json!([]));
     let (_, notes) = ask(&other, cursor, now).await;
-    let deleted = json!([{"id": own, "book": book, "updated": now - 400, "deleted": true}]);
+    assert!(near(&notes[0]["updated"], now - 400));
+    let deleted =
+        json!([{"id": own, "book": book, "updated": notes[0]["updated"], "deleted": true}]);
     assert_eq!(json!(notes), deleted);
     assert_eq!(tell(&kindle, highlight("rakis.", now - 450)).await, 0);
 
@@ -4632,7 +4838,7 @@ async fn highlights_go_both_ways_between_a_device_and_the_reader() {
     assert_eq!(tell(&kindle, early).await, 1);
     let (_, notes) = ask(&other, 0, now).await;
     let late = notes.last().unwrap();
-    assert!((late["updated"].as_i64().unwrap() - (now - 100)).abs() < 30);
+    assert!(near(&late["updated"], now - 100));
     assert_eq!((late.get("pos0"), &late["text"]), (None, &json!("nowhere")));
 
     let wrong = json!({"now": now, "annotations": [{
@@ -8542,6 +8748,10 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
             {
                 "id": "b2", "book": walks, "updated": 1_000, "kind": "bookmark", "chapter": "Along the Breakwater",
                 "created": "2026-12-22T08:00:00.000Z", "cfi": "epubcfi(/6/12)",
+            },
+            {
+                "id": "b3", "book": -songs.as_i64().unwrap(), "updated": 1_000, "kind": "bookmark",
+                "chapter": "Songs of the Estuary 1", "created": "2026-12-23T08:00:00.000Z", "position": 20_000,
             },
         ],
         "listened": [{

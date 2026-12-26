@@ -69,6 +69,7 @@ private struct Canvas {
 @MainActor
 public final class PagesView: UIView {
     public var slides = true
+    public var edgesForward = false
     public var onPage: (Page, Locator) -> Void = { _, _ in }
     public var onTap: () -> Void = {}
     public var onPull: () -> Void = {}
@@ -730,9 +731,9 @@ public final class PagesView: UIView {
         } else if let marked, let at = marks.lastIndex(of: marked.mark) {
             onMark(at, marked.areas.map { fromContainer(inContainer($0, on: index)) })
         } else if point.x < bounds.width * edge {
-            turn(forward: ahead < 0)
+            turn(forward: edgesForward || ahead < 0)
         } else if point.x > bounds.width * (1 - edge) {
-            turn(forward: ahead > 0)
+            turn(forward: edgesForward || ahead > 0)
         } else {
             onTap()
         }

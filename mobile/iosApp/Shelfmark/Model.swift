@@ -1,4 +1,5 @@
 import Combine
+import Network
 import Security
 import Shared
 import UIKit
@@ -24,13 +25,20 @@ final class Model: ObservableObject {
     @Published private(set) var parcels: [Parcel] = []
     @Published private(set) var folder: Folder?
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
+    @Published private(set) var started: [Started] = []
+    @Published private(set) var appearance: Appearance
+    @Published private(set) var offline: Offline
+    @Published private(set) var reminder: DailyReminder
+    @Published private(set) var saved: [Saved] = []
     @Published private(set) var hasAudio = false
     @Published private(set) var imports: [Import] = []
     @Published var refusesFiles = false
+    @Published var cannotOpen = false
     @Published var search = ""
     let catalog: Catalog
     let library: Library
     let speaker: PhoneSpeaker
+    let server: ServerModel
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -39,15 +47,25 @@ final class Model: ObservableObject {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
+        let network = NWPathMonitor()
+        network.start(queue: .main)
         let catalog = IosKt.openCatalog(
             vault: Keychain(),
             books: folder.path,
-            covers: URL.cachesDirectory.appending(path: "Covers").path
+            covers: URL.cachesDirectory.appending(path: "Covers").path,
+            unmetered: {
+                let path = network.currentPath
+                return KotlinBoolean(bool: path.status == .satisfied && !path.isExpensive && !path.isConstrained)
+            }
         )
         self.catalog = catalog
         library = Library(folder: folder)
         speaker = PhoneSpeaker(player: catalog.player)
+        server = ServerModel(catalog: catalog)
         filter = catalog.filter.value
+        appearance = catalog.appearance.value
+        offline = catalog.offline.value
+        reminder = catalog.reminder.value
         account = catalog.account.value
         covers.countLimit = 200
         Task { for await account in catalog.account { self.account = account } }
@@ -69,6 +87,16 @@ final class Model: ObservableObject {
         Task { for await parcels in catalog.devices.parcels { self.parcels = parcels } }
         Task { for await folder in catalog.devices.folder { self.folder = folder } }
         Task { for await heard in catalog.heard { self.heard = heard } }
+        Task { for await started in catalog.started { self.started = started } }
+        Task { for await appearance in catalog.appearance { self.appearance = appearance } }
+        Task {
+            for await reminder in catalog.reminder {
+                self.reminder = reminder
+                await schedule()
+            }
+        }
+        Task { for await offline in catalog.offline { self.offline = offline } }
+        Task { for await saved in catalog.saved { self.saved = saved } }
         Task { for await imports in catalog.imports.all { self.imports = imports } }
         Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
     }
@@ -107,6 +135,15 @@ final class Model: ObservableObject {
 
     func progress(of id: Int64) -> Double? {
         downloads[KotlinLong(value: id)]?.doubleValue
+    }
+
+    func open(_ entry: Entry, dark: Bool) async -> OpenBook? {
+        var file = entry.file
+        if file == nil { file = try? await catalog.download(entry: entry) }
+        guard let file else { return nil }
+        let book = await open(Book(id: entry.id, title: entry.title, path: file), dark: dark)
+        cannotOpen = book == nil
+        return book
     }
 
     func open(_ book: Book, dark: Bool) async -> OpenBook? {

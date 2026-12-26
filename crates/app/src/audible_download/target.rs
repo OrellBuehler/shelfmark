@@ -1,3 +1,4 @@
+use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_audio::AudioStore;
 use shelfmark_model::AudioRoot;
@@ -8,8 +9,9 @@ const DOWNLOAD_ROOT: &str = "audible_download_root";
 
 pub const NO_FOLDER: &str = "No download folder: turn on \"Shelfmark may add files here\" for an audiobook location in Settings.";
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DownloadFolder")]
 pub struct Choice {
     pub root_id: i64,
     pub label: String,
@@ -17,7 +19,7 @@ pub struct Choice {
     pub available: bool,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadTarget {
     pub root_id: Option<i64>,

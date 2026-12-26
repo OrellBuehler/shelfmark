@@ -15,6 +15,25 @@ extension UIColor {
     convenience init(argb: Int64) { self.init(Color(argb: argb)) }
 }
 
-extension ColorScheme {
-    var palette: Palette { self == .dark ? .dark : .light }
+private struct ThemeKey: EnvironmentKey {
+    static let defaultValue = Theme.spruce
+}
+
+extension EnvironmentValues {
+    var theme: Theme {
+        get { self[ThemeKey.self] }
+        set { self[ThemeKey.self] = newValue }
+    }
+
+    var palette: Palette { colorScheme == .dark ? theme.dark : theme.light }
+}
+
+extension Brightness {
+    var style: UIUserInterfaceStyle {
+        switch self {
+        case .phone: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }

@@ -4,11 +4,10 @@ import SwiftUI
 struct DevicesView: View {
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var problem: Problem?
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             List {
                 if problem != nil || model.account?.signedIn == false {
@@ -50,12 +49,12 @@ private struct ReaderSection: View {
     let reader: EReader
     let parcels: [Parcel]
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var showsAll = false
     @State private var fails = false
 
     var body: some View {
-        let muted = Color(argb: scheme.palette.muted)
+        let muted = Color(argb: palette.muted)
         let open = parcels.filter { $0.state != .there && $0.state != .gone }
         Section {
             ForEach(reader.facts, id: \.name) { fact in
@@ -85,14 +84,14 @@ private struct ReaderSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(reader.name)
                     .font(.headline)
-                    .foregroundStyle(Color(argb: scheme.palette.ink))
+                    .foregroundStyle(Color(argb: palette.ink))
                     .accessibilityAddTraits(.isHeader)
                 Text(seen).font(.footnote).foregroundStyle(muted)
             }
             .textCase(nil)
             .padding(.bottom, 4)
         }
-        .foregroundStyle(Color(argb: scheme.palette.ink))
+        .foregroundStyle(Color(argb: palette.ink))
         .alert("Not saved. The server can't be reached.", isPresented: $fails) {}
     }
 
@@ -111,17 +110,17 @@ struct DeliveryRow: View {
     let name: String
     let parcel: Parcel
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var moves = false
     @State private var fails = false
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).foregroundStyle(Color(argb: scheme.palette.ink)).lineLimit(1)
+                Text(name).foregroundStyle(Color(argb: palette.ink)).lineLimit(1)
                 Text(parcel.text)
                     .font(.footnote)
-                    .foregroundStyle(parcel.state == .failed ? .red : Color(argb: scheme.palette.muted))
+                    .foregroundStyle(parcel.state == .failed ? .red : Color(argb: palette.muted))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(parcel.state.label) {
@@ -141,7 +140,7 @@ struct DeliveryRow: View {
 private struct FilesView: View {
     let target: String
     @EnvironmentObject private var model: Model
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var search = ""
     @State private var onlyUnknown = false
     @State private var picked: Set<String> = []
@@ -149,7 +148,6 @@ private struct FilesView: View {
     @State private var fails = false
 
     var body: some View {
-        let palette = scheme.palette
         let folder = model.folder?.target == target ? model.folder : nil
         let shown = folder?.find(search: search, unknown: onlyUnknown)
         let chosen = (shown ?? []).filter { picked.contains($0.path) }
@@ -206,9 +204,9 @@ private struct FilesView: View {
     }
 
     private func row(_ file: DeviceFile) -> some View {
-        let muted = Color(argb: scheme.palette.muted)
+        let muted = Color(argb: palette.muted)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(file.name).foregroundStyle(Color(argb: scheme.palette.ink))
+            Text(file.name).foregroundStyle(Color(argb: palette.ink))
             Text(file.facts).font(.footnote).foregroundStyle(muted).truncationMode(.middle)
             Text(file.state).font(.footnote).foregroundStyle(file.removing ? .red : muted)
         }

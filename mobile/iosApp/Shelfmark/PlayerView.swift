@@ -5,7 +5,7 @@ struct MiniPlayer: View {
     let onOpen: () -> Void
     @EnvironmentObject private var model: Model
     @EnvironmentObject private var speaker: PhoneSpeaker
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
 
     var body: some View {
         let player = model.catalog.player
@@ -56,8 +56,8 @@ struct MiniPlayer: View {
             .padding(.leading, 12)
             .padding(.trailing, 6)
             .padding(.vertical, 8)
-            .foregroundStyle(Color(argb: scheme.palette.softInk))
-            .background(Color(argb: scheme.palette.soft), in: .rect(cornerRadius: 14))
+            .foregroundStyle(Color(argb: palette.softInk))
+            .background(Color(argb: palette.soft), in: .rect(cornerRadius: 14))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
     }
 }
@@ -78,19 +78,23 @@ private struct PlayButton: View {
 struct PlayerView: View {
     @EnvironmentObject private var model: Model
     @EnvironmentObject private var speaker: PhoneSpeaker
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @State private var chooses = false
+    @State private var returns = false
 
     var body: some View {
-        let palette = scheme.palette
         NavigationStack {
             Group {
                 if let now = speaker.playing {
+                    let marks = model.marks[KotlinLong(value: now.book)] ?? []
                     controls(now)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button("Close", systemImage: "chevron.down") { dismiss() }
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Bookmarks", systemImage: marks.isEmpty ? "bookmark" : "bookmark.fill") { returns = true }
                             }
                             if !now.sections.isEmpty {
                                 ToolbarItem(placement: .topBarTrailing) {
@@ -102,6 +106,13 @@ struct PlayerView: View {
                             ChaptersView(now: now) {
                                 model.catalog.player.seek(position: $0.start)
                                 chooses = false
+                            }
+                            .presentationDetents([.medium, .large])
+                        }
+                        .sheet(isPresented: $returns) {
+                            BookmarksView(catalog: model.catalog, now: now, marks: marks) {
+                                model.catalog.player.seek(position: $0)
+                                returns = false
                             }
                             .presentationDetents([.medium, .large])
                         }
@@ -117,7 +128,6 @@ struct PlayerView: View {
     }
 
     private func controls(_ now: Playing) -> some View {
-        let palette = scheme.palette
         let player = model.catalog.player
         return VStack(spacing: 16) {
             CoverView(entry: now.entry, width: 800)
@@ -152,7 +162,7 @@ struct PlayerView: View {
             }
             .labelStyle(.iconOnly)
             HStack {
-                SpeedMenu(player: player, speed: now.speed).frame(maxWidth: .infinity)
+                SpeedMenu(speeds: player.speeds, speed: now.speed) { player.setSpeed(speed: $0) }.frame(maxWidth: .infinity)
                 SleepMenu(player: player, now: now).frame(maxWidth: .infinity)
             }
             .padding(.vertical, 8)
@@ -165,7 +175,7 @@ struct PlayerView: View {
 private struct PlaceBar: View {
     let player: Player
     let now: Playing
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.palette) private var palette
     @State private var dragged: Double?
 
     var body: some View {
@@ -190,19 +200,20 @@ private struct PlaceBar: View {
                 Text("\(StatsKt.duration(seconds: now.left / 1000)) left · \(now.fraction, format: .percent.precision(.fractionLength(0)))")
             }
             .font(.caption.monospacedDigit())
-            .foregroundStyle(Color(argb: scheme.palette.muted))
+            .foregroundStyle(Color(argb: palette.muted))
         }
     }
 }
 
-private struct SpeedMenu: View {
-    let player: Player
+struct SpeedMenu: View {
+    let speeds: [KotlinFloat]
     let speed: Float
+    let onSpeed: (Float) -> Void
 
     var body: some View {
         Menu {
-            Picker("Speed", selection: Binding(get: { speed }, set: { player.setSpeed(speed: $0) })) {
-                ForEach(player.speeds.map(\.floatValue), id: \.self) { Text(name($0)).tag($0) }
+            Picker("Speed", selection: Binding(get: { speed }, set: onSpeed)) {
+                ForEach(speeds.map(\.floatValue), id: \.self) { Text(name($0)).tag($0) }
             }
         } label: {
             Text(name(speed)).font(.headline).frame(minWidth: 60, minHeight: 44)
@@ -235,6 +246,44 @@ private struct SleepMenu: View {
             .frame(minWidth: 60, minHeight: 44)
         }
         .accessibilityLabel("Sleep timer")
+    }
+}
+
+private struct BookmarksView: View {
+    let catalog: Catalog
+    let now: Playing
+    let marks: [Marking]
+    let onChoose: (Int64) -> Void
+
+    var body: some View {
+        List {
+            Button { _ = catalog.mark(book: now.book, quote: now.here, ink: nil) } label: {
+                HStack {
+                    Label("Add bookmark", systemImage: "plus")
+                    Spacer()
+                    Text(AudioKt.clock(time: now.position)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                .contentShape(.rect)
+            }
+            ForEach(marks, id: \.id) { mark in
+                let at = mark.position?.int64Value ?? 0
+                HStack {
+                    Button { onChoose(at) } label: {
+                        HStack {
+                            Text(mark.title).lineLimit(2)
+                            Spacer()
+                            Text(AudioKt.clock(time: at)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    Button("Remove bookmark at \(AudioKt.clock(time: at))", systemImage: "xmark") { catalog.remove(mark: mark) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
 

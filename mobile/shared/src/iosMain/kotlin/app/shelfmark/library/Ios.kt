@@ -22,6 +22,7 @@ fun openCatalog(
     vault: Vault,
     books: String,
     covers: String,
+    unmetered: () -> Boolean,
 ) = Catalog(
     driver = NativeSqliteDriver(Database.Schema, "library.db"),
     http = HttpClient(Darwin) { shelfmark("Shelfmark for iPhone") },
@@ -34,4 +35,5 @@ fun openCatalog(
             ?.lowercase()
             .orEmpty(),
     offset = { (NSTimeZone.localTimeZone.secondsFromGMT / 60).toInt() },
+    unmetered = unmetered,
 )

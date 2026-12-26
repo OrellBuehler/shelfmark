@@ -1,25 +1,25 @@
-import ReadiumShared
 import Shared
+import ShelfmarkReader
 import UIKit
 
 final class ComicSource: Source {
-    private let container: any Container
-    private let pictures: [AnyURL]
+    private let archive: Archive
+    private let pictures: [Int]
     let sheets: Sheets
     let chapters: [Chapter] = []
     let isText = false
 
-    init?(_ container: any Container) {
-        let entries = Dictionary(container.entries.map { ($0.path, $0) }) { first, _ in first }
+    init?(path: String) {
+        guard let archive = try? Archive.open(path: path) else { return nil }
+        let entries = Dictionary(archive.names().enumerated().map { ($1, $0) }) { first, _ in first }
         pictures = SheetsKt.comicPages(Array(entries.keys)).compactMap { entries[$0] }
         guard !pictures.isEmpty else { return nil }
-        self.container = container
+        self.archive = archive
         sheets = Sheets(count: Int32(pictures.count))
     }
 
     func data(_ index: Int) async -> Data? {
-        guard case let .success(data)? = await container[pictures[index]]?.read() else { return nil }
-        return data
+        try? archive.read(index: UInt32(pictures[index]))
     }
 
     func size(_: Int, _ data: Data?) -> CGSize? {

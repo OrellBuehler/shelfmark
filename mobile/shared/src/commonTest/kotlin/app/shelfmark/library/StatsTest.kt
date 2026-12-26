@@ -43,6 +43,21 @@ class StatsTest {
     }
 
     @Test
+    fun listeningIsShownNextToReading() {
+        assertNull(stats.totals.find { it.name == "Time listened" })
+        val heard = stats.copy(listened = 7_200, days = listOf(Day(20_788, 0, 0, true, 1_200), Day(20_789, 600, 9, null, 60)))
+        assertEquals(Fact("Time listened", "2 h"), heard.totals[1])
+        val sheet = heard.sheet(0)
+        assertEquals("2 days, 10 min, 21 min listened", sheet.text)
+        assertEquals(
+            listOf("20 min listened, goal reached", "10 min, 9 pages, 1 min listened"),
+            sheet.cells.take(2).map { it.text.substringBefore('\n') },
+        )
+        assertEquals("2 h listened, 3 days", MonthRead("2026-12", 0, 0, 3, 7_200).text)
+        assertEquals("1 book, 0 min, 0 pages", YearRead(2026, 0, 0, 0, 1).fact.value)
+    }
+
+    @Test
     fun goalsAreCounted() {
         val (minutes, pages, _, _, books) = stats.aims
         assertEquals("30 min" to "1 min", minutes.text to minutes.doneText)

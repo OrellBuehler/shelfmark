@@ -7,6 +7,7 @@ use anthropic::types::beta::messages::{
     MessageCreateParams,
 };
 use anthropic::{ApiErrorKind, CallError, Client};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_model::BookId;
@@ -42,14 +43,14 @@ struct Saved {
     key: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct Sheet {
     page: usize,
     blocks: Vec<Written>,
     spots: Vec<Unclear>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 struct Written {
     block: usize,
     #[serde(rename = "type")]
@@ -57,14 +58,14 @@ struct Written {
     text: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 struct Unclear {
     spot: usize,
     rect: [f32; 4],
     text: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 struct Change {
     spot: Option<usize>,
     block: usize,
@@ -72,7 +73,7 @@ struct Change {
     new: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 struct Added {
     spot: Option<usize>,
     after: usize,
@@ -81,7 +82,7 @@ struct Added {
     text: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize, JsonSchema)]
 pub struct Answer {
     changes: Vec<Change>,
     added: Vec<Added>,

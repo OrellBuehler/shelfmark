@@ -14,15 +14,21 @@ use crate::store::AudioStore;
 const CHUNK: usize = 4 * 1024 * 1024;
 const EDGE: u64 = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "TransferMode")]
 pub enum Mode {
     Copy,
     Move,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "TransferVerify")]
 pub enum Verify {
     Quick,
     Full,
@@ -34,7 +40,7 @@ pub enum Dest {
     Folder(PathBuf),
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanFile {
     pub src: String,
@@ -42,7 +48,7 @@ pub struct PlanFile {
     pub size: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanItem {
     pub audiobook_id: AudiobookId,
@@ -56,7 +62,7 @@ pub struct PlanItem {
     pub src_root: PathBuf,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferPlan {
     pub items: Vec<PlanItem>,
@@ -79,7 +85,7 @@ pub struct TransferProgress {
     pub current: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferSummary {
     pub done: u32,
@@ -89,7 +95,7 @@ pub struct TransferSummary {
     pub cancelled: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferNote {
     pub audiobook_id: AudiobookId,
