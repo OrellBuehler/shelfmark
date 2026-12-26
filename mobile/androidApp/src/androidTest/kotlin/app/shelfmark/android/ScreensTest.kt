@@ -67,9 +67,10 @@ class ScreensTest : PhoneTest() {
         tap(By.text("Remind me to read"))
         val allow = By.text("Allow")
         device.wait(Until.hasObject(allow), 10_000)
-        repeat(5) {
+        for (attempt in 1..5) {
+            Thread.sleep(1_500)
             runCatching { device.findObject(allow)?.click() }
-            device.wait(Until.gone(allow), 3_000)
+            if (device.wait(Until.gone(allow), 3_000)) break
         }
         find(By.textStartsWith("At "))
         shot("reminder")
