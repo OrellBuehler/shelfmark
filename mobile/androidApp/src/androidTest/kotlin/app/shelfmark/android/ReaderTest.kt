@@ -452,9 +452,20 @@ class ReaderTest : PhoneTest() {
         device.wait(Until.gone(By.desc("Green")), 10_000)
         shot("read-92-look-up")
         device.pressBack()
-        tap(By.desc("Green"))
-        assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
+        ink()
+        assertTrue(holds(x, y))
+        ink()
+        shot("read-93-again")
+        device.click(x, y)
+        tap(By.text("Remove"))
+        assertTrue(device.wait(Until.gone(By.text("Remove")), 10_000))
         Thread.sleep(2_000)
+        device.click(x, y)
+        find(By.desc("Contents"))
+        device.click(x, y)
+        assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
+        assertTrue(holds(x, y))
+        ink()
         shot("read-93-highlight")
         device.click(x, y)
         find(By.text("Remove"))
@@ -511,6 +522,12 @@ class ReaderTest : PhoneTest() {
         assertNotEquals(before, find(By.textStartsWith("Page ")).text)
         tap(By.text("Stop automatic page turning"))
         assertTrue(device.wait(Until.gone(By.text("Stop automatic page turning")), 10_000))
+    }
+
+    private fun ink() {
+        tap(By.desc("Green"))
+        assertTrue(device.wait(Until.gone(By.desc("Green")), 10_000))
+        Thread.sleep(2_000)
     }
 
     private fun holds(

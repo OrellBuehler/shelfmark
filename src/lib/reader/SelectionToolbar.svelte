@@ -65,7 +65,7 @@
 			class="hover:bg-muted flex size-7 pointer-coarse:size-9 items-center justify-center rounded-full"
 			aria-label="Add note"
 			title="Add note"
-			onclick={() => reader.createHighlight("yellow", true)}
+			onclick={() => reader.createHighlight(null, true)}
 		>
 			<MessageSquarePlus class="size-4" />
 		</button>

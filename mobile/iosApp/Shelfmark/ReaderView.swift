@@ -222,11 +222,12 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     @ViewBuilder private var selection: some View {
-        if let quote = engine.selected?.quote {
+        if let selected = engine.selected {
+            let quote = selected.quote
             SelectionBar(text: quote.text, entry: entry, word: $word, translation: $translation) { ink in
-                mark(quote, ink)
+                mark(selected, ink)
             } onNote: {
-                editing = MarkRef(id: mark(quote, model.catalog.ink))
+                editing = MarkRef(id: mark(selected, nil))
             } onShare: {
                 engine.clearSelection()
                 sharing = Sharing(id: quote.text)
@@ -239,9 +240,9 @@ struct ReaderView<Pages: ReaderPages>: View {
         }
     }
 
-    @discardableResult private func mark(_ quote: Quote, _ ink: Ink) -> String {
+    @discardableResult private func mark(_ selected: Selected, _ ink: Ink?) -> String {
         engine.clearSelection()
-        return model.catalog.mark(book: book.id, quote: quote, ink: ink)
+        return model.catalog.highlight(book: book.id, quote: selected.whole, over: selected.over, ink: ink)
     }
 
     private var bookmark: some View {

@@ -127,18 +127,14 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         }
         let reader = reader
         let range = selection.range
+        let old = drawn.filter { $0.mark.range.overlaps(range) }
+        let all = old.map(\.mark.range) + [range]
+        let joined = TextRange(section: range.section, start: all.map(\.start).min()!, end: all.map(\.end).max()!)
         let middle = selection.areas.map(\.midY).reduce(0, +) / CGFloat(max(selection.areas.count, 1))
         asking = Task {
-            let found = await Task.detached { try? reader.locator(range: range) }.value
-            guard !Task.isCancelled, let found, let place = found.place else { return }
-            let quote = Quote(
-                place: place,
-                before: found.textBefore ?? "",
-                text: selection.text,
-                after: found.textAfter ?? "",
-                chapter: found.title
-            )
-            selected = Selected(quote: quote, isLow: middle > host.pages.bounds.midY)
+            let found = await Task.detached { try? (reader.locator(range: range), reader.locator(range: joined)) }.value
+            guard !Task.isCancelled, let found, let quote = found.0.quote, let whole = found.1.quote else { return }
+            selected = Selected(quote: quote, whole: whole, over: old.map(\.id), isLow: middle > host.pages.bounds.midY)
         }
     }
 
@@ -280,6 +276,10 @@ extension Look {
     }
 }
 
+private extension TextRange {
+    func overlaps(_ other: TextRange) -> Bool { section == other.section && start < other.end && end > other.start }
+}
+
 private extension Locator {
     var place: Place? {
         href.map {
@@ -289,6 +289,10 @@ private extension Locator {
                 totalProgression: totalProgress ?? 0
             )
         }
+    }
+
+    var quote: Quote? {
+        place.map { Quote(place: $0, before: textBefore ?? "", text: text ?? "", after: textAfter ?? "", chapter: title) }
     }
 }
 
