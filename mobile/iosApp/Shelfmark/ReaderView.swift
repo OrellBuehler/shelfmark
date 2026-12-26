@@ -145,6 +145,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                     controls = true
                     flip.open(engine.leaves())
                 }
+                engine.onJump = { jump { _ in } }
                 engine.onMark = { editing = MarkRef(id: $0) }
             }
             .onAppear {

@@ -24,6 +24,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         get { host.pages.onPull }
         set { host.pages.onPull = newValue }
     }
+    var onJump: () -> Void = {}
     @Published private(set) var showsNote = false
 
     private let reader: EpubReader
@@ -257,6 +258,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 
     private func follow(_ to: Page) {
         if let page, page.section == to.section, to.start == page.start || (page.start ..< page.end).contains(to.start) { return }
+        onJump()
         let reader = reader
         let start = TextRange(section: to.section, start: to.start, end: to.start)
         Task {

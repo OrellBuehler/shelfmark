@@ -14,6 +14,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     let isText: Bool
     var onMiddleTap: () -> Void = {}
     var onPull: () -> Void = {}
+    var onJump: () -> Void = {}
     var onMark: (String) -> Void = { _ in }
     var controller: UIViewController { host }
     var sheets: SheetEngine? { self }

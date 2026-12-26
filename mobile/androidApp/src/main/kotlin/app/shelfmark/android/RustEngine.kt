@@ -275,6 +275,7 @@ fun TextPages(
     onMiddleTap: () -> Unit,
     onPull: () -> Unit,
     onMark: (String) -> Unit,
+    onJump: () -> Unit,
 ) {
     val edges = pageEdges()
     val scope = rememberCoroutineScope()
@@ -308,7 +309,10 @@ fun TextPages(
             val close = { hit = null }
             val open = { page: Page ->
                 close()
-                if (!pages.isOpen(page)) pages.goTo(page)
+                if (!pages.isOpen(page)) {
+                    onJump()
+                    pages.goTo(page)
+                }
             }
             BackHandler(onBack = close)
             DisposableEffect(Unit) {

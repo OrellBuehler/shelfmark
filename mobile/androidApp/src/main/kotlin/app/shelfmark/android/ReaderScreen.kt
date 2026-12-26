@@ -331,7 +331,7 @@ fun ReaderScreen(
             if (opens) controls = true
         }
         when (open) {
-            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, { onFlip(true) }, onMark)
+            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, { onFlip(true) }, onMark) { jump {} }
             is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
         place?.takeIf { look.footer != Footer.Off && engine?.isFixed() == false }?.let {

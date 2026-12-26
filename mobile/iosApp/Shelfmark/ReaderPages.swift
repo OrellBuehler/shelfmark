@@ -7,6 +7,7 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     var controller: UIViewController { get }
     var onMiddleTap: () -> Void { get set }
     var onPull: () -> Void { get set }
+    var onJump: () -> Void { get set }
     func search(_ text: String) -> AsyncStream<[Found]>
     func show(_ found: Found)
     func clearFound()
