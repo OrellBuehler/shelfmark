@@ -75,7 +75,7 @@ class RustEngine(
     private val ranges = HashMap<String, TextRange?>()
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null
-    private var page: Page? = null
+    private var page by mutableStateOf<Page?>(null)
     private val sections = reader.info().sections
     override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
