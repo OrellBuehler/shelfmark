@@ -889,7 +889,7 @@ export class Reader {
 		if (!view || !range || !selected) return { ...sel, old: [], covered: false };
 		const whole = range.cloneRange();
 		let covered = false;
-		const old = this.annotations.filter((a) => {
+		const old = this.sortedAnnotations.filter((a) => {
 			if (a.kind !== "highlight" || this.#indexOf(a) !== sel.index) return false;
 			const at = this.#rangeOf(a.position, doc);
 			if (!at || range.compareBoundaryPoints(Range.START_TO_END, at) <= 0) return false;
