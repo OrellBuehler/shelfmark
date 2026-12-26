@@ -94,7 +94,10 @@ class PhoneTests: XCTestCase {
     }
 
     func reach(_ row: XCUIElement) {
-        for _ in 0 ..< 8 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0 ..< 8 {
+            if row.exists, row.isHittable { return }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(row.isHittable)
     }
 
