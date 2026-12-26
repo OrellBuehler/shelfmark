@@ -71,7 +71,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             .task(id: marks) { await engine.draw(marks) }
             .task(id: engine.place) {
                 end = await engine.pageEnd()
-                guard let end else { return }
+                guard let end, !reading.isVisit else { return }
                 if end.progression > 0.9999 && engine.isInLastSection()
                     || reading.isOver(chapters: engine.chapters, end: end.totalProgression) { finish() }
             }

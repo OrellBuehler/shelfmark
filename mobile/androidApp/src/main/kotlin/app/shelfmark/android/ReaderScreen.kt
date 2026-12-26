@@ -219,6 +219,7 @@ fun ReaderScreen(
         end = engine?.pageEnd()
         val pages = engine ?: return@LaunchedEffect
         val last = end ?: return@LaunchedEffect
+        if (reading.isVisit) return@LaunchedEffect
         if (last.progression > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, last.totalProgression)) finished = true
     }
     val lifecycle = LocalLifecycleOwner.current
