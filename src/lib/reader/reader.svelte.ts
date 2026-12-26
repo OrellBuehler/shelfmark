@@ -872,28 +872,78 @@ export class Reader {
 		this.editor = { id: a.id, box };
 	}
 
-	async createHighlight(color: string, withNote = false) {
+	#rangeOf(position: string, doc: Document) {
+		try {
+			const at = this.view?.resolveNavigation(position)?.anchor?.(doc);
+			return at && "startContainer" in at ? at : null;
+		} catch {
+			return null;
+		}
+	}
+
+	#join(sel: Selection) {
+		const view = this.view;
+		const doc = view?.renderer.getContents().find((c) => c.index === sel.index)?.doc;
+		const range = doc && this.#rangeOf(sel.cfi, doc);
+		const selected = doc?.getSelection();
+		if (!view || !range || !selected) return { ...sel, old: [], covered: false };
+		const whole = range.cloneRange();
+		let covered = false;
+		const old = this.annotations.filter((a) => {
+			if (a.kind !== "highlight" || this.#indexOf(a) !== sel.index) return false;
+			const at = this.#rangeOf(a.position, doc);
+			if (!at || range.compareBoundaryPoints(Range.START_TO_END, at) <= 0) return false;
+			if (range.compareBoundaryPoints(Range.END_TO_START, at) >= 0) return false;
+			const starts = range.compareBoundaryPoints(Range.START_TO_START, at) >= 0;
+			const ends = range.compareBoundaryPoints(Range.END_TO_END, at) <= 0;
+			covered = starts && ends;
+			if (whole.compareBoundaryPoints(Range.START_TO_START, at) > 0)
+				whole.setStart(at.startContainer, at.startOffset);
+			if (whole.compareBoundaryPoints(Range.END_TO_END, at) < 0)
+				whole.setEnd(at.endContainer, at.endOffset);
+			return true;
+		});
+		if (!old.length) return { ...sel, old, covered };
+		selected.removeAllRanges();
+		selected.addRange(whole);
+		return {
+			cfi: view.getCFI(sel.index, whole),
+			text: selected.toString().replace(/\s+/g, " ").trim(),
+			chapter: view.getProgressOf(sel.index, whole)?.tocItem?.label ?? sel.chapter,
+			old,
+			covered: covered && old.length === 1
+		};
+	}
+
+	async createHighlight(color: string | null, withNote = false) {
 		const sel = this.selection;
 		if (!sel) return;
-		const now = new Date().toISOString();
-		const a: Annotation = {
-			id: sync.newId(),
-			bookId: this.id,
-			kind: "highlight",
-			position: sel.cfi,
-			text: sel.text,
-			note: null,
-			color,
-			chapter: sel.chapter || null,
-			created: now,
-			updated: now
-		};
-		this.annotations = [...this.annotations, a];
-		this.#indexCache.set(a.id, sel.index);
-		this.#draw(a);
+		const { cfi, text, chapter, old, covered } = this.#join(sel);
 		this.clearSelection();
-		sync.addAnnotation(a);
-		if (withNote) this.editor = { id: a.id, box: sel.box };
+		const ink = color ?? old[0]?.color ?? "yellow";
+		let id = old[0]?.id;
+		if (!covered) {
+			id = sync.newId();
+			const now = new Date().toISOString();
+			const a: Annotation = {
+				id,
+				bookId: this.id,
+				kind: "highlight",
+				position: cfi,
+				text,
+				note: old.flatMap((o) => o.note ?? []).join("\n\n") || null,
+				color: ink,
+				chapter: chapter || null,
+				created: now,
+				updated: now
+			};
+			for (const o of old) void this.removeAnnotation(o.id);
+			this.annotations = [...this.annotations, a];
+			this.#indexCache.set(id, sel.index);
+			this.#draw(a);
+			sync.addAnnotation(a);
+		} else if (old[0].color !== ink) void this.updateAnnotation(id, { color: ink });
+		if (withNote) this.editor = { id, box: sel.box };
 	}
 
 	async updateAnnotation(id: string, patch: Partial<Pick<Annotation, "note" | "color">>) {
