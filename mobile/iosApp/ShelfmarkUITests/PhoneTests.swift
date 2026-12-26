@@ -78,12 +78,17 @@ class PhoneTests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
         let grip = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
         grip.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
-        XCTAssertTrue(app.switches["Next page on both edges"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Sepia"].waitForExistence(timeout: 10))
     }
 
     func closeLook() {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
+    }
+
+    func reach(_ row: XCUIElement) {
+        for _ in 0 ..< 8 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.isHittable)
     }
 
     func showControls() {

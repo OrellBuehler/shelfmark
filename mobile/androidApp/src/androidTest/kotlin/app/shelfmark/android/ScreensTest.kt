@@ -1,9 +1,12 @@
 package app.shelfmark.android
 
+import android.view.KeyEvent
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.regex.Pattern
 
 class ScreensTest : PhoneTest() {
     @Test
@@ -56,6 +59,55 @@ class ScreensTest : PhoneTest() {
         shot("reminder")
         tap(By.text("Remind me to read"))
         assertTrue(device.wait(Until.gone(By.textStartsWith("At ")), 10_000))
+    }
+
+    @Test
+    fun theReaderIsSetUp() {
+        openLibrary()
+        tap(By.desc("Settings"))
+        tap(By.text("Reader"))
+        tap(By.text("Black"))
+        find(By.checked(true).hasDescendant(By.text("Black")))
+        shot("reader-1-settings")
+        reach(By.text("Page number"))
+        tap(By.text("Turn pages with the volume buttons"))
+        tap(By.text("Page number"))
+        reach(By.text("Back to the defaults"))
+        shot("reader-2-settings")
+        tap(By.desc("Go back"))
+        tap(By.desc("Go back"))
+
+        openBook()
+        val number = By.text(Pattern.compile("\\d+ of \\d+"))
+        val before = find(number).text
+        repeat(6) {
+            device.pressKeyCode(KeyEvent.KEYCODE_VOLUME_DOWN)
+            Thread.sleep(500)
+        }
+        assertNotEquals(before, find(number).text)
+        shot("reader-3-page")
+        showControls()
+        tap(By.desc("Look"))
+        reach(By.text("Scroll instead of turning pages"))
+        tap(By.text("Scroll instead of turning pages"))
+        shot("reader-4-look")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Slide pages")), 10_000))
+        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
+        device.swipe(device.displayWidth / 2, device.displayHeight * 2 / 3, device.displayWidth / 2, device.displayHeight / 2, 20)
+        shot("reader-5-scroll")
+        showControls()
+        tap(By.desc("Back to books"))
+        find(By.textStartsWith("Read on"))
+        device.pressBack()
+
+        tap(By.desc("Settings"))
+        tap(By.text("Reader"))
+        val defaults = By.text("Back to the defaults")
+        reach(defaults)
+        tap(defaults)
+        assertTrue(device.wait(Until.gone(defaults), 10_000))
     }
 
     @Test

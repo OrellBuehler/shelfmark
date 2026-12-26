@@ -410,8 +410,12 @@ final class ReaderTests: PhoneTests {
         shot("read-2-controls")
         openLook()
         app.buttons["Sepia"].tap()
+        reach(app.buttons["1.5"])
         app.buttons["1.5"].tap()
         shot("read-3-look")
+        let footer = text("Page number")
+        reach(footer)
+        footer.tap()
         closeLook()
         turnPages()
         app.buttons["Contents"].tap()
@@ -464,7 +468,9 @@ final class ReaderTests: PhoneTests {
 
     private func turnOnBothEdges() {
         openLook()
-        app.switches["Next page on both edges"].switches.firstMatch.tap()
+        let edges = app.switches["Next page on both edges"]
+        reach(edges)
+        edges.switches.firstMatch.tap()
         shot("read-4-edges")
         closeLook()
     }
