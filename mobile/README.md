@@ -8,6 +8,8 @@ It reads EPUB, PDF and comics as CBZ. EPUBs open in [our own reader](../reader),
 
 Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.
 
+Pull a page of an EPUB up, or the bar at the bottom of any open book, to look around: the pages show up small, to leaf through or to reach with the slider. Tap one to read there, or go back to the page you were on. A tap on the sign of a footnote opens the note in a small window beside it.
+
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 
 Paper, text, scrolling, the line at the bottom of the page and how pages turn are set in *Settings*, *Reader*, or while reading. The settings are kept on the phone and synced with the account, so every phone reads the same way. A phone that was offline sends its changes later, and the newest change of each setting wins.

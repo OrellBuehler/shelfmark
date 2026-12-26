@@ -230,7 +230,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         Task {
             guard let note = await Task.detached(operation: { reader.draw(range, screen, inset) }).value else { return tell(text) }
             let open = page.map { page -> () -> Void in
-                { [weak self] in self?.leaveNote { $0.follow(page) } }
+                return { [weak self] in self?.leaveNote { $0.follow(page) } }
             }
             let onHit = { [weak self] (hit: Hit) -> Void in self?.leaveNote { $0.show(hit) } }
             let view = NoteView(note: note, text: text, look: look, onHit: onHit, onPage: open)
@@ -286,7 +286,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
                 let first = (try? pages.spread(page: page))?.first,
                 let locator = try? pages.locator(range: TextRange(section: first.section, start: first.start, end: first.start))
             else { return nil }
-            return (first, locator)
+            return (page: first, locator: locator)
         }.value
         guard let found, let place = found.locator.place else { return nil }
         let page = found.page

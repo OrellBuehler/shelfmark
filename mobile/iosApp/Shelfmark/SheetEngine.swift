@@ -114,7 +114,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     }
 
     func leaves() -> Leaves {
-        { [weak self] progress in
+        return { [weak self] progress in
             guard let self else { return nil }
             return leaf(progress.map { Int(self.pages.index(progress: $0)) } ?? host.index)
         }
