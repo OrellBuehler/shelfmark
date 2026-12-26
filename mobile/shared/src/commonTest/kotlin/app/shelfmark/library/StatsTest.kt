@@ -102,7 +102,6 @@ class StatsTest {
         assertEquals(listOf(20_808L, 20_814L), listOf(now.first, now.last))
         assertEquals(listOf<Long>(4_200, 0, 900, 0, 0, 0, 0), now.bars.map { it.total })
         assertEquals(listOf(false, false, false, false, true, true, true), now.bars.map { it.isAhead })
-        assertEquals(listOf(true, false), now.bars.take(2).map { it.isMet })
         assertEquals("21 min", now.averageText)
         assertEquals("257% more than the week before", now.change)
         assertEquals(

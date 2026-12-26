@@ -95,7 +95,6 @@ data class Stats(
                     seconds = found.sumOf { it.seconds },
                     listened = found.sumOf { it.listened },
                     pages = found.sumOf { it.pages },
-                    isMet = found.any { it.met == true },
                     isAhead = from > today,
                 )
             }

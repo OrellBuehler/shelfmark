@@ -1,12 +1,18 @@
 # Shelfmark for iPhone and Android
 
-Sign in to your Shelfmark server, search your library or browse it by author, series, tag and saved search, download books and read them offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
+Sign in to your Shelfmark server, download books and audiobooks, and read and listen offline. The app opens a book where you stopped last, on the phone, the Kindle or the web, and sends its own place and reading time to the server, later if there is no connection.
 
-*Continue*, at the top of the library, lists the books and audiobooks you are in the middle of and opens them where you stopped. On Wi-Fi the app downloads the books you are reading and the next volume of their series, and removes them a day after you finish them. *Downloads* in the settings switches this off, shows how much space the books take and removes them.
+*Home* starts with the books and audiobooks you are in the middle of and opens them where you stopped. Below are your reading time today, the next volumes of your series, the books you want to read, new books and audiobooks.
+
+*Library* shows everything, only ebooks or only audiobooks, as covers or as a list. Filter it by what you want to read, are reading, have read or have downloaded, search it, or browse it by author, series, tag and saved search.
+
+*Insights* shows your goals, the time and pages of each week, month and year, a calendar, the days of the week you read most on, and the books you spent most time with.
+
+On Wi-Fi the app downloads the books you are reading and the next volume of their series, and removes them a day after you finish them. *Downloads* in the settings switches this off, shows how much space the books take and removes them.
 
 It reads EPUB, PDF and comics as CBZ. EPUBs open in [our own reader](../reader), which is written in Rust. PDFs are drawn by [PDFium](https://pdfium.googlesource.com/pdfium/) on Android and by PDFKit on the iPhone.
 
-Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the statistics.
+Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the insights.
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 
@@ -16,7 +22,7 @@ Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the
 
 *Read aloud*, at the bottom of an open EPUB, reads the book with a voice of the phone from the page you are on. It marks the sentence, turns the pages and goes on with the screen off, with controls on the lock screen. The reading timer pauses it, and the time counts as reading time.
 
-The settings, behind the person icon in the library, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
+The settings, behind the icon at the top of *Home*, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose

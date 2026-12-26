@@ -51,10 +51,6 @@
     <string name="not_saved">Not saved. The server can\'t be reached.</string>
     <string name="try_again">Try again</string>
     <string name="search">Search</string>
-    <plurals name="search_books">
-        <item quantity="one">Search %1$d book</item>
-        <item quantity="other">Search %1$d books</item>
-    </plurals>
     <string name="clear">Clear search</string>
     <string name="authors">Authors</string>
     <string name="tags">Tags</string>
@@ -81,7 +77,6 @@
     <string name="download_audio">Download audiobook, %1$s</string>
     <string name="listen">Listen</string>
     <string name="listen_on">Listen on, %1$s left</string>
-    <string name="audiobooks">Audiobooks</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="back_15">Back 15 seconds</string>
@@ -244,10 +239,11 @@
     <string name="search_stores">Search in Discover</string>
     <string name="more_in">More in %1$s</string>
     <string name="more_by">More by %1$s</string>
+    <string name="app">App</string>
+    <string name="version">Shelfmark %1$s</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
     <string name="your_time">Your time</string>
-    <string name="your_rating">Your rating</string>
     <string name="about_book">About this book</string>
     <string name="details">Details</string>
     <string name="on_this_phone">On this phone</string>

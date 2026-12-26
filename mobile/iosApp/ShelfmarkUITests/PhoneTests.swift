@@ -9,16 +9,23 @@ class PhoneTests: XCTestCase {
         server("online")
         app.launch()
         let book = button("Alice's Adventures")
+        let library = app.tabBars.buttons["Library"]
         let address = app.textFields["Server address"]
-        for _ in 0 ..< 60 where !book.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
+        for _ in 0 ..< 60 where !library.exists && !address.exists { Thread.sleep(forTimeInterval: 1) }
         if address.exists {
             signIn(address)
             XCTAssertTrue(book.waitForExistence(timeout: 30))
             app.terminate()
             app.launch()
         }
+        XCTAssertTrue(library.waitForExistence(timeout: 60))
+        library.tap()
         XCTAssertTrue(book.waitForExistence(timeout: 60))
         return book
+    }
+
+    func reveal(_ element: XCUIElement) {
+        for _ in 0 ..< 8 where !element.waitForExistence(timeout: 2) || !element.isHittable { app.swipeUp() }
     }
 
     func waitUntilGone(_ button: XCUIElement) {

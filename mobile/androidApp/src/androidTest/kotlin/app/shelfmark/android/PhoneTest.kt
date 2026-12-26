@@ -28,10 +28,10 @@ abstract class PhoneTest {
     protected fun openLibrary() {
         server("online")
         start()
+        if (!device.wait(Until.hasObject(By.text("Library")), 10_000)) signIn()
+        tap(By.text("Library"))
         runCatching { device.wait(Until.findObject(By.desc("Clear search")), 3_000)?.click() }
-        if (device.wait(Until.findObject(title), 10_000) == null) {
-            if (device.hasObject(By.text("Audiobooks"))) tap(By.text("Audiobooks")) else signIn()
-        }
+        tap(By.text("All"))
         find(title)
     }
 
@@ -125,7 +125,8 @@ abstract class PhoneTest {
     protected fun reach(what: BySelector) {
         val x = device.displayWidth / 2
         repeat(8) {
-            if (device.wait(Until.hasObject(what), 2_000)) return
+            val found = device.wait(Until.findObject(what), 2_000)
+            if (runCatching { found?.visibleBounds?.centerY() }.getOrNull()?.let { it < device.displayHeight * 4 / 5 } == true) return
             device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 20)
         }
         find(what)

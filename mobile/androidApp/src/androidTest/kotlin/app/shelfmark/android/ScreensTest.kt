@@ -7,6 +7,24 @@ import org.junit.Test
 
 class ScreensTest : PhoneTest() {
     @Test
+    fun theHomePageLeadsToTheAudiobooks() {
+        openLibrary()
+        tap(By.text("Home"))
+        find(By.text("Recently added"))
+        shot("home-1")
+        reach(By.desc("See all: Audiobooks"))
+        shot("home-2")
+        tap(By.desc("See all: Audiobooks"))
+        find(By.text("Songs of the Estuary"))
+        assertTrue(device.wait(Until.gone(title), 10_000))
+        shot("home-3-audiobooks")
+        tap(By.desc("Show as a list"))
+        find(By.text("Songs of the Estuary"))
+        shot("home-4-list")
+        tap(By.desc("Show covers"))
+    }
+
+    @Test
     fun aBookIsContinuedAndKeptReady() {
         openLibrary()
         server("read")
@@ -33,6 +51,7 @@ class ScreensTest : PhoneTest() {
     @Test
     fun colorsAndTheReminderAreChosen() {
         openLibrary()
+        tap(By.text("Home"))
         tap(By.desc("Settings"))
         tap(By.text("Appearance"))
         tap(By.text("Mulberry"))

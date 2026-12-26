@@ -1,32 +1,33 @@
 import XCTest
 
 final class ReaderTests: PhoneTests {
-
     func testABookIsFoundAndOpensWithoutAConnection() {
         let book = openLibrary()
         shot("library-1")
-        app.buttons["Browse"].tap()
-        XCTAssertTrue(app.segmentedControls.buttons["Saved"].waitForExistence(timeout: 10))
+        button("Authors").tap()
+        XCTAssertTrue(button("Ines Albrecht").waitForExistence(timeout: 10))
         shot("library-2-browse")
         app.segmentedControls.buttons["Saved"].tap()
         XCTAssertTrue(button("By the coast").waitForExistence(timeout: 10))
         button("By the coast").tap()
-        XCTAssertTrue(book.waitForNonExistence(timeout: 10))
         XCTAssertTrue(button("The Salt Road").waitForExistence(timeout: 10))
+        XCTAssertFalse(book.exists)
         shot("library-3-saved")
-        button("By the coast").tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(button("By the coast").waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         find("zund")
         XCTAssertTrue(book.waitForNonExistence(timeout: 10))
         XCTAssertTrue(button("Émile").waitForExistence(timeout: 10))
         shot("library-4-search")
-        app.searchFields.firstMatch.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+        app.searchFields.firstMatch.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "alice\n")
         XCTAssertTrue(book.waitForExistence(timeout: 10))
         server("read")
         book.tap()
         XCTAssertTrue(text("Alice follows").waitForExistence(timeout: 10))
         XCTAssertTrue(button("Read on, 40%").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Last read on Firefox on Linux"].waitForExistence(timeout: 10))
+        XCTAssertTrue(text("Last read on Firefox on Linux").waitForExistence(timeout: 10))
         shot("library-5-book")
         app.buttons["Want to read"].tap()
         app.buttons["4 stars"].tap()
@@ -34,9 +35,9 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(app.buttons["Want to read"].isSelected)
         shot("library-5-rated")
         app.buttons["Reading"].tap()
+        app.swipeUp()
         if app.buttons["Download"].waitForExistence(timeout: 2) { app.buttons["Download"].tap() }
         XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 30))
-        app.swipeUp()
         app.buttons["Send"].tap()
         XCTAssertTrue(app.buttons["Don't send"].waitForExistence(timeout: 10))
         shot("library-5-send")
@@ -49,6 +50,7 @@ final class ReaderTests: PhoneTests {
         let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No connection")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 60))
         shot("library-6-offline")
+        app.tabBars.buttons["Library"].tap()
         openBook()
         shot("library-7-continued")
         showControls()
@@ -57,9 +59,11 @@ final class ReaderTests: PhoneTests {
 
     func testTimeReadIsShown() {
         openLibrary()
-        app.tabBars.buttons["Statistics"].tap()
-        XCTAssertTrue(app.staticTexts["Time per month"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Insights"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Year"].waitForExistence(timeout: 10))
         shot("stats-1")
+        app.segmentedControls.buttons["Year"].tap()
+        shot("stats-1-year")
         if !text("of 20 pages").exists {
             app.buttons["Edit goals"].tap()
             XCTAssertTrue(app.steppers.firstMatch.waitForExistence(timeout: 10))
@@ -70,7 +74,6 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(text("of 20 pages").waitForExistence(timeout: 10))
         app.swipeUp()
         shot("stats-3-calendar")
-        app.swipeDown()
         words()
     }
 
@@ -148,9 +151,7 @@ final class ReaderTests: PhoneTests {
 
     func testAnAudiobookPlaysInTheBackground() {
         openLibrary()
-        app.buttons["Sort and filter"].tap()
-        XCTAssertTrue(app.buttons["Audiobooks"].waitForExistence(timeout: 10))
-        app.buttons["Audiobooks"].tap()
+        app.segmentedControls.buttons["Audiobooks"].tap()
         XCTAssertTrue(button("Alice's Adventures").waitForNonExistence(timeout: 10))
         shot("audio-1-library")
         button("Songs of the Estuary").tap()
@@ -228,7 +229,7 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
         shot("edit-4-taken")
         app.buttons["Save"].tap()
-        XCTAssertTrue(text("2004 · Kittiwake Press").waitForExistence(timeout: 10))
+        XCTAssertTrue(text("Kittiwake Press").waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 10))
         shot("edit-5-saved")
     }
@@ -256,6 +257,7 @@ final class ReaderTests: PhoneTests {
 
     func testTheServerIsManaged() {
         openLibrary()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(button("Users").waitForExistence(timeout: 10))
         shot("settings-1")
@@ -333,8 +335,7 @@ final class ReaderTests: PhoneTests {
 
     private func openBook(_ title: String, _ read: String) {
         let book = button(title)
-        XCTAssertTrue(book.waitForExistence(timeout: 30))
-        if !book.isHittable { app.swipeUp() }
+        reveal(book)
         book.tap()
         let read = button(read)
         XCTAssertTrue(read.waitForExistence(timeout: 10))
@@ -344,6 +345,7 @@ final class ReaderTests: PhoneTests {
     }
 
     private func words() {
+        reveal(button("to practise"))
         button("to practise").tap()
         XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
         shot("words-1")
@@ -493,9 +495,9 @@ final class ReaderTests: PhoneTests {
         shot("read-99-dictionary")
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Statistics"].waitForExistence(timeout: 60))
-        app.tabBars.buttons["Statistics"].tap()
-        XCTAssertTrue(button("words looked up").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Insights"].waitForExistence(timeout: 60))
+        app.tabBars.buttons["Insights"].tap()
+        reveal(button("words looked up"))
         button("words looked up").tap()
         XCTAssertTrue(button("hookah").waitForExistence(timeout: 10))
         shot("read-99-words")

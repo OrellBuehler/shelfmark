@@ -13,7 +13,7 @@ struct DiscoverView: View {
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
-    @State private var opened: [Route] = []
+    @State private var opened = NavigationPath()
     @State private var type = Scope.all
     @State private var part = Part.forYou
     @State private var search = ""
@@ -66,7 +66,7 @@ struct DiscoverView: View {
         .sheet(item: $chosen) { chosen in
             TipView(id: chosen.id) { book in
                 self.chosen = nil
-                opened = [.book(book)]
+                opened = NavigationPath([Route.book(book)])
             }
             .tint(Color(argb: palette.accent))
         }

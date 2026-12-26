@@ -37,7 +37,6 @@ data class Bar(
     val seconds: Long,
     val listened: Long,
     val pages: Long,
-    val isMet: Boolean = false,
     val isAhead: Boolean = false,
 ) {
     val total get() = seconds + listened
@@ -54,8 +53,6 @@ data class Period(
     val change: String?,
     val facts: List<Fact>,
 ) {
-    val longest get() = bars.maxOf { it.total }
-    val mostPages get() = bars.maxOf { it.pages }
     val averageText get() = duration(average)
 }
 

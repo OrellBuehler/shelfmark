@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.autofill.contentType
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -119,6 +120,14 @@ private fun AllSettings(
     var changes by remember { mutableStateOf(false) }
     var leaves by remember { mutableStateOf(false) }
     val changed = stringResource(R.string.password_changed)
+    val context = LocalContext.current
+    val version =
+        remember {
+            context.packageManager
+                .getPackageInfo(context.packageName, 0)
+                .versionName
+                .orEmpty()
+        }
 
     SettingsPage(stringResource(R.string.settings), snackbar, onBack) {
         if (account?.signedIn == false) item { Notice(null, account, onSignIn) }
@@ -133,6 +142,7 @@ private fun AllSettings(
         }
         item {
             Block {
+                Heading(stringResource(R.string.app))
                 Way(stringResource(R.string.appearance), stringResource(R.string.appearance_hint)) { onTopic(Area.Appearance) }
                 Way(stringResource(R.string.downloads), stringResource(R.string.downloads_hint)) { onTopic(Area.Downloads) }
                 ReminderSetting(catalog, snackbar)
@@ -140,6 +150,7 @@ private fun AllSettings(
         }
         item {
             Block {
+                Heading(stringResource(R.string.library))
                 Way(stringResource(R.string.audible), stringResource(R.string.audible_hint)) { onTopic(Area.Audible) }
                 if (account?.isAdmin == true) {
                     Way(stringResource(R.string.audio_folders), stringResource(R.string.audio_folders_hint)) { onTopic(Area.Folders) }
@@ -147,6 +158,7 @@ private fun AllSettings(
                 }
             }
         }
+        item { Muted(stringResource(R.string.version, version), Modifier.padding(vertical = 4.dp)) }
     }
     if (changes) {
         PasswordForm(
