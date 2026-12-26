@@ -228,25 +228,27 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var timer: some View {
         Menu {
-            Section("Remind me after") {
-                ForEach([15, 30, 45, 60], id: \.self) { (minutes: Int32) in
-                    timerButton("\(minutes) min", chosen: reminder?.minutes?.int32Value == minutes) {
-                        reading.remind(minutes: minutes)
+            Group {
+                Section("Remind me after") {
+                    ForEach([15, 30, 45, 60], id: \.self) { (minutes: Int32) in
+                        timerButton("\(minutes) min", chosen: reminder?.minutes?.int32Value == minutes) {
+                            reading.remind(minutes: minutes)
+                        }
+                    }
+                    timerButton("End of chapter", chosen: reminder != nil && reminder?.minutes == nil) {
+                        reading.remindAfterChapter(chapters: engine.chapters)
+                    }
+                    if reminder != nil {
+                        timerButton("Turn off", chosen: false) { reading.forgetReminder() }
                     }
                 }
-                timerButton("End of chapter", chosen: reminder != nil && reminder?.minutes == nil) {
-                    reading.remindAfterChapter(chapters: engine.chapters)
+                Picker("Turn pages automatically", selection: pause) {
+                    Text("Off").tag(Int?.none)
+                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("After \(length($0))").tag(Int?.some($0)) }
                 }
-                if reminder != nil {
-                    timerButton("Turn off", chosen: false) { reading.forgetReminder() }
-                }
+                .pickerStyle(.menu)
             }
             .labelStyle(.titleAndIcon)
-            Picker("Turn pages automatically", selection: pause) {
-                Text("Off").tag(Int?.none)
-                ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("After \(length($0))").tag(Int?.some($0)) }
-            }
-            .pickerStyle(.menu)
         } label: {
             Label("Reading timer", systemImage: reminder == nil && paging == nil ? "timer" : "timer.circle.fill")
         }
