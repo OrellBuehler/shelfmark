@@ -175,3 +175,61 @@ impl Pictures {
         shown
     }
 }
+
+pub fn shrink(pixels: Vec<u8>, from: usize, to: usize) -> Vec<u8> {
+    if to >= from {
+        return pixels;
+    }
+    let height = pixels.len() / 4 / from;
+    let rows = (height * to / from).max(1);
+    let parts = |count: usize, scale: f32, last: usize| -> Vec<(usize, f32, f32)> {
+        let part = |at: usize| {
+            let (start, end) = (at as f32 * scale, (at + 1) as f32 * scale);
+            let first = (start as usize).min(last);
+            let over = (end - (first + 1) as f32).max(0.0);
+            (first, scale - over, over)
+        };
+        (0..count).map(part).collect()
+    };
+    let columns = parts(from, to as f32 / from as f32, to - 1);
+    let lines = parts(height, rows as f32 / height as f32, rows - 1);
+    let mut sums = vec![0.0f32; (to + 1) * (rows + 1) * 4];
+    let mut line = vec![[0.0f32; 4]; to + 1];
+    for (row, (first, here, over)) in pixels.chunks_exact(from * 4).zip(lines) {
+        line.fill([0.0; 4]);
+        for (pixel, (column, here, over)) in row.as_chunks::<4>().0.iter().zip(&columns) {
+            for channel in 0..4 {
+                let value = f32::from(pixel[channel]);
+                line[*column][channel] += value * here;
+                line[*column + 1][channel] += value * over;
+            }
+        }
+        let (above, below) = sums[first * (to + 1) * 4..].split_at_mut((to + 1) * 4);
+        for (index, value) in line.as_flattened().iter().enumerate() {
+            above[index] += value * here;
+            below[index] += value * over;
+        }
+    }
+    let rows = sums.chunks_exact((to + 1) * 4).take(rows);
+    rows.flat_map(|row| &row[..to * 4])
+        .map(|value| (value + 0.5) as u8)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shrinks_by_averaging() {
+        let pixels: Vec<u8> = [0, 100, 200, 100, 200, 0]
+            .iter()
+            .flat_map(|v| [*v, *v, *v, 255])
+            .collect();
+        assert_eq!(shrink(pixels.clone(), 3, 3), pixels);
+        let small = shrink([pixels.clone(), pixels].concat(), 3, 1);
+        assert_eq!(small, [100, 100, 100, 255]);
+        let even = shrink([40, 80, 120, 255].repeat(107 * 251), 107, 33);
+        assert_eq!(even, [40, 80, 120, 255].repeat(33 * 77));
+    }
+}

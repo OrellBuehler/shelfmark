@@ -3,6 +3,7 @@ import UIKit
 private let edge = 0.3
 private let fling = 0.8
 private let pull = 0.25
+private let lift = 64.0
 private let slop = 8.0
 private let middle = 1_000_000.0
 private let farthest = 500_000.0
@@ -70,7 +71,9 @@ public final class PagesView: UIView {
     public var slides = true
     public var onPage: (Page, Locator) -> Void = { _, _ in }
     public var onTap: () -> Void = {}
+    public var onPull: () -> Void = {}
     public var onHit: (Hit) -> Void = { _ in }
+    public private(set) var tapped = CGPoint.zero
     public var onMark: (Int, [CGRect]) -> Void = { _, _ in }
     public var onSelect: (Selection?) -> Void {
         get { selector.onSelect }
@@ -162,7 +165,7 @@ public final class PagesView: UIView {
         scroller.contentInsetAdjustmentBehavior = .never
         scroller.delegate = self
         addSubview(scroller)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
         grab.minimumPressDuration = 0
         for gesture in [tap, press, grab] {
@@ -688,6 +691,8 @@ public final class PagesView: UIView {
             wandered = wandered || step != 0
             moved()
             settle(velocity: speed, animated: true)
+            let way = gesture.translation(in: self)
+            if gesture.state == .ended, step == 0, -way.y > max(lift, 2 * abs(way.x)) { onPull() }
         default:
             break
         }
@@ -707,6 +712,7 @@ public final class PagesView: UIView {
     }
 
     func tap(at point: CGPoint) {
+        tapped = point
         if selector.tap(at: point) { return }
         let (index, inPage) = place(of: point)
         let marked = mark(at: inPage, on: index, within: 0) ?? mark(at: inPage, on: index, within: slop)

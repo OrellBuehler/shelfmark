@@ -11,7 +11,9 @@ mod fixes;
 mod formats;
 mod generated;
 mod letters;
+mod lines;
 mod math;
+mod notes;
 mod package;
 mod pages;
 mod painter;
@@ -35,7 +37,7 @@ pub use package::{
     Direction, Identifier, Link, List, Metadata, Orientation, Package, PageSpread, Scrolling, Section, SectionKind,
     Spreads, flatten,
 };
-pub use reader::{Locator, Match, Page, Place, Position, Reader, Target};
+pub use reader::{Locator, Match, Note, Page, Place, Position, Reader, Target};
 pub use settings::{Margins, Screen, Settings, Theme};
 pub use speech::{Clip, Part, Role, Skip, Sound};
 pub use turn::Turn;
