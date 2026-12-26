@@ -89,6 +89,7 @@ class Catalog internal constructor(
     private val purchased = MutableStateFlow(emptyList<Entry>())
     private val current = MutableStateFlow(vault.load()?.let { runCatching { json.decodeFromString<Account>(it) }.getOrNull() })
     private val filtering = MutableStateFlow(Filter())
+    private val listing = MutableStateFlow(false)
     private val trouble = MutableStateFlow<Problem?>(null)
     private val running = MutableStateFlow(emptyMap<Long, Float>())
     private val searches = MutableStateFlow(emptyList<Search>())
@@ -129,6 +130,10 @@ class Catalog internal constructor(
     val started: StateFlow<List<Started>> =
         combine(entries, spots, heard) { all, spots, heard -> started(all.orEmpty(), spots, heard) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val lanes: StateFlow<List<Lined>> =
+        combine(entries, started) { all, started -> lanes(all.orEmpty(), started) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val isList: StateFlow<Boolean> = listing.asStateFlow()
     val appearance: StateFlow<Appearance> = look.asStateFlow()
     val reminder: StateFlow<DailyReminder> = reminding.asStateFlow()
     val offline: StateFlow<Offline> = ready.asStateFlow()
@@ -156,6 +161,7 @@ class Catalog internal constructor(
             table.setting(ORDER).executeAsOneOrNull()?.let { order ->
                 filtering.update { filter -> filter.copy(order = Order.entries.firstOrNull { it.name == order } ?: filter.order) }
             }
+            listing.value = table.setting(LIST).executeAsOneOrNull() == "true"
             changing.withLock {
                 table.setting(SEARCHES).executeAsOneOrNull()?.let { searches.value = json.decodeFromString(it) }
                 figures.value =
@@ -184,10 +190,23 @@ class Catalog internal constructor(
         if (before.order != filter.order) scope.launch(Dispatchers.IO) { table.setSetting(ORDER, filter.order.name) }
     }
 
-    fun browse(pick: Pick?) {
-        show(Filter(order = filtering.value.order, pick = pick))
-        if (pick?.kind == Kind.Saved) scope.launch { attempt { find(pick.name, signedIn()) } }
+    fun show(lane: Lane) {
+        val all = lane.all ?: return
+        show(if (lane == Lane.Added) all else all.copy(order = filtering.value.order))
     }
+
+    fun showList(on: Boolean) {
+        listing.value = on
+        scope.launch(Dispatchers.IO) { table.setSetting(LIST, on.toString()) }
+    }
+
+    fun books(pick: Pick): Flow<List<Entry>?> {
+        val order = if (pick.kind == Kind.Authors) Order.Author else Order.Title
+        return combine(index, searches) { index, searches -> index?.find(Filter(order = order, pick = pick), searches) }
+            .distinctUntilChanged()
+    }
+
+    suspend fun load(pick: Pick): Problem? = if (pick.kind == Kind.Saved) attempt { find(pick.name, signedIn()) } else null
 
     fun find(
         kind: Kind,
@@ -202,7 +221,18 @@ class Catalog internal constructor(
         }
     }
 
+    fun suggest(search: String): List<Choice> =
+        if (search.isBlank()) emptyList() else SUGGESTED.flatMap { kind -> find(kind, search).take(MOST) }
+
     fun find(id: Long): Entry? = entries.value?.find { it.id == id }
+
+    fun find(heard: AudiobookHeard): Entry? = entries.value?.find { it.audiobookId == heard.audiobookId }
+
+    fun timeLeft(id: Long): String? {
+        val place = spots.value[id]?.place ?: return null
+        val minutes = reading(id).outlook(emptyList(), place.totalProgression).bookMinutes ?: return null
+        return "About ${duration(minutes * 60L)} left"
+    }
 
     fun editing(entry: Entry) = Editing(entry, ::tell, { refresh() }) { kind, search -> find(kind, search).map { it.pick.name } }
 
@@ -443,6 +473,8 @@ class Catalog internal constructor(
         sync()
         return attempt { count(signedIn()) }
     }
+
+    fun isToday(stats: Stats) = stats.today == day(now(), offset())
 
     suspend fun setGoals(goals: List<Goal>): Problem? =
         attempt {
@@ -783,9 +815,6 @@ class Catalog internal constructor(
             if (current.value != account) return
             keep(found.map { (name, query) -> searches.value.find { it.name == name && it.query == query } ?: Search(name, query) })
         }
-        filtering.value.pick
-            ?.takeIf { it.kind == Kind.Saved }
-            ?.let { find(it.name, account) }
         table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
         server(account).session().second.user?.let { user ->
             changing.withLock {
@@ -798,7 +827,7 @@ class Catalog internal constructor(
         name: String,
         account: Account,
     ) {
-        val wanted = searches.value.find { it.name == name } ?: return browse(null)
+        val wanted = searches.value.find { it.name == name } ?: return
         val books = server(account).find(wanted.query)
         changing.withLock {
             if (current.value != account) return
@@ -918,6 +947,7 @@ class Catalog internal constructor(
         audioFolders.clear()
         purchased.value = emptyList()
         filtering.value = Filter()
+        listing.value = false
     }
 
     private fun tidyCovers() {
@@ -931,6 +961,8 @@ class Catalog internal constructor(
     private fun Entry.coverName(width: Int) = "$id-${lastModified.filter { it.isLetterOrDigit() }}-$width"
 
     private companion object {
+        const val LIST = "list"
+        const val MOST = 3
         const val ORDER = "order"
         const val OFFLINE = "offline"
         const val CURSOR = "cursor"
@@ -947,5 +979,6 @@ class Catalog internal constructor(
         const val VOICE = "voice"
         const val FASTEST = 2f
         const val STEP = 0.01f
+        val SUGGESTED = listOf(Kind.Authors, Kind.Series, Kind.Tags)
     }
 }

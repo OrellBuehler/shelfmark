@@ -26,6 +26,8 @@ final class Model: ObservableObject {
     @Published private(set) var folder: Folder?
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
     @Published private(set) var started: [Started] = []
+    @Published private(set) var lanes: [Lined] = []
+    @Published private(set) var isList = false
     @Published private(set) var appearance: Appearance
     @Published private(set) var offline: Offline
     @Published private(set) var reminder: DailyReminder
@@ -88,6 +90,8 @@ final class Model: ObservableObject {
         Task { for await folder in catalog.devices.folder { self.folder = folder } }
         Task { for await heard in catalog.heard { self.heard = heard } }
         Task { for await started in catalog.started { self.started = started } }
+        Task { for await lanes in catalog.lanes { self.lanes = lanes } }
+        Task { for await isList in catalog.isList { self.isList = isList.boolValue } }
         Task { for await appearance in catalog.appearance { self.appearance = appearance } }
         Task {
             for await reminder in catalog.reminder {
@@ -101,20 +105,33 @@ final class Model: ObservableObject {
         Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
     }
 
-    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil, audio: Bool? = nil) {
+    func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil, scope: Scope? = nil) {
         let filter = catalog.filter.value
         catalog.show(filter: Filter(
             search: search ?? filter.search,
             order: order ?? filter.order,
             downloaded: downloaded ?? filter.downloaded,
-            pick: filter.pick,
-            audio: audio ?? filter.audio
+            pick: nil,
+            scope: scope ?? filter.scope,
+            status: filter.status
         ))
     }
 
-    func browse(_ pick: Pick?) {
+    func show(status: Status?) {
+        let filter = catalog.filter.value
+        catalog.show(filter: Filter(
+            search: filter.search,
+            order: filter.order,
+            downloaded: filter.downloaded,
+            pick: nil,
+            scope: filter.scope,
+            status: status
+        ))
+    }
+
+    func show(_ lane: Lane) {
         search = ""
-        catalog.browse(pick: pick)
+        catalog.show(lane: lane)
     }
 
     func refresh() async {

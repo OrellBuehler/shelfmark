@@ -2,7 +2,6 @@ import Shared
 import SwiftUI
 
 struct StatsView: View {
-    let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
@@ -13,8 +12,7 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
-                    if !model.words.isEmpty { words }
-                    if let stats = model.stats { numbers(stats) }
+                    if let stats = model.stats { numbers(stats) } else if !model.words.isEmpty { words }
                 }
                 .padding(.horizontal)
                 .padding(.bottom)
@@ -23,13 +21,13 @@ struct StatsView: View {
                 if model.stats == nil, model.problem == nil { Loading() }
             }
             .background(Color(argb: palette.background))
-            .navigationTitle("Statistics")
+            .navigationTitle("Insights")
             .toolbar {
                 Button("Edit goals") { edits = true }.disabled(model.stats == nil)
             }
             .refreshable { _ = try? await model.catalog.refreshStats() }
             .task { _ = try? await model.catalog.refreshStats() }
-            .opensBooks(onBrowse)
+            .followsRoutes()
         }
         .sheet(isPresented: $edits) {
             GoalsView(before: model.stats?.aims ?? []) { goals in
@@ -67,38 +65,41 @@ struct StatsView: View {
                 .multilineTextAlignment(.center)
                 .padding(.vertical, 24)
         } else {
-            totals(stats.totals)
+            PeriodPanel(stats: stats)
             MonthPanel(stats: stats)
-            MonthsPanel(months: stats.months)
+            WeekdaysPanel(stats: stats)
         }
-        FactsPanel(title: "Most read books", facts: stats.books.map { $0.fact })
-        FactsPanel(title: "Most listened audiobooks", facts: stats.audiobooks.map { $0.fact })
-        FactsPanel(title: "Years", facts: stats.years.map { $0.fact })
-        FactsPanel(title: "Devices", facts: stats.devices.map { $0.fact })
+        if !model.words.isEmpty { words }
+        RankingPanel(title: "Most read books", books: stats.books.map {
+            Ranked(fact: $0.fact, amount: $0.seconds, known: $0.entry, entry: model.catalog.find(id: $0.bookId))
+        })
+        RankingPanel(title: "Most listened audiobooks", books: stats.audiobooks.map {
+            Ranked(fact: $0.fact, amount: $0.listened, known: $0.entry, entry: model.catalog.find(heard: $0))
+        })
+        if !stats.days.isEmpty { allTime(stats) }
+        if !stats.devices.isEmpty { devices(stats.devices) }
         if !stats.finished.isEmpty { finished(stats.finished) }
     }
 
-    private func totals(_ totals: [Fact]) -> some View {
+    private func allTime(_ stats: Stats) -> some View {
         Panel {
-            VStack(spacing: 14) {
-                ForEach(Array(stride(from: 0, to: totals.count, by: 2)), id: \.self) { start in
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(start ..< start + 2, id: \.self) { index in
-                            if index < totals.count { total(totals[index]) } else { Spacer().frame(maxWidth: .infinity) }
-                        }
-                    }
-                }
+            Heading(title: "All time")
+            FactsGrid(facts: stats.totals + stats.records).padding(.top, 12)
+            if !stats.years.isEmpty {
+                Heading(title: "Years").padding(.top, 20)
+                ForEach(stats.years, id: \.year) { FactLine(name: $0.fact.name, value: $0.fact.value) }
             }
         }
     }
 
-    private func total(_ fact: Fact) -> some View {
-        VStack(alignment: .leading) {
-            Text(fact.value).font(.title3.weight(.semibold))
-            Muted(text: fact.name)
+    private func devices(_ devices: [DeviceRead]) -> some View {
+        Panel {
+            Heading(title: "Devices")
+            ForEach(devices, id: \.name) { device in
+                let last = device.lastDay.map { "last read \($0.int64Value.date(.dateTime.day().month(.abbreviated)))" }
+                FactLine(name: device.name, value: [device.text, device.recentText, last].compactMap { $0 }.joined(separator: " · "))
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private func finished(_ books: [Finished]) -> some View {
@@ -111,7 +112,7 @@ struct StatsView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
                 ForEach(books, id: \.bookId) { book in
                     let entry = model.catalog.find(id: book.bookId)
-                    NavigationLink(value: book.bookId) {
+                    NavigationLink(value: Route.book(book.bookId)) {
                         VStack(alignment: .leading, spacing: 2) {
                             CoverView(entry: entry ?? book.entry).padding(.bottom, 4)
                             Text(book.name)
@@ -130,49 +131,66 @@ struct StatsView: View {
     }
 }
 
-private struct Panel<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.palette) private var palette
+private struct FactLine: View {
+    let name: String
+    let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content }
-            .foregroundStyle(Color(argb: palette.ink))
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(16)
-            .frame(maxWidth: .infinity)
-            .background(Color(argb: palette.surface), in: .rect(cornerRadius: 16))
+        VStack(alignment: .leading) {
+            Text(name).lineLimit(1)
+            Muted(text: value)
+        }
+        .accessibilityElement(children: .combine)
+        .padding(.top, 10)
     }
 }
 
-private struct Muted: View {
-    let text: String
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(Color(argb: palette.muted))
-    }
+private struct Ranked {
+    let fact: Fact
+    let amount: Int64
+    let known: Entry
+    let entry: Entry?
 }
 
-private struct FactsPanel: View {
+private struct RankingPanel: View {
     let title: String
-    let facts: [Fact]
+    let books: [Ranked]
+    @Environment(\.palette) private var palette
+    @State private var showsAll = false
 
     var body: some View {
-        if !facts.isEmpty {
+        let most = max(books.map(\.amount).max() ?? 1, 1)
+        if !books.isEmpty {
             Panel {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                ForEach(facts.indices, id: \.self) { index in
-                    VStack(alignment: .leading) {
-                        Text(facts[index].name).lineLimit(1)
-                        Muted(text: facts[index].value)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .padding(.top, 10)
+                Heading(title: title)
+                ForEach(books.prefix(showsAll ? books.count : 3), id: \.known.id) { book in
+                    NavigationLink(value: Route.book(book.entry?.id ?? 0)) { line(book, Double(book.amount) / Double(most)) }
+                        .buttonStyle(.plain)
+                        .disabled(book.entry == nil)
+                        .padding(.top, 12)
+                }
+                if books.count > 3 {
+                    Button(showsAll ? "Show less" : "Show more") { showsAll.toggle() }.padding(.top, 14)
                 }
             }
         }
+    }
+
+    private func line(_ book: Ranked, _ part: Double) -> some View {
+        HStack(spacing: 12) {
+            CoverView(entry: book.entry ?? book.known, titled: false).frame(width: 40)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(book.fact.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Capsule()
+                    .fill(Color(argb: palette.accent))
+                    .frame(height: 4)
+                    .scaleEffect(x: max(part, 0.02), anchor: .leading)
+                Muted(text: book.fact.value)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -198,28 +216,10 @@ private struct GoalsPanel: View {
 
 private struct GoalRing: View {
     let goal: Goal
-    @Environment(\.palette) private var palette
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Circle().stroke(Color(argb: palette.line), lineWidth: 7)
-                if goal.part > 0 {
-                    Circle()
-                        .trim(from: 0, to: CGFloat(goal.part))
-                        .stroke(Color(argb: palette.accent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                if goal.isReached {
-                    Image(systemName: "checkmark")
-                        .font(.title3.bold())
-                        .foregroundStyle(Color(argb: palette.accent))
-                        .accessibilityLabel("Goal reached")
-                }
-            }
-            .frame(width: 57, height: 57)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
+            Ring(goal: goal).padding(.bottom, 8)
             Text(goal.doneText).fontWeight(.semibold)
             Muted(text: "of \(goal.text)")
             Muted(text: goal.kind.period)
@@ -227,6 +227,31 @@ private struct GoalRing: View {
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct Ring: View {
+    let goal: Goal
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color(argb: palette.line), lineWidth: 7)
+            if goal.part > 0 {
+                Circle()
+                    .trim(from: 0, to: CGFloat(goal.part))
+                    .stroke(Color(argb: palette.accent), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            if goal.isReached {
+                Image(systemName: "checkmark")
+                    .font(.title3.bold())
+                    .foregroundStyle(Color(argb: palette.accent))
+                    .accessibilityLabel("Goal reached")
+            }
+        }
+        .frame(width: 57, height: 57)
+        .padding(4)
     }
 }
 
@@ -350,89 +375,6 @@ private struct DayCell: View {
     }
 }
 
-private struct MonthsPanel: View {
-    let months: [MonthRead]
-    @Environment(\.palette) private var palette
-    @State private var chosen: Int64?
-
-    var body: some View {
-        let shown = months.first { $0.first == chosen }
-        if let most = months.max(by: { $0.total < $1.total }), most.total > 0 {
-            Panel {
-                Text("Time per month").font(.headline).accessibilityAddTraits(.isHeader)
-                Muted(text: shown.map { "\($0.title): \($0.text)" } ?? "Most in \(most.title): \(StatsKt.duration(seconds: most.total))")
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(months, id: \.first) { month in bar(month, Double(month.total) / Double(most.total)) }
-                }
-                .frame(height: 112)
-                .padding(.top, 16)
-                Rectangle().fill(Color(argb: palette.line)).frame(height: 1)
-                HStack(spacing: 0) {
-                    ForEach(months, id: \.first) { month in
-                        Muted(text: month.first.date(.dateTime.month(.narrow))).frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.top, 4)
-                .accessibilityHidden(true)
-                if months.contains(where: { $0.listened > 0 }) {
-                    HStack(spacing: 16) {
-                        sign("Read") { Color(argb: palette.accent) }
-                        sign("Listened") { Stripes(color: Color(argb: palette.accent)) }
-                    }
-                    .padding(.top, 10)
-                    .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private func sign(_ text: String, @ViewBuilder _ fill: () -> some View) -> some View {
-        HStack(spacing: 6) {
-            fill().frame(width: 12, height: 12).clipShape(.rect(cornerRadius: 3))
-            Muted(text: text)
-        }
-    }
-
-    private func bar(_ month: MonthRead, _ part: Double) -> some View {
-        let isFaded = chosen != nil && chosen != month.first
-        return Button { chosen = chosen == month.first ? nil : month.first } label: {
-            let height = part > 0 ? max(4, 112 * part) : 0
-            let color = Color(argb: palette.accent)
-            VStack(spacing: 2) {
-                if month.listened > 0 {
-                    Stripes(color: color).frame(height: month.seconds > 0 ? max(2, height * Double(month.listened) / Double(month.total)) : height)
-                }
-                if month.seconds > 0 { color }
-            }
-            .frame(maxWidth: 24)
-            .frame(height: height)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-            .opacity(isFaded ? 0.45 : 1)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(month.title): \(month.text)")
-    }
-}
-
-private struct Stripes: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(color.opacity(0.35)))
-            var lines = Path()
-            for start in stride(from: -size.height, to: size.width, by: 6) {
-                lines.move(to: CGPoint(x: start, y: size.height))
-                lines.addLine(to: CGPoint(x: start + size.height, y: 0))
-            }
-            context.stroke(lines, with: .color(color), lineWidth: 2)
-        }
-    }
-}
-
 private struct GoalsView: View {
     let before: [Goal]
     let onDone: ([Goal]) -> Void
@@ -477,16 +419,4 @@ private struct GoalsView: View {
 
 private extension Cell {
     var title: String { day.date(.dateTime.day().month(.wide)) }
-}
-
-private extension MonthRead {
-    var title: String { first.date(.dateTime.month(.wide).year()) }
-}
-
-private extension Int64 {
-    func date(_ style: Date.FormatStyle) -> String {
-        var style = style
-        style.timeZone = .gmt
-        return Date(timeIntervalSince1970: Double(self) * 86400).formatted(style)
-    }
 }

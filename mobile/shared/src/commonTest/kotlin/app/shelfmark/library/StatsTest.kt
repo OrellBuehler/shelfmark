@@ -82,4 +82,86 @@ class StatsTest {
         assertEquals(listOf("0 min", "59 min", "1 h", "2 h 1 min"), listOf(0L, 3_560, 3_590, 7_260).map(::duration))
         assertNull(stats.copy(goals = emptyMap()).totals.find { it.name == "Daily goal streak" })
     }
+
+    @Test
+    fun aWeekIsComparedWithTheOneBefore() {
+        val week =
+            stats.copy(
+                today = 20_811,
+                days =
+                    listOf(
+                        Day(20_802, 700, 10),
+                        Day(20_806, 1_800, 20, true),
+                        Day(20_808, 3_600, 40, true, 600),
+                        Day(20_810, 900, 10, false),
+                    ),
+                finished = listOf(Finished(1, "Alice", date = "2026-12-23")),
+            )
+        assertEquals(1, week.back(Term.Week))
+        val now = week.period(Term.Week, 0)
+        assertEquals(listOf(20_808L, 20_814L), listOf(now.first, now.last))
+        assertEquals(listOf<Long>(4_200, 0, 900, 0, 0, 0, 0), now.bars.map { it.total })
+        assertEquals(listOf(false, false, false, false, true, true, true), now.bars.map { it.isAhead })
+        assertEquals(listOf(true, false), now.bars.take(2).map { it.isMet })
+        assertEquals("21 min", now.averageText)
+        assertEquals("257% more than the week before", now.change)
+        assertEquals(
+            listOf("1 h 15 min", "10 min", "50", "2 of 4", "1 day", "1"),
+            now.facts.map { it.value },
+        )
+        assertEquals("1 h, 40 pages, 10 min listened" to "Nothing read", now.bars[0].text to now.bars[1].text)
+        assertNull(week.period(Term.Week, 1).change)
+        assertEquals(
+            "2 of 7",
+            week
+                .period(Term.Week, 1)
+                .facts
+                .first { it.name == "Days with reading" }
+                .value,
+        )
+    }
+
+    @Test
+    fun aYearHasTwelveMonths() {
+        val year = stats.period(Term.Year, 0)
+        assertEquals(12, year.bars.size)
+        assertEquals(20_788, year.bars.last().first)
+        assertEquals(listOf<Long>(600, 3_960), year.bars.takeLast(2).map { it.total })
+        assertEquals(31, stats.period(Term.Month, 0).bars.size)
+        assertEquals(1, stats.back(Term.Month))
+        assertEquals(0, stats.back(Term.Year))
+    }
+
+    @Test
+    fun weekdaysShowWhenMostIsRead() {
+        val days = listOf(Day(20_802, 1_200, 5), Day(20_804, 600, 4), Day(20_811, 1_200, 6))
+        val read = stats.copy(days = days)
+        assertEquals(listOf<Long>(0, 600, 0, 900, 0, 0, 0), read.weekdays.map { it.total })
+        assertEquals("Most on Thursdays, 15 min on average", read.favorite)
+        assertEquals("20 min", read.records.first().value)
+        assertEquals(emptyList(), stats.copy(days = emptyList()).records)
+        assertNull(stats.copy(days = emptyList()).favorite)
+    }
+
+    @Test
+    fun aComparisonIsShort() {
+        assertEquals("As much as the month before", change(1_000, 1_001, Term.Month))
+        assertEquals("50% less than the year before", change(500, 1_000, Term.Year))
+        assertNull(change(500, 0, Term.Year))
+    }
+
+    @Test
+    fun aDeviceKnowsWhenItWasLastUsed() {
+        val kindle = DeviceRead("Kindle", 7_200, 90, 600, "2026-12-01")
+        assertEquals(20_788, kindle.lastDay)
+        assertEquals("10 min in the last 30 days", kindle.recentText)
+        assertNull(DeviceRead(seconds = 60, pages = 1).recentText)
+    }
+
+    @Test
+    fun aBookShowsTheTimeSpentWithIt() {
+        val both = stats.copy(books = listOf(BookRead(1, "Alice", 3_600, 50)), audiobooks = listOf(AudiobookHeard(4, "Alice", 600)))
+        assertEquals("1 h, 50 pages, 10 min listened", both.spent(Entry(1, "Alice", audiobookId = 4)))
+        assertNull(both.spent(Entry(2, "Émile")))
+    }
 }

@@ -76,7 +76,7 @@ struct WordsView: View {
         .swipeActions { Button("Remove", role: .destructive) { model.catalog.remove(word: word) } }
         .contextMenu {
             Button("Look up", systemImage: "character.book.closed") { looked = Word(id: word.word) }
-            if let entry { NavigationLink(value: entry.id) { Label("Open book", systemImage: "book") } }
+            if let entry { NavigationLink(value: Route.book(entry.id)) { Label("Open book", systemImage: "book") } }
             Button("Remove", systemImage: "trash", role: .destructive) { model.catalog.remove(word: word) }
         }
     }

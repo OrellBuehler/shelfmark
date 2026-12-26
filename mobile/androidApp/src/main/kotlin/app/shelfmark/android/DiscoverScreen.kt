@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,6 +34,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryTabRow
@@ -73,9 +71,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -86,6 +82,7 @@ import app.shelfmark.library.Discover
 import app.shelfmark.library.Hits
 import app.shelfmark.library.Idea
 import app.shelfmark.library.Problem
+import app.shelfmark.library.Scope
 import app.shelfmark.library.Tip
 import app.shelfmark.library.Wish
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +115,8 @@ fun DiscoverScreen(
     var part by rememberSaveable { mutableStateOf(Part.ForYou) }
     var search by rememberSaveable { mutableStateOf(hits?.search.orEmpty()) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var whole by rememberSaveable { mutableStateOf<String?>(null) }
+    var type by rememberSaveable { mutableStateOf(Scope.All) }
     var refreshing by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     val background = MaterialTheme.colorScheme.background
@@ -129,7 +128,8 @@ fun DiscoverScreen(
     }
 
     LaunchedEffect(discover) { if (ideas == null) problem = discover.refresh() }
-    BackHandler(hits != null) { clear() }
+    LaunchedEffect(hits?.search) { hits?.let { search = it.search } }
+    BackHandler(hits != null || whole != null) { if (hits != null) clear() else whole = null }
 
     Scaffold(
         topBar = {
@@ -147,7 +147,13 @@ fun DiscoverScreen(
                     actions = { Countries(discover, onChoose = { scope.launch { problem = discover.choose(it) } }) },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 )
-                if (hits == null) {
+                val open = ideas?.find { it.id == whole }
+                if (hits == null && open != null) {
+                    Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ whole = null }) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.go_back)) }
+                        Title(open.title, hint = open.reason)
+                    }
+                } else if (hits == null) {
                     PrimaryTabRow(part.ordinal, containerColor = background) {
                         Part.entries.forEach { Tab(it == part, onClick = { part = it }, text = { Text(stringResource(it.label)) }) }
                     }
@@ -173,11 +179,28 @@ fun DiscoverScreen(
             val notice: (@Composable () -> Unit)? =
                 if (problem == null && account?.signedIn != false) null else ({ Notice(problem, account, onSignIn) })
             val found = hits
-            key(found?.search ?: part) {
+            val open = ideas?.find { it.id == whole }
+            val types: @Composable () -> Unit = { Segments(Scope.entries, type, { it.label }) { type = it } }
+            key(found?.search ?: whole ?: part) {
                 when {
-                    found != null -> Results(found, bottom, onRetry = { run(found.search) }) { chosen = it }
-                    part == Part.Wishlist -> Wishes(wishes, bottom, notice) { chosen = it }
-                    else -> Ideas(discover, ideas, part == Part.ForYou, scope, bottom, notice) { chosen = it }
+                    found != null -> {
+                        Results(found, type, types, bottom, onRetry = { run(found.search) }) { chosen = it }
+                    }
+
+                    open != null -> {
+                        Grid(bottom) {
+                            wide(types)
+                            tips(open.tips.orEmpty().filter(type::has)) { chosen = it }
+                        }
+                    }
+
+                    part == Part.Wishlist -> {
+                        Wishes(wishes.filter(type::has), types, bottom, notice) { chosen = it }
+                    }
+
+                    else -> {
+                        Ideas(discover, ideas, part == Part.ForYou, type, types, scope, bottom, notice, { whole = it }) { chosen = it }
+                    }
                 }
             }
         }
@@ -233,30 +256,35 @@ private fun Ideas(
     discover: Discover,
     all: List<Idea>?,
     personal: Boolean,
+    type: Scope,
+    types: @Composable () -> Unit,
     scope: CoroutineScope,
     bottom: Dp,
     notice: (@Composable () -> Unit)?,
+    onAll: (String) -> Unit,
     onChoose: (String) -> Unit,
 ) {
-    val shown = all?.filter { it.isPersonal == personal && !(personal && it.tips?.isEmpty() == true) }
+    val shown =
+        all?.filter { idea ->
+            idea.isPersonal == personal && !((personal || type != Scope.All) && idea.tips?.none(type::has) == true)
+        }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 16.dp, bottom = 16.dp + bottom),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        if (notice != null) item { Box(Modifier.padding(horizontal = 16.dp)) { notice() } }
+        if (notice != null) item { Box(Modifier.padding(horizontal = MARGIN)) { notice() } }
+        item { Box(Modifier.padding(horizontal = MARGIN)) { types() } }
         if (shown == null && notice == null) item { Loading() }
         items(shown.orEmpty(), { it.id }) { idea ->
             LaunchedEffect(idea.tips == null && idea.problem == null) { scope.launch { discover.load(idea) } }
-            Shelf(idea, onRetry = { scope.launch { discover.load(idea) } }, onChoose)
+            Shelf(idea, idea.tips?.filter(type::has), onRetry = { scope.launch { discover.load(idea) } }, { onAll(idea.id) }, onChoose)
         }
         if (shown?.isEmpty() == true) hint(R.string.no_ideas)
     }
 }
 
 private fun LazyListScope.hint(text: Int) = item { Hint(text) }
-
-private fun LazyGridScope.wide(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
 
 @Composable
 private fun Hint(text: Int) =
@@ -268,52 +296,34 @@ private fun Hint(text: Int) =
     )
 
 @Composable
-private fun Title(
-    text: String,
-    hint: String?,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        Text(text, Modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-        if (hint != null) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
 private fun Shelf(
     idea: Idea,
+    tips: List<Tip>?,
     onRetry: () -> Unit,
+    onAll: () -> Unit,
     onChoose: (String) -> Unit,
 ) {
-    val tips = idea.tips
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Title(idea.title, idea.reason, Modifier.padding(horizontal = 16.dp))
-        when {
-            tips == null && idea.problem != null -> {
-                Failed(R.string.list_failed, Modifier.padding(horizontal = 16.dp), onRetry)
+    when {
+        tips == null && idea.problem != null -> {
+            Column(Modifier.padding(horizontal = MARGIN), Arrangement.spacedBy(10.dp)) {
+                Title(idea.title, hint = idea.reason)
+                Failed(R.string.list_failed, onRetry = onRetry)
             }
+        }
 
-            tips?.isEmpty() == true -> {
-                Text(
-                    stringResource(R.string.no_tips),
-                    Modifier.padding(horizontal = 16.dp),
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+        tips?.isEmpty() == true -> {
+            Column(Modifier.padding(horizontal = MARGIN), Arrangement.spacedBy(10.dp)) {
+                Title(idea.title, hint = idea.reason)
+                Muted(stringResource(R.string.no_tips))
             }
+        }
 
-            else -> {
-                LazyRow(
-                    Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    userScrollEnabled = tips != null,
-                ) {
-                    if (tips == null) {
-                        items(6) { Placeholder() }
-                    } else {
-                        items(tips, { it.key }) { TipCell(it, Modifier.width(WIDTH), onChoose) }
-                    }
+        else -> {
+            Strip(idea.title, if (tips == null) null else onAll, idea.reason) {
+                if (tips == null) {
+                    items(6) { Placeholder() }
+                } else {
+                    items(tips, { it.key }) { TipCell(it, Modifier.width(WIDTH), onChoose) }
                 }
             }
         }
@@ -351,7 +361,7 @@ private fun Grid(
     bottom: Dp,
     content: LazyGridScope.() -> Unit,
 ) = LazyVerticalGrid(
-    GridCells.Adaptive(98.dp),
+    COVERS,
     Modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 16.dp + bottom),
     verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -362,22 +372,31 @@ private fun Grid(
 @Composable
 private fun Results(
     hits: Hits,
+    type: Scope,
+    types: @Composable () -> Unit,
     bottom: Dp,
     onRetry: () -> Unit,
     onChoose: (String) -> Unit,
 ) = Grid(bottom) {
-    val tips = hits.tips
+    val tips = hits.tips?.filter(type::has)
+    wide(types)
     when {
         hits.problem != null -> wide { Failed(R.string.search_failed, onRetry = onRetry) }
         tips == null -> wide { Loading() }
         tips.isEmpty() -> wide { Hint(R.string.no_hits) }
-        else -> items(tips, { it.key }) { TipCell(it, Modifier.alpha(if (it.wish == Wish.Hidden) 0.6f else 1f), onChoose) }
+        else -> tips(tips, onChoose)
     }
 }
+
+private fun LazyGridScope.tips(
+    tips: List<Tip>,
+    onChoose: (String) -> Unit,
+) = items(tips, { it.key }) { TipCell(it, Modifier.alpha(if (it.wish == Wish.Hidden) 0.6f else 1f), onChoose) }
 
 @Composable
 private fun Wishes(
     wishes: List<Tip>,
+    types: @Composable () -> Unit,
     bottom: Dp,
     notice: (@Composable () -> Unit)?,
     onChoose: (String) -> Unit,
@@ -386,10 +405,11 @@ private fun Wishes(
     val rest = wishes.filter { it.wish == Wish.Hidden }
     Grid(bottom) {
         if (notice != null) wide { notice() }
+        if (wishes.isNotEmpty()) wide(types)
         items(wanted, { it.key }) { TipCell(it, Modifier.animateItem(), onChoose) }
         if (wanted.isEmpty()) wide { Hint(R.string.no_wishes) }
         if (rest.isNotEmpty()) {
-            wide { Title(stringResource(R.string.not_interested), stringResource(R.string.hidden_hint)) }
+            wide { Title(stringResource(R.string.not_interested), hint = stringResource(R.string.hidden_hint)) }
             items(rest, { it.key }) { TipCell(it, Modifier.animateItem().alpha(0.7f), onChoose) }
         }
     }
@@ -497,7 +517,7 @@ private fun Details(
         if (text.isNotEmpty()) SelectionContainer(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { Text(text) }
         if (tip.links.isNotEmpty()) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-                Title(stringResource(R.string.find_it), null)
+                Title(stringResource(R.string.find_it))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tip.links.forEach { shop -> SuggestionChip({ runCatching { links.openUri(shop.url) } }, { Text(shop.label) }) }
                 }

@@ -1,6 +1,5 @@
 package app.shelfmark.android
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,31 +11,27 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,40 +45,37 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shelfmark.library.Bar
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Cell
+import app.shelfmark.library.DeviceRead
+import app.shelfmark.library.Entry
 import app.shelfmark.library.Fact
 import app.shelfmark.library.Finished
 import app.shelfmark.library.Goal
-import app.shelfmark.library.MonthRead
+import app.shelfmark.library.GoalKind
 import app.shelfmark.library.Sheet
 import app.shelfmark.library.Stats
+import app.shelfmark.library.Term
 import app.shelfmark.library.duration
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -111,7 +103,7 @@ fun StatsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.stats)) },
+                title = { Text(stringResource(R.string.stats), fontWeight = FontWeight.Bold) },
                 actions = { if (stats != null) TextButton({ editing = true }) { Text(stringResource(R.string.edit_goals)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
             )
@@ -130,7 +122,7 @@ fun StatsScreen(
             modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize(),
         ) {
             LazyVerticalGrid(
-                GridCells.Adaptive(98.dp),
+                COVERS,
                 Modifier.fillMaxSize(),
                 grid,
                 PaddingValues(16.dp, 0.dp, 16.dp, 16.dp + padding.calculateBottomPadding()),
@@ -138,12 +130,15 @@ fun StatsScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (problem != null || account?.signedIn == false) wide { Notice(problem, account, onSignIn) }
-                if (words.isNotEmpty()) wide { Words(words.size, remember(words) { catalog.due().size }, onWords) }
                 val shown = stats
+                val practice: @Composable () -> Unit = {
+                    if (words.isNotEmpty()) Words(words.size, remember(words) { catalog.due().size }, onWords)
+                }
                 if (shown != null) {
-                    numbers(shown, catalog, onChoose)
-                } else if (problem == null) {
-                    wide { Loading() }
+                    numbers(shown, catalog, practice, onChoose)
+                } else {
+                    wide(practice)
+                    if (problem == null) wide { Loading() }
                 }
             }
         }
@@ -156,32 +151,41 @@ fun StatsScreen(
     }
 }
 
-private fun LazyGridScope.wide(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
-
 private fun LazyGridScope.numbers(
     stats: Stats,
     catalog: Catalog,
+    practice: @Composable () -> Unit,
     onChoose: (Long) -> Unit,
 ) {
     wide { Goals(stats.aims.filter { it.isSet }) }
     if (stats.days.isEmpty()) {
+        wide { Remark(stringResource(R.string.no_stats)) }
+    } else {
+        wide { Periods(stats) }
+        wide { Month(stats) }
+        wide { Weekdays(stats) }
+    }
+    wide(practice)
+    if (stats.books.isNotEmpty()) {
         wide {
-            Text(
-                stringResource(R.string.no_stats),
-                Modifier.padding(vertical = 24.dp),
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+            Ranking(
+                R.string.most_read,
+                stats.books.map { Ranked(it.fact, it.seconds, it.entry, catalog.find(it.bookId)) },
+                onChoose,
             )
         }
-    } else {
-        wide { Totals(stats.totals) }
-        wide { Month(stats) }
-        wide { Months(stats.months) }
     }
-    wide { Facts(stringResource(R.string.most_read), stats.books.map { it.fact }) }
-    wide { Facts(stringResource(R.string.most_heard), stats.audiobooks.map { it.fact }) }
-    wide { Facts(stringResource(R.string.years), stats.years.map { it.fact }) }
-    wide { Facts(stringResource(R.string.devices), stats.devices.map { it.fact }) }
+    if (stats.audiobooks.isNotEmpty()) {
+        wide {
+            Ranking(
+                R.string.most_heard,
+                stats.audiobooks.map { Ranked(it.fact, it.listened, it.entry, catalog.find(it)) },
+                onChoose,
+            )
+        }
+    }
+    if (stats.days.isNotEmpty()) wide { AllTime(stats) }
+    if (stats.devices.isNotEmpty()) wide { Devices(stats.devices) }
     if (stats.finished.isNotEmpty()) {
         wide { Title(stringResource(R.string.finished_books), Modifier.padding(top = 6.dp)) }
         items(stats.finished, { it.bookId }) { FinishedBook(it, catalog, onChoose) }
@@ -189,15 +193,169 @@ private fun LazyGridScope.numbers(
 }
 
 @Composable
-private fun Title(
-    text: String,
-    modifier: Modifier = Modifier,
-) = Text(text, modifier.semantics { heading() }, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+private fun Periods(stats: Stats) {
+    var term by rememberSaveable { mutableStateOf(Term.Week) }
+    var back by rememberSaveable { mutableIntStateOf(0) }
+    var pages by rememberSaveable { mutableStateOf(false) }
+    val period = remember(stats, term, back) { stats.period(term, back) }
+    var chosen by remember(period) { mutableStateOf<Bar?>(null) }
+    val bar = chosen
+    val day = { one: Bar -> one.first.date(if (term == Term.Year) "MMMMy" else "EEEEdMMMM") }
+    Panel {
+        Segments(Term.entries, term, { it.label }) {
+            term = it
+            back = 0
+        }
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ back++ }, enabled = back < stats.back(term)) {
+                Icon(painterResource(R.drawable.ic_previous), stringResource(R.string.earlier))
+            }
+            Text(
+                when (term) {
+                    Term.Week -> "${period.first.date("dMMM")} – ${period.last.date("dMMM")}"
+                    Term.Month -> period.first.date("MMMMy")
+                    Term.Year -> period.first.date("y")
+                },
+                Modifier.weight(1f),
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            IconButton({ back-- }, enabled = back > 0) {
+                Icon(painterResource(R.drawable.ic_next), stringResource(R.string.later))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        bar != null && pages -> pluralStringResource(R.plurals.count_pages, bar.pages.toInt(), bar.pages.toInt())
+                        bar != null -> duration(bar.total)
+                        pages -> pluralStringResource(R.plurals.pages_a_day, period.averagePages, period.averagePages)
+                        else -> stringResource(R.string.a_day, period.averageText)
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Muted(if (bar != null) day(bar) else period.change.takeIf { !pages }.orEmpty(), Modifier.heightIn(min = 18.dp))
+            }
+            FilterChip(!pages, { pages = false }, { Text(stringResource(R.string.time)) })
+            FilterChip(pages, { pages = true }, { Text(stringResource(R.string.pages)) }, Modifier.padding(start = 8.dp))
+        }
+        val goal = stats.aims.find { it.kind == if (pages) GoalKind.Pages else GoalKind.Minutes }
+        Column(Modifier.padding(top = 12.dp)) {
+            Bars(
+                period.bars,
+                128.dp,
+                label = { index, one ->
+                    when (term) {
+                        Term.Week -> one.first.weekday()
+                        Term.Month -> if (index % 7 == 0) "${index + 1}" else ""
+                        Term.Year -> one.first.date("LLL").take(1)
+                    }
+                },
+                pages = pages,
+                goal = if (term == Term.Year) 0 else goal?.amount ?: 0,
+                chosen = bar,
+                describe = { stringResource(R.string.on_day, day(it), it.text) },
+            ) { chosen = it.takeIf { it != bar } }
+        }
+        if (!pages && period.bars.any { it.listened > 0 }) ListenedLegend()
+        Facts(period.facts, Modifier.padding(top = 16.dp))
+    }
+}
 
 @Composable
-private fun Panel(content: @Composable () -> Unit) =
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surface) {
-        Box(Modifier.padding(16.dp), Alignment.TopCenter) { Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) { content() } }
+private fun Weekdays(stats: Stats) =
+    Panel {
+        Title(stringResource(R.string.weekdays), hint = stats.favorite)
+        Column(Modifier.padding(top = 12.dp)) {
+            Bars(stats.weekdays, 88.dp, { _, bar -> bar.first.weekday() }, describe = {
+                stringResource(R.string.on_day, it.first.date("EEEE"), it.text)
+            })
+        }
+        if (stats.listened > 0) ListenedLegend()
+    }
+
+private class Ranked(
+    val fact: Fact,
+    val amount: Long,
+    val known: Entry,
+    val entry: Entry?,
+)
+
+@Composable
+private fun Ranking(
+    title: Int,
+    all: List<Ranked>,
+    onChoose: (Long) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val most = all.maxOf { it.amount }.coerceAtLeast(1)
+    Panel {
+        Title(stringResource(title))
+        all.take(if (open) all.size else FEW).forEach { one ->
+            val (name, value) = one.fact
+            val entry = one.entry
+            Row(
+                Modifier
+                    .padding(top = 12.dp)
+                    .fillMaxWidth()
+                    .clickable(enabled = entry != null) { entry?.let { onChoose(it.id) } }
+                    .semantics(mergeDescendants = true) {},
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Cover(entry ?: one.known, Modifier.width(40.dp), titled = false)
+                Column(Modifier.weight(1f)) {
+                    Text(name, overflow = TextOverflow.Ellipsis, maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                    LinearProgressIndicator(
+                        { one.amount.toFloat() / most },
+                        Modifier.padding(vertical = 6.dp).fillMaxWidth().clearAndSetSemantics {},
+                        trackColor = Color.Transparent,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                    Muted(value)
+                }
+            }
+        }
+        if (all.size > FEW) {
+            TextButton(
+                { open = !open },
+                Modifier.offset((-12).dp),
+            ) { Text(stringResource(if (open) R.string.show_less else R.string.show_more)) }
+        }
+    }
+}
+
+private const val FEW = 3
+
+@Composable
+private fun AllTime(stats: Stats) =
+    Panel {
+        Title(stringResource(R.string.all_time))
+        Facts(stats.totals + stats.records, Modifier.padding(top = 12.dp))
+        if (stats.years.isNotEmpty()) {
+            Title(stringResource(R.string.years), Modifier.padding(top = 20.dp))
+            stats.years.forEach { FactLine(it.fact) }
+        }
+    }
+
+@Composable
+private fun FactLine(fact: Fact) =
+    Column(Modifier.padding(top = 10.dp).semantics(mergeDescendants = true) {}) {
+        Text(fact.name, overflow = TextOverflow.Ellipsis, maxLines = 1)
+        Muted(fact.value)
+    }
+
+@Composable
+private fun Devices(devices: List<DeviceRead>) =
+    Panel {
+        Title(stringResource(R.string.devices))
+        devices.forEach { device ->
+            val last = device.lastDay?.let { stringResource(R.string.last_used, it.date("dMMM")) }
+            FactLine(Fact(device.name, listOfNotNull(device.text, device.recentText, last).joinToString(" · ")))
+        }
     }
 
 @Composable
@@ -235,19 +393,7 @@ private fun GoalRing(
     modifier: Modifier,
 ) {
     Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.padding(bottom = 8.dp).size(64.dp), Alignment.Center) {
-            CircularProgressIndicator(
-                { goal.part },
-                Modifier.fillMaxSize().clearAndSetSemantics {},
-                MaterialTheme.colorScheme.primary,
-                7.dp,
-                MaterialTheme.colorScheme.outlineVariant,
-                gapSize = 0.dp,
-            )
-            if (goal.isReached) {
-                Icon(painterResource(R.drawable.ic_check), stringResource(R.string.day_reached), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
+        Box(Modifier.padding(bottom = 8.dp)) { Ring(goal, 64.dp) }
         Text(goal.doneText, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Muted(stringResource(R.string.goal_of, goal.text))
         Muted(goal.kind.period)
@@ -256,17 +402,17 @@ private fun GoalRing(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Totals(totals: List<Fact>) =
-    Panel {
-        FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), maxItemsInEachRow = 2) {
-            totals.forEach { (name, value) ->
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                    Text(value, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                    Muted(name)
-                }
-            }
+private fun Facts(
+    facts: List<Fact>,
+    modifier: Modifier = Modifier,
+) = FlowRow(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), maxItemsInEachRow = 2) {
+    facts.forEach { (name, value) ->
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Text(value, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+            Muted(name)
         }
     }
+}
 
 @Composable
 private fun Month(stats: Stats) {
@@ -333,7 +479,7 @@ private fun DayCell(
     val color =
         when {
             strong -> colors.primary
-            cell.read != null -> someReading()
+            cell.read != null -> faded()
             else -> Color.Transparent
         }
     val ink =
@@ -358,15 +504,6 @@ private fun DayCell(
     }
 }
 
-@Composable
-private fun someReading() = MaterialTheme.colorScheme.run { primary.copy(alpha = 0.45f).compositeOver(surface) }
-
-@Composable
-private fun Dot(
-    color: Color,
-    modifier: Modifier = Modifier,
-) = Box(modifier.size(5.dp).background(color, CircleShape))
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend(
@@ -379,101 +516,12 @@ private fun Legend(
             LegendEntry(R.string.day_reached) { Box(Modifier.size(12.dp).background(MaterialTheme.colorScheme.primary, square)) }
         }
         LegendEntry(R.string.day_read) {
-            Box(Modifier.size(12.dp).background(if (hasGoal) someReading() else MaterialTheme.colorScheme.primary, square))
+            Box(Modifier.size(12.dp).background(if (hasGoal) faded() else MaterialTheme.colorScheme.primary, square))
         }
         if (sheet.cells.any { it.finished.isNotEmpty() }) {
             LegendEntry(R.string.day_finished) { Dot(MaterialTheme.colorScheme.onSurface) }
         }
     }
-}
-
-@Composable
-private fun LegendEntry(
-    text: Int,
-    sign: @Composable () -> Unit,
-) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    sign()
-    Muted(stringResource(text))
-}
-
-@Composable
-private fun Months(months: List<MonthRead>) {
-    val most = months.maxByOrNull { it.total }?.takeIf { it.total > 0 } ?: return
-    var chosen by remember(months) { mutableStateOf<MonthRead?>(null) }
-    val shown = chosen
-    Panel {
-        Title(stringResource(R.string.time_per_month))
-        Muted(
-            if (shown == null) {
-                stringResource(R.string.most_in, most.first.date("MMMMy"), duration(most.total))
-            } else {
-                stringResource(R.string.on_day, shown.first.date("MMMMy"), shown.text)
-            },
-        )
-        Row(Modifier.padding(top = 16.dp).height(112.dp)) {
-            months.forEach { month ->
-                val text = stringResource(R.string.on_day, month.first.date("MMMMy"), month.text)
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .selectable(month == shown) { chosen = month.takeIf { it != shown } }
-                        .clearAndSetSemantics { contentDescription = text },
-                    Alignment.BottomCenter,
-                ) {
-                    if (month.total > 0) {
-                        val color = if (shown == null || month == shown) MaterialTheme.colorScheme.primary else someReading()
-                        Column(
-                            Modifier
-                                .padding(horizontal = 4.dp)
-                                .widthIn(max = 24.dp)
-                                .fillMaxWidth()
-                                .fillMaxHeight((month.total.toFloat() / most.total).coerceAtLeast(0.04f))
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
-                            Arrangement.spacedBy(2.dp),
-                        ) {
-                            if (month.listened > 0) Box(Modifier.weight(month.listened.toFloat()).fillMaxWidth().background(stripes(color)))
-                            if (month.seconds > 0) Box(Modifier.weight(month.seconds.toFloat()).fillMaxWidth().background(color))
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalDivider()
-        Row(Modifier.padding(top = 4.dp).clearAndSetSemantics {}) {
-            months.forEach { month ->
-                Text(
-                    month.first.date("LLL").take(1),
-                    Modifier.weight(1f),
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-        if (months.any { it.listened > 0 }) {
-            val sign = Modifier.size(12.dp).clip(RoundedCornerShape(3.dp))
-            Row(Modifier.padding(top = 10.dp).clearAndSetSemantics {}, Arrangement.spacedBy(16.dp)) {
-                LegendEntry(R.string.day_read) { Box(sign.background(MaterialTheme.colorScheme.primary)) }
-                LegendEntry(R.string.listened) { Box(sign.background(stripes(MaterialTheme.colorScheme.primary))) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun stripes(color: Color): Brush {
-    val end = with(LocalDensity.current) { 4.dp.toPx() }
-    val light = color.copy(alpha = 0.35f)
-    return Brush.linearGradient(
-        0f to color,
-        0.5f to color,
-        0.5f to light,
-        1f to light,
-        start = Offset.Zero,
-        end = Offset(end, end),
-        tileMode = TileMode.Repeated,
-    )
 }
 
 @Composable
@@ -487,23 +535,6 @@ private fun FinishedBook(
         Cover(entry ?: book.entry, Modifier.padding(bottom = 4.dp))
         Text(book.name, overflow = TextOverflow.Ellipsis, maxLines = 1, style = MaterialTheme.typography.titleSmall)
         Muted(book.day.date("dMMMy"))
-    }
-}
-
-@Composable
-private fun Facts(
-    title: String,
-    facts: List<Fact>,
-) {
-    if (facts.isEmpty()) return
-    Panel {
-        Title(title)
-        facts.forEach { (name, value) ->
-            Column(Modifier.padding(top = 10.dp).semantics(mergeDescendants = true) {}) {
-                Text(name, overflow = TextOverflow.Ellipsis, maxLines = 1)
-                Muted(value)
-            }
-        }
     }
 }
 
@@ -542,8 +573,3 @@ private fun GoalsDialog(
 }
 
 private fun DayOfWeek.initial() = getDisplayName(TextStyle.NARROW, Locale.getDefault())
-
-private fun Long.date(parts: String): String {
-    val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), parts)
-    return LocalDate.ofEpochDay(this).format(DateTimeFormatter.ofPattern(pattern))
-}

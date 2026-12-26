@@ -3,7 +3,6 @@ import SwiftUI
 
 struct BookView: View {
     let id: Int64
-    let onBrowse: (Pick) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.colorScheme) private var scheme
     @Environment(\.palette) private var palette
@@ -14,29 +13,39 @@ struct BookView: View {
     @State private var open: OpenBook?
     @State private var showsMarks = false
     @State private var edits = false
+    @State private var showsAll = false
 
     var body: some View {
         ScrollView {
             if let entry {
-                VStack(spacing: 16) {
-                    CoverView(entry: entry, width: 800)
-                        .frame(width: 200)
-                        .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
-                    heading(entry)
-                    if !entry.isAudiobook { actions(entry) }
-                    if entry.playable { listening(entry) }
-                    opinion(entry)
-                    if !entry.isAudiobook { deliveries(entry) }
-                    highlights(entry)
-                    tags(entry.tags)
-                    Text(about)
-                        .textSelection(.enabled)
-                        .foregroundStyle(Color(argb: palette.ink))
-                        .frame(maxWidth: 640, alignment: .leading)
+                VStack(spacing: 24) {
+                    VStack(spacing: 20) {
+                        CoverView(entry: entry, width: 800)
+                            .frame(width: 168)
+                            .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
+                        heading(entry)
+                        actions(entry)
+                        opinion(entry)
+                        if !about.isEmpty { aboutText }
+                        highlights(entry)
+                        downloads(entry)
+                        if !entry.isAudiobook { deliveries(entry) }
+                        details(entry)
+                        tags(entry.tags)
+                    }
+                    .padding(.horizontal, 24)
+                    if let series = entry.series {
+                        MoreBooks(title: "More in \(series)", pick: Pick(kind: .series, name: series)) { $0.id != id }
+                    }
+                    if let author = entry.authors.first {
+                        MoreBooks(title: "More by \(author)", pick: Pick(kind: .authors, name: author)) {
+                            $0.id != id && (entry.series == nil || $0.series != entry.series)
+                        }
+                    }
                 }
-                .padding(.horizontal, 24)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
+                .background(alignment: .top) { Backdrop(entry: entry) }
             }
         }
         .background(Color(argb: palette.background))
@@ -54,102 +63,145 @@ struct BookView: View {
     }
 
     private func heading(_ entry: Entry) -> some View {
-        let size = entry.size.formatted(.byteCount(style: .file))
-        let facts: [String?] = [entry.year, entry.publisher, entry.formats.isEmpty ? nil : entry.formats.joined(separator: ", "), size]
+        let narrators = entry.playable ? entry.audio?.narrators.joined(separator: ", ") ?? "" : ""
         return VStack(spacing: 6) {
             Text(entry.title)
                 .font(.title2.bold())
                 .foregroundStyle(Color(argb: palette.ink))
-            ForEach(entry.authors, id: \.self) { author in Button(author) { onBrowse(Pick(kind: .authors, name: author)) } }
-            if let series = entry.series, let place = entry.place { Button(place) { onBrowse(Pick(kind: .series, name: series)) } }
-            Text(facts.compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote)
-                .foregroundStyle(Color(argb: palette.muted))
+            ForEach(entry.authors, id: \.self) { author in
+                NavigationLink(author, value: Route.shelf(Pick(kind: .authors, name: author)))
+            }
+            if let series = entry.series, let place = entry.place {
+                NavigationLink(place, value: Route.shelf(Pick(kind: .series, name: series)))
+            }
+            if !narrators.isEmpty { Muted(text: "Narrated by \(narrators)") }
         }
         .multilineTextAlignment(.center)
     }
 
-    @ViewBuilder private func actions(_ entry: Entry) -> some View {
+    private func actions(_ entry: Entry) -> some View {
         let spot = model.spots[KotlinLong(value: id)]
-        VStack(spacing: 12) {
-            if !entry.readable, entry.file == nil {
+        let hasBook = !entry.isAudiobook && (entry.readable || entry.file != nil)
+        let facts = [spot?.device.map { "Last read on \($0)" }, model.catalog.timeLeft(id: id)].compactMap { $0 }
+        return VStack(spacing: 10) {
+            if !hasBook, !entry.isAudiobook {
                 Text("The app reads EPUB, PDF and CBZ. This book exists as \(entry.formats.joined(separator: ", ")).")
                     .foregroundStyle(Color(argb: palette.muted))
                     .multilineTextAlignment(.center)
-            } else if let progress = model.progress(of: id) {
-                ProgressView(value: progress).padding(.vertical, 20)
-                Button("Cancel") { model.catalog.cancelDownload(id: id) }
-            } else {
-                Button { read(entry) } label: {
-                    Group {
-                        if let spot {
-                            Text("Read on, \(spot.place.totalProgression, format: .percent.precision(.fractionLength(0)))")
-                        } else {
-                            Text("Read")
-                        }
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color(argb: palette.onAccent))
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(opens)
-                if let device = spot?.device {
-                    Text("Last read on \(device)")
-                        .font(.footnote)
-                        .foregroundStyle(Color(argb: palette.muted))
-                }
-                if entry.file == nil {
-                    Button("Download") { Task { _ = try? await model.catalog.download(entry: entry) } }
+            }
+            if hasBook {
+                let label = spot.map { "Read on, \($0.place.totalProgression.formatted(.percent.precision(.fractionLength(0))))" } ?? "Read"
+                strong(label, "book") { read(entry) }.disabled(opens || model.progress(of: id) != nil)
+            }
+            if entry.playable {
+                if hasBook {
+                    Button { listen(entry) } label: { wide(listening(entry), "headphones") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
                 } else {
-                    Button("Remove download") { Task { try? await model.catalog.removeDownload(id: id) } }
+                    strong(listening(entry), "headphones") { listen(entry) }
                 }
             }
+            if !facts.isEmpty { Muted(text: facts.joined(separator: " · ")) }
         }
         .frame(maxWidth: 480)
     }
 
-    private func listening(_ entry: Entry) -> some View {
-        let length = entry.audio?.durationMs ?? 0
-        let heard = entry.audiobookId.flatMap { model.heard[$0] }.flatMap { $0.position > 0 && $0.position < length ? $0 : nil }
-        let label = heard.map { "Listen on, \(StatsKt.duration(seconds: (length - $0.position) / 1000)) left" } ?? "Listen"
-        let narrators = entry.audio?.narrators.joined(separator: ", ") ?? ""
-        let facts: [String?] = [narrators.isEmpty ? nil : "Narrated by \(narrators)", StatsKt.duration(seconds: length / 1000)]
-        return VStack(spacing: 12) {
-            if entry.isAudiobook {
-                Button { listen(entry) } label: {
-                    Text(label)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color(argb: palette.onAccent))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-            } else {
-                Button { listen(entry) } label: { Text(label).fontWeight(.semibold).frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-            }
-            Text(facts.compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote)
-                .foregroundStyle(Color(argb: palette.muted))
-                .multilineTextAlignment(.center)
-            if let progress = model.progress(of: entry.audioKey) {
-                ProgressView(value: progress).padding(.vertical, 8)
-                Button("Cancel") { model.catalog.cancelDownload(id: entry.audioKey) }
-            } else if entry.audioSaved {
-                Button("Remove download") { Task { try? await model.catalog.removeAudio(entry: entry) } }
-            } else {
-                let size = (entry.audio?.size ?? 0).formatted(.byteCount(style: .file))
-                Button("Download audiobook, \(size)") { model.catalog.downloadAudio(entry: entry) }
-            }
+    private func strong(_ label: String, _ image: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { wide(label, image).foregroundStyle(Color(argb: palette.onAccent)) }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+    }
+
+    private func wide(_ label: String, _ image: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: image).accessibilityHidden(true)
+            Text(label)
         }
-        .frame(maxWidth: 480)
+        .fontWeight(.semibold)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func listening(_ entry: Entry) -> String {
+        let length = entry.audio?.durationMs ?? 0
+        guard let at = entry.audiobookId.flatMap({ model.heard[$0] })?.position, at > 0, at < length else { return "Listen" }
+        return "Listen on, \(StatsKt.duration(seconds: (length - at) / 1000)) left"
     }
 
     private func listen(_ entry: Entry) {
         model.catalog.player.open(entry: entry, at: nil)
+    }
+
+    private var aboutText: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Heading(title: "About this book")
+            Text(about)
+                .lineLimit(showsAll ? nil : 5)
+                .textSelection(.enabled)
+                .foregroundStyle(Color(argb: palette.ink))
+            if about.count > 240 { Button(showsAll ? "Show less" : "Show more") { showsAll.toggle() } }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+    }
+
+    @ViewBuilder private func downloads(_ entry: Entry) -> some View {
+        let hasBook = !entry.isAudiobook && (entry.readable || entry.file != nil)
+        if hasBook || entry.playable {
+            Panel {
+                Heading(title: "On this phone")
+                if hasBook {
+                    let size = entry.size.formatted(.byteCount(style: .file))
+                    DownloadLine(
+                        name: "Ebook",
+                        facts: [entry.format, size].compactMap { $0 }.joined(separator: " · "),
+                        progress: model.progress(of: id),
+                        isSaved: entry.file != nil,
+                        label: "Download",
+                        onGet: { Task { _ = try? await model.catalog.download(entry: entry) } },
+                        onCancel: { model.catalog.cancelDownload(id: id) },
+                        onRemove: { Task { try? await model.catalog.removeDownload(id: id) } }
+                    )
+                }
+                if entry.playable {
+                    let size = (entry.audio?.size ?? 0).formatted(.byteCount(style: .file))
+                    DownloadLine(
+                        name: "Audiobook",
+                        facts: "\(StatsKt.duration(seconds: (entry.audio?.durationMs ?? 0) / 1000)) · \(size)",
+                        progress: model.progress(of: entry.audioKey),
+                        isSaved: entry.audioSaved,
+                        label: "Download audiobook, \(size)",
+                        onGet: { model.catalog.downloadAudio(entry: entry) },
+                        onCancel: { model.catalog.cancelDownload(id: entry.audioKey) },
+                        onRemove: { Task { try? await model.catalog.removeAudio(entry: entry) } }
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func details(_ entry: Entry) -> some View {
+        let facts: [(String, String?)] = [
+            ("Your time", model.stats?.spent(entry: entry)),
+            ("Published", entry.year),
+            ("Publisher", entry.publisher),
+            ("Files", entry.formats.isEmpty ? nil : entry.formats.joined(separator: ", ")),
+        ]
+        let known = facts.filter { $0.1 != nil }
+        if !known.isEmpty {
+            Panel {
+                Heading(title: "Details")
+                ForEach(known, id: \.0) { fact in
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        Text(fact.0).foregroundStyle(Color(argb: palette.muted))
+                        Spacer()
+                        Text(fact.1 ?? "").multilineTextAlignment(.trailing)
+                    }
+                    .font(.subheadline)
+                    .padding(.top, 10)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 
     private func opinion(_ entry: Entry) -> some View {
@@ -220,7 +272,7 @@ struct BookView: View {
         ScrollView(.horizontal) {
             HStack {
                 ForEach(tags, id: \.self) { tag in
-                    Button(tag) { onBrowse(Pick(kind: .tags, name: tag)) }
+                    NavigationLink(tag, value: Route.shelf(Pick(kind: .tags, name: tag)))
                         .font(.footnote)
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
@@ -238,5 +290,75 @@ struct BookView: View {
             open = await model.open(entry, dark: scheme == .dark)
             opens = false
         }
+    }
+}
+
+private struct Backdrop: View {
+    let entry: Entry
+    @EnvironmentObject private var model: Model
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.clear
+            .frame(height: 440)
+            .overlay {
+                if let image { Image(uiImage: image).resizable().scaledToFill().blur(radius: 48).opacity(0.5) }
+            }
+            .clipped()
+            .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+            .offset(y: -120)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: entry.lastModified) { image = entry.pictured ? await model.cover(entry, width: 400) : nil }
+    }
+}
+
+private struct DownloadLine: View {
+    let name: String
+    let facts: String
+    let progress: Double?
+    let isSaved: Bool
+    let label: String
+    let onGet: () -> Void
+    let onCancel: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                if let progress { ProgressView(value: progress) } else { Muted(text: facts) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if progress != nil {
+                Button("Cancel", action: onCancel)
+            } else if isSaved {
+                Button("Remove download", action: onRemove)
+            } else {
+                Button(action: onGet) { Image(systemName: "arrow.down.circle").font(.title2) }
+                    .accessibilityLabel(label)
+            }
+        }
+        .padding(.top, 12)
+    }
+}
+
+private struct MoreBooks: View {
+    let title: String
+    let pick: Pick
+    let fits: (Entry) -> Bool
+    @EnvironmentObject private var model: Model
+    @State private var entries: [Entry] = []
+
+    var body: some View {
+        let shown = entries.filter(fits).prefix(12)
+        VStack {
+            if !shown.isEmpty {
+                Strip(title: title, onAll: nil) {
+                    ForEach(shown, id: \.id) { BookLink(entry: $0, numbered: pick.kind == .series).frame(width: 112) }
+                }
+            }
+        }
+        .task(id: pick) { for await found in model.catalog.books(pick: pick) { entries = found ?? [] } }
     }
 }

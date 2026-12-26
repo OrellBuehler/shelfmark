@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
+import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
 import kotlinx.coroutines.launch
 
@@ -99,13 +101,8 @@ class MainActivity : FragmentActivity() {
         val account by catalog.account.collectAsState()
         val scope = rememberCoroutineScope()
         val pages = rememberSaveableStateHolder()
-        var chosen by remember { mutableStateOf<Long?>(null) }
-        var edits by remember { mutableStateOf<Entry?>(null) }
-        var browses by remember { mutableStateOf(false) }
-        var learns by remember { mutableStateOf(false) }
-        var settles by remember { mutableStateOf(false) }
-        var files by remember { mutableStateOf<String?>(null) }
-        var page by remember { mutableStateOf(Page.Library) }
+        val steps = remember { mutableStateListOf<Step>() }
+        var page by remember { mutableStateOf(Page.Home) }
         var open by remember { mutableStateOf<OpenBook?>(null) }
         var signsIn by remember { mutableStateOf(false) }
         var listens by remember { mutableStateOf(false) }
@@ -138,38 +135,19 @@ class MainActivity : FragmentActivity() {
             }
 
             else -> {
-                val pick = { pick: Pick ->
-                    catalog.browse(pick)
-                    page = Page.Library
-                    browses = false
-                    files = null
-                    learns = false
-                    settles = false
-                    chosen = null
-                }
-                val choose = { id: Long -> chosen = id }
+                val go = { step: Step -> if (steps.lastOrNull() != step) steps += step }
+                val choose = { id: Long -> go(Step.Book(id)) }
+                val pick = { pick: Pick -> go(Step.Shelf(pick)) }
                 val signIn = { signsIn = true }
-                val back = {
-                    when {
-                        chosen != null -> chosen = null
-                        browses -> browses = false
-                        files != null -> files = null
-                        learns -> learns = false
-                        settles -> settles = false
-                        else -> page = Page.Library
+                val back: () -> Unit = {
+                    val left = steps.removeLastOrNull()
+                    if (left == null) {
+                        page = Page.Home
+                    } else if (left !in steps) {
+                        pages.removeState(left.key)
                     }
                 }
-                BackHandler(
-                    edits == null && (chosen != null || browses || files != null || learns || settles || page != Page.Library),
-                    back,
-                )
-                val top =
-                    when {
-                        browses -> BROWSE
-                        learns -> WORDS
-                        settles -> SETTINGS
-                        else -> page
-                    }
+                BackHandler(steps.lastOrNull() !is Step.Edit && (steps.isNotEmpty() || page != Page.Home), back)
                 val mini = @Composable { MiniPlayer(catalog.player, onOpen = { listens = true }) }
                 val bar =
                     @Composable {
@@ -209,42 +187,54 @@ class MainActivity : FragmentActivity() {
                         playing?.let { now.value = it }
                         now.value?.let { PlayerScreen(catalog, it, onClose = { listens = false }) }
                     } else {
-                        Crossfade(edits ?: chosen ?: files ?: top) { shown ->
-                            pages.SaveableStateProvider(if (shown is Entry) EDIT else shown) {
+                        Crossfade(steps.lastOrNull() ?: page) { shown ->
+                            pages.SaveableStateProvider(shown.key) {
                                 when (shown) {
-                                    is Entry -> {
-                                        EditScreen(catalog, shown, onBack = { edits = null }, onDeleted = {
-                                            edits = null
-                                            chosen = null
+                                    is Step.Book -> {
+                                        val edit = { catalog.find(shown.id)?.let { go(Step.Edit(it)) } }
+                                        BookScreen(catalog, library, shown.id, { open = it }, choose, pick, { edit() }, back, mini)
+                                    }
+
+                                    is Step.Edit -> {
+                                        EditScreen(catalog, shown.entry, onBack = back, onDeleted = {
+                                            steps.removeAll { it == shown || it == Step.Book(shown.entry.id) }
                                         })
                                     }
 
-                                    is Long -> {
-                                        val edit = { edits = catalog.find(shown) }
-                                        BookScreen(catalog, library, shown, onOpen = { open = it }, pick, edit, back, mini)
-                                    }
-
-                                    BROWSE -> BrowseScreen(catalog, pick, back)
-                                    WORDS -> WordsScreen(catalog, choose, back)
-                                    SETTINGS -> SettingsScreen(catalog, signIn, back)
-                                    is String -> FilesScreen(catalog, shown, back)
-                                    Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
-                                    Page.Stats -> StatsScreen(catalog, choose, { learns = true }, signIn, bar)
-                                    Page.Devices -> DevicesScreen(catalog, { files = it }, signIn, bar)
-                                    else -> {
-                                        val browse = { browses = true }
-                                        LibraryScreen(
+                                    is Step.Shelf -> ShelfScreen(catalog, shown.pick, choose, signIn, back, mini)
+                                    is Step.Browse -> BrowseScreen(catalog, shown.kind, pick, back, mini)
+                                    is Step.Files -> FilesScreen(catalog, shown.target, back)
+                                    Step.Words -> WordsScreen(catalog, choose, back)
+                                    Step.Settings -> SettingsScreen(catalog, signIn, back)
+                                    Page.Home -> {
+                                        HomeScreen(
                                             catalog,
                                             library,
                                             choose,
                                             { open = it },
-                                            browse,
-                                            { settles = true },
+                                            onLane = {
+                                                catalog.show(it)
+                                                page = Page.Library
+                                            },
+                                            { page = Page.Stats },
+                                            { go(Step.Settings) },
                                             signIn,
                                             { adds = true },
                                             bar,
                                         )
                                     }
+
+                                    Page.Library -> {
+                                        val discover = { search: String ->
+                                            scope.launch { catalog.discover.search(search) }
+                                            page = Page.Discover
+                                        }
+                                        LibraryScreen(catalog, choose, pick, { go(Step.Browse(it)) }, discover, signIn, bar)
+                                    }
+
+                                    Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
+                                    Page.Stats -> StatsScreen(catalog, choose, { go(Step.Words) }, signIn, bar)
+                                    Page.Devices -> DevicesScreen(catalog, { go(Step.Files(it)) }, signIn, bar)
                                 }
                             }
                         }
@@ -255,19 +245,60 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-private const val BROWSE = "browse"
-private const val WORDS = "words"
-private const val SETTINGS = "settings"
-private const val EDIT = "edit"
+private sealed interface Step {
+    val key: String
+
+    data class Book(
+        val id: Long,
+    ) : Step {
+        override val key get() = "book $id"
+    }
+
+    data class Edit(
+        val entry: Entry,
+    ) : Step {
+        override val key get() = "edit ${entry.id}"
+    }
+
+    data class Shelf(
+        val pick: Pick,
+    ) : Step {
+        override val key get() = "shelf ${pick.kind} ${pick.name}"
+    }
+
+    data class Browse(
+        val kind: Kind,
+    ) : Step {
+        override val key get() = "browse"
+    }
+
+    data class Files(
+        val target: String,
+    ) : Step {
+        override val key get() = "files $target"
+    }
+
+    data object Words : Step {
+        override val key get() = "words"
+    }
+
+    data object Settings : Step {
+        override val key get() = "settings"
+    }
+}
 
 private enum class Page(
     val icon: Int,
     val label: Int,
-) {
+) : Step {
+    Home(R.drawable.ic_home, R.string.home),
     Library(R.drawable.ic_library, R.string.library),
     Discover(R.drawable.ic_discover, R.string.discover),
     Stats(R.drawable.ic_stats, R.string.stats),
     Devices(R.drawable.ic_devices, R.string.devices),
+    ;
+
+    override val key get() = name
 }
 
 @Composable

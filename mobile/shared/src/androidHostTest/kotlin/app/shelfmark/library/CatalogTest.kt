@@ -467,17 +467,24 @@ class CatalogTest {
             signIn()
             catalog.choices.first { all -> all.any { it.pick == coast } }
             assertEquals(listOf("Ines Albrecht"), catalog.find(Kind.Authors, " ALB ines").map { it.pick.name })
-            catalog.browse(coast)
-            assertEquals(setOf(2L, 3L), shown { it.size == 2 }.map { it.id }.toSet())
+            assertNull(catalog.load(coast))
+            assertEquals(
+                setOf(2L, 3L),
+                catalog
+                    .books(coast)
+                    .first { it != null }
+                    ?.map { it.id }
+                    ?.toSet(),
+            )
             online = false
             catalog = open()
             shown { it.size == 8 }
-            catalog.browse(coast)
-            assertEquals(2, shown { it.size == 2 }.size)
+            assertEquals(Problem.Unreachable, catalog.load(coast))
+            assertEquals(2, catalog.books(coast).first { it != null }?.size)
             online = true
             searches = "[]"
             assertNull(catalog.refresh())
-            assertNull(catalog.filter.value.pick)
+            assertEquals(emptyList(), catalog.books(coast).first())
             catalog.choices.first { all -> all.isNotEmpty() && all.none { it.pick.kind == Kind.Saved } }
         }
 
@@ -620,9 +627,9 @@ class CatalogTest {
                     ?.filter { it.id == 2L }
                     ?.map { it.state },
             )
-            catalog.browse(Pick(Kind.Status, "Read"))
+            catalog.show(Filter(status = Status.Read))
             assertEquals(listOf(2L), shown { it.size == 1 }.map { it.id })
-            catalog.browse(null)
+            catalog.show(Filter())
 
             val alice = catalog.reading(1)
             alice.reached(Place("one.xhtml", 0.0, 0.0))
@@ -689,7 +696,7 @@ class CatalogTest {
             signIn()
             val songs = shown { it.size == 8 }.first { it.isAudiobook }
             assertEquals(listOf(-2L, 2L), shown().filter { it.playable }.map { it.id }.sorted())
-            catalog.show(Filter(audio = true, search = "reyes"))
+            catalog.show(Filter(scope = Scope.Audiobooks, search = "reyes"))
             assertEquals(listOf(-2L), shown { it.size == 1 }.map { it.id })
             catalog.show(Filter())
             assertEquals("Two walks along the water, told in sound.", catalog.about(-2).first())
