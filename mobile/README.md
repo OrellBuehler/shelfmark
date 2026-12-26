@@ -37,7 +37,7 @@ Needs [Rust and the Android NDK](../reader/README.md#android).
 
 ## iPhone
 
-Needs Xcode, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `brew install xcodegen`.
+Needs Xcode 27 on a Mac with an Apple chip, a JDK, the Android SDK, [Rust](../reader/README.md#iphone) and `brew install xcodegen`.
 
 1. `../reader/ios/build.sh`
 2. `cd iosApp && xcodegen && open Shelfmark.xcodeproj`
@@ -62,7 +62,7 @@ The API has a version in its paths, `/api/v1/…`. Paths without a version are v
 - A new operation, a new optional field in a request, and a new field in an answer are fine. Name the new field in `#[schemars(transform = later([…]))]`, which marks it as optional, because the app also has to work with servers that do not send it yet.
 - Anything else, such as another type, a missing field or a new value in a list of fixed values, needs a new operation under `/api/v2/…`. The old one stays.
 
-The app asks for `/api/v1/…` first. A server up to 1.13.0 does not know these paths, so the app then uses the ones without a version.
+The app asks for `/api/v1/…` first. A server up to 1.14.0 does not know these paths, so the app then uses the ones without a version.
 
 ## Tests
 

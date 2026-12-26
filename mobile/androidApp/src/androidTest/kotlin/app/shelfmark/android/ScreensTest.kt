@@ -50,7 +50,7 @@ class ScreensTest : PhoneTest() {
         reach(By.text("Remind me to read"))
         tap(By.text("Remind me to read"))
         val allow = By.text("Allow")
-        device.wait(Until.hasObject(allow), 10_000)
+        if (device.wait(Until.hasObject(allow), 10_000)) Thread.sleep(3_000)
         repeat(5) {
             runCatching { device.findObject(allow)?.click() }
             device.wait(Until.gone(allow), 3_000)
