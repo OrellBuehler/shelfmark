@@ -690,6 +690,11 @@ impl Reader {
         })
     }
 
+    pub fn another(&self, screen: Screen, settings: Settings) -> Self {
+        let fonts = lock(&self.layout).fonts.clone();
+        Self::with(self.book.clone(), screen, settings, fonts, None)
+    }
+
     pub fn open_note(&self, section: usize, range: Range<usize>, screen: Screen, settings: Settings) -> Option<Self> {
         if self.book.package.sections.get(section)?.fixed || range.is_empty() {
             return None;

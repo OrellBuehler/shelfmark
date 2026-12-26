@@ -67,6 +67,8 @@ pagesView.open(reader, style, savedPlace)
 - With `style.scroll`, text scrolls instead of turning pages. Without it, the book decides: some ask to scroll, and webtoons always do. `scrolling()` tells what applies at the moment: `NO`, `CHAPTER` (each chapter scrolls on its own) or `BOOK`. `PagesView` does both.
 - A page that scrolls is a strip at most about as high as the screen, `page.height` pixels. Put the strips below each other without a gap. `page.at` is where the asked place starts in the strip.
 - Vertical Chinese and Japanese text scrolls sideways. `scrollDirection()` tells `DOWN`, `LEFT` or `RIGHT`. Then the strips are `page.width` pixels wide and go beside each other, and `page.at` counts from the edge where the strip starts.
+- `onPull` is called when someone pulls up on the page. It isn't used while text scrolls.
+- `another` gives a second reader of the same open book with its own screen and style, for example to show pages of a book that scrolls. Close both.
 - `preview` draws a page as a smaller picture of the given width, for example to look around the book. Its height is `size / 4 / width`.
 
 ## Footnotes
@@ -78,6 +80,7 @@ when (val hit = reader.hit(page, x, y)) {
 ```
 
 - A tap on the sign of a note gives `Hit.Note`, also in older books that don't mark their notes: a short sign like `1`, `[1]` or `*` in a text that leads to a note with the same sign or with a link back.
+- `PagesView.tapped` is where the tap was, to put the window beside it.
 - `text` is the note without its look. `page` is where it is in the book.
 - `openNote` gives a reader that holds only the note, with the look of the book. Its pages are strips below each other, see above. It gives `null` in a book with fixed pages.
 - A link in the note gives a page with only `section` and `start`. Get the real one from the reader of the book: `reader.page(hit.page.section, hit.page.start)`.
