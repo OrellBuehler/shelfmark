@@ -22,9 +22,9 @@ jobs:
             args: --config src-tauri/tauri.release.conf.json
           - os: ubuntu-22.04
             args: --config src-tauri/tauri.release.conf.json
-          - os: macos-latest
+          - os: macos-26-intel
             args: --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
-          - os: macos-latest
+          - os: macos-26-intel
             args: --target x86_64-apple-darwin --config src-tauri/tauri.release.conf.json
     runs-on: ${{ matrix.os }}
     env:
