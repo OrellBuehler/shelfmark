@@ -588,9 +588,9 @@ class CatalogTest {
             sent.clear()
             catalog.sync()
             val told = sent.flatMap { it.getValue("annotations").jsonArray }.map { it.jsonObject }
-            val (gone, kept) = told.partition { it["deleted"] == JsonPrimitive(true) }
-            assertEquals(setOf(first, second), gone.map { it.getValue("id").jsonPrimitive.content }.toSet())
-            assertEquals(joined, kept.single().getValue("id").jsonPrimitive.content)
+            val ids = told.groupBy({ it["deleted"] == JsonPrimitive(true) }, { it["id"] })
+            assertEquals(setOf(first, second).map { JsonPrimitive(it) }.toSet(), ids[true]?.toSet())
+            assertEquals(listOf(JsonPrimitive(joined)), ids[false])
         }
 
     @Test
