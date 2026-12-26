@@ -165,7 +165,7 @@ public final class PagesView: UIView {
         scroller.contentInsetAdjustmentBehavior = .never
         scroller.delegate = self
         addSubview(scroller)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed))
         grab.minimumPressDuration = 0
         for gesture in [tap, press, grab] {
