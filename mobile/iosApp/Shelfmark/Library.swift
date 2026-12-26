@@ -15,8 +15,7 @@ final class Library {
         shelf = Shelf(folder: folder.path)
     }
 
-    func open(_ book: Book, place: Place?, dark: Bool) async -> OpenBook? {
-        let look = shelf.look().shown(dark: dark, minute: .minuteOfDay)
+    func open(_ book: Book, place: Place?, look: Look) async -> OpenBook? {
         switch URL(filePath: book.path).pathExtension {
         case "pdf": return await sheets(book, place, look) { PdfSource(path: book.path) }
         case "cbz": return await sheets(book, place, look) { ComicSource(path: book.path) }

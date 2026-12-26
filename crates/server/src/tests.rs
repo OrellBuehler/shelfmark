@@ -4540,6 +4540,44 @@ async fn words_looked_up_on_one_device_can_be_practised_on_another() {
 }
 
 #[tokio::test]
+async fn settings_are_shared_by_every_phone_of_an_account() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let now = 1_798_000_000_000i64;
+    let sync = async |cookie: &str, device: &str, settings: Value| {
+        let body = json!({"device": {"id": device, "name": device}, "sentAt": now, "settings": settings});
+        let reply = rpc(&f.app, cookie, "sync", body).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    let phone = json!([
+        {"name": "reader.size", "value": 1.2, "at": now - 5_000},
+        {"name": "reader.night", "value": {"from": 1320, "to": 420}, "at": now},
+        {"name": "reader font", "value": "Sans", "at": now},
+        {"name": "reader.font", "value": "x".repeat(999), "at": now},
+    ]);
+    let answer = sync(&ann, "phone", phone).await;
+    let refused = answer["refused"].as_array().unwrap();
+    let refused: Vec<_> = refused.iter().map(|r| (&r["kind"], &r["id"])).collect();
+    let kind = json!("setting");
+    assert_eq!(refused, [(&kind, &json!("reader font")), (&kind, &json!("reader.font"))]);
+
+    let tablet = json!([
+        {"name": "reader.size", "value": 0.9, "at": now - 60_000},
+        {"name": "reader.slide", "value": false, "at": now - 60_000},
+    ]);
+    let answer = sync(&ann, "tablet", tablet).await;
+    let all = json!([
+        {"name": "reader.night", "value": {"from": 1320, "to": 420}},
+        {"name": "reader.size", "value": 1.2},
+        {"name": "reader.slide", "value": false},
+    ]);
+    assert_eq!(answer["settings"], all);
+    let mia = member(&f, "mia").await;
+    assert_eq!(sync(&mia, "phone", json!([])).await["settings"], json!([]));
+}
+
+#[tokio::test]
 async fn listening_counts_in_the_statistics_and_bookmarks_reach_every_player() {
     use audio_gen::M4b;
     let f = fixture(password, 1 << 20);

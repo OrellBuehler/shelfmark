@@ -76,7 +76,7 @@ import app.shelfmark.library.People
 import app.shelfmark.library.passwordProblem
 import kotlinx.coroutines.launch
 
-private enum class Area { All, Appearance, Downloads, Logins, Audible, Titles, Folders, Users }
+private enum class Area { All, Appearance, Reader, Downloads, Logins, Audible, Titles, Folders, Users }
 
 @Composable
 fun SettingsScreen(
@@ -97,6 +97,7 @@ fun SettingsScreen(
         when (shown) {
             Area.All -> AllSettings(catalog, { topic = it }, onSignIn, back)
             Area.Appearance -> AppearanceScreen(catalog, back)
+            Area.Reader -> ReaderSettingsScreen(catalog, back)
             Area.Downloads -> DownloadsScreen(catalog, back)
             Area.Logins -> LoginsScreen(catalog.people, back)
             Area.Audible -> AudibleScreen(catalog, { topic = Area.Titles }, { topic = Area.Folders }, back)
@@ -144,6 +145,7 @@ private fun AllSettings(
             Block {
                 Heading(stringResource(R.string.app))
                 Way(stringResource(R.string.appearance), stringResource(R.string.appearance_hint)) { onTopic(Area.Appearance) }
+                Way(stringResource(R.string.reader), stringResource(R.string.reader_hint)) { onTopic(Area.Reader) }
                 Way(stringResource(R.string.downloads), stringResource(R.string.downloads_hint)) { onTopic(Area.Downloads) }
                 ReminderSetting(catalog, snackbar)
             }

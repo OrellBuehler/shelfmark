@@ -94,6 +94,8 @@ interface Pages : ReaderEngine {
 
     fun isInLastSection(): Boolean
 
+    fun isFixed() = true
+
     suspend fun draw(marks: List<Marking>)
 }
 

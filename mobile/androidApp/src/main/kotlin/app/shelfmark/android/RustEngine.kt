@@ -75,8 +75,8 @@ class RustEngine(
     private val ranges = HashMap<String, TextRange?>()
     private var drawn = emptyList<Pair<String, Mark>>()
     private var shown: Mark? = null
-    private var page: Page? = null
-    private val sections = reader.info().sections.size
+    private var page by mutableStateOf<Page?>(null)
+    private val sections = reader.info().sections
     override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
     override var selected by mutableStateOf<Selected?>(null)
@@ -154,7 +154,9 @@ class RustEngine(
 
     override suspend fun pageEnd() = ask { page?.let { reader.locator(TextRange(it.section, it.end, it.end)).toPlace() } }
 
-    override fun isInLastSection() = page?.section?.toInt() == sections - 1
+    override fun isFixed() = page?.let { sections[it.section.toInt()].fixed } ?: true
+
+    override fun isInLastSection() = page?.section?.toInt() == sections.lastIndex
 
     override suspend fun draw(marks: List<Marking>) {
         val fresh = marks.filter { !it.isBookmark && it.id !in ranges }
@@ -277,21 +279,28 @@ fun Look.toStyle(edges: PaddingValues = PaddingValues()): Style {
                 Typeface.Sans -> "sans-serif"
             },
         lineHeight = lines.height?.toFloat(),
+        letterSpacing = letters.letters.toFloat(),
+        wordSpacing = words.words.toFloat(),
+        paragraphSpacing = paragraphs.gap?.toFloat(),
         justify = if (align == Align.Book) null else align == Align.Justify,
+        hyphenate = hyphenate,
         marginTop = (edges.calculateTopPadding() + 16.dp).value,
         marginRight = sides.value,
-        marginBottom = (edges.calculateBottomPadding() + 16.dp).value,
+        marginBottom = bottom(edges),
         marginLeft = sides.value,
         background = paper.background.toUInt(),
         ink = paper.ink.toUInt(),
         link =
             Theme.Spruce
-                .let { if (paper == Paper.Dark) it.dark else it.light }
+                .let { if (paper.isDark) it.dark else it.light }
                 .accent
                 .toUInt(),
         bookColors = paper == Paper.Light,
+        scroll = if (scroll) true else null,
     )
 }
+
+fun Look.bottom(edges: PaddingValues) = bottom(edges.calculateBottomPadding().value.toDouble()).toFloat()
 
 private fun ContentsEntry.toChapter() = href?.let { Chapter(title, it, level.toInt(), progress) }
 

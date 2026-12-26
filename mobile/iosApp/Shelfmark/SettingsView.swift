@@ -31,6 +31,7 @@ struct SettingsView: View {
                 }
                 Section("App") {
                     NavigationLink { AppearanceView() } label: { label("Appearance", "Colors, light or dark") }
+                    NavigationLink { ReaderSettingsView() } label: { label("Reader", "Paper, text and how pages turn") }
                     NavigationLink { DownloadsView() } label: {
                         label("Downloads", "Books on this phone for reading without a connection")
                     }

@@ -16,6 +16,8 @@ Audiobooks play from the server or from a download, in the background and with c
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 
+Paper, text, scrolling, the line at the bottom of the page and how pages turn are set in *Settings*, *Reader*, or while reading. The settings are kept on the phone and synced with the account, so every phone reads the same way. A phone that was offline sends its changes later, and the newest change of each setting wins.
+
 *Appearance* in the settings has the color themes of the web, light or dark. The choice is shared with your account, unless you keep it for the phone only.
 
 *Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open.

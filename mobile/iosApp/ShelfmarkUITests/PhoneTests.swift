@@ -27,17 +27,6 @@ class PhoneTests: XCTestCase {
         return book
     }
 
-    func openSettings() {
-        app.tabBars.buttons["Home"].tap()
-        for attempt in 1 ... 3 {
-            Thread.sleep(forTimeInterval: 2)
-            app.buttons["Settings"].tap()
-            if button("Appearance").waitForExistence(timeout: 10) { return }
-            shot("settings-closed-\(attempt)")
-        }
-        XCTFail("The settings never opened")
-    }
-
     func reveal(_ element: XCUIElement) {
         for _ in 0 ..< 8 where !element.waitForExistence(timeout: 2) || !element.isHittable { app.swipeUp() }
     }
@@ -103,12 +92,20 @@ class PhoneTests: XCTestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
         let grip = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
         grip.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.05)))
-        XCTAssertTrue(app.switches["Next page on both edges"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Sepia"].waitForExistence(timeout: 10))
     }
 
     func closeLook() {
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
+    }
+
+    func reach(_ row: XCUIElement) {
+        for _ in 0 ..< 8 {
+            if row.exists, row.isHittable { return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(row.isHittable)
     }
 
     func showControls() {

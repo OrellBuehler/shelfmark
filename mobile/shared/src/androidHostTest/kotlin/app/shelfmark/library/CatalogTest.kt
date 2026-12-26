@@ -4,8 +4,12 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.shelfmark.api.models.SentListening
 import app.shelfmark.library.db.Database
 import app.shelfmark.reader.Chapter
+import app.shelfmark.reader.Look
+import app.shelfmark.reader.Night
+import app.shelfmark.reader.Paper
 import app.shelfmark.reader.Place
 import app.shelfmark.reader.Theme
+import app.shelfmark.reader.Typeface
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
@@ -26,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
 import kotlin.io.path.createTempDirectory
@@ -39,7 +44,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val NOTHING_NEW =
-    """{"cursor":"9","more":false,"positions":[],"annotations":[],"statuses":[],"words":[],"listened":[],"books":[],"refused":[]}"""
+    """{"cursor":"9","more":false,"positions":[],"annotations":[],"statuses":[],"words":[],"listened":[],"books":[],"settings":[],"refused":[]}"""
 
 class CatalogTest {
     private val sample = File("../sample")
@@ -68,6 +73,7 @@ class CatalogTest {
     private var searches = answer("searches")
     private var wishes = "[]"
     private var prefs = """{"reader":{"paper":"sepia"},"appearance":{"theme":"cobalt","mode":"dark","pages":true}}"""
+    private var settings = mapOf<String, JsonElement>()
     private val requests = mutableListOf<String>()
     private val sent = mutableListOf<JsonObject>()
 
@@ -114,7 +120,7 @@ class CatalogTest {
                 path == "/api/v1/rpc/sync" -> {
                     sent += json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                     val news = if (sent.last()["cursor"] == null) answer("news") else NOTHING_NEW
-                    respond(if (old) news.without("words", "listened", "books") else news)
+                    respond(if (old) news.without("words", "listened", "books", "settings") else news.with(tuned(sent.last())))
                 }
 
                 path == "/api/v1/rpc/get_prefs" -> {
@@ -272,6 +278,15 @@ class CatalogTest {
             }
         return json.parseToJsonElement(this).less().toString()
     }
+
+    private fun tuned(sent: JsonObject): JsonArray {
+        val found = sent["settings"]?.jsonArray.orEmpty().map { it.jsonObject }
+        settings += found.associate { it.getValue("name").jsonPrimitive.content to it.getValue("value") }
+        return JsonArray(settings.map { (name, value) -> JsonObject(mapOf("name" to JsonPrimitive(name), "value" to value)) })
+    }
+
+    private fun String.with(settings: JsonArray) =
+        JsonObject(json.parseToJsonElement(this).jsonObject + ("settings" to settings)).toString()
 
     private fun open(): Catalog {
         val fresh = !File(folder, "library.db").exists()
@@ -439,6 +454,64 @@ class CatalogTest {
         }
 
     @Test
+    fun readerSettingsAreSharedBetweenPhones() =
+        runBlocking<Unit> {
+            File(folder, "books").mkdirs()
+            File(folder, "books/look.json").writeText("""{"size":1.3,"engine":"Rust"}""")
+            catalog = open()
+            assertEquals(1.3, catalog.reader.value.look.size)
+            settings = mapOf("reader.font" to JsonPrimitive("Sans"))
+            signIn()
+            val look = Look(size = 1.3, font = Typeface.Sans)
+            assertEquals(look, catalog.reader.value.look)
+            assertEquals(JsonPrimitive(1.3), settings["reader.size"])
+
+            online = false
+            catalog.setLook(look.copy(paper = Paper.Dark))
+            catalog.sync()
+            catalog = open()
+            assertEquals(look.copy(paper = Paper.Dark), catalog.reader.value.look)
+            settings += "reader.size" to JsonPrimitive(0.9)
+            online = true
+            shown { it.size == 8 }
+            catalog.sync()
+            assertEquals(look.copy(paper = Paper.Dark, size = 0.9), catalog.reader.value.look)
+            assertEquals(JsonPrimitive("Dark"), settings["reader.paper"])
+            catalog.sync()
+            assertEquals(
+                0,
+                sent
+                    .last()
+                    .getValue("settings")
+                    .jsonArray.size,
+            )
+
+            catalog.shareLook(false)
+            catalog.setLook(look.larger())
+            catalog.sync()
+            assertEquals(JsonPrimitive(0.9), settings["reader.size"])
+            assertEquals(1.4, catalog.reader.value.look.size)
+            catalog.signOut()
+            assertEquals(ReaderSettings(), catalog.reader.value)
+        }
+
+    @Test
+    fun anOldServerGetsTheReaderSettingsLater() =
+        runBlocking<Unit> {
+            old = true
+            signIn()
+            catalog.setLook(Look(slide = false))
+            catalog.sync()
+            assertFalse(catalog.reader.value.look.slide)
+            assertTrue(settings.isEmpty())
+            old = false
+            catalog = open()
+            shown { it.size == 8 }
+            catalog.sync()
+            assertEquals(mapOf<String, JsonElement>("reader.slide" to JsonPrimitive(false)), settings)
+        }
+
+    @Test
     fun aDayWithoutReadingIsNoticed() =
         runBlocking<Unit> {
             signIn()
@@ -538,6 +611,7 @@ class CatalogTest {
             assertEquals(listOf("hookah", "Arrakis"), catalog.due().map { it.word })
             catalog.answer(word, known = true)
             reading.setCounts(listOf(Chapter("Two", "c2.xhtml", 0)), 0, on = false)
+            catalog.setLook(Look(size = 1.2, night = Night()))
             catalog.sync()
             assertEquals(listOf(mark.copy(ink = Ink.Blue, note = "Sand")), catalog.marks.value[2])
             assertEquals(Spot(here, clock), catalog.spots.value[2])
@@ -561,6 +635,7 @@ class CatalogTest {
                 "books",
                 "words",
                 "audio",
+                "settings",
             )) {
                 assertEquals(expected[part], first[part], part)
             }

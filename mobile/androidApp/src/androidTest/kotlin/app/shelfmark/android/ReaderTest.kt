@@ -373,6 +373,7 @@ class ReaderTest : PhoneTest() {
         shot("read-2-controls")
         tap(By.desc("Look"))
         tap(By.text("Sepia"))
+        reach(By.text("1.5"))
         tap(By.text("1.5"))
         shot("read-3-look")
         device.pressBack()
@@ -427,7 +428,7 @@ class ReaderTest : PhoneTest() {
     private fun turnOnBothEdges() {
         tap(By.desc("Look"))
         reach(By.text("Next page on both edges"))
-        device.findObjects(By.checkable(true)).last().click()
+        tap(By.text("Next page on both edges"))
         device.pressBack()
         assertTrue(device.wait(Until.gone(By.text("Next page on both edges")), 10_000))
     }

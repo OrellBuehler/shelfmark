@@ -328,6 +328,24 @@ impl ReadingStore {
         Ok(changed > 0)
     }
 
+    pub fn sync_setting(&self, user: i64, name: &str, value: &str, at: i64) -> Result<()> {
+        self.conn()?.execute(
+            "INSERT INTO setting (user_id, name, value, updated) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (user_id, name) DO UPDATE SET value = excluded.value, updated = excluded.updated
+             WHERE excluded.updated > setting.updated",
+            params![user, name, value, at],
+        )?;
+        Ok(())
+    }
+
+    pub fn settings(&self, user: i64) -> Result<Vec<(String, String)>> {
+        let conn = self.conn()?;
+        let mut stmt =
+            conn.prepare("SELECT name, value FROM setting WHERE user_id = ?1 ORDER BY name")?;
+        let rows = stmt.query_map([user], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn changes(&self, user: i64, since: i64) -> Result<Changes> {
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
