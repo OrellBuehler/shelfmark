@@ -39,7 +39,11 @@ class PhoneTests: XCTestCase {
 
     func closeGuide() {
         let done = app.buttons["Got it"]
-        guard done.waitForExistence(timeout: 5) else { return }
+        for _ in 0 ..< 5 {
+            if done.exists || text("Continued from").exists { break }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        guard done.exists else { return }
         shot("guide")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10))
