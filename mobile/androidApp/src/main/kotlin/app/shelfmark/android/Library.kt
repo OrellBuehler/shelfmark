@@ -74,7 +74,10 @@ class Library(
         val display = context.resources.displayMetrics
         val screen = Screen(display.widthPixels.toUInt(), display.heightPixels.toUInt(), display.density)
         return try {
-            TextBook(book, EpubReader.open(book.path, screen, shelf.look().toStyle()))
+            val style =
+                catalog.reader.value.look
+                    .toStyle()
+            TextBook(book, EpubReader.open(book.path, screen, style))
         } catch (_: ReaderException) {
             null
         }

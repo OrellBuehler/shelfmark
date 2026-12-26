@@ -43,7 +43,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         self.book = book
         self.engine = engine
         let spot = model.spots[KotlinLong(value: book.id)]
-        _chosen = State(initialValue: model.library.shelf.look())
+        _chosen = State(initialValue: model.reader.look)
         _guides = State(initialValue: model.library.shelf.needsGuide)
         let reading = model.catalog.reading(id: book.id)
         if let sheets = engine.sheets { reading.count(sheets: Int32(sheets.count)) }
@@ -56,8 +56,8 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var colors: ColorScheme? {
         switch chosen.paper {
-        case .phone: chosen.night == nil ? nil : look.paper == .dark ? .dark : .light
-        case .dark: .dark
+        case .phone: chosen.night == nil ? nil : look.paper.isDark ? .dark : .light
+        case .dark, .black: .dark
         default: .light
         }
     }
@@ -118,6 +118,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             .onAppear {
                 if let voice = engine.aloud { voices.follow(voice, of: book, in: model, reading, onRest: leave) }
             }
+            .onReceive(model.$reader) { chosen = $0.look }
             .onReceive(speaking) { next in
                 speech = next
                 if next == .playing, paging != nil { stopPaging() }
@@ -177,6 +178,7 @@ struct ReaderView<Pages: ReaderPages>: View {
         Page(controller: engine.controller)
             .ignoresSafeArea()
             .background(Color(argb: look.paper.background).ignoresSafeArea())
+            .overlay { footer }
             .overlay(alignment: .top) { if controls { top } }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
@@ -352,6 +354,22 @@ struct ReaderView<Pages: ReaderPages>: View {
         .background(.bar)
     }
 
+    @ViewBuilder private var footer: some View {
+        if look.footer != .off, !engine.isFixed(), let place = engine.place {
+            PageFooter(look: look, text: line(place.totalProgression))
+        }
+    }
+
+    private func line(_ progress: Double) -> String {
+        let outlook = reading.outlook(chapters: engine.chapters, at: progress)
+        let text: String? = switch look.footer {
+        case .page: outlook.page.map { "\($0) of \(outlook.pages ?? $0)" }
+        case .chapter: outlook.chapterMinutes.map { "\(duration($0)) left in chapter" }
+        default: outlook.bookMinutes.map { "\(duration($0)) left in book" }
+        }
+        return text ?? percent(progress)
+    }
+
     private func info(_ start: String, _ end: String?) -> some View {
         HStack(spacing: 16) {
             Text(start).lineLimit(1)
@@ -397,94 +415,13 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var lookSettings: some View {
         NavigationStack {
-            settings
+            Form { LookSections(look: chosen, flows: engine.sheets == nil) { model.catalog.setLook(look: $0) } }
                 .navigationTitle("Look")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { showsLook = false } }
                 }
         }
-    }
-
-    private func choice<Value: Hashable>(
-        _ title: String,
-        _ value: Binding<Value>,
-        @ViewBuilder options: () -> some View
-    ) -> some View {
-        LabeledContent(title) {
-            Picker(title, selection: value, content: options)
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-        }
-    }
-
-    private func time(_ title: String, _ minute: Int32, night: @escaping (Int32) -> Night) -> some View {
-        let start = Calendar.current.startOfDay(for: .now)
-        let date = Calendar.current.date(bySettingHour: Int(minute) / 60, minute: Int(minute) % 60, second: 0, of: start) ?? start
-        let shown = Binding { date } set: { change(chosen.with(night: night($0.minuteOfDay))) }
-        return DatePicker(title, selection: shown, displayedComponents: .hourAndMinute)
-    }
-
-    private var settings: some View {
-        Form {
-            if engine.sheets == nil {
-                Stepper {
-                    LabeledContent("Text size", value: chosen.size, format: .percent.precision(.fractionLength(0)))
-                } onIncrement: {
-                    change(chosen.larger())
-                } onDecrement: {
-                    change(chosen.smaller())
-                }
-            }
-            choice("Paper", binding(\.paper) { $0.with(paper: $1) }) {
-                Text("Auto").tag(Paper.phone)
-                Text("Light").tag(Paper.light)
-                Text("Sepia").tag(Paper.sepia)
-                Text("Dark").tag(Paper.dark)
-            }
-            if chosen.paper == .phone {
-                choice("Dark pages", binding(\.nightly) { $0.with(night: $1 ? Night(from: 22 * 60, to: 7 * 60) : nil) }) {
-                    Text("As phone").tag(false)
-                    Text("Set times").tag(true)
-                }
-                if let night = chosen.night {
-                    time("From", night.from) { Night(from: $0, to: night.to) }
-                    time("To", night.to) { Night(from: night.from, to: $0) }
-                }
-            }
-            if engine.sheets == nil {
-                choice("Font", binding(\.font) { $0.with(font: $1) }) {
-                    Text("Book").tag(Typeface.book)
-                    Text("Serif").tag(Typeface.serif)
-                    Text("Sans").tag(Typeface.sans)
-                }
-                choice("Line spacing", binding(\.lines) { $0.with(lines: $1) }) {
-                    ForEach(Lines.allCases, id: \.self) { Text($0.height?.stringValue ?? "Book").tag($0) }
-                }
-                choice("Margins", binding(\.margins) { $0.with(margins: $1) }) {
-                    Text("Narrow").tag(Margins.narrow)
-                    Text("Medium").tag(Margins.medium)
-                    Text("Wide").tag(Margins.wide)
-                }
-                choice("Alignment", binding(\.align) { $0.with(align: $1) }) {
-                    Text("Book").tag(Align.book)
-                    Text("Left").tag(Align.left)
-                    Text("Justified").tag(Align.justify)
-                }
-            }
-            Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
-            Toggle("Next page on both edges", isOn: binding(\.edgesForward) { $0.with(edgesForward: $1) })
-        }
-    }
-
-    private func binding<Value>(_ value: KeyPath<Look, Value>, set: @escaping (Look, Value) -> Look) -> Binding<Value> {
-        Binding(get: { chosen[keyPath: value] }, set: { change(set(chosen, $0)) })
-    }
-
-    private func change(_ next: Look) {
-        model.library.shelf.saveLook(look: next)
-        chosen = next
     }
 
     private func jump(_ go: (Pages) -> Void) {
@@ -590,6 +527,27 @@ private struct Page: UIViewControllerRepresentable {
     func updateUIViewController(_: UIViewController, context _: Context) {}
 }
 
+private struct PageFooter: View {
+    let look: Look
+    let text: String
+
+    var body: some View {
+        GeometryReader { space in
+            Text(text)
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(Color(argb: look.paper.ink).opacity(0.6))
+                .frame(maxWidth: .infinity)
+                .frame(height: look.bottom(edge: space.safeAreaInsets.bottom))
+                .background(look.scroll ? Color(argb: look.paper.background) : .clear)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea()
+        }
+        .ignoresSafeArea(.keyboard)
+        .allowsHitTesting(false)
+    }
+}
+
 private struct TapGuide: View {
     let look: Look
     let isRightToLeft: Bool
@@ -636,45 +594,5 @@ extension Date {
     var minuteOfDay: Int32 {
         let time = Calendar.current.dateComponents([.hour, .minute], from: self)
         return Int32((time.hour ?? 0) * 60 + (time.minute ?? 0))
-    }
-}
-
-private extension Look {
-    var nightly: Bool { night != nil }
-
-    func with(
-        paper: Paper? = nil,
-        font: Typeface? = nil,
-        lines: Lines? = nil,
-        margins: Margins? = nil,
-        align: Align? = nil,
-        slide: Bool? = nil,
-        edgesForward: Bool? = nil
-    ) -> Look {
-        doCopy(
-            size: size,
-            paper: paper ?? self.paper,
-            night: night,
-            font: font ?? self.font,
-            lines: lines ?? self.lines,
-            margins: margins ?? self.margins,
-            align: align ?? self.align,
-            slide: slide ?? self.slide,
-            edgesForward: edgesForward ?? self.edgesForward
-        )
-    }
-
-    func with(night: Night?) -> Look {
-        doCopy(
-            size: size,
-            paper: paper,
-            night: night,
-            font: font,
-            lines: lines,
-            margins: margins,
-            align: align,
-            slide: slide,
-            edgesForward: edgesForward
-        )
     }
 }

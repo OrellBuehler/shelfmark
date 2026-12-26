@@ -75,7 +75,7 @@ private final class Painter: ObservableObject {
     }
 }
 
-private extension EpubReader {
+extension EpubReader {
     func picture(at progress: Double, width: Int) -> UIImage? {
         guard
             let page = try? openLocator(locator: Locator(href: nil, totalProgress: progress)),

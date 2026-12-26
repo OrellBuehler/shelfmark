@@ -27,6 +27,7 @@ final class Model: ObservableObject {
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
     @Published private(set) var started: [Started] = []
     @Published private(set) var appearance: Appearance
+    @Published private(set) var reader: ReaderSettings
     @Published private(set) var offline: Offline
     @Published private(set) var reminder: DailyReminder
     @Published private(set) var saved: [Saved] = []
@@ -64,6 +65,7 @@ final class Model: ObservableObject {
         server = ServerModel(catalog: catalog)
         filter = catalog.filter.value
         appearance = catalog.appearance.value
+        reader = catalog.reader.value
         offline = catalog.offline.value
         reminder = catalog.reminder.value
         account = catalog.account.value
@@ -89,6 +91,7 @@ final class Model: ObservableObject {
         Task { for await heard in catalog.heard { self.heard = heard } }
         Task { for await started in catalog.started { self.started = started } }
         Task { for await appearance in catalog.appearance { self.appearance = appearance } }
+        Task { for await reader in catalog.reader { self.reader = reader } }
         Task {
             for await reminder in catalog.reminder {
                 self.reminder = reminder
@@ -147,7 +150,7 @@ final class Model: ObservableObject {
     }
 
     func open(_ book: Book, dark: Bool) async -> OpenBook? {
-        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, dark: dark)
+        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, look: reader.look.shown(dark: dark, minute: .minuteOfDay))
     }
 
     func ready(_ key: String) -> UIImage? {

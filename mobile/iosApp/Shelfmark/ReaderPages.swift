@@ -18,12 +18,14 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     var sheets: SheetEngine? { get }
     var aloud: ReadAloud? { get }
     var isRightToLeft: Bool { get }
+    func isFixed() -> Bool
 }
 
 extension ReaderPages {
     var sheets: SheetEngine? { nil }
     var aloud: ReadAloud? { nil }
     var isRightToLeft: Bool { false }
+    func isFixed() -> Bool { true }
 }
 
 struct Found {

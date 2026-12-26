@@ -22,7 +22,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private let host = PagesController()
     private var look: Look
     private var edges: UIEdgeInsets?
-    private let sections: Int
+    private let sections: [SectionInfo]
     let isRightToLeft: Bool
     private var page: Page?
     private var ranges: [String: TextRange] = [:]
@@ -36,7 +36,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
         let info = reader.info()
-        sections = info.sections.count
+        sections = info.sections
         isRightToLeft = info.rightToLeft
         chapters = reader.contents().compactMap(\.chapter)
         self.place = place
@@ -149,7 +149,9 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         return await Task.detached { try? reader.locator(range: end) }.value?.place
     }
 
-    func isInLastSection() -> Bool { page.map { Int($0.section) == sections - 1 } ?? false }
+    func isInLastSection() -> Bool { page.map { Int($0.section) == sections.count - 1 } ?? false }
+
+    func isFixed() -> Bool { page.map { sections[Int($0.section)].fixed } ?? true }
 
     func draw(_ marks: [Marking]) async {
         let reader = reader
@@ -260,16 +262,20 @@ extension Look {
             fontSize: Float(fontSize * size),
             fontFamily: font == .book ? nil : font == .serif ? "serif" : "sans-serif",
             lineHeight: lines.height?.floatValue,
+            letterSpacing: Float(letters.letters),
+            wordSpacing: Float(words.words),
+            paragraphSpacing: paragraphs.gap?.floatValue,
             justify: align == .book ? nil : align == .justify,
+            hyphenate: hyphenate,
             marginTop: Float(max(edges.top, 20)) + 16,
             marginRight: sides,
-            marginBottom: Float(edges.bottom) + 16,
+            marginBottom: Float(bottom(edge: edges.bottom)),
             marginLeft: sides,
             background: UInt32(truncatingIfNeeded: paper.background),
             ink: UInt32(truncatingIfNeeded: paper.ink),
-            link: UInt32(truncatingIfNeeded: (paper == .dark ? Theme.spruce.dark : Theme.spruce.light).accent),
+            link: UInt32(truncatingIfNeeded: (paper.isDark ? Theme.spruce.dark : Theme.spruce.light).accent),
             bookColors: paper == .light,
-            scroll: scroll
+            scroll: scroll ?? (self.scroll ? true : nil)
         )
     }
 }

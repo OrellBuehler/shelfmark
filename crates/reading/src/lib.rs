@@ -659,6 +659,7 @@ impl ReadingStore {
                 "reader",
                 "reading_span",
                 "word",
+                "setting",
             ])
         {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [user])?;
@@ -1553,6 +1554,7 @@ impl ReadingStore {
             "reader",
             "reading_span",
             "word",
+            "setting",
         ] {
             tx.execute(
                 &format!("UPDATE OR IGNORE {table} SET user_id = ?2 WHERE user_id = ?1"),
@@ -1944,7 +1946,14 @@ fn migrate(conn: &Connection) -> Result<()> {
          CREATE TRIGGER IF NOT EXISTS word_changed AFTER UPDATE OF user_id, book_id, updated ON word BEGIN
            UPDATE revision SET n = n + 1;
            UPDATE word SET rev = (SELECT n FROM revision) WHERE rowid = NEW.rowid;
-         END;",
+         END;
+         CREATE TABLE IF NOT EXISTS setting (
+           user_id INTEGER NOT NULL,
+           name    TEXT    NOT NULL,
+           value   TEXT    NOT NULL,
+           updated INTEGER NOT NULL,
+           PRIMARY KEY (user_id, name)
+         );",
     )?;
     for (name, kind) in [
         ("remove_finished", "INTEGER NOT NULL DEFAULT 0"),
@@ -2271,6 +2280,25 @@ mod tests {
         assert_eq!(s.changes(3, 0).unwrap().words[0].word, "tiffin");
         s.forget_user(3).unwrap();
         assert!(s.changes(3, 0).unwrap().words.is_empty());
+    }
+
+    #[test]
+    fn the_newest_change_of_each_setting_wins() {
+        let (_dir, s) = store();
+        let set = |name: &str, value: &str, at: i64| s.sync_setting(1, name, value, at).unwrap();
+        let all = |user: i64| s.settings(user).unwrap();
+        set("size", "1.2", DAY);
+        set("font", "\"Sans\"", DAY + 5);
+        set("size", "1.4", DAY + 9);
+        set("font", "\"Serif\"", DAY);
+        let now = [("font".to_string(), "\"Sans\"".to_string()), ("size".to_string(), "1.4".to_string())];
+        assert_eq!(all(1), now);
+        assert!(all(2).is_empty());
+
+        s.reassign(1, 2).unwrap();
+        assert_eq!((all(1).len(), all(2)), (0, now.to_vec()));
+        s.forget_user(2).unwrap();
+        assert!(all(2).is_empty());
     }
 
     #[test]
