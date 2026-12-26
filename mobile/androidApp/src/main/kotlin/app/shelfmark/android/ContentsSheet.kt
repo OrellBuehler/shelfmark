@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.shelfmark.library.Marking
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Reading
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Place
@@ -69,8 +70,14 @@ class Found(
     val spot: Any,
 )
 
+class Selected(
+    val quote: Quote,
+    val isLow: Boolean,
+)
+
 interface Pages : ReaderEngine {
     val hasText: Boolean get() = true
+    val isRightToLeft: Boolean get() = false
 
     fun search(text: String): Flow<List<Found>>
 

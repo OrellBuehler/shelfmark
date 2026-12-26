@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val FONT_SIZE = 16
+const val MARK = 0x80F5B83D
 private const val FAINT = 0x99000000u
 
 class RustEngine(
@@ -75,12 +76,14 @@ class RustEngine(
     private var shown: Mark? = null
     private var page: Page? = null
     private val sections = reader.info().sections.size
+    override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
     override var selected by mutableStateOf<Selected?>(null)
         private set
 
     init {
         view.slide = look.slide
+        view.edgesForward = look.edgesForward
         view.onPage = { page, locator ->
             this.page = page
             locator.toPlace()?.let {
@@ -178,6 +181,7 @@ class RustEngine(
     override fun apply(look: Look) {
         this.look = look
         view.slide = look.slide
+        view.edgesForward = look.edgesForward
         view.restyle(look.toStyle(edges))
     }
 
@@ -189,7 +193,7 @@ class RustEngine(
 }
 
 @Composable
-fun RustPages(
+fun TextPages(
     reader: EpubReader,
     place: Place?,
     look: Look,

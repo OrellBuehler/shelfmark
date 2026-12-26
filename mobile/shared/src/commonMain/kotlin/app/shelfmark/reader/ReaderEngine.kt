@@ -30,8 +30,6 @@ enum class Paper(
     Dark(0xFF111916, 0xFFEBF2EF),
 }
 
-enum class Engine { Readium, Rust }
-
 enum class Typeface { Book, Serif, Sans }
 
 enum class Lines(
@@ -71,7 +69,7 @@ data class Look(
     val margins: Margins = Margins.Medium,
     val align: Align = Align.Book,
     val slide: Boolean = true,
-    val engine: Engine = Engine.Readium,
+    val edgesForward: Boolean = false,
 ) {
     fun larger() = copy(size = (size + STEP).coerceAtMost(MAX))
 

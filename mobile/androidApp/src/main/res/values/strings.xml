@@ -115,6 +115,9 @@
     <string name="timer_off">Turn off</string>
     <string name="end_of_chapter">End of chapter</string>
     <string name="paging">Turn pages automatically after</string>
+    <string name="paging_on">Pages turn by themselves after %1$s.</string>
+    <string name="paging_stop">Stop automatic page turning</string>
+    <string name="stop">Stop</string>
     <string name="off">Off</string>
     <string name="seconds">%1$d s</string>
     <string name="minutes_part">%1$s min</string>
@@ -127,7 +130,6 @@
     </plurals>
     <string name="chapter_over">The chapter is over.</string>
     <string name="look">Look</string>
-    <string name="test">Test page turns</string>
     <string name="text_size">Text size</string>
     <string name="smaller">Smaller text</string>
     <string name="larger">Larger text</string>
@@ -154,17 +156,12 @@
     <string name="left">Left</string>
     <string name="justified">Justified</string>
     <string name="slide">Slide pages</string>
-    <string name="engine">Reader</string>
+    <string name="edges_forward">Next page on both edges</string>
+    <string name="previous_page">Previous page</string>
+    <string name="next_page">Next page</string>
+    <string name="menu">Menu</string>
+    <string name="guide">Tap a side to turn the page, or swipe. Tap the middle for the menu.</string>
     <string name="open_link">Open in browser</string>
-    <string name="turns">Pages turned</string>
-    <string name="lost">Lost taps</string>
-    <string name="not_measured">not measured</string>
-    <string name="turn_time">Tap to new page</string>
-    <string name="missed">Missed frames</string>
-    <string name="longest">Longest frame</string>
-    <string name="milliseconds">%1$d ms</string>
-    <string name="missed_of">%1$d of %2$d</string>
-    <string name="test_failed">The test could not turn any pages.</string>
     <string name="close">Close</string>
     <string name="yellow">Yellow</string>
     <string name="green">Green</string>

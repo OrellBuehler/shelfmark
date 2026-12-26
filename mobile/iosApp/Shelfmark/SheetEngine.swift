@@ -20,7 +20,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     private let pages: Sheets
     private let reader: SheetReader
     private let host: SheetsController
-    private var slides: Bool
+    private var look: Look
 
     init(_ source: any Source, place: Place?, look: Look) {
         pages = source.sheets
@@ -28,7 +28,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
         count = Int(source.sheets.count)
         isText = source.isText
         reader = SheetReader(source)
-        slides = look.slide
+        self.look = look
         let start = place.map { Int(source.sheets.index(progress: $0.totalProgression)) } ?? 0
         host = SheetsController(reader: reader, count: count, index: start, paper: look.paper)
         self.place = pages.place(index: Int32(start))
@@ -39,12 +39,12 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
         }
         host.onTap = { [weak self] share in
             guard let self else { return }
-            if share < edge { turn(forward: false) } else if share > 1 - edge { turn(forward: true) } else { onMiddleTap() }
+            if share < edge { turn(forward: self.look.edgesForward) } else if share > 1 - edge { turn(forward: true) } else { onMiddleTap() }
         }
     }
 
     func turn(forward: Bool) {
-        host.go(to: host.target + (forward ? 1 : -1), animated: slides)
+        host.go(to: host.target + (forward ? 1 : -1), animated: look.slide)
     }
 
     func goTo(place: Place) {
@@ -108,7 +108,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     func draw(_: [Marking]) async {}
 
     func apply(look: Look) {
-        slides = look.slide
+        self.look = look
         host.paper = look.paper
     }
 

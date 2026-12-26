@@ -16,10 +16,12 @@ protocol ReaderPages: ObservableObject, ReaderEngine {
     func isInLastSection() -> Bool
     func draw(_ marks: [Marking]) async
     var sheets: SheetEngine? { get }
+    var isRightToLeft: Bool { get }
 }
 
 extension ReaderPages {
     var sheets: SheetEngine? { nil }
+    var isRightToLeft: Bool { false }
 }
 
 struct Found {
@@ -29,10 +31,6 @@ struct Found {
     let after: String
     let progress: Double
     let spot: Any
-}
-
-extension ReadiumEngine: ReaderPages {
-    var controller: UIViewController { navigator }
 }
 
 extension RustEngine: ReaderPages {}

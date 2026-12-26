@@ -5,12 +5,10 @@ import Translation
 struct ReaderView<Pages: ReaderPages>: View {
     let model: Model
     let book: Book
-    let onReopen: () -> Void
     @ObservedObject var engine: Pages
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @StateObject private var clock = FrameClock()
     @StateObject private var finder = Finder()
     @State private var chosen: Look
     @State private var minute = Int32.minuteOfDay
@@ -25,10 +23,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var controls = false
     @State private var showsContents = false
     @State private var showsLook = false
-    @State private var afterLook: (() -> Void)?
-    @State private var testing = false
-    @State private var showsReport = false
-    @State private var report: PageTurnReport?
+    @State private var guides: Bool
     @State private var entry: Entry?
     @State private var marks: [Marking] = []
     @State private var end: Place?
@@ -39,13 +34,13 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var word: Word?
     @State private var translation: String?
 
-    init(model: Model, book: Book, engine: Pages, onReopen: @escaping () -> Void) {
+    init(model: Model, book: Book, engine: Pages) {
         self.model = model
         self.book = book
-        self.onReopen = onReopen
         self.engine = engine
         let spot = model.spots[KotlinLong(value: book.id)]
         _chosen = State(initialValue: model.library.shelf.look())
+        _guides = State(initialValue: model.library.shelf.needsGuide)
         let reading = model.catalog.reading(id: book.id)
         if let sheets = engine.sheets { reading.count(sheets: Int32(sheets.count)) }
         _reading = State(initialValue: reading)
@@ -69,7 +64,7 @@ struct ReaderView<Pages: ReaderPages>: View {
             .task(id: marks) { await engine.draw(marks) }
             .task(id: engine.place) {
                 end = await engine.pageEnd()
-                guard !testing, let end else { return }
+                guard let end else { return }
                 if end.progression > 0.9999 && engine.isInLastSection()
                     || reading.isOver(chapters: engine.chapters, end: end.totalProgression) { finish() }
             }
@@ -110,7 +105,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     }
 
     private var waits: Bool {
-        controls || showsContents || showsLook || testing || phase != .active || engine.selected != nil
+        controls || showsContents || showsLook || guides || phase != .active || engine.selected != nil
             || editing != nil || sharing != nil || word != nil || translation != nil
     }
 
@@ -133,7 +128,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 if phase == .background { leave() }
             }
             .onChange(of: engine.place) { _, place in
-                if let place, !testing { reading.reached(next: place) }
+                if let place { reading.reached(next: place) }
                 back = reading.back
                 sliding = nil
             }
@@ -146,34 +141,32 @@ struct ReaderView<Pages: ReaderPages>: View {
                 }
             }
             .sheet(isPresented: $showsContents) { contents }
-            .sheet(isPresented: $showsLook, onDismiss: {
-                afterLook?()
-                afterLook = nil
-            }) {
-                lookSettings.presentationDetents([.medium, .large])
-            }
-            .alert("Test page turns", isPresented: $showsReport) {
-                Button("Close") {}
-            } message: {
-                Text(report?.text ?? "The test could not turn any pages.")
-            }
+            .sheet(isPresented: $showsLook) { lookSettings.presentationDetents([.medium, .large]) }
     }
 
     private var pages: some View {
         Page(controller: engine.controller)
             .ignoresSafeArea()
             .background(Color(argb: look.paper.background).ignoresSafeArea())
-            .overlay(alignment: .top) { if controls, !testing { top } }
+            .overlay(alignment: .top) { if controls { top } }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
-                    if let notice { banner(notice) }
-                    if controls, !testing {
+                    if let notice, !guides { banner(notice) }
+                    if controls {
                         PagePreview(path: book.path, look: look, progress: skims ? sliding : nil, sheets: engine.sheets)
                         bottom
                     }
                 }
             }
             .overlay(alignment: engine.selected?.isLow == true ? .top : .bottom) { selection }
+            .overlay {
+                if guides {
+                    TapGuide(look: look, isRightToLeft: engine.isRightToLeft) {
+                        guides = false
+                        model.library.shelf.guided()
+                    }
+                }
+            }
             .animation(.easeOut(duration: 0.15), value: controls)
             .statusBarHidden(!controls)
             .persistentSystemOverlays(controls ? .automatic : .hidden)
@@ -235,7 +228,7 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var timer: some View {
         Menu {
-            Group {
+            Section("Remind me after") {
                 ForEach([15, 30, 45, 60], id: \.self) { (minutes: Int32) in
                     timerButton("\(minutes) min", chosen: reminder?.minutes?.int32Value == minutes) {
                         reading.remind(minutes: minutes)
@@ -247,16 +240,13 @@ struct ReaderView<Pages: ReaderPages>: View {
                 if reminder != nil {
                     timerButton("Turn off", chosen: false) { reading.forgetReminder() }
                 }
-                Divider()
-                Picker("Turn pages automatically", selection: pause) {
-                    Text("Off").tag(Int?.none)
-                    ForEach([15, 30, 45, 60, 90, 120], id: \.self) { seconds in
-                        Text(seconds < 60 ? "After \(seconds) s" : "After \((Double(seconds) / 60).formatted()) min").tag(Int?.some(seconds))
-                    }
-                }
-                .pickerStyle(.menu)
             }
             .labelStyle(.titleAndIcon)
+            Picker("Turn pages automatically", selection: pause) {
+                Text("Off").tag(Int?.none)
+                ForEach([15, 30, 45, 60, 90, 120], id: \.self) { Text("After \(length($0))").tag(Int?.some($0)) }
+            }
+            .pickerStyle(.menu)
         } label: {
             Label("Reading timer", systemImage: reminder == nil && paging == nil ? "timer" : "timer.circle.fill")
         }
@@ -264,9 +254,20 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private var pause: Binding<Int?> {
         Binding(get: { paging }, set: { seconds in
+            guard let seconds else { return stopPaging() }
             paging = seconds
-            if seconds != nil { controls = false }
+            controls = false
+            notice = Notice(text: "Pages turn by themselves after \(length(seconds)).", action: "Stop", act: stopPaging)
         })
+    }
+
+    private func stopPaging() {
+        paging = nil
+        notice = nil
+    }
+
+    private func length(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds) s" : "\((Double(seconds) / 60).formatted()) min"
     }
 
     private func timerButton(_ title: String, chosen: Bool, change: @escaping () -> Void) -> some View {
@@ -300,6 +301,12 @@ struct ReaderView<Pages: ReaderPages>: View {
                 jump { $0.goTo(progress: target) }
             }
             info(place(progress, outlook), outlook.bookMinutes.map { "\(duration($0)) left in book" })
+            if paging != nil {
+                Button("Stop automatic page turning", action: stopPaging)
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+            }
             if let back {
                 Button("Back to \(page(at: back.totalProgression).map { "page \($0)" } ?? percent(back.totalProgression))") { goBack(to: back) }
                     .fontWeight(.semibold)
@@ -434,16 +441,7 @@ struct ReaderView<Pages: ReaderPages>: View {
                 }
             }
             Toggle("Slide pages", isOn: binding(\.slide) { $0.with(slide: $1) })
-            if engine.sheets == nil {
-                choice("Reader", binding(\.engine) { $0.with(engine: $1) }) {
-                    Text("Readium").tag(Engine.readium)
-                    Text("Rust").tag(Engine.rust)
-                }
-            }
-            Button("Test page turns") {
-                afterLook = test
-                showsLook = false
-            }
+            Toggle("Next page on both edges", isOn: binding(\.edgesForward) { $0.with(edgesForward: $1) })
         }
     }
 
@@ -453,10 +451,6 @@ struct ReaderView<Pages: ReaderPages>: View {
 
     private func change(_ next: Look) {
         model.library.shelf.saveLook(look: next)
-        if next.engine != chosen.engine {
-            afterLook = onReopen
-            showsLook = false
-        }
         chosen = next
     }
 
@@ -540,19 +534,6 @@ struct ReaderView<Pages: ReaderPages>: View {
             if !Task.isCancelled { notice = nil }
         }
     }
-
-    private func test() {
-        testing = true
-        reading.pause()
-        clock.start()
-        PageTurnTest(engine: engine, meter: clock.meter).start { result in
-            clock.stop()
-            testing = false
-            reading.resume()
-            report = result
-            showsReport = true
-        }
-    }
 }
 
 private struct Notice: Identifiable {
@@ -575,25 +556,41 @@ private struct Page: UIViewControllerRepresentable {
     func updateUIViewController(_: UIViewController, context _: Context) {}
 }
 
-private final class FrameClock: NSObject, ObservableObject {
-    let meter = FrameMeter()
-    private var link: CADisplayLink?
+private struct TapGuide: View {
+    let look: Look
+    let isRightToLeft: Bool
+    let onDone: () -> Void
 
-    func start() {
-        let fastest = Float(UIScreen.main.maximumFramesPerSecond)
-        let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: fastest, maximum: fastest, preferred: fastest)
-        link.add(to: .main, forMode: .common)
-        self.link = link
+    var body: some View {
+        let ink = Color(argb: look.paper.ink)
+        VStack(spacing: 0) {
+            GeometryReader { space in
+                HStack(spacing: 0) {
+                    zone(isRightToLeft ? "Next page" : "Previous page").frame(width: space.size.width * 0.3).background(ink.opacity(0.08))
+                    zone("Menu")
+                    zone(isRightToLeft ? "Previous page" : "Next page").frame(width: space.size.width * 0.3).background(ink.opacity(0.08))
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .foregroundStyle(ink)
+            }
+            .ignoresSafeArea(edges: .top)
+            VStack(spacing: 16) {
+                Text("Tap a side to turn the page, or swipe. Tap the middle for the menu.").foregroundStyle(ink)
+                Button("Got it", action: onDone).buttonStyle(.borderedProminent)
+            }
+            .padding(24)
+        }
+        .multilineTextAlignment(.center)
+        .background(Color(argb: look.paper.background).opacity(0.95), ignoresSafeAreaEdges: .all)
+        .contentShape(.rect)
+        .onTapGesture(perform: onDone)
     }
 
-    func stop() {
-        link?.invalidate()
-        link = nil
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        meter.frame(at: link.timestamp, interval: link.targetTimestamp - link.timestamp)
+    private func zone(_ label: String) -> some View {
+        Text(label)
+            .font(.headline)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -618,7 +615,7 @@ private extension Look {
         margins: Margins? = nil,
         align: Align? = nil,
         slide: Bool? = nil,
-        engine: Engine? = nil
+        edgesForward: Bool? = nil
     ) -> Look {
         doCopy(
             size: size,
@@ -629,7 +626,7 @@ private extension Look {
             margins: margins ?? self.margins,
             align: align ?? self.align,
             slide: slide ?? self.slide,
-            engine: engine ?? self.engine
+            edgesForward: edgesForward ?? self.edgesForward
         )
     }
 
@@ -643,19 +640,7 @@ private extension Look {
             margins: margins,
             align: align,
             slide: slide,
-            engine: engine
+            edgesForward: edgesForward
         )
-    }
-}
-
-private extension PageTurnReport {
-    var text: String {
-        """
-        Pages turned: \(turns)
-        Lost taps: \(lostTaps?.stringValue ?? "not measured")
-        Tap to new page: \(turnMilliseconds) ms
-        Missed frames: \(missedFrames) of \(frames)
-        Longest frame: \(longestFrameMilliseconds) ms
-        """
     }
 }

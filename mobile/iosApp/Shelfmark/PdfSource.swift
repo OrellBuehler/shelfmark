@@ -10,7 +10,7 @@ final class PdfSource: Source {
     let isText = true
 
     init?(path: String) {
-        guard let pdf = PDFDocument(url: Foundation.URL(filePath: path)), !pdf.isLocked, pdf.pageCount > 0 else { return nil }
+        guard let pdf = PDFDocument(url: URL(filePath: path)), !pdf.isLocked, pdf.pageCount > 0 else { return nil }
         let sheets = Sheets(count: Int32(pdf.pageCount))
         self.pdf = pdf
         self.sheets = sheets
