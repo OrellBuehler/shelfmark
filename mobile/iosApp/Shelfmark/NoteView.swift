@@ -14,6 +14,15 @@ struct DrawnNote {
     }
 }
 
+extension Paper {
+    var raised: Int64 {
+        [16, 8, 0].reduce(0xFF) { color, shift in
+            let (background, ink) = ((background >> shift) & 0xFF, (ink >> shift) & 0xFF)
+            return color << 8 | (background * 23 + ink * 2) / 25
+        }
+    }
+}
+
 struct NoteView: View {
     static let button: CGFloat = 48
     let note: DrawnNote
@@ -45,7 +54,7 @@ struct NoteView: View {
                     .padding(.horizontal, 18)
             }
         }
-        .background(Color(argb: look.paper.background), ignoresSafeAreaEdges: .all)
+        .background(Color(argb: look.paper.raised), ignoresSafeAreaEdges: .all)
         .environment(\.colorScheme, look.paper.isDark ? .dark : .light)
         .tint(Color(argb: (look.paper.isDark ? Theme.spruce.dark : Theme.spruce.light).accent))
     }

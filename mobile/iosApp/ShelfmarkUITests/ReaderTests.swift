@@ -123,6 +123,7 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(search.waitForNonExistence(timeout: 10))
         turn()
         turn()
+        XCTAssertTrue(app.images["Page 7"].waitForExistence(timeout: 10))
         shot("pdf-8-turned")
         app.images["Page 7"].pinch(withScale: 2.5, velocity: 2)
         Thread.sleep(forTimeInterval: 2)
@@ -137,8 +138,10 @@ final class ReaderTests: PhoneTests {
         openBook("The Lighthouse Cat", "Read")
         XCTAssertTrue(app.images["Page 1"].waitForExistence(timeout: 10))
         (1 ... 4).forEach { _ in turn() }
+        XCTAssertTrue(app.images["Page 5"].waitForExistence(timeout: 10))
         shot("comic-1")
         app.swipeLeft()
+        XCTAssertTrue(app.images["Page 6"].waitForExistence(timeout: 10))
         showControls()
         XCTAssertTrue(app.staticTexts["Page 6 of 8 · 75%"].waitForExistence(timeout: 10))
         shot("comic-2-controls")

@@ -222,6 +222,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         var style = look.style(edges: .zero)
         style.justify = false
+        style.background = UInt32(truncatingIfNeeded: look.paper.raised)
         (style.marginTop, style.marginRight, style.marginBottom, style.marginLeft) = (14, 18, 14, 18)
         let (reader, inset) = (reader, style)
         Task {
@@ -239,7 +240,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
             popover?.sourceView = host.pages
             popover?.sourceRect = CGRect(origin: host.pages.tapped, size: .zero).insetBy(dx: -8, dy: -14)
             popover?.permittedArrowDirections = [.up, .down]
-            popover?.backgroundColor = UIColor(argb: look.paper.background)
+            popover?.backgroundColor = UIColor(argb: look.paper.raised)
             popover?.delegate = host
             showsNote = true
             host.present(controller, animated: true)

@@ -237,6 +237,11 @@ private final class SheetsController: UIViewController, UICollectionViewDataSour
         onPage(next)
     }
 
+    private func fill(_ cell: SheetCell) {
+        if let picture = pictures[cell.index] { cell.show(picture, paper) }
+        mark(cell)
+    }
+
     private func mark(_ cell: SheetCell) {
         cell.mark(spot?.index == cell.index ? spot?.areas ?? [] : [])
     }
@@ -251,10 +256,13 @@ private final class SheetsController: UIViewController, UICollectionViewDataSour
         let cell = list.dequeueReusableCell(withReuseIdentifier: "sheet", for: path)
         if let cell = cell as? SheetCell {
             cell.prepare(path.item, reader)
-            if let picture = pictures[path.item] { cell.show(picture, paper) }
-            mark(cell)
+            fill(cell)
         }
         return cell
+    }
+
+    func collectionView(_: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt _: IndexPath) {
+        if let cell = cell as? SheetCell { fill(cell) }
     }
 
     func scrollViewDidScroll(_ list: UIScrollView) {
@@ -292,7 +300,6 @@ private final class SheetCell: UICollectionViewCell, UIScrollViewDelegate {
         marks.fillColor = UIColor(red: 0.96, green: 0.72, blue: 0.24, alpha: 0.5).cgColor
         page.addSubview(detail)
         page.layer.addSublayer(marks)
-        page.isAccessibilityElement = true
         page.accessibilityTraits = .image
         zoomer.addSubview(page)
         contentView.addSubview(zoomer)
@@ -305,12 +312,14 @@ private final class SheetCell: UICollectionViewCell, UIScrollViewDelegate {
         self.reader = reader
         page.accessibilityLabel = "Page \(index + 1)"
         page.image = nil
+        page.isAccessibilityElement = false
     }
 
     func show(_ picture: Picture, _ paper: Paper) {
         reset()
         self.paper = paper
         page.image = picture.image
+        page.isAccessibilityElement = true
         page.bounds.size = picture.page
         zoomer.contentSize = picture.page
         center()
