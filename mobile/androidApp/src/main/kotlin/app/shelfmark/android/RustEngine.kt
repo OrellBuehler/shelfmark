@@ -82,6 +82,7 @@ class RustEngine(
     private var shown: Mark? = null
     private var page: Page? = null
     val tapped get() = view.tapped
+    override var showsNote by mutableStateOf(false)
     private val sections = reader.info().sections
     override val isRightToLeft = reader.info().rightToLeft
     private var asking: Job? = null
@@ -309,6 +310,10 @@ fun TextPages(
                 if (!pages.isOpen(page)) pages.goTo(page)
             }
             BackHandler(onBack = close)
+            DisposableEffect(Unit) {
+                pages.showsNote = true
+                onDispose { pages.showsNote = false }
+            }
             NoteWindow(
                 engine = pages,
                 note = found,

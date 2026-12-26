@@ -146,6 +146,101 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(button("Read on, 75%").waitForExistence(timeout: 30))
     }
 
+    func testNotesAndOtherPagesAreSeenInPlace() {
+        openLibrary()
+        openBook("The Salt Road", "Read")
+        let note = app.buttons["Go to the note"]
+        openNote()
+        shot("note-1")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        openNote()
+        note.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(text("Footnotes are shown without leaving the page.").waitForExistence(timeout: 10))
+        shot("note-2-end")
+        needControls()
+        back().tap()
+        XCTAssertTrue(text("began with a footnote").waitForExistence(timeout: 10))
+
+        needControls()
+        let start = page()
+        app.buttons["Look at other pages"].tap()
+        lookAhead("flip-1")
+        back().tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 10))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).press(forDuration: 0.05, thenDragTo: middle)
+        lookAhead("flip-2")
+        middle.tap()
+        XCTAssertTrue(app.buttons["Contents"].waitForNonExistence(timeout: 10))
+        shot("flip-3-opened")
+        needControls()
+        let opened = page()
+        XCTAssertNotEqual(opened, start)
+        app.buttons["Look at other pages"].tap()
+        let leaf = app.buttons[opened.components(separatedBy: " of").first ?? ""]
+        XCTAssertTrue(leaf.waitForExistence(timeout: 10))
+        shot("flip-3-again")
+        XCTAssertEqual(leaf.frame.midX, app.frame.midX, accuracy: 20)
+        app.buttons["Close the page previews"].tap()
+        back().tap()
+
+        scroll()
+        openNote()
+        shot("note-3-scrolling")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        needControls()
+        app.buttons["Look at other pages"].tap()
+        lookAhead("flip-4-scrolling")
+        app.buttons["Close the page previews"].tap()
+        XCTAssertTrue(app.buttons["Look at other pages"].waitForExistence(timeout: 10))
+        scroll()
+    }
+
+    private func openNote() {
+        let line = text("began with a footnote")
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        let (width, y) = (app.frame.width, line.frame.minY + 16)
+        let note = app.buttons["Go to the note"]
+        for x in [0.654, 0.63, 0.68, 0.6] {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * x, dy: y)).tap()
+            if note.waitForExistence(timeout: 3) { break }
+        }
+        if !note.exists { shot("no-note") }
+        XCTAssertTrue(note.exists)
+        XCTAssertTrue(text("Footnotes are shown without leaving the page.").exists)
+    }
+
+    private func lookAhead(_ name: String) {
+        XCTAssertTrue(app.buttons["Close the page previews"].waitForExistence(timeout: 10))
+        shot(name)
+        for _ in 0 ..< 3 {
+            app.swipeLeft()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(back().waitForExistence(timeout: 10))
+        shot("\(name)-ahead")
+    }
+
+    private func back() -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Back to ' AND label != 'Back to books'")).firstMatch
+    }
+
+    private func needControls() {
+        if !app.buttons["Contents"].exists { showControls() }
+    }
+
+    private func scroll() {
+        needControls()
+        openLook()
+        let row = app.switches["Scroll instead of turning pages"]
+        reach(row)
+        row.switches.firstMatch.tap()
+        closeLook()
+    }
+
     func testAnAudiobookPlaysInTheBackground() {
         openLibrary()
         app.buttons["Sort and filter"].tap()

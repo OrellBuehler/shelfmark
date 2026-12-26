@@ -176,7 +176,13 @@ class ReaderTest : PhoneTest() {
         assertTrue(device.wait(Until.gone(By.desc("Contents")), 10_000))
         shot("flip-3-opened")
         showControls()
-        assertNotEquals(start, find(By.textStartsWith("Page ")).text)
+        val opened = find(By.textStartsWith("Page ")).text
+        assertNotEquals(start, opened)
+        tap(By.desc("Look at other pages"))
+        val middle = find(By.desc(opened.substringBefore(" of"))).visibleCenter.x
+        assertEquals(x.toFloat(), middle.toFloat(), 40f)
+        shot("flip-3-again")
+        tap(By.desc("Close the page previews"))
         tap(By.textStartsWith("Back to"))
 
         showControls()

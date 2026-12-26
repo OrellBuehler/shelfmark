@@ -98,6 +98,8 @@ interface Pages : ReaderEngine {
 
     suspend fun draw(marks: List<Marking>)
 
+    val showsNote: Boolean get() = false
+
     fun leaves(): Leaves
 }
 

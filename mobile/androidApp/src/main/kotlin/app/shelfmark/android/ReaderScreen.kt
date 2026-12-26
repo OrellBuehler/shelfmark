@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -172,6 +173,7 @@ fun ReaderScreen(
     BackHandler(onBack = onClose)
     BackHandler(flip != null) { flip = null }
     LaunchedEffect(controls) { if (!controls) flip = null }
+    LaunchedEffect(look, LocalWindowInfo.current.containerSize) { flip = null }
     DisposableEffect(flip) {
         val seen = flip
         onDispose { seen?.close() }
@@ -220,7 +222,8 @@ fun ReaderScreen(
         if (last.progression > ALMOST && pages.isInLastSection() || reading.isOver(pages.chapters, last.totalProgression)) finished = true
     }
     val lifecycle = LocalLifecycleOwner.current
-    val waits = controls || sheet != null || guides || editing != null || sharing != null || engine?.selected != null
+    val waits =
+        controls || sheet != null || guides || editing != null || sharing != null || engine?.selected != null || engine?.showsNote == true
     LaunchedEffect(paging, place, waits) {
         val seconds = paging?.takeIf { !waits } ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {

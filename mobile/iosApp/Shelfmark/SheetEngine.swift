@@ -13,6 +13,7 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     let count: Int
     let isText: Bool
     var onMiddleTap: () -> Void = {}
+    var onPull: () -> Void = {}
     var onMark: (String) -> Void = { _ in }
     var controller: UIViewController { host }
     var sheets: SheetEngine? { self }
@@ -110,6 +111,22 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     func apply(look: Look) {
         self.look = look
         host.paper = look.paper
+    }
+
+    func leaves() -> Leaves {
+        { [weak self] progress in
+            guard let self else { return nil }
+            return leaf(progress.map { Int(self.pages.index(progress: $0)) } ?? host.index)
+        }
+    }
+
+    private func leaf(_ index: Int) -> Leaf {
+        Leaf(id: "\(index)", place: pages.place(index: Int32(index))) { [weak self, count] forward in
+            let next = index + (forward ? 1 : -1)
+            return (0 ..< count).contains(next) ? self?.leaf(next) : nil
+        } picture: { [reader, look] size in
+            await reader.picture(index, in: size, scale: UIScreen.main.scale, paper: look.paper)?.image
+        }
     }
 
     func preview(at progress: Double, in window: CGSize, paper: Paper) async -> UIImage? {
