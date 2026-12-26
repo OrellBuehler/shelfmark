@@ -29,7 +29,7 @@ struct SettingsView: View {
                         leaves = Fact(name: "Sign out", value: "Downloaded books are removed from this phone when you sign out.")
                     }
                 }
-                Section {
+                Section("App") {
                     NavigationLink { AppearanceView() } label: { label("Appearance", "Colors, light or dark") }
                     NavigationLink { ReaderSettingsView() } label: { label("Reader", "Paper, text and how pages turn") }
                     NavigationLink { DownloadsView() } label: {
@@ -37,7 +37,7 @@ struct SettingsView: View {
                     }
                     ReminderSetting()
                 }
-                Section {
+                Section("Library") {
                     NavigationLink { AudibleView() } label: { label("Audible", "Bring your audiobooks into the library") }
                     if model.account?.isAdmin == true {
                         NavigationLink { AudioFoldersView() } label: {
@@ -46,6 +46,7 @@ struct SettingsView: View {
                         NavigationLink { UsersView() } label: { label("Users", "Who can use this library") }
                     }
                 }
+                Section {} footer: { Text("Shelfmark \(version)").frame(maxWidth: .infinity) }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -65,6 +66,10 @@ struct SettingsView: View {
             }
         }
         .tint(Color(argb: palette.accent))
+    }
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
     private func label(_ name: String, _ hint: String) -> some View {

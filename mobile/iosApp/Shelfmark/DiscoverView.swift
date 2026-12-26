@@ -10,21 +10,32 @@ private struct Chosen: Identifiable {
 }
 
 struct DiscoverView: View {
-    let onBrowse: (Pick) -> Void
     let onSignIn: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
-    @State private var opened: [Int64] = []
+    @State private var opened = NavigationPath()
+    @State private var type = Scope.all
     @State private var part = Part.forYou
     @State private var search = ""
     @State private var chosen: Chosen?
     @State private var problem: Problem?
 
     var body: some View {
-        let background = Color(argb: palette.background)
         NavigationStack(path: $opened) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
+                    VStack(spacing: 12) {
+                        if model.hits == nil {
+                            Picker("Discover", selection: $part) {
+                                Text("For you").tag(Part.forYou)
+                                Text("Popular").tag(Part.popular)
+                                Text("Wishlist").tag(Part.wishlist)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        TypePicker(type: $type)
+                    }
+                    .padding(.horizontal)
                     if let hits = model.hits {
                         results(hits)
                     } else {
@@ -36,37 +47,26 @@ struct DiscoverView: View {
                 }
                 .padding(.bottom)
             }
-            .id(model.hits?.search ?? "\(part)")
-            .background(background)
-            .safeAreaInset(edge: .top) {
-                if model.hits == nil {
-                    Picker("Discover", selection: $part) {
-                        Text("For you").tag(Part.forYou)
-                        Text("Popular").tag(Part.popular)
-                        Text("Wishlist").tag(Part.wishlist)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding([.horizontal, .bottom])
-                    .background(background)
-                }
-            }
+            .background(Color(argb: palette.background))
             .navigationTitle("Discover")
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
             .autocorrectionDisabled()
             .onSubmit(of: .search) { run(search) }
             .onChange(of: search) { if search.isEmpty { run("") } }
+            .onChange(of: model.hits?.search, initial: true) { _, found in if let found { search = found } }
             .toolbar { countries }
             .refreshable {
                 await refresh()
                 if let hits = model.hits { try? await model.catalog.discover.search(text: hits.search) }
             }
             .task { if model.ideas == nil { await refresh() } }
-            .opensBooks(onBrowse)
+            .navigationDestination(for: ListRoute.self) { TipsView(id: $0.id, type: $type) { chosen = Chosen(id: $0.key) } }
+            .followsRoutes()
         }
         .sheet(item: $chosen) { chosen in
             TipView(id: chosen.id) { book in
                 self.chosen = nil
-                opened = [book]
+                opened = NavigationPath([Route.book(book)])
             }
             .tint(Color(argb: palette.accent))
         }
@@ -86,9 +86,11 @@ struct DiscoverView: View {
     @ViewBuilder private var ideas: some View {
         let personal = part == .forYou
         if let all = model.ideas {
-            let shown = all.filter { $0.isPersonal == personal && !(personal && $0.tips?.isEmpty == true) }
+            let shown = all.filter { idea in
+                idea.isPersonal == personal && !((personal || type != .all) && idea.tips?.contains { type.has(tip: $0) } == false)
+            }
             ForEach(shown, id: \.id) { idea in
-                IdeaRow(idea: idea) { chosen = Chosen(id: $0.key) }
+                IdeaRow(idea: idea, type: type) { chosen = Chosen(id: $0.key) }
             }
             if shown.isEmpty {
                 Hint(text: "Nothing to suggest right now. Suggestions come from your series, the books you rated or finished, "
@@ -100,8 +102,8 @@ struct DiscoverView: View {
     }
 
     @ViewBuilder private var wishlist: some View {
-        let wanted = model.wishes.filter { $0.wish == .wanted && $0.owned == nil }
-        let hidden = model.wishes.filter { $0.wish == .hidden }
+        let wanted = model.wishes.filter { $0.wish == .wanted && $0.owned == nil && type.has(tip: $0) }
+        let hidden = model.wishes.filter { $0.wish == .hidden && type.has(tip: $0) }
         if wanted.isEmpty {
             Hint(text: "Your wishlist is empty. Pick a book on the other tabs and choose “Want to read” "
                 + "to keep it here until it is in your library.")
@@ -110,6 +112,7 @@ struct DiscoverView: View {
         }
         if !hidden.isEmpty {
             Heading(title: "Not interested", hint: "These are left out of every list. Select one to bring it back.")
+                .padding(.horizontal)
             grid(hidden).opacity(0.7)
         }
     }
@@ -117,7 +120,7 @@ struct DiscoverView: View {
     @ViewBuilder private func results(_ hits: Hits) -> some View {
         if hits.problem != nil {
             Failed(text: "The search did not work.") { run(hits.search) }
-        } else if let tips = hits.tips {
+        } else if let tips = hits.tips?.filter({ type.has(tip: $0) }) {
             if tips.isEmpty { Hint(text: "Nothing found. Try fewer words, or the author's name on its own.") }
             grid(tips)
         } else {
@@ -126,12 +129,7 @@ struct DiscoverView: View {
     }
 
     private func grid(_ tips: [Tip]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
-            ForEach(tips, id: \.key) { tip in
-                TipCell(tip: tip) { chosen = Chosen(id: tip.key) }
-            }
-        }
-        .padding(.horizontal)
+        TipsGrid(tips: tips) { chosen = Chosen(id: $0.key) }.padding(.horizontal)
     }
 
     private func run(_ text: String) {
@@ -161,24 +159,54 @@ private struct Hint: View {
     }
 }
 
-private struct Heading: View {
-    let title: String
-    let hint: String?
+private struct ListRoute: Hashable {
+    let id: String
+}
+
+private struct TypePicker: View {
+    @Binding var type: Scope
+
+    var body: some View {
+        Picker("Show", selection: $type) {
+            ForEach(Scope.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+private struct TipsGrid: View {
+    let tips: [Tip]
+    let onChoose: (Tip) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 20) {
+            ForEach(tips, id: \.key) { tip in
+                TipCell(tip: tip) { onChoose(tip) }
+            }
+        }
+    }
+}
+
+private struct TipsView: View {
+    let id: String
+    @Binding var type: Scope
+    let onChoose: (Tip) -> Void
+    @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(Color(argb: palette.ink))
-                .accessibilityAddTraits(.isHeader)
-            if let hint {
-                Text(hint)
-                    .font(.footnote)
-                    .foregroundStyle(Color(argb: palette.muted))
+        let idea = model.ideas?.first { $0.id == id }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let reason = idea?.reason { Muted(text: reason) }
+                TypePicker(type: $type)
+                TipsGrid(tips: (idea?.tips ?? []).filter { type.has(tip: $0) }, onChoose: onChoose)
             }
+            .padding([.horizontal, .bottom])
         }
-        .padding(.horizontal)
+        .background(Color(argb: palette.background))
+        .navigationTitle(idea?.title ?? "")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -202,14 +230,23 @@ private struct Failed: View {
 
 private struct IdeaRow: View {
     let idea: Idea
+    let type: Scope
     let onChoose: (Tip) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let tips = idea.tips
+        let tips = idea.tips?.filter { type.has(tip: $0) }
         VStack(alignment: .leading, spacing: 10) {
-            Heading(title: idea.title, hint: idea.reason)
+            HStack(alignment: .firstTextBaseline) {
+                Heading(title: idea.title, hint: idea.reason).frame(maxWidth: .infinity, alignment: .leading)
+                if tips?.isEmpty == false {
+                    NavigationLink("See all", value: ListRoute(id: idea.id))
+                        .font(.subheadline)
+                        .accessibilityLabel("See all: \(idea.title)")
+                }
+            }
+            .padding(.horizontal)
             if tips == nil, idea.problem != nil {
                 Failed(text: "This list could not be loaded.", onRetry: load)
             } else if tips?.isEmpty == true {
@@ -234,7 +271,7 @@ private struct IdeaRow: View {
                 .scrollDisabled(tips == nil)
             }
         }
-        .onChange(of: tips == nil && idea.problem == nil, initial: true) { _, waits in
+        .onChange(of: idea.tips == nil && idea.problem == nil, initial: true) { _, waits in
             if waits { load() }
         }
     }

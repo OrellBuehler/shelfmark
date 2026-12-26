@@ -10,6 +10,24 @@ import java.util.regex.Pattern
 
 class ScreensTest : PhoneTest() {
     @Test
+    fun theHomePageLeadsToTheAudiobooks() {
+        openLibrary()
+        tap(By.text("Home"))
+        find(By.text("Recently added"))
+        shot("home-1")
+        reach(By.desc("See all: Audiobooks"))
+        shot("home-2")
+        tap(By.desc("See all: Audiobooks"))
+        find(By.text("Songs of the Estuary"))
+        assertTrue(device.wait(Until.gone(title), 10_000))
+        shot("home-3-audiobooks")
+        tap(By.desc("Show as a list"))
+        find(By.text("Songs of the Estuary"))
+        shot("home-4-list")
+        tap(By.desc("Show covers"))
+    }
+
+    @Test
     fun aBookIsContinuedAndKeptReady() {
         openLibrary()
         server("read")
@@ -36,6 +54,7 @@ class ScreensTest : PhoneTest() {
     @Test
     fun colorsAndTheReminderAreChosen() {
         openLibrary()
+        tap(By.text("Home"))
         tap(By.desc("Settings"))
         tap(By.text("Appearance"))
         tap(By.text("Mulberry"))
@@ -64,6 +83,7 @@ class ScreensTest : PhoneTest() {
     @Test
     fun theReaderIsSetUp() {
         openLibrary()
+        tap(By.text("Home"))
         tap(By.desc("Settings"))
         tap(By.text("Reader"))
         tap(By.text("Black"))
@@ -79,6 +99,7 @@ class ScreensTest : PhoneTest() {
         tap(By.desc("Go back"))
         tap(By.desc("Go back"))
 
+        tap(By.text("Library"))
         openBook()
         val number = By.text(Pattern.compile("\\d+ of \\d+"))
         val before = find(number).text
@@ -104,6 +125,7 @@ class ScreensTest : PhoneTest() {
         find(By.textStartsWith("Read on"))
         device.pressBack()
 
+        tap(By.text("Home"))
         tap(By.desc("Settings"))
         tap(By.text("Reader"))
         val defaults = By.text("Back to the defaults")

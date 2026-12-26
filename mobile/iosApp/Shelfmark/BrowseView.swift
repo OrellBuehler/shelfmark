@@ -2,64 +2,80 @@ import Shared
 import SwiftUI
 
 struct BrowseView: View {
-    let onPick: (Pick) -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
-    @State private var kind = Kind.authors
+    @State private var kind: Kind
     @State private var search = ""
-    @State private var found: [Choice] = []
 
-    var body: some View {
-        NavigationStack {
-            List(found, id: \.pick) { choice in
-                Button {
-                    onPick(choice.pick)
-                    dismiss()
-                } label: {
-                    HStack {
-                        Text(choice.pick.name)
-                            .foregroundStyle(Color(argb: palette.ink))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if let count = choice.count {
-                            Text(count.intValue, format: .number)
-                                .foregroundStyle(Color(argb: palette.muted))
-                        }
-                    }
-                }
-                .listRowBackground(Color(argb: palette.surface))
-            }
-            .id(kind)
-            .overlay {
-                if found.isEmpty { Text("Nothing found.").foregroundStyle(Color(argb: palette.muted)) }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color(argb: palette.background))
-            .safeAreaInset(edge: .top) {
-                Picker("Browse", selection: $kind) {
-                    Text("Authors").tag(Kind.authors)
-                    Text("Series").tag(Kind.series)
-                    Text("Tags").tag(Kind.tags)
-                    Text("Status").tag(Kind.status)
-                    Text("Saved").tag(Kind.saved)
-                }
-                .pickerStyle(.segmented)
-                .padding([.horizontal, .bottom])
-                .background(Color(argb: palette.background))
-            }
-            .navigationTitle("Browse")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
-            .autocorrectionDisabled()
-            .toolbar { Button("Close", systemImage: "xmark") { dismiss() } }
-            .onChange(of: kind, initial: true) { find() }
-            .onChange(of: search) { find() }
-            .onChange(of: model.choices) { find() }
-        }
-        .tint(Color(argb: palette.accent))
+    init(kind: Kind) {
+        _kind = State(initialValue: kind)
     }
 
-    private func find() {
-        found = model.catalog.find(kind: kind, search: search)
+    var body: some View {
+        let found = model.catalog.find(kind: kind, search: search)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                Picker("Browse", selection: $kind) {
+                    ForEach([Kind.authors, .series, .tags, .saved], id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                ForEach(found, id: \.pick) { choice in
+                    NavigationLink(value: Route.shelf(choice.pick)) { ChoiceLine(choice: choice) }
+                        .buttonStyle(.plain)
+                }
+                if found.isEmpty {
+                    Text("Nothing found.")
+                        .foregroundStyle(Color(argb: palette.muted))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
+                }
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .background(Color(argb: palette.background))
+        .navigationTitle(kind.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+        .autocorrectionDisabled()
+    }
+}
+
+private struct ChoiceLine: View {
+    let choice: Choice
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if choice.books.isEmpty {
+                Image(systemName: choice.pick.kind.image).frame(width: 24).foregroundStyle(Color(argb: palette.accent))
+            } else {
+                stack
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(choice.pick.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(argb: palette.ink))
+                    .lineLimit(2)
+                if !choice.text.isEmpty { Muted(text: choice.text) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(argb: palette.muted))
+        }
+        .multilineTextAlignment(.leading)
+        .contentShape(.rect)
+    }
+
+    private var stack: some View {
+        ZStack(alignment: .leading) {
+            ForEach(Array(choice.books.enumerated().reversed()), id: \.element.id) { index, entry in
+                CoverView(entry: entry, titled: false)
+                    .frame(width: 44)
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(argb: palette.background), lineWidth: 1.5) }
+                    .padding(.leading, CGFloat(index) * 14)
+            }
+        }
+        .frame(width: 72, alignment: .leading)
     }
 }

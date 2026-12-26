@@ -51,17 +51,11 @@
     <string name="not_saved">Not saved. The server can\'t be reached.</string>
     <string name="try_again">Try again</string>
     <string name="search">Search</string>
-    <plurals name="search_books">
-        <item quantity="one">Search %1$d book</item>
-        <item quantity="other">Search %1$d books</item>
-    </plurals>
     <string name="clear">Clear search</string>
-    <string name="browse">Browse</string>
     <string name="authors">Authors</string>
     <string name="tags">Tags</string>
     <string name="saved">Saved</string>
     <string name="nothing_found">Nothing found.</string>
-    <string name="all_books">Show all books</string>
     <string name="downloaded">Downloaded</string>
     <string name="order_added">Date added</string>
     <string name="order_title">Title</string>
@@ -83,7 +77,6 @@
     <string name="download_audio">Download audiobook, %1$s</string>
     <string name="listen">Listen</string>
     <string name="listen_on">Listen on, %1$s left</string>
-    <string name="audiobooks">Audiobooks</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="back_15">Back 15 seconds</string>
@@ -229,7 +222,7 @@
     <string name="remove_bookmark_at">Remove bookmark at %1$s</string>
     <string name="add_bookmark">Add bookmark</string>
     <string name="bookmarks">Bookmarks</string>
-    <string name="stats">Statistics</string>
+    <string name="stats">Insights</string>
     <string name="words">Words</string>
     <plurals name="words_kept">
         <item quantity="one">%1$d word looked up</item>
@@ -255,14 +248,54 @@
     <string name="more">More: %1$s</string>
     <string name="save">Save</string>
     <string name="no_stats">No reading time yet. It appears once you have read in a book.</string>
+    <string name="home">Home</string>
+    <string name="see_all">See all</string>
+    <string name="see_all_of">See all: %1$s</string>
+    <string name="today">Today</string>
+    <plurals name="in_a_row">
+        <item quantity="one">%1$d day in a row</item>
+        <item quantity="other">%1$d days in a row</item>
+    </plurals>
+    <string name="show_list">Show as a list</string>
+    <string name="show_covers">Show covers</string>
+    <string name="sort_by">Sort by %1$s</string>
+    <plurals name="books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="search_stores">Search in Discover</string>
+    <string name="more_in">More in %1$s</string>
+    <string name="more_by">More by %1$s</string>
+    <string name="app">App</string>
+    <string name="version">Shelfmark %1$s</string>
+    <string name="show_more">Show more</string>
+    <string name="show_less">Show less</string>
+    <string name="your_time">Your time</string>
+    <string name="about_book">About this book</string>
+    <string name="details">Details</string>
+    <string name="on_this_phone">On this phone</string>
+    <string name="time">Time</string>
+    <string name="pages">Pages</string>
+    <string name="a_day">%1$s a day</string>
+    <plurals name="pages_a_day">
+        <item quantity="one">%1$d page a day</item>
+        <item quantity="other">%1$d pages a day</item>
+    </plurals>
+    <plurals name="count_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="earlier">Earlier</string>
+    <string name="later">Later</string>
+    <string name="weekdays">Days of the week</string>
+    <string name="all_time">All time</string>
+    <string name="last_used">last read %1$s</string>
     <string name="previous_month">Previous month</string>
     <string name="next_month">Next month</string>
     <string name="on_day">%1$s: %2$s</string>
     <string name="day_read">Read</string>
     <string name="day_reached">Goal reached</string>
     <string name="day_finished">Book finished</string>
-    <string name="time_per_month">Time per month</string>
-    <string name="most_in">Most in %1$s: %2$s</string>
     <string name="finished_books">Finished books</string>
     <string name="listened">Listened</string>
     <string name="most_read">Most read books</string>
