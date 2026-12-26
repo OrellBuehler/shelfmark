@@ -374,6 +374,8 @@ fn draws_small_previews() {
     let mean = |pixels: &[u8]| pixels.iter().map(|v| *v as f64).sum::<f64>() / pixels.len() as f64;
     assert!((mean(&whole) - mean(&small)).abs() < 1.0);
     assert_eq!(reader.preview(page, &[], 400).unwrap(), whole);
+    let other = reader.another(SCREEN, Settings::default());
+    assert_eq!(other.render(page, &[]).unwrap(), whole);
 }
 
 #[test]

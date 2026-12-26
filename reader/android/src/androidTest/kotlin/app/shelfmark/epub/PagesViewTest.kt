@@ -154,6 +154,12 @@ class PagesViewTest {
                 expected = reader.nextPage(expected)!!
             }
             wait("two pages forward") { shown == expected }
+            var pulled = 0
+            scenario.onActivity { view.onPull = { pulled++ } }
+            view.swipe(view.height * 0.6f, view.height * 0.3f)
+            view.swipe(view.height * 0.3f, view.height * 0.6f)
+            assertEquals(1, pulled)
+            assertEquals(expected, shown)
 
             val kept = place!!
             shown = null

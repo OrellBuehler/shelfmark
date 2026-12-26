@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.PointF
 import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
@@ -29,6 +30,7 @@ private const val FLING = 0.8f
 private const val PULL = 0.25f
 private const val EDGE = 0.3f
 private const val SLOP = 8f
+private const val LIFT = 64f
 private const val PUSH = 6f
 private const val CORNER = 0.15f
 private const val BORDER = 0.08f
@@ -84,11 +86,14 @@ class PagesView(
     var slide = true
     var onPage: (Page, Locator) -> Unit = { _, _ -> }
     var onTap: () -> Unit = {}
+    var onPull: () -> Unit = {}
     var onHit: (Hit) -> Unit = {}
     var onMark: (Int, List<RectF>) -> Unit = { _, _ -> }
     var onSelect: (Selection?) -> Unit by selector::onSelect
     var selectionColor: UInt by selector::color
     var onError: (Exception) -> Unit = {}
+    var tapped = PointF()
+        private set
     var marks: List<Mark> = emptyList()
         set(value) {
             field = value
@@ -142,6 +147,7 @@ class PagesView(
     private var dragX = 0f
     private var dragY = 0f
     private var crosses = false
+    private var lifts = false
     private var pressed = false
     private val hold = Runnable { longPress() }
 
@@ -721,6 +727,7 @@ class PagesView(
                 downY = event.y
                 pressed = !strip.flings
                 crosses = false
+                lifts = false
                 if (!pressed) strip.stop()
                 if (rests && selector.grab(event.x, event.y)) {
                     pressed = false
@@ -740,6 +747,7 @@ class PagesView(
                     dragFrom != null && scrolls -> releaseStrip(tracker)
                     crosses -> cross(event.x - downX, event.y - downY)
                     dragFrom != null -> release(tracker)
+                    lifts && event.actionMasked == MotionEvent.ACTION_UP && downY - event.y > LIFT * density -> onPull()
                     tapped -> tap(event.x, event.y)
                 }
                 tracker.recycle()
@@ -759,6 +767,8 @@ class PagesView(
                 dragFrom = position
                 dragX = event.x
                 parent?.requestDisallowInterceptTouchEvent(true)
+            } else {
+                lifts = y < 0
             }
         }
         val from = dragFrom ?: return
@@ -836,6 +846,7 @@ class PagesView(
         x: Float,
         y: Float,
     ) {
+        tapped = PointF(x, y)
         if (selector.tap(x, y)) return
         val spot = spot(x, y) ?: return
         val sheet = sheets[spot.index]

@@ -713,6 +713,11 @@ impl EpubReader {
         })
     }
 
+    pub fn another(&self, screen: Screen, style: Style) -> Arc<Self> {
+        let reader = self.reader.another(self::screen(screen), settings(style));
+        Arc::new(Self { reader })
+    }
+
     pub fn open_note(&self, range: TextRange, screen: Screen, style: Style) -> Option<Arc<Self>> {
         let section = range.section as usize;
         let reader = self
