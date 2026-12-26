@@ -155,7 +155,7 @@ fun DiscoverScreen(
                     }
                 } else if (hits == null) {
                     PrimaryTabRow(part.ordinal, containerColor = background) {
-                        Part.entries.forEach { Tab(it == part, onClick = { part = it }, text = { Text(stringResource(it.label)) }) }
+                        Part.entries.forEach { Tab(it == part, onClick = { part = it }, text = { Short(stringResource(it.label)) }) }
                     }
                 }
             }

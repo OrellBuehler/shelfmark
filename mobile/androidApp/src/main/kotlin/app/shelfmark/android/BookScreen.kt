@@ -186,7 +186,7 @@ private fun Heading(
                 ?.narrators
                 ?.joinToString()
                 ?.ifEmpty { null }
-        if (narrators != null) Muted(stringResource(R.string.narrated_by, narrators), Modifier.padding(4.dp))
+        if (narrators != null) Muted(stringResource(R.string.narrated_by, narrators), Modifier.padding(4.dp), TextAlign.Center)
     }
 }
 
@@ -232,7 +232,7 @@ private fun Actions(
             if (readable) FilledTonalButton(listen, BIG, content = label) else Button(listen, BIG, content = label)
         }
         val facts = listOfNotNull(spot?.device?.let { stringResource(R.string.last_read_on, it) }, left)
-        if (facts.isNotEmpty()) Muted(facts.joinToString(" · "))
+        if (facts.isNotEmpty()) Muted(facts.joinToString(" · "), align = TextAlign.Center)
     }
 }
 

@@ -189,7 +189,7 @@ private fun Doors(
             Surface({ onBrowse(kind) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(4.dp, 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                     Icon(painterResource(kind.icon), null, Modifier.size(22.dp), MaterialTheme.colorScheme.primary)
-                    Text(stringResource(kind.label), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    Short(stringResource(kind.label), MaterialTheme.typography.labelMedium)
                 }
             }
         }

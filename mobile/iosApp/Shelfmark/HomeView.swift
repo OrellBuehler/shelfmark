@@ -70,23 +70,38 @@ private struct TodayPanel: View {
 
     var body: some View {
         let week = stats.period(term: .week, back: 0)
-        let today = week.bars.last { !$0.isAhead }?.total ?? 0
-        let goal = stats.daily
         Panel {
-            HStack(spacing: 16) {
-                if let goal { Ring(goal: goal) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Muted(text: "Today")
-                    Text(goal?.doneText ?? StatsKt.duration(seconds: today)).font(.title3.weight(.semibold))
-                    if let goal { Muted(text: "of \(goal.text)") }
-                    if stats.streak > 0 { Muted(text: stats.streak == 1 ? "1 day in a row" : "\(stats.streak) days in a row") }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    today(week)
+                    Spacer(minLength: 16)
+                    bars(week)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                BarsView(bars: week.bars, height: 52, label: { _, bar in bar.first.date(.dateTime.weekday(.narrow)) })
-                    .frame(width: 132)
+                VStack(alignment: .leading, spacing: 12) {
+                    today(week)
+                    bars(week)
+                }
             }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private func today(_ week: Period) -> some View {
+        let goal = stats.daily
+        let seconds = week.bars.last { !$0.isAhead }?.total ?? 0
+        return HStack(spacing: 16) {
+            if let goal { Ring(goal: goal) }
+            VStack(alignment: .leading, spacing: 2) {
+                Muted(text: "Today")
+                Text(goal?.doneText ?? StatsKt.duration(seconds: seconds)).font(.title3.weight(.semibold))
+                if let goal { Muted(text: "of \(goal.text)") }
+                if stats.streak > 0 { Muted(text: stats.streak == 1 ? "1 day in a row" : "\(stats.streak) days in a row") }
+            }
+        }
+    }
+
+    private func bars(_ week: Period) -> some View {
+        BarsView(bars: week.bars, height: 52, label: { _, bar in bar.first.date(.dateTime.weekday(.narrow)) }).frame(width: 132)
     }
 }

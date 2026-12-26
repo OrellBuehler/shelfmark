@@ -22,8 +22,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,9 +42,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.shelfmark.library.Entry
 import app.shelfmark.library.duration
 
@@ -62,6 +66,12 @@ fun Title(
         if (hint != null) Muted(hint)
     }
 }
+
+@Composable
+fun Short(
+    text: String,
+    style: TextStyle = LocalTextStyle.current,
+) = Text(text, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize), maxLines = 1, softWrap = false, style = style)
 
 @Composable
 fun Panel(
@@ -88,7 +98,7 @@ fun <T> Segments(
             shape = SegmentedButtonDefaults.itemShape(index, all.size),
             contentPadding = PaddingValues(horizontal = 6.dp),
             icon = {},
-        ) { Text(label(one), maxLines = 1, style = MaterialTheme.typography.bodyMedium) }
+        ) { Short(label(one), MaterialTheme.typography.bodyMedium) }
     }
 }
 

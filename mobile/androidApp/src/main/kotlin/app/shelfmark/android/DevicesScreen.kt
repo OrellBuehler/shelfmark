@@ -145,7 +145,8 @@ fun Remark(text: String) =
 fun Muted(
     text: String,
     modifier: Modifier = Modifier,
-) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    align: TextAlign? = null,
+) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, style = MaterialTheme.typography.bodySmall)
 
 @Composable
 private fun Reader(

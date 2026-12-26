@@ -5,9 +5,11 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDoc
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -132,17 +134,24 @@ private fun Today(
 ) = Panel(onClick) {
     val week = remember(stats) { stats.period(Term.Week, 0) }
     val goal = stats.daily
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (goal != null) Ring(goal, 64.dp)
-        Column(Modifier.weight(1f)) {
-            Muted(stringResource(R.string.today))
-            Text(
-                goal?.doneText ?: duration(week.bars.last { !it.isAhead }.total),
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            if (goal != null) Muted(stringResource(R.string.goal_of, goal.text))
-            if (stats.streak > 0) Muted(pluralStringResource(R.plurals.in_a_row, stats.streak, stats.streak))
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        Arrangement.SpaceBetween,
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Row(Modifier.padding(end = 16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            if (goal != null) Ring(goal, 64.dp)
+            Column {
+                Muted(stringResource(R.string.today))
+                Text(
+                    goal?.doneText ?: duration(week.bars.last { !it.isAhead }.total),
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                if (goal != null) Muted(stringResource(R.string.goal_of, goal.text))
+                if (stats.streak > 0) Muted(pluralStringResource(R.plurals.in_a_row, stats.streak, stats.streak))
+            }
         }
         Column(Modifier.width(132.dp)) { Bars(week.bars, 52.dp, { _, bar -> bar.first.weekday() }) }
     }

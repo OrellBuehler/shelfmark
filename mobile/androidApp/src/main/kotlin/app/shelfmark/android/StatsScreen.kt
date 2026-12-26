@@ -224,23 +224,23 @@ private fun Periods(stats: Stats) {
                 Icon(painterResource(R.drawable.ic_next), stringResource(R.string.later))
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        bar != null && pages -> pluralStringResource(R.plurals.count_pages, bar.pages.toInt(), bar.pages.toInt())
-                        bar != null -> duration(bar.total)
-                        pages -> pluralStringResource(R.plurals.pages_a_day, period.averagePages, period.averagePages)
-                        else -> stringResource(R.string.a_day, period.averageText)
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Muted(if (bar != null) day(bar) else period.change.takeIf { !pages }.orEmpty(), Modifier.heightIn(min = 18.dp))
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    bar != null && pages -> pluralStringResource(R.plurals.count_pages, bar.pages.toInt(), bar.pages.toInt())
+                    bar != null -> duration(bar.total)
+                    pages -> pluralStringResource(R.plurals.pages_a_day, period.averagePages, period.averagePages)
+                    else -> stringResource(R.string.a_day, period.averageText)
+                },
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!pages, { pages = false }, { Text(stringResource(R.string.time)) })
+                FilterChip(pages, { pages = true }, { Text(stringResource(R.string.pages)) })
             }
-            FilterChip(!pages, { pages = false }, { Text(stringResource(R.string.time)) })
-            FilterChip(pages, { pages = true }, { Text(stringResource(R.string.pages)) }, Modifier.padding(start = 8.dp))
         }
+        Muted(if (bar != null) day(bar) else period.change.takeIf { !pages }.orEmpty(), Modifier.heightIn(min = 18.dp))
         val goal = stats.aims.find { it.kind == if (pages) GoalKind.Pages else GoalKind.Minutes }
         Column(Modifier.padding(top = 12.dp)) {
             Bars(
@@ -395,8 +395,8 @@ private fun GoalRing(
     Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.padding(bottom = 8.dp)) { Ring(goal, 64.dp) }
         Text(goal.doneText, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Muted(stringResource(R.string.goal_of, goal.text))
-        Muted(goal.kind.period)
+        Muted(stringResource(R.string.goal_of, goal.text), align = TextAlign.Center)
+        Muted(goal.kind.period, align = TextAlign.Center)
     }
 }
 
@@ -405,7 +405,7 @@ private fun GoalRing(
 private fun Facts(
     facts: List<Fact>,
     modifier: Modifier = Modifier,
-) = FlowRow(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), maxItemsInEachRow = 2) {
+) = FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(14.dp), maxItemsInEachRow = 2) {
     facts.forEach { (name, value) ->
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(value, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)

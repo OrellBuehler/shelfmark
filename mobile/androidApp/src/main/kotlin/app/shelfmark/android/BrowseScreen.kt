@@ -68,7 +68,7 @@ fun BrowseScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 )
                 PrimaryTabRow(kinds.indexOf(kind), containerColor = background) {
-                    kinds.forEach { Tab(it == kind, onClick = { kind = it }, text = { Text(stringResource(it.label)) }) }
+                    kinds.forEach { Tab(it == kind, onClick = { kind = it }, text = { Short(stringResource(it.label)) }) }
                 }
             }
         },

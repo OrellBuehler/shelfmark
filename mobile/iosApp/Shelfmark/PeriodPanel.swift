@@ -159,11 +159,7 @@ struct PeriodPanel: View {
             }
             .padding(.vertical, 4)
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(headline(period, bar)).font(.title2.weight(.semibold))
-                    Muted(text: bar.map(day) ?? (pages ? " " : period.change ?? " "))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(headline(period, bar)).font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
                 Picker("Unit", selection: $pages) {
                     Text("Time").tag(false)
                     Text("Pages").tag(true)
@@ -171,6 +167,7 @@ struct PeriodPanel: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
+            Muted(text: bar.map(day) ?? (pages ? " " : period.change ?? " "))
             BarsView(
                 bars: period.bars,
                 height: 128,

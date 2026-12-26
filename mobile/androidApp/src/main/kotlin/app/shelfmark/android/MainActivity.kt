@@ -20,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -303,7 +302,7 @@ private fun Bar(
                 it == page,
                 { onPage(it) },
                 { Icon(painterResource(it.icon), null) },
-                label = { Text(stringResource(it.label)) },
+                label = { Short(stringResource(it.label)) },
             )
         }
     }
