@@ -63,7 +63,7 @@ fun BrowseScreen(
                 TopAppBar(
                     title = { SearchField(search, stringResource(R.string.search)) { search = it } },
                     navigationIcon = {
-                        IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+                        IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.go_back)) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 )

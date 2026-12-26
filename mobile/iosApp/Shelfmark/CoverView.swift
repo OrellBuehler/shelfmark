@@ -10,7 +10,6 @@ struct CoverView: View {
     var body: some View {
         Sleeve(
             title: entry.title,
-            byline: entry.byline,
             paint: entry.paint,
             image: entry.pictured ? model.key(entry, width) : nil,
             whole: entry.isAudiobook,
@@ -27,7 +26,6 @@ struct TipCover: View {
     var body: some View {
         Sleeve(
             title: tip.title,
-            byline: tip.byline,
             paint: tip.paint,
             image: tip.coverUrl,
             whole: tip.isAudiobook,
@@ -38,7 +36,6 @@ struct TipCover: View {
 
 struct Sleeve: View {
     let title: String
-    let byline: String
     let paint: Int64
     let image: String?
     var whole = false
@@ -55,14 +52,12 @@ struct Sleeve: View {
                 if let ready {
                     Image(uiImage: ready).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
                 } else if titled, missing || image == nil {
-                    VStack(alignment: .leading) {
-                        Text(title).font(.system(.headline, design: .serif)).lineLimit(4)
-                        Spacer(minLength: 0)
-                        Text(byline).font(.caption2).opacity(0.8).lineLimit(2)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    Text(title)
+                        .font(.system(.headline, design: .serif))
+                        .lineLimit(4)
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .aspectRatio(2 / 3, contentMode: .fit)

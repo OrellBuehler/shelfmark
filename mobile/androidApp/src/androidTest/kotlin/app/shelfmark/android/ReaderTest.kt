@@ -236,7 +236,7 @@ class ReaderTest : PhoneTest() {
         shot("edit-6-delete")
         tap(By.text("Delete book"))
         tap(By.text("Delete"))
-        find(By.text("The Almanac of Distant Places"))
+        find(By.text("A Distant Almanac"))
         device.pressBack()
         tap(By.desc("Clear search"))
         find(title)
