@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -200,8 +202,12 @@ class ReaderTest : PhoneTest() {
 
     private fun openNote() {
         val note = By.text("Go to the note")
-        for (x in listOf(0.655, 0.63, 0.68, 0.6)) {
-            device.click((device.displayWidth * x).toInt(), (device.displayHeight * 0.26).toInt())
+        val app = instrumentation.targetContext
+        val density = app.resources.displayMetrics.density
+        val insets = app.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets
+        val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).top
+        for (x in listOf(237, 225, 249, 213, 261)) {
+            device.click((x * density).toInt(), (top + 168 * density).toInt())
             if (device.wait(Until.hasObject(note), 3_000)) break
         }
         find(note)

@@ -202,10 +202,10 @@ final class ReaderTests: PhoneTests {
     private func openNote() {
         let line = text("began with a footnote")
         XCTAssertTrue(line.waitForExistence(timeout: 10))
-        let (width, y) = (app.frame.width, line.frame.minY + 16)
+        let y = line.frame.minY + 16
         let note = app.buttons["Go to the note"]
-        for x in [0.654, 0.63, 0.68, 0.6] {
-            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: width * x, dy: y)).tap()
+        for x in [232, 220, 244, 208, 256, 268] {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: CGFloat(x), dy: y)).tap()
             if note.waitForExistence(timeout: 3) { break }
         }
         if !note.exists { shot("no-note") }

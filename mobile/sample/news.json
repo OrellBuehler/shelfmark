@@ -163,6 +163,12 @@
       "fraction": 1.0
     },
     {
+      "book": 3,
+      "pages": 44,
+      "seconds": 0,
+      "fraction": 0.0
+    },
+    {
       "book": 6,
       "pages": 1,
       "seconds": 0,

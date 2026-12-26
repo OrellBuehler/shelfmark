@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +71,7 @@ fun NoteWindow(
 ) {
     val edges = pageEdges()
     val paper = Color(look.paper.background)
+    val line = Color(look.paper.ink).copy(alpha = 0.2f)
     BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }) {
         val density = LocalDensity.current
         val at = with(density) { engine.tapped.y.toDp() }
@@ -79,7 +79,10 @@ fun NoteWindow(
         val width = minOf(maxWidth - 32.dp, 520.dp)
         val screen =
             with(density) { Screen(width.roundToPx().toUInt(), (maxHeight * HIGHEST).roundToPx().toUInt(), density.density) }
-        val style = look.toStyle(PaddingValues()).copy(marginTop = 14f, marginRight = 18f, marginBottom = 14f, marginLeft = 18f)
+        val style =
+            look
+                .toStyle(PaddingValues())
+                .copy(justify = false, marginTop = 14f, marginRight = 18f, marginBottom = 14f, marginLeft = 18f)
         val drawn by produceState<DrawnNote?>(null, note, screen, style) { value = engine.draw(note, screen, style) }
         val shown = drawn ?: return@BoxWithConstraints
         DisposableEffect(shown) { onDispose { shown.reader?.close() } }
@@ -98,7 +101,7 @@ fun NoteWindow(
             paper,
             Color(look.paper.ink),
             shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, line),
         ) {
             Column {
                 Column(
@@ -114,7 +117,7 @@ fun NoteWindow(
                     if (shown.strips.isEmpty()) Text(note.text, Modifier.padding(18.dp, 14.dp))
                 }
                 note.page?.let { page ->
-                    HorizontalDivider()
+                    HorizontalDivider(color = line)
                     TextButton(
                         { onPage(page) },
                         Modifier.padding(horizontal = 6.dp),

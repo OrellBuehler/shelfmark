@@ -224,6 +224,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let size = CGSize(width: min(window.width - 40, 520), height: window.height * highest)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         var style = look.style(edges: .zero)
+        style.justify = false
         (style.marginTop, style.marginRight, style.marginBottom, style.marginLeft) = (14, 18, 14, 18)
         let (reader, inset) = (reader, style)
         Task {
