@@ -796,6 +796,85 @@ pub const CASES: &[Case] = &[
         assert!(broken("hyphens:auto") && !broken("hyphens:none;width:200px"));
         assert!(!broken("hyphens:manual;width:200px"));
     }),
+    ("css/hyphens-without-language", |_| {
+        let german = "Die außergewöhnliche Wissenschaftlerin beschäftigte sich mit verschiedenen \
+            Naturerscheinungen und veröffentlichte regelmäßig umfangreiche Untersuchungen über \
+            Gletscherbewegungen, Wetterbeobachtungen und Landschaftsveränderungen.";
+        let english = "The extraordinary investigation of considerably different circumstances \
+            demonstrated that international understanding requires characteristically patient \
+            conversations between responsible representatives.";
+        let parts = |language: &str, text: &str| {
+            let chapter = page("<style>p{width:150px}</style>", &format!("<p>{text}</p>"));
+            let chapter = chapter.replace(" lang=\"en\"", language);
+            let view = Epub::new().chapter("a", &chapter).view();
+            let (first, last) = text.split_once(' ').unwrap();
+            view.broken(first, last.rsplit(' ').next().unwrap())
+        };
+        for text in [german, english] {
+            let right = if text == german { " lang=\"de\"" } else { " lang=\"en\"" };
+            let expected = parts(right, text);
+            assert!(expected.len() > 2, "{expected:?}");
+            assert_eq!(parts("", text), expected);
+            let wrong = if text == german { " lang=\"en\"" } else { " lang=\"de\"" };
+            assert_eq!(parts(wrong, text), expected);
+        }
+    }),
+    ("css/even-spaces", |_| {
+        let text = "In another moment down went Alice after it, never once considering how in the \
+            world she was to get out again. The hole went straight on like a tunnel for some way, \
+            and then dipped suddenly down, so suddenly that she had not a moment to think about \
+            stopping herself before she found herself falling down a very deep well.";
+        for width in [240, 280, 320, 360] {
+            let spaces = |css: &str| {
+                let css = format!("p{{width:{width}px;{css}}}");
+                view(&css, &format!("<p>{text}</p>")).spaces("In another", "deep well.")
+            };
+            let (even, ragged) = (spaces("text-align:justify"), spaces("text-align:left"));
+            let normal = ragged[0][0];
+            assert_eq!(even.len(), ragged.len());
+            let (last, lines) = even.split_last().unwrap();
+            assert!(last.iter().all(|space| close(*space, normal, 0.5)), "{last:?} {normal}");
+            for line in lines {
+                assert!(line.iter().all(|space| close(*space, line[0], 0.5)), "{line:?}");
+                assert!(
+                    line[0] > normal * 0.8 && line[0] < normal * 3.2,
+                    "{width}: {} {normal}",
+                    line[0]
+                );
+            }
+        }
+    }),
+    ("css/even-spaces-around-boxes", |_| {
+        let words = "one two three four five six seven eight nine ten eleven twelve ";
+        let body = format!(
+            r#"<p>{words}{words}before <span class="b">box</span> after {words}{words}</p>
+            <p><img class="f" src="a.png"/>{words}{words}{words}{words}</p>"#
+        );
+        for width in [200, 230, 260, 290, 320] {
+            let css = format!("p{{width:{width}px}}.b{{display:inline-block}}.f{{float:left;width:60px;height:60px}}");
+            let epub = Epub::styled(&css, &body).resource("a.png", "image/png", picture(60, 60, [255, 0, 0]));
+            let view = epub.view();
+            let (before, inside, after) = (view.area("before"), view.area("box"), view.area("after"));
+            let gap = |a: Area, b: Area| b.x - a.right();
+            let mut gaps = Vec::new();
+            if close(before.y, inside.y, 3.0) {
+                gaps.push(gap(before, inside));
+            }
+            if close(inside.y, after.y, 3.0) {
+                gaps.push(gap(inside, after));
+            }
+            assert!(gaps.iter().all(|gap| (3.0..16.0).contains(gap)), "{width}: {gaps:?}");
+            let lines = view.paragraph("one", "twelve");
+            assert!(
+                lines
+                    .iter()
+                    .all(|(_, line)| line.x > 19.0 && line.right() < 24.0 + width as f32)
+            );
+            let red = view.first().bounds(|[r, g, _, _]| r > 200 && g < 50).unwrap();
+            let last = view.found("one").pop().unwrap();
+            assert!(last.1[0].x >= red.right() - 1.0 || last.1[0].y >= red.bottom() - 1.0);
+        }
+    }),
     ("css/tabs", |_| {
         let gap = |css: &str| {
             let view = view(&format!("pre{{{css}}}"), "<pre>a1\tb2</pre>");
