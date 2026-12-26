@@ -92,6 +92,9 @@ final class ReaderTests: PhoneTests {
         if !app.buttons["Remove bookmark"].exists { app.buttons["Bookmark"].tap() }
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 10))
         skim("pdf-2-skim")
+        app.buttons["Look at other pages"].tap()
+        lookAhead("pdf-2-flip")
+        app.buttons["Close the page previews"].tap()
         openLook()
         XCTAssertFalse(app.steppers.firstMatch.exists)
         app.buttons["Dark"].tap()
@@ -139,6 +142,9 @@ final class ReaderTests: PhoneTests {
         showControls()
         XCTAssertTrue(app.staticTexts["Page 6 of 8 · 75%"].waitForExistence(timeout: 10))
         shot("comic-2-controls")
+        app.buttons["Look at other pages"].tap()
+        lookAhead("comic-3-flip")
+        app.buttons["Close the page previews"].tap()
         openLook()
         app.buttons["Auto"].tap()
         closeLook()
@@ -204,7 +210,7 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         let y = line.frame.minY + 16
         let note = app.buttons["Go to the note"]
-        for x in [232, 220, 244, 208, 256, 268] {
+        for x in [190, 232, 202, 220, 178, 244, 208, 256] {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: CGFloat(x), dy: y)).tap()
             if note.waitForExistence(timeout: 3) { break }
         }
