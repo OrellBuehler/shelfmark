@@ -30,10 +30,10 @@ It covers what [EPUB Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/) and
 | [HTML in detail](#html-in-detail) | 22 | 22 |  |  |  |  |  |
 | [Formulas in detail](#formulas-in-detail) | 14 | 14 |  |  |  |  |  |
 | [Drawings in detail](#drawings-in-detail) | 11 | 11 |  |  |  |  |  |
-| [CSS in detail](#css-in-detail) | 48 | 47 |  | 1 |  |  |  |
+| [CSS in detail](#css-in-detail) | 49 | 48 |  | 1 |  |  |  |
 | [Positions (EPUB CFI)](#positions-epub-cfi) | 9 | 9 |  |  |  |  |  |
 | [Rules for books, not for reader apps](#rules-for-books-not-for-reader-apps) | 1 |  |  |  |  |  | 1 |
-| **All** | 331 | 292 |  | 1 | 20 | 6 | 12 |
+| **All** | 332 | 293 |  | 1 | 20 | 6 | 12 |
 | **Only MUST and MUST NOT** | 111 | 99 |  |  | 12 |  |  |
 
 ## What is missing or left out
@@ -511,7 +511,8 @@ Spec: <https://www.w3.org/TR/CSS/>
 | ✅ | Underlines and other lines | `css/text-decoration` |
 | ✅ | Shadows of text | `css/text-shadows` |
 | ✅ | Upper and lower case | `css/text-transform` |
-| ✅ | Spaces, long words and hyphens | `css/white-space`, `css/long-words`, `css/hyphens` |
+| ✅ | Spaces, long words and hyphens | `css/white-space`, `css/long-words`, `css/hyphens`, `css/hyphens-without-language` |
+| ✅ | Even spaces in justified text | `css/even-spaces`, `css/even-spaces-around-boxes` |
 | ✅ | Width of tabs | `css/tabs` |
 | ✅ | Text from right to left | `css/direction` |
 | ✅ | Reversed text | `css/direction-override` |

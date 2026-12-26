@@ -353,6 +353,25 @@ impl View {
     }
 
     #[track_caller]
+    pub fn spaces(&self, from: &str, to: &str) -> Vec<Vec<f32>> {
+        let (section, range) = self.range(from, to);
+        let mut lines: Vec<(f32, Vec<f32>)> = Vec::new();
+        for start in range {
+            if !self.reader.text(section, start..start + 1).unwrap().is_empty() {
+                continue;
+            }
+            let page = self.reader.page_of(Place { section, offset: start }).unwrap();
+            for space in self.reader.areas(page, start..start + 1).unwrap() {
+                match lines.last_mut() {
+                    Some((y, spaces)) if close(*y, space.y, 2.0) => spaces.push(space.width),
+                    _ => lines.push((space.y, vec![space.width])),
+                }
+            }
+        }
+        lines.into_iter().map(|(_, spaces)| spaces).collect()
+    }
+
+    #[track_caller]
     pub fn broken(&self, from: &str, to: &str) -> Vec<String> {
         let (section, range) = self.range(from, to);
         let text = self.reader.text(section, range.clone()).unwrap();

@@ -193,7 +193,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private func show(_ hit: Hit) {
         let alert: UIAlertController
         switch hit {
-        case let .note(text, _):
+        case let .note(text, _, _):
             alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
         case let .web(address):
             alert = UIAlertController(title: nil, message: address, preferredStyle: .alert)

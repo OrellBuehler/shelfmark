@@ -84,20 +84,19 @@ jobs:
             reader/android/build/outputs/androidTest-results
 
   ios:
-    runs-on: macos-26-intel
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios, x86_64-apple-ios
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: reader
-      - run: brew install nasm
       - run: ios/build.sh
         env:
-          TARGETS: aarch64-apple-ios x86_64-apple-ios
+          TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
       - run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')

@@ -43,6 +43,12 @@ pub struct Style {
     pub font_family: Option<String>,
     #[uniffi(default = None)]
     pub line_height: Option<f32>,
+    #[uniffi(default = 0.0)]
+    pub letter_spacing: f32,
+    #[uniffi(default = 0.0)]
+    pub word_spacing: f32,
+    #[uniffi(default = None)]
+    pub paragraph_spacing: Option<f32>,
     #[uniffi(default = None)]
     pub justify: Option<bool>,
     #[uniffi(default = true)]
@@ -211,12 +217,28 @@ pub struct Match {
 
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum Hit {
-    Page { page: Page },
-    Note { text: String, page: Option<Page> },
-    Web { url: String },
-    Picture { path: String, description: String },
-    Sound { part: Part },
-    Text { section: u32, offset: u32 },
+    Page {
+        page: Page,
+    },
+    Note {
+        text: String,
+        page: Option<Page>,
+        range: TextRange,
+    },
+    Web {
+        url: String,
+    },
+    Picture {
+        path: String,
+        description: String,
+    },
+    Sound {
+        part: Part,
+    },
+    Text {
+        section: u32,
+        offset: u32,
+    },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -279,6 +301,9 @@ fn settings(style: Style) -> engine::Settings {
         font_size: style.font_size,
         font_family: style.font_family,
         line_height: style.line_height,
+        letter_spacing: style.letter_spacing,
+        word_spacing: style.word_spacing,
+        paragraph_spacing: style.paragraph_spacing,
         justify: style.justify,
         hyphenate: style.hyphenate,
         language: style.language,
@@ -326,6 +351,17 @@ fn to_page(page: Page) -> engine::Page {
 
 fn to_range(range: TextRange) -> Range<usize> {
     range.start as usize..range.end.max(range.start) as usize
+}
+
+fn to_marks(marks: Vec<Mark>) -> Vec<engine::Mark> {
+    marks
+        .into_iter()
+        .map(|mark| engine::Mark {
+            section: mark.range.section as usize,
+            range: to_range(mark.range),
+            color: mark.color & 0xff_ffff,
+        })
+        .collect()
 }
 
 fn from_range(section: usize, range: Range<usize>) -> TextRange {
@@ -450,15 +486,7 @@ impl EpubReader {
     }
 
     fn paint(&self, page: Page, marks: Vec<Mark>) -> Result<Vec<u8>> {
-        let marks: Vec<_> = marks
-            .into_iter()
-            .map(|mark| engine::Mark {
-                section: mark.range.section as usize,
-                range: to_range(mark.range),
-                color: mark.color & 0xff_ffff,
-            })
-            .collect();
-        Ok(self.reader.render(to_page(page), &marks)?)
+        Ok(self.reader.render(to_page(page), &to_marks(marks))?)
     }
 }
 
@@ -653,6 +681,10 @@ impl EpubReader {
         Ok(())
     }
 
+    pub fn preview(&self, page: Page, marks: Vec<Mark>, width: u32) -> Result<Vec<u8>> {
+        Ok(self.reader.preview(to_page(page), &to_marks(marks), width)?)
+    }
+
     pub fn links(&self, page: Page) -> Result<Vec<Area>> {
         let mut links = Vec::new();
         for page in self.spread_of(page)? {
@@ -685,14 +717,14 @@ impl EpubReader {
                     ..Default::default()
                 }),
             }),
-            engine::Hit::Link { href, note, .. } => {
+            engine::Hit::Link { href, offset, .. } => {
                 let target = self.reader.follow(section, &href);
-                let text = if note { self.reader.note(section, &href) } else { None };
-                match (target, text) {
+                match (target, self.reader.note(section, &href, offset)) {
                     (Some(engine::Target::External(url)), _) => Some(Hit::Web { url }),
-                    (Some(engine::Target::Place(place)), Some(text)) => Some(Hit::Note {
-                        text,
+                    (Some(engine::Target::Place(place)), Some(note)) => Some(Hit::Note {
+                        text: note.text,
                         page: self.page_for(place).ok(),
+                        range: from_range(note.section, note.range),
                     }),
                     (Some(engine::Target::Place(place)), None) => Some(Hit::Page {
                         page: self.page_for(place)?,
@@ -701,6 +733,19 @@ impl EpubReader {
                 }
             }
         })
+    }
+
+    pub fn another(&self, screen: Screen, style: Style) -> Arc<Self> {
+        let reader = self.reader.another(self::screen(screen), settings(style));
+        Arc::new(Self { reader })
+    }
+
+    pub fn open_note(&self, range: TextRange, screen: Screen, style: Style) -> Option<Arc<Self>> {
+        let section = range.section as usize;
+        let reader = self
+            .reader
+            .open_note(section, to_range(range), self::screen(screen), settings(style))?;
+        Some(Arc::new(Self { reader }))
     }
 
     pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<TextRange>> {
