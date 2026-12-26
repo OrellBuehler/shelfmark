@@ -117,7 +117,7 @@ fn is_reading(name: &str) -> bool {
     matches!(name, "rt" | "rp" | "rtc")
 }
 
-fn is_inline(name: &str) -> bool {
+pub fn is_inline(name: &str) -> bool {
     is_reading(name)
         || matches!(
             name,

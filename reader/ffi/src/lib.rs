@@ -217,12 +217,28 @@ pub struct Match {
 
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum Hit {
-    Page { page: Page },
-    Note { text: String, page: Option<Page> },
-    Web { url: String },
-    Picture { path: String, description: String },
-    Sound { part: Part },
-    Text { section: u32, offset: u32 },
+    Page {
+        page: Page,
+    },
+    Note {
+        text: String,
+        page: Option<Page>,
+        range: TextRange,
+    },
+    Web {
+        url: String,
+    },
+    Picture {
+        path: String,
+        description: String,
+    },
+    Sound {
+        part: Part,
+    },
+    Text {
+        section: u32,
+        offset: u32,
+    },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -672,14 +688,14 @@ impl EpubReader {
                     ..Default::default()
                 }),
             }),
-            engine::Hit::Link { href, note, .. } => {
+            engine::Hit::Link { href, offset, .. } => {
                 let target = self.reader.follow(section, &href);
-                let text = if note { self.reader.note(section, &href) } else { None };
-                match (target, text) {
+                match (target, self.reader.note(section, &href, offset)) {
                     (Some(engine::Target::External(url)), _) => Some(Hit::Web { url }),
-                    (Some(engine::Target::Place(place)), Some(text)) => Some(Hit::Note {
-                        text,
+                    (Some(engine::Target::Place(place)), Some(note)) => Some(Hit::Note {
+                        text: note.text,
                         page: self.page_for(place).ok(),
+                        range: from_range(note.section, note.range),
                     }),
                     (Some(engine::Target::Place(place)), None) => Some(Hit::Page {
                         page: self.page_for(place)?,
@@ -688,6 +704,14 @@ impl EpubReader {
                 }
             }
         })
+    }
+
+    pub fn open_note(&self, range: TextRange, screen: Screen, style: Style) -> Option<Arc<Self>> {
+        let section = range.section as usize;
+        let reader = self
+            .reader
+            .open_note(section, to_range(range), self::screen(screen), settings(style))?;
+        Some(Arc::new(Self { reader }))
     }
 
     pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<TextRange>> {

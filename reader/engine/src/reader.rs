@@ -13,6 +13,7 @@ use url::Url;
 use crate::book::Book;
 use crate::chapter::{self, Area, Chapter, Frame, Hit, Mark, Shade, Spoken};
 use crate::error::{Error, Result};
+use crate::notes::{self, Sign};
 use crate::package::Scrolling;
 use crate::pages::page_at;
 use crate::settings::{Screen, Settings};
@@ -118,6 +119,13 @@ impl Locator {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub section: usize,
+    pub range: Range<usize>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Place(Place),
     External(String),
@@ -165,6 +173,7 @@ pub struct Reader {
     axis: OnceLock<Option<Turn>>,
     layout: Mutex<Layout>,
     speech: Mutex<HashMap<usize, Arc<Vec<Part>>>>,
+    note: Option<(usize, Range<usize>)>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -192,15 +201,26 @@ fn system_fonts() -> FontContext {
 
 impl Reader {
     pub fn new(book: Arc<Book>, screen: Screen, settings: Settings) -> Self {
+        Self::with(book, screen, settings, system_fonts(), None)
+    }
+
+    fn with(
+        book: Arc<Book>,
+        screen: Screen,
+        settings: Settings,
+        fonts: FontContext,
+        note: Option<(usize, Range<usize>)>,
+    ) -> Self {
         Self {
             seats: spreads::plan(&book.package),
             axis: OnceLock::new(),
             speech: Mutex::default(),
+            note,
             book,
             layout: Mutex::new(Layout {
                 screen,
                 settings,
-                fonts: system_fonts(),
+                fonts,
                 workers: HashMap::new(),
                 seats: HashMap::new(),
                 broken: HashSet::new(),
@@ -222,7 +242,10 @@ impl Reader {
         }
     }
 
-    pub fn set_settings(&self, settings: Settings) {
+    pub fn set_settings(&self, mut settings: Settings) {
+        if self.note.is_some() {
+            settings.scroll = Some(true);
+        }
         let mut layout = lock(&self.layout);
         if layout.settings != settings {
             layout.settings = settings;
@@ -327,6 +350,9 @@ impl Reader {
     }
 
     pub fn axis(&self) -> Option<Turn> {
+        if let Some((section, _)) = self.note {
+            return self.with_chapter(section, |chapter| chapter.turn()).ok()?;
+        }
         if self.scrolling() == Scrolling::No {
             return None;
         }
@@ -342,7 +368,9 @@ impl Reader {
 
     fn worker(&self, section: usize) -> Result<Worker> {
         let seat = self.seat(section);
-        let axis = self.axis();
+        let note = self.note.as_ref().filter(|(noted, _)| *noted == section);
+        let note = note.map(|(_, range)| (range.start, range.end));
+        let axis = if note.is_some() { None } else { self.axis() };
         let mut layout = lock(&self.layout);
         layout.clock += 1;
         let clock = layout.clock;
@@ -372,6 +400,7 @@ impl Reader {
             axis,
             broken,
             playing,
+            note,
         };
         large_stack().spawn(move || {
             let mut chapter = None;
@@ -462,6 +491,20 @@ impl Reader {
 
     pub fn page_of(&self, place: Place) -> Result<Page> {
         let screen = lock(&self.layout).screen;
+        if let Some((section, range)) = &self.note
+            && (place.section != *section || !range.contains(&place.offset))
+        {
+            return Ok(Page {
+                section: place.section,
+                index: 0,
+                count: 1,
+                start: place.offset,
+                end: place.offset,
+                width: screen.width,
+                height: screen.height,
+                at: 0,
+            });
+        }
         self.with_chapter(place.section, move |chapter| {
             let index = page_at(&chapter.pages, place.offset);
             Page {
@@ -486,6 +529,9 @@ impl Reader {
         if page.index + 1 < page.count {
             return self.page(page.section, page.index + 1).map(Some);
         }
+        if self.note.is_some() {
+            return Ok(None);
+        }
         let sections = &self.book.package.sections;
         let next = (page.section + 1..sections.len()).find(|index| sections[*index].linear);
         next.map(|section| self.page(section, 0)).transpose()
@@ -496,6 +542,7 @@ impl Reader {
         let sections = &self.book.package.sections;
         let previous = match page.index.checked_sub(1) {
             Some(index) => Some((page.section, index)),
+            None if self.note.is_some() => None,
             None => (0..page.section)
                 .rev()
                 .find(|index| sections[*index].linear)
@@ -507,6 +554,9 @@ impl Reader {
     }
 
     pub fn first_page(&self) -> Result<Page> {
+        if let Some((section, _)) = self.note {
+            return self.page(section, 0);
+        }
         let sections = &self.book.package.sections;
         self.page(sections.iter().position(|s| s.linear).unwrap_or(0), 0)
     }
@@ -601,28 +651,51 @@ impl Reader {
         Some(Place { section, offset })
     }
 
-    pub fn note(&self, section: usize, href: &str) -> Option<String> {
-        let from = self.book.package.sections.get(section)?;
-        let url = container::resolve(&from.href, href)?;
-        let path = container::path(&url)?;
-        let section = self.book.package.section_of(self.book.container.find(&path)?)?;
-        let id = url.fragment()?.to_string();
-        self.with_text(section, move |doc, text| {
-            let mut node = doc.get_node(doc.get_fragment_target(&id)?)?;
-            while text
-                .element(node.id)
-                .is_some_and(|range| text.plain(range).chars().count() < 6)
-            {
-                node = node.parent_node()?;
+    pub fn note(&self, section: usize, href: &str, offset: usize) -> Option<Note> {
+        let package = &self.book.package;
+        let resolve = |from: usize, href: &str| {
+            let url = container::resolve(&package.sections.get(from)?.href, href)?;
+            let section = package.section_of(self.book.container.find(&container::path(&url)?)?)?;
+            Some((section, url.fragment()?.to_string()))
+        };
+        let (home, id) = resolve(section, href)?;
+        let href = href.to_string();
+        let sign = self.with_text(section, move |doc, text| Sign::at(doc, text, offset, &href));
+        let sign = sign.ok()??;
+        let found = self.with_text(home, move |doc, text| {
+            let found = notes::find(doc, text, &id, &sign, home != section)?;
+            let written = text.plain(found.range.clone());
+            Some((found, written))
+        });
+        let (found, text) = found.ok()??;
+        if !found.certain {
+            let back = found.links.iter().filter_map(|href| resolve(home, href));
+            let back: Vec<_> = back.filter(|(to, _)| *to == section).map(|(_, id)| id).collect();
+            let is_back = move |doc: &BaseDocument, text: &ChapterText| {
+                back.iter().any(|id| notes::is_near(doc, text, id, offset))
+            };
+            if !self.with_text(section, is_back).ok()? {
+                return None;
             }
-            let inline = |name: &str| matches!(name, "a" | "span" | "sup" | "sub" | "b" | "i" | "em" | "strong");
-            while node.element_data().is_some_and(|e| inline(&e.name.local)) {
-                node = node.parent_node()?;
-            }
-            text.element(node.id).map(|range| text.plain(range))
+        }
+        Some(Note {
+            section: home,
+            range: found.range,
+            text,
         })
-        .ok()
-        .flatten()
+    }
+
+    pub fn open_note(&self, section: usize, range: Range<usize>, screen: Screen, settings: Settings) -> Option<Self> {
+        if self.book.package.sections.get(section)?.fixed || range.is_empty() {
+            return None;
+        }
+        let settings = Settings {
+            scroll: Some(true),
+            ..settings
+        };
+        let fonts = lock(&self.layout).fonts.clone();
+        let note = Some((section, range));
+        Some(Self::with(self.book.clone(), screen, settings, fonts, note))
     }
 
     pub fn word(&self, page: Page, x: f32, y: f32) -> Result<Option<Range<usize>>> {

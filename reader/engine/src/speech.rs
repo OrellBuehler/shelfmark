@@ -27,7 +27,7 @@ const NOTES: &[&str] = &[
     "doc-endnotes",
 ];
 const PAGE_NUMBERS: &[&str] = &["pagebreak", "doc-pagebreak"];
-const NOTE_LINKS: &[&str] = &["noteref", "doc-noteref"];
+pub const NOTE_LINKS: &[&str] = &["noteref", "doc-noteref"];
 const GROUPS: &[&str] = &["table", "list"];
 const TITLES: &[&str] = &["prof", "gen", "rev", "vol", "fig", "ca", "etc"];
 
@@ -193,7 +193,7 @@ fn recordings(book: &Book, section: usize) -> Vec<Recording> {
     found
 }
 
-fn attributes<'a>(doc: &'a BaseDocument, node: NodeId, names: &[&str]) -> Vec<&'a str> {
+pub fn attributes<'a>(doc: &'a BaseDocument, node: NodeId, names: &[&str]) -> Vec<&'a str> {
     let element = doc.get_node(node).and_then(|node| node.element_data());
     element
         .into_iter()

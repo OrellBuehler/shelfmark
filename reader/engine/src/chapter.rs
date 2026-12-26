@@ -32,6 +32,7 @@ use crate::generated;
 use crate::letters::{self, FirstLines};
 use crate::lines;
 use crate::math;
+use crate::notes;
 use crate::package::{self, Scrolling, SectionKind};
 use crate::pages::{Atom, Flow, Head, Page, Strip};
 use crate::painter::Painter;
@@ -93,6 +94,7 @@ pub struct Frame {
     pub axis: Option<Turn>,
     pub broken: bool,
     pub playing: bool,
+    pub note: Option<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -439,7 +441,7 @@ impl Chapter {
         let margins = turn.map_or(margins, |turn| turn.margins(margins));
         let scale = density * (settings.font_size / 16.0).clamp(0.25, 8.0);
         let scrolling = settings.scrolling(section);
-        let scrolls = scrolling != Scrolling::No && (fixed || turn == frame.axis);
+        let scrolls = scrolling != Scrolling::No && (fixed || frame.note.is_some() || turn == frame.axis);
         let space = (screen.width as f32 - (margins.left + margins.right) * density).max(16.0);
         let width = match scrolls {
             true => space.min(LONGEST_LINE * settings.font_size * density).max(16.0),
@@ -541,6 +543,10 @@ impl Chapter {
         generated::apply(&mut doc, book);
         boxes::apply(&mut doc, &text);
         fixes::scale_shifts(&mut doc);
+        if let Some((start, end)) = frame.note {
+            notes::isolate(&mut doc, &text, &(start..end));
+            doc.resolve_stylist(0.0);
+        }
         if uses.asian || turn.is_some() {
             signs::apply(&mut doc, &mut text, turn);
         }
@@ -645,7 +651,8 @@ impl Chapter {
                     height: screen.height,
                     above: margin(margins.top),
                     below: margin(margins.bottom),
-                    fill: scrolling == Scrolling::Chapter,
+                    fill: scrolling == Scrolling::Chapter && frame.note.is_none(),
+                    crop: frame.note.is_some(),
                 };
                 walk.flow.cut_strip(strip, text.len())
             } else {
@@ -685,6 +692,10 @@ impl Chapter {
 
     pub fn scrolls(&self) -> bool {
         self.scrolls
+    }
+
+    pub fn turn(&self) -> Option<Turn> {
+        self.upright.turn
     }
 
     pub fn size(&self, page: usize) -> (u32, u32) {

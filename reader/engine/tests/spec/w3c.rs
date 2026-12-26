@@ -359,7 +359,11 @@ fn note(view: &View, section: usize) -> Option<String> {
         .1[0];
     let (x, y) = link.middle();
     match view.reader.hit(page, x, y).unwrap() {
-        Some(Hit::Link { href, note: true, .. }) => view.reader.note(section, &href),
+        Some(Hit::Link {
+            href,
+            note: true,
+            offset,
+        }) => view.reader.note(section, &href, offset).map(|note| note.text),
         _ => None,
     }
 }

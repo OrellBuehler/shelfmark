@@ -164,7 +164,13 @@ list-marker[data-right]{left:100%;margin-left:.4em}\
 list-marker[data-inside]{position:static;margin-right:.4em}\
 generated-content>img,list-marker>img{display:inline!important;float:none!important;position:static!important;\
 width:auto!important;height:auto!important;margin:0!important;padding:0!important;border:none!important}\
-list-marker>img{max-width:none!important}";
+list-marker>img{max-width:none!important}\
+[data-outside]{display:none!important}\
+[data-note],[data-around]{float:none!important;position:static!important;width:auto!important;height:auto!important;\
+min-height:0!important;max-height:none!important;columns:auto!important;visibility:visible!important}\
+[data-around]{background:none!important;border:none!important}\
+[data-around]::before,[data-around]::after{content:none!important}\
+[data-note=shown],[data-around=shown]{display:block!important}";
 
 pub const DTBOOK: &str = "\
 frontmatter,bodymatter,rearmatter,level,level1,level2,level3,level4,level5,level6,doctitle,docauthor,covertitle,\
