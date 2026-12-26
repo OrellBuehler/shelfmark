@@ -27,6 +27,17 @@ class PhoneTests: XCTestCase {
         return book
     }
 
+    func openSettings() {
+        app.tabBars.buttons["Home"].tap()
+        for attempt in 1 ... 3 {
+            Thread.sleep(forTimeInterval: 2)
+            app.buttons["Settings"].tap()
+            if button("Appearance").waitForExistence(timeout: 10) { return }
+            shot("settings-closed-\(attempt)")
+        }
+        XCTFail("The settings never opened")
+    }
+
     func reveal(_ element: XCUIElement) {
         for _ in 0 ..< 8 where !element.waitForExistence(timeout: 2) || !element.isHittable { app.swipeUp() }
     }

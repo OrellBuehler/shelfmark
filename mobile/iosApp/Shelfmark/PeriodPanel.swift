@@ -232,6 +232,7 @@ struct PeriodPanel: View {
         } label: {
             Image(systemName: image).frame(width: 44, height: 44)
         }
+        .buttonStyle(.borderless)
         .accessibilityLabel(name)
     }
 }

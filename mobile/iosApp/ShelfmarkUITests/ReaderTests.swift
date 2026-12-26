@@ -258,8 +258,7 @@ final class ReaderTests: PhoneTests {
     func testTheServerIsManaged() {
         server("fresh")
         openLibrary()
-        app.tabBars.buttons["Home"].tap()
-        app.buttons["Settings"].tap()
+        openSettings()
         XCTAssertTrue(button("Users").waitForExistence(timeout: 10))
         shot("settings-1")
         button("Users").tap()

@@ -339,6 +339,7 @@ private struct DownloadLine: View {
                     .accessibilityLabel(label)
             }
         }
+        .buttonStyle(.borderless)
         .padding(.top, 12)
     }
 }

@@ -170,7 +170,7 @@ private struct RankingPanel: View {
                         .padding(.top, 12)
                 }
                 if books.count > 3 {
-                    Button(showsAll ? "Show less" : "Show more") { showsAll.toggle() }.padding(.top, 14)
+                    Button(showsAll ? "Show less" : "Show more") { showsAll.toggle() }.buttonStyle(.borderless).padding(.top, 14)
                 }
             }
         }
@@ -285,6 +285,7 @@ private struct MonthPanel: View {
         } label: {
             Image(systemName: image).frame(width: 44, height: 44)
         }
+        .buttonStyle(.borderless)
         .accessibilityLabel(name)
     }
 
