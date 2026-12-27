@@ -109,6 +109,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild archive -project Shelfmark.xcodeproj -scheme Shelfmark -destination generic/platform=iOS -derivedDataPath "$RUNNER_TEMP/build" -archivePath "$RUNNER_TEMP/Shelfmark.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+          echo "Version $(plutil -extract ApplicationProperties.CFBundleShortVersionString raw "$RUNNER_TEMP/Shelfmark.xcarchive/Info.plist")"
       - name: ${{ github.event_name == 'pull_request' && 'Let Apple check the app' || 'Send the app to TestFlight' }}
         env:
           METHOD: ${{ github.event_name == 'pull_request' && 'validation' || 'app-store-connect' }}
