@@ -41,13 +41,13 @@ pub struct LinkedDevice {
     pub name: String,
     pub kindle: bool,
     pub last_seen: Option<i64>,
-    pub state: Option<Value>,
+    pub state: Option<DeviceCondition>,
     pub state_at: Option<i64>,
     pub last_sync: Option<DeviceSync>,
     pub last_crash: Option<i64>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 pub struct DeviceCondition {
     pub battery: Option<u64>,
     pub charging: Option<bool>,
@@ -134,8 +134,7 @@ struct DeviceTarget {
     name: String,
     kind: &'static str,
     last_seen: Option<i64>,
-    #[schemars(with = "Option<DeviceCondition>")]
-    state: Option<Value>,
+    state: Option<DeviceCondition>,
     state_at: Option<i64>,
     auto: bool,
     rules: Option<SendRules>,
