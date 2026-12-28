@@ -5607,6 +5607,22 @@ async fn a_device_reports_its_state_to_its_own_account() {
 }
 
 #[tokio::test]
+async fn a_state_saved_by_an_older_server_has_every_field() {
+    let f = fixture(password, 1 << 20);
+    let ann = sign_in(&f.app).await;
+    let (device, _) = link_device(&f, &ann, "Ann's", "koreader").await;
+    let saved = json!({"battery": 87, "model": "KindlePaperWhite5"});
+    assert!(f.accounts.set_device_state(1, device, &saved, 1).unwrap());
+
+    let status = rpc(&f.app, &ann, "kindle_status", json!({})).await.json();
+    let state = &status["devices"][0]["state"];
+    assert_eq!(state["battery"], 87);
+    assert_eq!(state["model"], "KindlePaperWhite5");
+    assert_eq!(state.get("firmware"), Some(&Value::Null));
+    assert_eq!(state.get("started"), Some(&Value::Null));
+}
+
+#[tokio::test]
 async fn a_kindle_device_becomes_koreader_once_the_plugin_reports() {
     let f = fixture(password, 1 << 20);
     let cookie = sign_in(&f.app).await;

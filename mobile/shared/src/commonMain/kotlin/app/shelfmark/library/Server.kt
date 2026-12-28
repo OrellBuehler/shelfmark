@@ -90,8 +90,12 @@ import io.ktor.http.encodedPath
 import io.ktor.http.isSuccess
 import io.ktor.http.setCookie
 import io.ktor.serialization.ContentConvertException
-import io.ktor.serialization.kotlinx.json.json
+import io.ktor.serialization.ContentConverter
+import io.ktor.serialization.kotlinx.KotlinxSerializationConverter
+import io.ktor.util.reflect.TypeInfo
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.charsets.Charset
 import io.ktor.utils.io.exhausted
 import io.ktor.utils.io.readBuffer
 import io.ktor.utils.io.writeFully
@@ -146,6 +150,17 @@ internal class Books(
 
 internal val json = Json { ignoreUnknownKeys = true }
 
+private val sending = KotlinxSerializationConverter(json)
+private val reading = KotlinxSerializationConverter(Json(json) { explicitNulls = false })
+
+private object Converter : ContentConverter by sending {
+    override suspend fun deserialize(
+        charset: Charset,
+        typeInfo: TypeInfo,
+        content: ByteReadChannel,
+    ) = reading.deserialize(charset, typeInfo, content)
+}
+
 internal fun HttpClientConfig<*>.shelfmark(agent: String) {
     install(UserAgent) { this.agent = agent }
     install(HttpTimeout) {
@@ -182,7 +197,7 @@ internal class Server(
         http.config {
             install(versions)
             install(ContentNegotiation) {
-                json(json)
+                register(ContentType.Application.Json, Converter)
                 removeIgnoredType<String>()
             }
             defaultRequest {
