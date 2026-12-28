@@ -1028,6 +1028,16 @@ class CatalogTest {
         }
 
     @Test
+    fun aDeviceThatLastSyncedWithAnOlderServerIsShown() =
+        runBlocking<Unit> {
+            signIn()
+            devices = devices.without("firmware", "memory", "available", "used", "started")
+            assertNull(catalog.devices.refresh())
+            val reader = assertNotNull(catalog.devices.readers.value).single()
+            assertEquals("82%", reader.facts.first { it.name == "Battery" }.value)
+        }
+
+    @Test
     fun anUnchangedLibraryIsNotReadAgain() =
         runBlocking<Unit> {
             signIn()
