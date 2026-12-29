@@ -41,13 +41,22 @@ import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
 import app.shelfmark.library.Kind
 import app.shelfmark.library.Pick
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
+const val SCHEME = "shelfmark"
+const val READ = "read"
+const val LISTEN = "listen"
+const val INSIGHTS = "$SCHEME://insights"
+private const val PATIENCE = 10_000L
 private val VOLUME = listOf(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_UP)
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ShelfmarkApp
     private var passkey by mutableStateOf<String?>(null)
+    private var link by mutableStateOf<Uri?>(null)
     var onVolume: ((down: Boolean) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,14 +83,19 @@ class MainActivity : ComponentActivity() {
         event: KeyEvent,
     ) = onVolume != null && code in VOLUME || super.onKeyUp(code, event)
 
+    override fun onStop() {
+        super.onStop()
+        app.widgets.refresh()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)
     }
 
     private fun take(intent: Intent) {
-        if (intent.data?.scheme == "shelfmark") {
-            passkey = intent.data?.getQueryParameter("code")
+        if (intent.data?.scheme == SCHEME) {
+            if (intent.data?.host == "signed-in") passkey = intent.data?.getQueryParameter("code") else link = intent.data
             return
         }
         val files =
@@ -127,6 +141,21 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(catalog) {
             repeatOnLifecycle(Lifecycle.State.STARTED) { if (catalog.account.value?.signedIn == true) catalog.refresh() }
+        }
+        LaunchedEffect(link) {
+            val link = link ?: return@LaunchedEffect
+            val id = link.lastPathSegment?.toLongOrNull()
+            if (id == null) {
+                open = null
+                listens = false
+                steps.clear()
+                page = Page.Stats
+            } else if (open?.book?.id != id) {
+                val entry = withTimeoutOrNull(PATIENCE) { catalog.entry(id).filterNotNull().first() }
+                if (entry != null && link.host == LISTEN) library.listen(entry)
+                if (entry != null && link.host == READ) library.open(entry)?.let { open = it }
+            }
+            this@MainActivity.link = null
         }
         LaunchedEffect(imports.size) { adds = imports.isNotEmpty() }
         when {

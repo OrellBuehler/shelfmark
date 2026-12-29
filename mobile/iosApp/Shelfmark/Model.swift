@@ -38,6 +38,8 @@ final class Model: ObservableObject {
     @Published private(set) var imports: [Import] = []
     @Published var refusesFiles = false
     @Published var cannotOpen = false
+    @Published var resumes: Int64?
+    var isReading = false
     @Published var search = ""
     let catalog: Catalog
     let library: Library
@@ -108,6 +110,7 @@ final class Model: ObservableObject {
         Task { for await saved in catalog.saved { self.saved = saved } }
         Task { for await imports in catalog.imports.all { self.imports = imports } }
         Task { for await hasAudio in catalog.hasAudio { self.hasAudio = hasAudio.boolValue } }
+        Task { await followGlimpses() }
     }
 
     func show(search: String? = nil, order: Order? = nil, downloaded: Bool? = nil, scope: Scope? = nil) {

@@ -3,5 +3,6 @@
 build/
 local.properties
 *.xcodeproj
-iosApp/Info.plist
+iosApp/*.plist
+iosApp/*.entitlements
 __pycache__/

@@ -9,6 +9,7 @@ struct HomeView: View {
     let onImports: () -> Void
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
     @State private var settles = false
     @State private var adds = false
     @State private var open: OpenBook?
@@ -59,6 +60,16 @@ struct HomeView: View {
         }
         .fileImporter(isPresented: $adds, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(files) = result, !files.isEmpty { model.add(files) }
+        }
+        .task(id: model.resumes) {
+            guard let id = model.resumes else { return }
+            (settles, adds) = (false, false)
+            for await entry in model.catalog.entry(id: id) {
+                guard let entry else { continue }
+                open = await model.open(entry, dark: scheme == .dark)
+                model.resumes = nil
+                return
+            }
         }
         .sheet(isPresented: $settles) { SettingsView() }
         .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }

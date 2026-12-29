@@ -444,4 +444,11 @@
     <string name="managed_hint">Needed for audiobooks from Audible.</string>
     <string name="forget">Forget</string>
     <string name="forget_missing">Forget missing</string>
+    <string name="book_widget">Current book</string>
+    <string name="book_widget_hint">The book you are in the middle of, your reading time today and your streak</string>
+    <string name="today_widget">Reading today</string>
+    <string name="today_widget_hint">Your reading time today and your streak</string>
+    <string name="widget_today">%1$s today</string>
+    <string name="widget_sign_in">Open Shelfmark to sign in.</string>
+    <string name="widget_no_book">Start a book or audiobook to see it here.</string>
 </resources>
