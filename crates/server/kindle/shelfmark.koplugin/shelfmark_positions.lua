@@ -1,4 +1,5 @@
 local ConfirmBox = require("ui/widget/confirmbox")
+local Device = require("device")
 local DocSettings = require("docsettings")
 local Event = require("ui/event")
 local JSON = require("json")
@@ -15,10 +16,12 @@ local logger = Log.logger
 
 local PAUSE = 5 * 60
 local WAITS = { 1, 2, 4, 8, 15 }
+local BEFORE_SLEEP, TRIES = 30, 3
 
 local M = { QUICK = { 2, 5 } }
 local paused, round = 0, 0
 local waiting = false
+local lit = false
 
 function M.marker(at)
     return string.format("%.4f|%s", at.fraction, tostring(at.position))
@@ -289,7 +292,85 @@ function M.connected(plugin)
     end
 end
 
+local function dim()
+    if lit then
+        lit = false
+        NetworkMgr:turnOffWifi()
+    end
+end
+
+local function deliver(plugin)
+    local result = { held = {} }
+    local ok = plugin:sendProgress(result, true)
+    local file, id = book(plugin)
+    if ok and id then
+        Notes.push(plugin, file, id, true)
+    end
+    plugin:save()
+    return ok and next(result.held) == nil
+end
+
+local function settle(plugin)
+    if plugin:setting("auto") == false or not plugin:server() or not plugin:token() then
+        return
+    end
+    waiting = true
+    local mine, tries, from = round, 0, os.time()
+    local function try()
+        if mine ~= round then
+            return
+        end
+        if NetworkMgr:isConnected() and not plugin:isSyncing() then
+            tries = tries + 1
+            local ran, sent = pcall(deliver, plugin)
+            if ran and sent then
+                Log.write("Sent the position before sleeping, after " .. os.time() - from .. " s")
+                waiting = false
+                return dim()
+            elseif not ran then
+                logger.warn("Shelfmark: could not send the position:", sent)
+            end
+        end
+        if tries < TRIES and os.time() - from < BEFORE_SLEEP then
+            UIManager:scheduleIn(1, try)
+            return
+        end
+        Log.write("Could not send the position before sleeping: "
+            .. (tries > 0 and "the server did not answer" or plugin:isSyncing() and "a sync was running" or "no Wi-Fi"))
+        waiting = false
+        dim()
+    end
+    local function start()
+        if mine ~= round then
+            return
+        end
+        if not plugin:owesProgress() then
+            waiting = false
+            return dim()
+        end
+        if not NetworkMgr:isConnected() and plugin:setting("sleep_wifi") ~= false then
+            lit = lit or not NetworkMgr:isWifiOn()
+            NetworkMgr:restoreWifiAsync()
+        end
+        try()
+    end
+    UIManager:scheduleIn(0.5, function()
+        guarded("send", start)
+    end)
+end
+
+function M.asleep(plugin)
+    M.left(plugin)
+    if Device:isKindle() then
+        settle(plugin)
+    end
+end
+
 function M.woke(plugin)
+    if NetworkMgr.wifi_was_on and G_reader_settings:isTrue("auto_restore_wifi") then
+        lit = false
+    end
+    dim()
     guarded("compare", check, plugin, function()
         plugin:sendProgress({ held = {} }, M.QUICK)
         plugin:save()
