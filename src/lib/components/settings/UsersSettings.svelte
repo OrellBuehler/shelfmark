@@ -33,6 +33,7 @@
 	let resetPassword = $state("");
 	let resetError = $state("");
 	let deleting = $state<number | null>(null);
+	let unlocking = $state<number | null>(null);
 
 	const proxy = $derived(session.proxy);
 	const canAdd = $derived(!!name.trim() && (proxy || !!password));
@@ -111,15 +112,39 @@
 		}
 	}
 
+	async function unlock(u: AccountUser) {
+		busy = u.id;
+		error = "";
+		unlocking = null;
+		try {
+			await accounts.resetSignInMethods(u.id);
+			replace({ ...u, twoFactor: false, passkeys: 0 });
+			toast.success(`${u.name} signs in with the password alone again`);
+		} catch (e) {
+			error = errorMessage(e);
+		} finally {
+			busy = null;
+		}
+	}
+
 	function toggleReset(u: AccountUser) {
 		resetting = resetting === u.id ? null : u.id;
 		resetPassword = resetError = "";
-		deleting = null;
+		deleting = unlocking = null;
 	}
 
 	function toggleDelete(u: AccountUser) {
 		deleting = deleting === u.id ? null : u.id;
-		resetting = null;
+		resetting = unlocking = null;
+	}
+
+	function toggleUnlock(u: AccountUser) {
+		unlocking = unlocking === u.id ? null : u.id;
+		resetting = deleting = null;
+	}
+
+	function extras(u: AccountUser) {
+		return [u.twoFactor && "two-factor", u.passkeys && plural(u.passkeys, "passkey")].filter(Boolean).join(" and ");
 	}
 
 	function roleLabel(value: string) {
@@ -202,13 +227,16 @@
 								{#if u.disabled}<Badge variant="outline">Disabled</Badge>{/if}
 							</div>
 							<p class="mt-0.5 text-xs text-muted-foreground">
-								Added {formatDate(new Date(u.created).toISOString())}{#if !proxy && !u.hasPassword}{" · "}No password set{/if}
+								Added {formatDate(new Date(u.created).toISOString())}{#if !proxy && !u.hasPassword}{" · "}No password set{/if}{#if !proxy && extras(u)}{" · "}With {extras(u)}{/if}
 							</p>
 						</div>
 						{@render roleSelect(u.role, (r) => r !== u.role && update(u, { role: r }), `Role for ${u.name}`, busy === u.id)}
-						<div class="flex shrink-0 items-center gap-1">
+						<div class="flex shrink-0 items-center gap-1 phone:shrink phone:flex-wrap">
 							{#if !proxy}
 								<Button size="xs" variant="outline" disabled={busy === u.id} onclick={() => toggleReset(u)}>Reset password</Button>
+								{#if !self && extras(u)}
+									<Button size="xs" variant="outline" disabled={busy === u.id} onclick={() => toggleUnlock(u)}>Remove {extras(u)}</Button>
+								{/if}
 							{/if}
 							<Button size="xs" variant="outline" disabled={busy === u.id} onclick={() => update(u, { disabled: !u.disabled })}>
 								{u.disabled ? "Enable" : "Disable"}
@@ -239,6 +267,16 @@
 								<p class="text-[13px] text-destructive" role="alert">{resetError}</p>
 							{/if}
 						</form>
+					{/if}
+
+					{#if unlocking === u.id}
+						<div class="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 p-2.5 text-[13px]">
+							<span class="min-w-0 flex-1">
+								Remove {extras(u)} from {u.name}? They are signed out everywhere and then need only their password. Use this when they have lost their phone.
+							</span>
+							<Button size="xs" variant="ghost" onclick={() => (unlocking = null)}>Cancel</Button>
+							<Button size="xs" variant="destructive" onclick={() => unlock(u)}>Remove</Button>
+						</div>
 					{/if}
 
 					{#if deleting === u.id}

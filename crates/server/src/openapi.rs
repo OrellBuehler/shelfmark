@@ -2,6 +2,10 @@ use serde_json::{Value, json};
 use shelfmark_app::jobs::JobSnapshot;
 use shelfmark_app::openapi::Spec;
 
+use crate::factors::{
+    AuthenticatorSetup, CodeCheck, NewPasskey, OwnPasskey, PasskeyLogin, PasskeyRequest,
+    PasswordCheck, RecoveryCodes, SignInMethods,
+};
 use crate::routes::{
     Account, Change, Credentials, Edit, NewUser, Session, Setup, SignIn, Uploaded,
 };
@@ -21,6 +25,11 @@ fn rest(spec: &mut Spec) {
     spec.route("post", "/api/v1/login", "login")
         .takes::<Credentials>()
         .nothing(204);
+    spec.route("post", "/api/v1/login/passkey/start", "startPasskeyLogin")
+        .gives::<PasskeyRequest>(200);
+    spec.route("post", "/api/v1/login/passkey", "passkeyLogin")
+        .takes::<PasskeyLogin>()
+        .nothing(204);
     spec.route("post", "/api/v1/logout", "logout").nothing(204);
     spec.route("post", "/api/v1/account/password", "changePassword")
         .takes::<Change>()
@@ -29,6 +38,41 @@ fn rest(spec: &mut Spec) {
         .gives::<Vec<SignIn>>(200);
     spec.route("delete", "/api/v1/account/sessions/{id}", "endSession")
         .at::<String>("id")
+        .nothing(204);
+    spec.route("get", "/api/v1/account/sign-in-methods", "signInMethods")
+        .gives::<SignInMethods>(200);
+    spec.route("post", "/api/v1/account/two-factor", "startTwoFactor")
+        .takes::<PasswordCheck>()
+        .gives::<AuthenticatorSetup>(200);
+    spec.route(
+        "post",
+        "/api/v1/account/two-factor/confirm",
+        "confirmTwoFactor",
+    )
+    .takes::<CodeCheck>()
+    .gives::<RecoveryCodes>(200);
+    spec.route(
+        "post",
+        "/api/v1/account/two-factor/remove",
+        "removeTwoFactor",
+    )
+    .takes::<PasswordCheck>()
+    .nothing(204);
+    spec.route(
+        "post",
+        "/api/v1/account/recovery-codes",
+        "renewRecoveryCodes",
+    )
+    .takes::<PasswordCheck>()
+    .gives::<RecoveryCodes>(200);
+    spec.route("post", "/api/v1/account/passkeys/start", "startPasskey")
+        .takes::<PasswordCheck>()
+        .gives::<PasskeyRequest>(200);
+    spec.route("post", "/api/v1/account/passkeys", "addPasskey")
+        .takes::<NewPasskey>()
+        .gives::<OwnPasskey>(201);
+    spec.route("delete", "/api/v1/account/passkeys/{id}", "removePasskey")
+        .at::<i64>("id")
         .nothing(204);
     spec.route("get", "/api/v1/users", "users")
         .admin()
@@ -46,6 +90,14 @@ fn rest(spec: &mut Spec) {
         .admin()
         .at::<i64>("id")
         .nothing(204);
+    spec.route(
+        "delete",
+        "/api/v1/users/{id}/sign-in-methods",
+        "resetSignInMethods",
+    )
+    .admin()
+    .at::<i64>("id")
+    .nothing(204);
     spec.route("post", "/api/v1/uploads", "upload")
         .query::<String>("name", true)
         .body(FILE, bytes())

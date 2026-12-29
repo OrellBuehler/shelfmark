@@ -12,6 +12,8 @@ use shelfmark_accounts::{Accounts, DeviceKind, User, now};
 use shelfmark_app::{Caller, Role, Service};
 use tokio::time::Instant;
 
+use crate::factors::Ceremonies;
+
 pub const NAME: &str = "shelfmark_session";
 pub const LIFETIME: u64 = 30 * 24 * 60 * 60;
 pub const PENALTY: Duration = Duration::from_secs(1);
@@ -44,6 +46,7 @@ pub struct Cookies {
     pub secure: bool,
     next_try: Mutex<HashMap<String, Instant>>,
     setup: Mutex<Option<Secret>>,
+    pub ceremonies: Ceremonies,
 }
 
 #[derive(Clone)]
@@ -283,6 +286,7 @@ impl Gate {
             secure,
             next_try: Mutex::new(HashMap::new()),
             setup: Mutex::new(setup.map(|code| Secret::new(&squeeze(&code))).transpose()?),
+            ceremonies: Ceremonies::default(),
         })))
     }
 

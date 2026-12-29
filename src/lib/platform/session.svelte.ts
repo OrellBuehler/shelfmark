@@ -14,6 +14,8 @@ export interface SessionInfo {
 	user?: SessionUser | null;
 }
 
+export class CodeNeeded extends Error {}
+
 class Session {
 	ready = $state(false);
 	authenticated = $state(false);

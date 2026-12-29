@@ -15,7 +15,11 @@ went is sent to the server, later if the server could not be reached: its
 steps with their time, requests and problems, and the books it changed.
 
 Closing the cover or a book sends the reading position right away when Wi-Fi
-is on. The position carries the time you read it, so pages read offline and
+is on. If Wi-Fi is off or the server does not answer when a Kindle goes to
+sleep, the plugin turns Wi-Fi on, tries for half a minute behind the sleep
+screen and turns Wi-Fi off again. This only happens when there is a position
+to send; "Turn on Wi-Fi to sync before the Kindle sleeps" in the menu switches
+it off. The position carries the time you read it, so pages read offline and
 sent later do not replace newer reading on another device. Opening a book or
 waking the device asks the server where you read last. If that is further on,
 the book goes there by itself, and KOReader's "Back" returns to the page

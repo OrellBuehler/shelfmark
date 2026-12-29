@@ -8,6 +8,8 @@ use super::*;
 const PASSWORD: &str = "correct horse battery";
 const T0: i64 = 1_800_000_000_000;
 const MINUTE: i64 = 60 * 1000;
+const BACK_TO_9: &str = "DROP TABLE totp; DROP TABLE recovery_code; DROP TABLE passkey;
+     ALTER TABLE users DROP COLUMN handle;";
 const BACK_TO_7: &str = "DROP TABLE device_log; DROP TABLE device_crash;
      ALTER TABLE device_sync DROP COLUMN detail;
      DROP TABLE device_look; DROP TABLE device_screen; DROP TABLE device_catalogue;";
@@ -20,6 +22,21 @@ fn open() -> (TempDir, Accounts) {
 
 fn add(accounts: &Accounts, name: &str, role: Role) -> User {
     accounts.create(name, Some(PASSWORD), role).unwrap()
+}
+
+impl Accounts {
+    fn login(
+        &self,
+        name: &str,
+        password: &str,
+        agent: &str,
+        now: i64,
+    ) -> Result<Option<(String, User)>> {
+        match self.enter(name, password, None, now)? {
+            Entry::Open(user) => Ok(Some((self.begin(user.id, agent, now)?, user))),
+            _ => Ok(None),
+        }
+    }
 }
 
 fn sign_in(accounts: &Accounts, user: &User) -> String {
@@ -818,6 +835,7 @@ fn a_version_one_database_gains_the_adoption_flag_without_losing_anything() {
         let accounts = Accounts::open(dir.path()).unwrap();
         add(&accounts, "ann", Role::Admin);
         let conn = accounts.conn();
+        conn.execute_batch(BACK_TO_9).unwrap();
         conn.execute_batch(BACK_TO_7).unwrap();
         conn.execute_batch("DROP TABLE meta; DROP TABLE device_sync; DROP TABLE devices;
              DROP TABLE device_profile; DROP TABLE device_wallpaper; DROP TABLE access_token;
@@ -840,6 +858,7 @@ fn a_version_two_database_gains_devices_without_losing_anything() {
         let ann = add(&accounts, "ann", Role::Admin);
         accounts.mark_adopted().unwrap();
         let conn = accounts.conn();
+        conn.execute_batch(BACK_TO_9).unwrap();
         conn.execute_batch(BACK_TO_7).unwrap();
         conn.execute_batch("DROP TABLE device_sync; DROP TABLE devices; DROP TABLE device_profile;
              DROP TABLE device_wallpaper; DROP TABLE access_token; PRAGMA user_version = 2;")
@@ -1436,6 +1455,7 @@ fn a_version_six_database_gains_sync_reports_without_losing_anything() {
         let (_, token) = accounts
             .add_device(ann.id, "Paperwhite", DeviceKind::KoReader)
             .unwrap();
+        accounts.conn().execute_batch(BACK_TO_9).unwrap();
         accounts.conn().execute_batch(BACK_TO_7).unwrap();
         accounts
             .conn()
@@ -1687,6 +1707,7 @@ fn a_version_seven_database_gains_device_looks_without_losing_anything() {
         accounts
             .add_wallpaper(ann.id, "Lake", "image/png", b"picture", T0)
             .unwrap();
+        accounts.conn().execute_batch(BACK_TO_9).unwrap();
         accounts.conn().execute_batch(BACK_TO_7).unwrap();
         accounts
             .conn()
@@ -1733,6 +1754,7 @@ fn a_version_eight_database_gains_logs_and_keeps_its_syncs() {
             .add_syncs(ann.id, device.id, &[synced(T0)], T0)
             .unwrap();
         filled(&accounts, ann.id, device.id);
+        accounts.conn().execute_batch(BACK_TO_9).unwrap();
         accounts
             .conn()
             .execute_batch(
@@ -1837,4 +1859,306 @@ fn device_logs_keep_what_is_not_sent_again_and_the_newest_crashes() {
     assert!(accounts.remove_device(ann.id, device.id).unwrap());
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_log"), 0);
     assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM device_crash"), 0);
+}
+
+fn secret(accounts: &Accounts, user: i64) -> Vec<u8> {
+    accounts
+        .conn()
+        .query_row("SELECT secret FROM totp WHERE user_id = ?1", [user], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+fn with_totp(accounts: &Accounts, user: i64) -> (Vec<u8>, Vec<String>) {
+    accounts.start_totp(user).unwrap();
+    let secret = secret(accounts, user);
+    let before = T0 - MINUTE;
+    let codes = accounts
+        .confirm_totp(user, &totp_code(&secret, before), before)
+        .unwrap()
+        .unwrap();
+    (secret, codes)
+}
+
+#[test]
+fn codes_match_the_examples_of_the_standard() {
+    let secret = b"12345678901234567890";
+    for (seconds, code) in [
+        (59, "287082"),
+        (1_111_111_109, "081804"),
+        (1_111_111_111, "050471"),
+        (1_234_567_890, "005924"),
+        (2_000_000_000, "279037"),
+        (20_000_000_000, "353130"),
+    ] {
+        assert_eq!(totp_code(secret, seconds * 1000), code);
+    }
+    for (bytes, text) in [
+        ("", ""),
+        ("f", "MY"),
+        ("fo", "MZXQ"),
+        ("foo", "MZXW6"),
+        ("foob", "MZXW6YQ"),
+        ("fooba", "MZXW6YTB"),
+        ("foobar", "MZXW6YTBOI"),
+    ] {
+        assert_eq!(base32(bytes.as_bytes()), text);
+    }
+}
+
+#[test]
+fn an_authenticator_app_counts_only_after_a_right_code() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let first = accounts.start_totp(ann.id).unwrap();
+    assert_eq!(first.len(), 32);
+    assert_eq!(first, base32(&secret(&accounts, ann.id)));
+    assert_eq!(accounts.factors(ann.id).unwrap(), Factors::default());
+    assert_eq!(
+        accounts.enter("ann", PASSWORD, None, T0).unwrap(),
+        Entry::Open(ann.clone())
+    );
+    assert!(accounts.renew_recovery_codes(ann.id).is_err());
+
+    assert_ne!(accounts.start_totp(ann.id).unwrap(), first);
+    let secret = secret(&accounts, ann.id);
+    let old = totp_code(&secret, T0 - 5 * MINUTE);
+    assert_eq!(accounts.confirm_totp(ann.id, &old, T0).unwrap(), None);
+    assert_eq!(accounts.confirm_totp(ann.id, "", T0).unwrap(), None);
+    let code = totp_code(&secret, T0);
+    let codes = accounts.confirm_totp(ann.id, &code, T0).unwrap().unwrap();
+    assert_eq!(codes.len(), RECOVERY_CODES);
+    assert_eq!(
+        accounts.factors(ann.id).unwrap(),
+        Factors {
+            totp: true,
+            recovery_codes: 10,
+            passkeys: 0
+        }
+    );
+    assert!(accounts.start_totp(ann.id).is_err(), "it is on already");
+    assert!(accounts.confirm_totp(ann.id, &code, T0).is_err());
+    let enter = |code| accounts.enter("ann", PASSWORD, code, T0).unwrap();
+    assert_eq!(enter(None), Entry::NeedsCode);
+    assert_eq!(enter(Some(" ")), Entry::NeedsCode);
+    assert_eq!(enter(Some(&code)), Entry::UsedCode);
+
+    accounts.remove_totp(ann.id).unwrap();
+    assert_eq!(enter(None), Entry::Open(ann.clone()));
+    assert_eq!(accounts.factors(ann.id).unwrap(), Factors::default());
+}
+
+#[test]
+fn a_code_works_once_and_a_little_early_or_late() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let (secret, _) = with_totp(&accounts, ann.id);
+    let enter = |code: String, at| accounts.enter("ann", PASSWORD, Some(&code), at).unwrap();
+    let half = MINUTE / 2;
+    let late = totp_code(&secret, T0 - half);
+    assert_eq!(
+        accounts
+            .enter("ann", "wrong password!", Some(&late), T0)
+            .unwrap(),
+        Entry::Refused
+    );
+    let spaced = format!("{} {}", &late[..3], &late[3..]);
+    assert_eq!(enter(spaced, T0), Entry::Open(ann.clone()));
+    assert_eq!(enter(late, T0), Entry::UsedCode);
+    assert_eq!(enter(totp_code(&secret, T0 + half), T0), Entry::Open(ann));
+    assert_eq!(
+        enter(totp_code(&secret, T0), T0),
+        Entry::UsedCode,
+        "a newer code was used already"
+    );
+    assert_eq!(
+        enter(totp_code(&secret, T0 + 2 * MINUTE), T0),
+        Entry::WrongCode
+    );
+}
+
+#[test]
+fn wrong_codes_lock_longer_and_longer_but_not_for_a_recovery_code() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let (secret, codes) = with_totp(&accounts, ann.id);
+    let wrong = totp_code(&secret, T0 + 30 * MINUTE);
+    let enter = |code: &str, at| accounts.enter("ann", PASSWORD, Some(code), at).unwrap();
+    for _ in 0..5 {
+        assert_eq!(enter(&wrong, T0), Entry::WrongCode);
+    }
+    let right = totp_code(&secret, T0);
+    assert_eq!(enter(&right, T0), Entry::Locked(MINUTE / 2));
+    assert_eq!(enter(&right, T0 + 1000), Entry::Locked(MINUTE / 2 - 1000));
+    assert_eq!(
+        accounts.enter("ann", PASSWORD, None, T0).unwrap(),
+        Entry::NeedsCode
+    );
+
+    let mut at = T0;
+    let mut waits = Vec::new();
+    for _ in 0..10 {
+        let Entry::Locked(wait) = enter("000", at) else {
+            panic!("there is a lock");
+        };
+        waits.push(wait / 1000);
+        at += wait;
+        assert_eq!(enter("000", at), Entry::WrongCode);
+    }
+    assert_eq!(
+        waits,
+        [30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]
+    );
+    assert!(matches!(enter(&codes[0], at), Entry::Open(_)));
+    let right = totp_code(&secret, at);
+    assert!(matches!(enter(&right, at), Entry::Open(_)), "it is unlocked");
+}
+
+#[test]
+fn a_recovery_code_works_once_however_it_is_typed() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let bob = add(&accounts, "bob", Role::Member);
+    let (_, codes) = with_totp(&accounts, ann.id);
+    let (_, others) = with_totp(&accounts, bob.id);
+    let enter = |code: &str| accounts.enter("ann", PASSWORD, Some(code), T0).unwrap();
+    assert_eq!(codes[0].len(), 14);
+    let plain = codes[0].replace('-', "").to_lowercase();
+    assert_eq!(enter(&others[0]), Entry::WrongCode);
+    assert_eq!(enter(&plain), Entry::Open(ann.clone()));
+    assert_eq!(enter(&codes[0]), Entry::WrongCode);
+    assert_eq!(enter(&codes[1]), Entry::Open(ann.clone()));
+    assert_eq!(accounts.factors(ann.id).unwrap().recovery_codes, 8);
+    let fresh = accounts.renew_recovery_codes(ann.id).unwrap();
+    assert_eq!(accounts.factors(ann.id).unwrap().recovery_codes, 10);
+    assert_eq!(enter(&codes[2]), Entry::WrongCode);
+    assert_eq!(enter(&fresh[0]), Entry::Open(ann));
+    let stored: Vec<u8> = accounts
+        .conn()
+        .query_row("SELECT code_hash FROM recovery_code LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored.len(), 32, "only a hash is kept");
+}
+
+#[test]
+fn an_audiobook_app_sends_the_code_behind_the_password() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let enter = |password: &str| {
+        accounts
+            .player_login("ann", password, "Prologue", T0)
+            .unwrap()
+            .map(|(user, _)| user)
+    };
+    assert_eq!(enter(PASSWORD), Some(ann.clone()));
+    assert_eq!(enter(&format!("{PASSWORD}123456")), None);
+    let (secret, _) = with_totp(&accounts, ann.id);
+    assert_eq!(enter(PASSWORD), None);
+    let right = format!("{PASSWORD}{}", totp_code(&secret, T0));
+    assert_eq!(enter(&right), Some(ann));
+    assert_eq!(enter(&right), None, "a code works once");
+    assert_eq!(enter("123456"), None);
+    assert_eq!(enter("ééé"), None);
+}
+
+#[test]
+fn passkeys_belong_to_one_account_and_go_with_it() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let bob = add(&accounts, "bob", Role::Member);
+    let handle = accounts.handle(bob.id).unwrap();
+    assert_eq!(accounts.handle(bob.id).unwrap(), handle);
+    assert_ne!(accounts.handle(ann.id).unwrap(), handle);
+    assert!(accounts.handle(99).is_err());
+
+    let site = "books.example.com";
+    let phone = accounts
+        .add_passkey(bob.id, " Phone ", site, b"one", "{}", T0)
+        .unwrap();
+    assert_eq!((phone.name.as_str(), phone.last_used), ("Phone", None));
+    let again = accounts.add_passkey(ann.id, "Mine", site, b"one", "{}", T0);
+    assert!(matches!(again, Err(Error::Conflict(_))));
+    accounts
+        .add_passkey(bob.id, "Old", "old.example.com", b"two", "{}", T0)
+        .unwrap();
+    assert_eq!(accounts.credential_ids(bob.id, site).unwrap(), [b"one"]);
+    assert_eq!(accounts.factors(bob.id).unwrap().passkeys, 2);
+
+    let found = accounts.present(b"one").unwrap().unwrap();
+    assert_eq!((found.id, found.handle), (phone.id, handle));
+    assert_eq!((&found.user, found.site.as_str()), (&bob, site));
+    assert!(accounts.present(b"three").unwrap().is_none());
+    assert!(accounts.used_passkey(phone.id, "{\"n\":1}", T0 + 1).unwrap());
+    let used = accounts.present(b"one").unwrap().unwrap();
+    assert_eq!(used.credential, "{\"n\":1}");
+    assert_eq!(accounts.passkeys(bob.id).unwrap()[0].last_used, Some(T0 + 1));
+
+    let disabled = |on| Patch {
+        disabled: Some(on),
+        ..Patch::default()
+    };
+    accounts.update(bob.id, disabled(true)).unwrap();
+    assert!(accounts.present(b"one").unwrap().is_none());
+    accounts.update(bob.id, disabled(false)).unwrap();
+    assert!(!accounts.remove_passkey(ann.id, phone.id).unwrap());
+    assert!(accounts.remove_passkey(bob.id, phone.id).unwrap());
+    assert!(accounts.present(b"one").unwrap().is_none());
+    accounts.delete(bob.id).unwrap();
+    assert_eq!(rows(&accounts, "SELECT COUNT(*) FROM passkey"), 0);
+
+    for i in 0..MAX_PASSKEYS {
+        accounts
+            .add_passkey(ann.id, "Key", site, &i.to_be_bytes(), "{}", T0)
+            .unwrap();
+    }
+    let full = accounts.add_passkey(ann.id, "Key", site, b"more", "{}", T0);
+    assert!(matches!(full, Err(Error::Conflict(_))));
+}
+
+#[test]
+fn resetting_takes_every_second_factor_away() {
+    let (_dir, accounts) = open();
+    let ann = add(&accounts, "ann", Role::Admin);
+    let bob = add(&accounts, "bob", Role::Member);
+    let fill = |user: i64| {
+        with_totp(&accounts, user);
+        accounts
+            .add_passkey(user, "Key", "x.example.com", &user.to_be_bytes(), "{}", T0)
+            .unwrap();
+    };
+    fill(ann.id);
+    fill(bob.id);
+    let token = sign_in(&accounts, &bob);
+    accounts.reset_factors(bob.id).unwrap();
+    assert_eq!(accounts.factors(bob.id).unwrap(), Factors::default());
+    assert!(accounts.resolve(&token, T0).unwrap().is_none());
+    assert!(accounts.login("bob", PASSWORD, "", T0).unwrap().is_some());
+    assert!(accounts.login("ann", PASSWORD, "", T0).unwrap().is_none());
+    accounts.reset("ann", PASSWORD, false).unwrap();
+    assert_eq!(accounts.factors(ann.id).unwrap(), Factors::default());
+    assert!(accounts.login("ann", PASSWORD, "", T0).unwrap().is_some());
+    assert!(matches!(accounts.reset_factors(99), Err(Error::Missing)));
+}
+
+#[test]
+fn a_version_nine_database_gains_second_factors_without_losing_anything() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = {
+        let accounts = Accounts::open(dir.path()).unwrap();
+        let ann = add(&accounts, "ann", Role::Admin);
+        let conn = accounts.conn();
+        conn.execute_batch(BACK_TO_9).unwrap();
+        conn.execute_batch("PRAGMA user_version = 9;").unwrap();
+        drop(conn);
+        sign_in(&accounts, &ann)
+    };
+    let accounts = Accounts::open(dir.path()).unwrap();
+    assert_eq!(rows(&accounts, "PRAGMA user_version"), SCHEMA_VERSION);
+    let user = accounts.resolve(&token, T0).unwrap().unwrap().user;
+    assert_eq!(accounts.factors(user.id).unwrap(), Factors::default());
+    with_totp(&accounts, user.id);
+    assert!(dir.path().join("accounts.db.backup-v9").is_file());
 }

@@ -22,8 +22,10 @@ pub struct Route<'a> {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(transform = later(["reason"]))]
 struct Refusal {
     error: String,
+    reason: Option<String>,
 }
 
 #[derive(Default)]
@@ -42,7 +44,7 @@ impl Body {
     }
 }
 
-pub(crate) fn later<const N: usize>(names: [&'static str; N]) -> impl Fn(&mut Schema) {
+pub fn later<const N: usize>(names: [&'static str; N]) -> impl Fn(&mut Schema) {
     move |schema| {
         let required = schema.get_mut("required").and_then(Value::as_array_mut);
         if let Some(required) = required {

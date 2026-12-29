@@ -263,6 +263,7 @@ class Catalog internal constructor(
         address: String,
         name: String,
         password: String,
+        code: String? = null,
     ): Problem? {
         player.close()
         return withContext(NonCancellable) {
@@ -272,7 +273,7 @@ class Catalog internal constructor(
                     session.auth != "accounts" -> throw Refused(Problem.Proxy)
                     session.setup -> throw Refused(Problem.NotSetUp)
                 }
-                val token = Server(http, found).login(name.trim(), password)
+                val token = Server(http, found).login(name.trim(), password, code?.trim())
                 val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
                 val next = Account(found, user.id, user.name, token, user.role == UserRole.admin)
                 changing.withLock {

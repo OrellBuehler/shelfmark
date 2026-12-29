@@ -5,7 +5,9 @@
     "role": "admin",
     "disabled": false,
     "created": 1798000000000,
-    "hasPassword": true
+    "hasPassword": true,
+    "twoFactor": false,
+    "passkeys": 0
   },
   {
     "id": 2,
@@ -13,6 +15,8 @@
     "role": "member",
     "disabled": true,
     "created": 1798000000000,
-    "hasPassword": true
+    "hasPassword": true,
+    "twoFactor": false,
+    "passkeys": 0
   }
 ]

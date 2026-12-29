@@ -1,3 +1,5 @@
+mod factors;
+
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -13,6 +15,11 @@ use serde_json::{Map, Value};
 use shelfmark_app::{DeviceStore, DeviceSync, LinkedDevice, PrefsStore, Role};
 use thiserror::Error;
 
+pub use factors::{
+    CODE_LENGTH, Entry, Factors, MAX_PASSKEYS, Passkey, Presented, RECOVERY_CODES, base32,
+    totp_code,
+};
+
 pub const MIN_PASSWORD: usize = 12;
 pub const MAX_PASSWORD: usize = 512;
 pub const MAX_NAME: usize = 64;
@@ -22,7 +29,7 @@ const MAX_VALUE: usize = 64 * 1024;
 const MAX_AGENT: usize = 200;
 const MAX_SESSIONS: i64 = 20;
 const PREFS: [&str; 3] = ["appearance", "library", "reader"];
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 pub const MAX_PROFILES: i64 = 20;
 pub const MAX_WALLPAPERS: i64 = 20;
 pub const MAX_ACCESS_TOKENS: i64 = 20;
@@ -713,6 +720,38 @@ fn migrate(conn: &Connection) -> Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 10 {
+        conn.execute_batch(
+            "BEGIN;
+             ALTER TABLE users ADD COLUMN handle BLOB;
+             CREATE TABLE totp (
+               user_id      INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+               secret       BLOB    NOT NULL,
+               enabled      INTEGER NOT NULL DEFAULT 0,
+               last_step    INTEGER NOT NULL DEFAULT 0,
+               failures     INTEGER NOT NULL DEFAULT 0,
+               locked_until INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE recovery_code (
+               user_id   INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               code_hash BLOB    NOT NULL,
+               PRIMARY KEY (user_id, code_hash)
+             );
+             CREATE TABLE passkey (
+               id            INTEGER PRIMARY KEY AUTOINCREMENT,
+               user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+               name          TEXT    NOT NULL,
+               site          TEXT    NOT NULL,
+               credential_id BLOB    NOT NULL UNIQUE,
+               credential    TEXT    NOT NULL,
+               created       INTEGER NOT NULL,
+               last_used     INTEGER
+             );
+             CREATE INDEX passkey_user ON passkey (user_id);
+             PRAGMA user_version = 10;
+             COMMIT;",
+        )?;
+    }
     Ok(())
 }
 
@@ -821,6 +860,7 @@ impl Accounts {
                     params![user.id, hash],
                 )?;
                 tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user.id])?;
+                factors::forget(&tx, user.id)?;
                 find(&tx, user.id)?.ok_or(Error::Missing)?
             }
             None if create => insert(&tx, &name, Some(&hash), Role::Admin)?,
@@ -907,36 +947,6 @@ impl Accounts {
         guard(&tx)?;
         tx.commit()?;
         Ok(())
-    }
-
-    pub fn login(
-        &self,
-        name: &str,
-        password: &str,
-        agent: &str,
-        now: i64,
-    ) -> Result<Option<(String, User)>> {
-        let found = {
-            let conn = self.conn();
-            conn.query_row(
-                &format!("SELECT {USER}, password_hash FROM users WHERE name = ?1"),
-                [name.trim()],
-                |r| Ok((user(r, 0)?, r.get::<_, Option<String>>(6)?)),
-            )
-            .optional()?
-        };
-        let stored = found
-            .as_ref()
-            .and_then(|(_, hash)| hash.as_deref())
-            .unwrap_or(&self.dummy);
-        let right = matches(password, stored);
-        match found {
-            Some((user, Some(_))) if right && !user.disabled => {
-                let token = self.begin(user.id, agent, now)?;
-                Ok(Some((token, user)))
-            }
-            _ => Ok(None),
-        }
     }
 
     pub fn begin(&self, user: i64, agent: &str, now: i64) -> Result<String> {
@@ -1046,19 +1056,7 @@ impl Accounts {
     }
 
     pub fn change_password(&self, user: i64, current: &str, new: &str, keep: &str) -> Result<bool> {
-        let stored: Option<String> = self
-            .conn()
-            .query_row(
-                "SELECT password_hash FROM users WHERE id = ?1",
-                [user],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::Missing)?;
-        let Some(stored) = stored else {
-            return Err(Error::Invalid("This account has no password".into()));
-        };
-        if !matches(current, &stored) {
+        if !self.has_password(user, current)? {
             return Ok(false);
         }
         check(new)?;
@@ -1719,6 +1717,30 @@ impl Accounts {
         Ok((made, token))
     }
 
+    fn recognise_player(&self, name: &str, password: &str, now: i64) -> Result<Option<User>> {
+        if let Some(user) = self.recognise(name, password)? {
+            return Ok((!self.factors(user.id)?.totp).then_some(user));
+        }
+        let Some((password, code)) = password
+            .len()
+            .checked_sub(CODE_LENGTH)
+            .and_then(|at| password.split_at_checked(at))
+            .filter(|(_, code)| code.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            return Ok(None);
+        };
+        let Some(user) = self.recognise(name, password)? else {
+            return Ok(None);
+        };
+        if !self.factors(user.id)?.totp {
+            return Ok(None);
+        }
+        Ok(match self.second(user, Some(code), now)? {
+            Entry::Open(user) => Some(user),
+            _ => None,
+        })
+    }
+
     pub fn player_login(
         &self,
         name: &str,
@@ -1726,21 +1748,7 @@ impl Accounts {
         label: &str,
         now: i64,
     ) -> Result<Option<(User, String)>> {
-        let found = {
-            let conn = self.conn();
-            conn.query_row(
-                &format!("SELECT {USER}, password_hash FROM users WHERE name = ?1"),
-                [name.trim()],
-                |r| Ok((user(r, 0)?, r.get::<_, Option<String>>(6)?)),
-            )
-            .optional()?
-        };
-        let stored = found
-            .as_ref()
-            .and_then(|(_, hash)| hash.as_deref())
-            .unwrap_or(&self.dummy);
-        let right = matches(password, stored);
-        let Some((user, Some(_))) = found.filter(|(user, _)| right && !user.disabled) else {
+        let Some(user) = self.recognise_player(name, password, now)? else {
             return Ok(None);
         };
         let label = clean(label).unwrap_or_else(|_| "Audiobook app".into());
