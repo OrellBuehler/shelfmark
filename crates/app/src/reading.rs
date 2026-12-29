@@ -146,7 +146,11 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-fn civil(day: i64) -> (i64, i64, i64) {
+pub(crate) fn local_day(offset: i64) -> i64 {
+    (now() + offset.clamp(-MAX_OFFSET, MAX_OFFSET) * 60).div_euclid(DAY)
+}
+
+pub(crate) fn civil(day: i64) -> (i64, i64, i64) {
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

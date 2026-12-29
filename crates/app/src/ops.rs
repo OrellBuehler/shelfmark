@@ -14,8 +14,8 @@ use crate::jobs::{End, Job, Started};
 use crate::openapi::{Body, Route, Spec};
 use crate::state::AppState;
 use crate::{
-    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, kindle, library,
-    policy, reading, reflow, send_rules, sync,
+    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, highlights, kindle,
+    library, policy, reading, reflow, send_rules, sync,
 };
 
 pub(crate) struct Args {
@@ -300,7 +300,7 @@ pub fn describe(spec: &mut Spec) {
     ordered.values().for_each(|op| (op.describe)(spec));
 }
 
-fn all() -> [Named; 106] {
+fn all() -> [Named; 107] {
     [
         op("current_library", [], |s, _, ()| {
             Ok(library::current_library(s))
@@ -418,6 +418,9 @@ fn all() -> [Named; 106] {
         whole("sync", |s, caller, sent| sync::sync(s, caller.user, sent)),
         op("annotations", ["id"], |s, caller, (id,)| {
             library::annotations(s, caller.user, id)
+        }),
+        op("highlights", ["offset"], |s, caller, (offset,)| {
+            highlights::highlights(s, caller.user, offset)
         }),
         op(
             "save_annotation",

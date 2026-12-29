@@ -3890,6 +3890,59 @@
         }
       }
     },
+    "/api/v1/rpc/highlights": {
+      "post": {
+        "operationId": "highlights",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HighlightsRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Highlights"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rpc/identify": {
       "post": {
         "operationId": "identify",
@@ -8797,6 +8850,45 @@
           "search"
         ]
       },
+      "Highlights": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "books": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarkedBook"
+            }
+          }
+        },
+        "required": [
+          "today",
+          "books"
+        ]
+      },
+      "MarkedBook": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/BookSummary"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            }
+          }
+        },
+        "required": [
+          "book",
+          "marks"
+        ]
+      },
       "DeviceFiles": {
         "type": "object",
         "properties": {
@@ -12766,6 +12858,18 @@
           }
         },
         "required": []
+      },
+      "HighlightsRequest": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "offset"
+        ]
       },
       "IdentifyRequest": {
         "type": "object",

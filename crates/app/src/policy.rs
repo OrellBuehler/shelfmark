@@ -33,6 +33,7 @@ const MEMBER_OPS: &[&str] = &[
     "reading_position",
     "sync",
     "annotations",
+    "highlights",
     "save_annotation",
     "delete_annotation",
     "book_status",

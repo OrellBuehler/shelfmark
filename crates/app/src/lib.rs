@@ -6,6 +6,7 @@ mod device_files;
 mod device_library;
 mod devices;
 mod discover;
+mod highlights;
 pub mod abs;
 pub mod jobs;
 mod kindle;
