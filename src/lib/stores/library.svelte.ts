@@ -6,11 +6,13 @@ import {
 	bookFileUrl,
 	type AddOutcome,
 	type Book,
+	type BookPassage,
 	type BookPatch,
 	type BookStatus,
 	type BookSummary,
 	type Category,
 	type CategoryItem,
+	type InsideBook,
 	type LibraryInfo,
 	type RecentReading,
 	type ReadStatus,
@@ -170,6 +172,8 @@ class LibraryState {
 	filters = $state.raw<Filter[]>([]);
 	text = $state("");
 	appliedText = $state("");
+	insidePref = $state(false);
+	inside = $derived(this.insidePref && this.text.trim() !== "");
 	sortBy = $state<SortField>("added");
 	descending = $state(true);
 	scopePref = $state<Scope>("all");
@@ -585,14 +589,24 @@ class LibraryState {
 	setText(v: string) {
 		this.text = v;
 		clearTimeout(this.debounce);
+		if (this.inside) return;
 		this.debounce = setTimeout(() => {
 			this.appliedText = v;
 			this.queryChanged();
 		}, 220);
 	}
 
+	setInside(on: boolean) {
+		if (on === this.insidePref) return;
+		this.insidePref = on;
+		if (on || this.appliedText === this.text) return;
+		this.applyTextNow(this.text);
+		this.queryChanged();
+	}
+
 	private applyTextNow(v: string) {
 		clearTimeout(this.debounce);
+		if (!v) this.insidePref = false;
 		this.text = v;
 		this.appliedText = v;
 	}
@@ -842,6 +856,15 @@ class LibraryState {
 				(e) => this.fail("Could not open book", e)
 			);
 		} else toast.error("This book has no files");
+	}
+
+	async readPassage(found: InsideBook, passage: BookPassage) {
+		try {
+			const at = await api.passageCfi(found.book.id, found.format, passage.locator);
+			this.readBook(found.book, found.format, at ?? undefined);
+		} catch (e) {
+			this.fail("Could not open the passage", e);
+		}
 	}
 
 	openEntry(book: BookSummary) {

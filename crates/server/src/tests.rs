@@ -6191,8 +6191,9 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     let (failed, found) = tool(&f, &token, "search_inside_books", words).await;
     assert!(!failed, "{found}");
     let found: Value = serde_json::from_str(&found).unwrap();
-    let passage = &found["passages"][0];
-    assert_eq!((&passage["book"], &passage["text"]), (&json!(book), &json!("One Arrakis")));
+    assert_eq!(found["books"][0]["book"]["id"], book);
+    let passage = &found["books"][0]["passages"][0];
+    assert_eq!(passage["text"], "One Arrakis");
     assert_eq!((&passage["progress"], &passage["locator"]), (&json!(0.0), &Value::Null));
 
     let (failed, why) = tool(&f, &token, "send_to_device", json!({"ids": [book], "target": "device:1"})).await;
@@ -8937,8 +8938,8 @@ async fn inside(f: &Fixture, cookie: &str, query: &str, book: i64) -> Value {
     for _ in 0..400 {
         let args = json!({"query": query, "limit": 4});
         let found = rpc(&f.app, cookie, "search_inside", args).await.json();
-        let passages = found["passages"].as_array().unwrap();
-        if found["left"] == 0 && passages.iter().any(|passage| passage["book"] == book) {
+        let books = found["books"].as_array().unwrap();
+        if found["left"] == 0 && books.iter().any(|there| there["book"]["id"] == book) {
             return found;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

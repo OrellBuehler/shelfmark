@@ -10381,10 +10381,10 @@
       "InsideBooks": {
         "type": "object",
         "properties": {
-          "passages": {
+          "books": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BookPassage"
+              "$ref": "#/components/schemas/InsideBook"
             }
           },
           "closest": {
@@ -10405,32 +10405,38 @@
           }
         },
         "required": [
-          "passages",
+          "books",
           "closest",
           "more",
           "left",
           "unread"
         ]
       },
-      "BookPassage": {
+      "InsideBook": {
         "type": "object",
         "properties": {
           "book": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "title": {
-            "type": "string"
-          },
-          "authors": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "$ref": "#/components/schemas/BookSummary"
           },
           "format": {
             "type": "string"
           },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookPassage"
+            }
+          }
+        },
+        "required": [
+          "book",
+          "format",
+          "passages"
+        ]
+      },
+      "BookPassage": {
+        "type": "object",
+        "properties": {
           "chapter": {
             "type": [
               "string",
@@ -10451,10 +10457,6 @@
           }
         },
         "required": [
-          "book",
-          "title",
-          "authors",
-          "format",
           "chapter",
           "before",
           "text",

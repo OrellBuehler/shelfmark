@@ -11,6 +11,7 @@
 	import Send from "@lucide/svelte/icons/send";
 	import Settings from "@lucide/svelte/icons/settings";
 	import Sparkles from "@lucide/svelte/icons/sparkles";
+	import TextSearch from "@lucide/svelte/icons/text-search";
 	import Trash from "@lucide/svelte/icons/trash";
 	import FileDown from "@lucide/svelte/icons/file-down";
 	import FileType from "@lucide/svelte/icons/file-type";
@@ -93,6 +94,9 @@
 					{/if}
 				</p>
 			</div>
+			{#if lib.text.trim() && lib.scope !== "audiobooks"}
+				<Button size="sm" onclick={() => lib.setInside(true)}><TextSearch />Search inside the books</Button>
+			{/if}
 			<Button variant="outline" size="sm" onclick={() => lib.clearAll()}>
 				{#if !lib.filters.length}Clear search{:else if lib.appliedText.trim()}Clear search and filters{:else}Clear filters{/if}
 			</Button>

@@ -23,6 +23,7 @@ import type {
 	DownloadPhase,
 	DownloadTarget,
 	IdentifyQuery,
+	InsideBooks,
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
@@ -876,6 +877,36 @@ function statusOwner(s: State, id: number) {
 	return (pair && byId.get(pair.bookId)) || a;
 }
 
+function searchInside(s: State, query: string): InsideBooks {
+	const words = query.trim();
+	const books = words.length < 3 || words.length > 40 ? [] : s.books.filter((b) => b.formats.includes("EPUB") || b.formats.includes("PDF")).slice(0, 12);
+	return {
+		books: books.map((b, i) => {
+			const format = b.formats.includes("EPUB") ? "EPUB" : "PDF";
+			return {
+				book: plain(ebookHit(b, undefined)),
+				format,
+				passages: Array.from({ length: ((i * 7) % 5) + 1 }, (_, n) => ({
+					chapter: `Chapter ${n + 2}`,
+					before: "…it was late when the keeper came down again, and nobody had seen ",
+					text: words,
+					after: " since the morning, though the lamp was still lit and the door stood open to the rain…",
+					locator: {
+						href: String(n * 12 + 3),
+						type: "application/xhtml+xml",
+						locations: { progression: 0.5, totalProgression: (n + 1) / 8 },
+						text: { before: "", highlight: words }
+					}
+				}))
+			};
+		}),
+		closest: false,
+		more: false,
+		left: 0,
+		unread: s.books.filter((b) => !b.formats.includes("EPUB") && !b.formats.includes("PDF")).length
+	};
+}
+
 function find(s: State, id: number) {
 	const b = s.books.find((x) => x.id === id);
 	if (!b) throw `book ${id} not found`;
@@ -1397,6 +1428,11 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			out.sort(q.descending ? (x, y) => cmp(y, x) : cmp);
 			return out.map(plain);
 		}
+		case "search_inside":
+			await sleep(120);
+			return searchInside(s, a.query);
+		case "passage_cfi":
+			return null;
 		case "get_book":
 			return full(find(s, a.id));
 		case "get_categories":

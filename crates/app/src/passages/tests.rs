@@ -53,8 +53,9 @@ fn a_sentence_is_found_and_opened_in_the_book_it_is_in() {
 
     let found = find(&state, "oh dear I shall be late");
     assert_eq!((&found["left"], &found["unread"]), (&json!(0), &json!(1)));
-    let hit = &found["passages"][0];
-    assert_eq!((&hit["book"], &hit["title"]), (&json!(alice), &json!("Alice")));
+    let first = &found["books"][0];
+    let hit = &first["passages"][0];
+    assert_eq!((&first["book"]["id"], &first["format"]), (&json!(alice), &json!("EPUB")));
     assert_eq!(hit["text"], "Oh dear! I shall be late");
     assert_eq!(hit["locator"]["type"], "application/xhtml+xml");
     let at = serde_json::from_value(hit["locator"].clone()).unwrap();
@@ -64,8 +65,12 @@ fn a_sentence_is_found_and_opened_in_the_book_it_is_in() {
     assert!(spot.after.starts_with("Oh dear! I shall be late"), "{spot:?}");
     assert_eq!(spot.progression, hit["locator"]["locations"]["progression"]);
 
-    let page = &find(&state, "fish market")["passages"][0];
-    assert_eq!((&page["book"], &page["format"]), (&json!(walks), &json!("PDF")));
+    let found = find(&state, "fish market");
+    let first = &found["books"][0];
+    let page = &first["passages"][0];
+    assert_eq!((&first["book"]["id"], &first["format"]), (&json!(walks), &json!("PDF")));
+    assert_eq!(found["books"].as_array().unwrap().len(), 1);
+    assert!(first["passages"].as_array().unwrap().len() > 1);
     let number: i64 = page["locator"]["href"].as_str().unwrap().parse().unwrap();
     let at = serde_json::from_value(page["locator"].clone()).unwrap();
     let cfi = passage_cfi(&state, walks, "pdf".into(), at).unwrap();
@@ -91,17 +96,16 @@ fn the_index_follows_the_library() {
     read_all(&state);
     let after = index.source(alice).unwrap().unwrap();
     assert_ne!(after.modified, before.modified);
-    assert_eq!(find(&state, "white rabbit")["passages"], json!([]));
+    assert_eq!(find(&state, "white rabbit")["books"], json!([]));
 
     std::fs::copy(sample(ALICE), open.library.format_path(alice, "EPUB").unwrap()).unwrap();
     std::thread::sleep(Duration::from_millis(1100));
     open.library.update_book(alice, &patch_back()).unwrap();
     read_all(&state);
-    let hit = &find(&state, "white rabbit")["passages"][0];
-    assert_eq!(hit["title"], "Alice");
+    assert_eq!(find(&state, "white rabbit")["books"][0]["book"]["title"], "Alice");
 
     open.library.delete_books(&[alice]).unwrap();
-    assert_eq!(find(&state, "white rabbit")["passages"], json!([]));
+    assert_eq!(find(&state, "white rabbit")["books"], json!([]));
     read_all(&state);
     assert!(index.books().unwrap().is_empty());
 }
@@ -129,7 +133,7 @@ fn a_book_that_cannot_be_read_does_not_stop_the_others() {
     std::fs::remove_file(open.library.format_path(gone, "EPUB").unwrap()).unwrap();
     read_all(&state);
     let found = find(&state, "white rabbit");
-    assert_eq!(found["passages"][0]["title"], "Alice");
+    assert_eq!(found["books"][0]["book"]["title"], "Alice");
     assert_eq!((&found["left"], &found["unread"]), (&json!(0), &json!(2)));
 }
 
@@ -145,7 +149,7 @@ fn each_library_has_its_own_index_until_it_is_forgotten() {
     };
     state.open(&dir.path().join("other"), true).unwrap();
     read_all(&state);
-    assert_eq!(find(&state, "white rabbit")["passages"], json!([]));
+    assert_eq!(find(&state, "white rabbit")["books"], json!([]));
     assert_eq!(count(), 2);
     sweep(&texts, &[state.recent()[0].path.clone()]);
     assert_eq!(count(), 1);

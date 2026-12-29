@@ -185,7 +185,7 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             "search_inside_books",
             "Search inside books",
             "read",
-            "Finds passages in the text of the EPUB and PDF books: a sentence, a phrase or a few words. Exact matches come first. When no passage has all the words, closest is true and the passages have only some of them. Returns the words around each match with the book's id, title, authors and chapter, and how far into the book it is.",
+            "Finds passages in the text of the EPUB and PDF books: a sentence, a phrase or a few words. Exact matches come first. When no passage has all the words, closest is true and the passages have only some of them. Returns the books with the words around each match, its chapter and how far into the book it is. While left is above 0, that many books are still being read; unread books have no EPUB or PDF with text.",
             object(
                 json!({
                     "text": {"type": "string", "description": "The sentence or words to find"},
@@ -557,10 +557,13 @@ impl Mcp {
                 let query = json!({"query": args.get("text"), "limit": limit});
                 let raw = self.op(access, "search_inside", query).await?;
                 let mut found: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-                for passage in found["passages"].as_array_mut().into_iter().flatten() {
-                    let at = passage["locator"]["locations"]["totalProgression"].take();
-                    passage["progress"] = at;
-                    passage.as_object_mut().and_then(|passage| passage.remove("locator"));
+                for book in found["books"].as_array_mut().into_iter().flatten() {
+                    book["book"] = brief(book["book"].take());
+                    for passage in book["passages"].as_array_mut().into_iter().flatten() {
+                        let at = passage["locator"]["locations"]["totalProgression"].take();
+                        passage["progress"] = at;
+                        passage.as_object_mut().and_then(|passage| passage.remove("locator"));
+                    }
                 }
                 Ok(found.to_string())
             }

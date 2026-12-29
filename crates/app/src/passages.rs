@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, hash_map::DefaultHasher};
+use std::collections::{HashSet, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_convert::Places;
-use shelfmark_model::{BookId, ListQuery};
+use shelfmark_model::{BookId, BookSummary, ListQuery};
 use shelfmark_passages::{FORMATS, Hit, Index, Source, read, remove};
 
 use crate::state::{AppState, OpenLibrary};
@@ -20,9 +20,8 @@ const LIMIT: usize = 50;
 const MOST: usize = 200;
 
 #[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct InsideBooks {
-    passages: Vec<BookPassage>,
+    books: Vec<InsideBook>,
     closest: bool,
     more: bool,
     left: usize,
@@ -30,12 +29,14 @@ pub struct InsideBooks {
 }
 
 #[derive(Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BookPassage {
-    book: BookId,
-    title: String,
-    authors: Vec<String>,
+pub struct InsideBook {
+    book: BookSummary,
     format: String,
+    passages: Vec<BookPassage>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct BookPassage {
     chapter: Option<String>,
     before: String,
     text: String,
@@ -205,19 +206,29 @@ pub fn search_inside(state: &AppState, query: String, limit: Option<usize>) -> R
     let index = open.passages.index.as_ref()?;
     let limit = limit.unwrap_or(LIMIT).clamp(1, MOST);
     let found = index.search(&query, limit).map_err(e)?;
-    let mut books = BTreeMap::new();
-    let mut passages = Vec::with_capacity(found.hits.len());
+    let mut books: Vec<InsideBook> = Vec::new();
+    let mut gone = HashSet::new();
     for hit in found.hits {
-        let book = books
-            .entry(hit.book)
-            .or_insert_with(|| open.library.get_book(hit.book).ok());
-        if let Some(book) = book {
-            let (title, authors) = (book.summary.title.clone(), book.summary.authors.clone());
-            passages.push(passage(hit, title, authors));
-        }
+        let at = match books.iter().position(|there| there.book.id == hit.book) {
+            Some(at) => at,
+            None if gone.contains(&hit.book) => continue,
+            None => {
+                let Ok(book) = open.library.get_book(hit.book) else {
+                    gone.insert(hit.book);
+                    continue;
+                };
+                books.push(InsideBook {
+                    book: book.summary,
+                    format: hit.format.clone(),
+                    passages: Vec::new(),
+                });
+                books.len() - 1
+            }
+        };
+        books[at].passages.push(passage(hit));
     }
     Ok(InsideBooks {
-        passages,
+        books,
         closest: found.closest,
         more: found.more,
         left: open.passages.left.load(Ordering::Relaxed),
@@ -225,12 +236,8 @@ pub fn search_inside(state: &AppState, query: String, limit: Option<usize>) -> R
     })
 }
 
-fn passage(hit: Hit, title: String, authors: Vec<String>) -> BookPassage {
+fn passage(hit: Hit) -> BookPassage {
     BookPassage {
-        book: hit.book,
-        title,
-        authors,
-        format: hit.format,
         chapter: hit.chapter,
         before: hit.before,
         after: hit.after,
