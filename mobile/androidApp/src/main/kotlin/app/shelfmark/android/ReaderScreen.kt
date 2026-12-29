@@ -143,15 +143,21 @@ fun ReaderScreen(
     }
     val look = chosen.shown(LocalDark.current, minute)
     val opened = remember { catalog.spots.value[book.id] }
-    val reading = remember { catalog.reading(book.id).also { if (open is SheetBook) it.count(open.sheets.count) } }
+    val reading =
+        remember {
+            catalog.reading(book.id).also { reading ->
+                if (open is SheetBook) reading.count(open.sheets.count)
+                open.at?.let { reading.visit(it.place) }
+            }
+        }
     val messages = remember { SnackbarHostState() }
     var known by remember { mutableStateOf(opened) }
-    var place by remember { mutableStateOf(opened?.place) }
+    var place by remember { mutableStateOf(open.at?.place ?: opened?.place) }
     var engine by remember { mutableStateOf<Pages?>(null) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var guides by remember { mutableStateOf(library.shelf.needsGuide) }
-    var back by remember { mutableStateOf<Place?>(null) }
+    var back by remember { mutableStateOf(reading.back) }
     var flip by remember { mutableStateOf<Flip?>(null) }
     var above by remember { mutableIntStateOf(0) }
     var below by remember { mutableIntStateOf(0) }
@@ -295,18 +301,22 @@ fun ReaderScreen(
         scope.launch { messages.showSnackbar(text, duration = SnackbarDuration.Long) }
         reminder = null
     }
-    LaunchedEffect(Unit) { if (opened?.device != null) tell(opened, opened.back) }
+    LaunchedEffect(Unit) { if (opened?.device != null && open.at == null) tell(opened, opened.back) }
     LifecycleStartEffect(Unit) {
         reading.resume()
         val check =
             scope.launch {
                 val spot = catalog.newer(book.id, known) ?: return@launch
-                val back = place
+                val left = place
                 val pages = snapshotFlow { engine }.filterNotNull().first()
                 known = spot
+                if (reading.stays(spot.place)) {
+                    back = reading.back
+                    return@launch
+                }
                 reading.follow(spot.place)
                 pages.goTo(spot.place)
-                tell(spot, back)
+                tell(spot, left)
             }
         onStopOrDispose {
             check.cancel()
@@ -332,7 +342,7 @@ fun ReaderScreen(
             if (opens) controls = true
         }
         when (open) {
-            is TextBook -> TextPages(open.reader, place, look, onEngine, onPlace, onMiddleTap, { onFlip(true) }, onMark) { jump {} }
+            is TextBook -> TextPages(open, place, look, onEngine, onPlace, onMiddleTap, { onFlip(true) }, onMark) { jump {} }
             is SheetBook -> SheetPages(open, place, look, onEngine, onPlace, onMiddleTap)
         }
         place?.takeIf { look.footer != Footer.Off && engine?.isFixed() == false }?.let {

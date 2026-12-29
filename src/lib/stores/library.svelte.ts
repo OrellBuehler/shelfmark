@@ -832,9 +832,9 @@ class LibraryState {
 		}
 	}
 
-	readBook(book: BookSummary, format?: string) {
+	readBook(book: BookSummary, format?: string, at?: string) {
 		const f = format ?? pickReadFormat(book.formats);
-		if (f) void goto(`/reader/${book.id}?format=${encodeURIComponent(f)}`);
+		if (f) void goto(`/reader/${book.id}?format=${encodeURIComponent(f)}`, { state: { at } });
 		else if (book.formats.length && !platform.caps.openExternally) saveFile(bookFileUrl(book.id, book.formats[0], true));
 		else if (book.formats.length) {
 			api.openExternally(book.id, book.formats[0]).then(

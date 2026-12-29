@@ -159,17 +159,18 @@ final class Model: ObservableObject {
         downloads[KotlinLong(value: id)]?.doubleValue
     }
 
-    func open(_ entry: Entry, dark: Bool) async -> OpenBook? {
+    func open(_ entry: Entry, at: Quote? = nil, dark: Bool) async -> OpenBook? {
         var file = entry.file
         if file == nil { file = try? await catalog.download(entry: entry) }
         guard let file else { return nil }
-        let book = await open(Book(id: entry.id, title: entry.title, path: file), dark: dark)
+        let book = await library.open(
+            Book(id: entry.id, title: entry.title, path: file),
+            place: spots[KotlinLong(value: entry.id)]?.place,
+            at: at,
+            look: reader.look.shown(dark: dark, minute: .minuteOfDay)
+        )
         cannotOpen = book == nil
         return book
-    }
-
-    func open(_ book: Book, dark: Bool) async -> OpenBook? {
-        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, look: reader.look.shown(dark: dark, minute: .minuteOfDay))
     }
 
     func ready(_ key: String) -> UIImage? {

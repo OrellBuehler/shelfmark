@@ -7,12 +7,12 @@ struct OpenBookView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        open.engine.view(model: model, book: open.book).tint(Color(argb: palette.accent))
+        open.engine.view(model: model, book: open.book, at: open.at).tint(Color(argb: palette.accent))
     }
 }
 
 private extension ReaderPages {
-    func view(model: Model, book: Book) -> AnyView {
-        AnyView(ReaderView(model: model, book: book, engine: self))
+    func view(model: Model, book: Book, at: Quote?) -> AnyView {
+        AnyView(ReaderView(model: model, book: book, at: at, engine: self))
     }
 }

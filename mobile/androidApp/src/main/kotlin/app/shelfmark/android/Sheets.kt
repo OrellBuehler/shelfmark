@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toAndroidRectF
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.toRect
+import app.shelfmark.library.Quote
 import app.shelfmark.library.Snippet
 import app.shelfmark.reader.Book
 import app.shelfmark.reader.Chapter
@@ -56,6 +57,7 @@ class Hit(
 
 class SheetBook(
     override val book: Book,
+    override val at: Quote?,
     private val source: Source,
 ) : OpenBook {
     val sheets = source.sheets

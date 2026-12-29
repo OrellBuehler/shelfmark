@@ -7,6 +7,7 @@ import UIKit
 private let fontSize = 16.0
 private let highest: CGFloat = 0.6
 private let mostStrips = 20
+private let foundColor: UInt32 = 0x80F5_B83D
 private typealias Mark = ShelfmarkReader.Mark
 
 @MainActor
@@ -38,9 +39,10 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     private var drawn: [(id: String, mark: Mark)] = []
     private var asking: Task<Void, Never>?
     private var shown: Mark?
+    private let at: Quote?
     private(set) lazy var aloud: ReadAloud? = ReadAloud(view: host.pages)
 
-    init(path: String, place: Place?, look: Look) throws {
+    init(path: String, place: Place?, at: Quote?, look: Look) throws {
         let (size, scale) = (UIScreen.main.bounds.size, UIScreen.main.scale)
         let screen = Screen(width: UInt32(size.width * scale), height: UInt32(size.height * scale), density: Float(scale))
         reader = try EpubReader.open(path: path, screen: screen, style: look.style(edges: .zero))
@@ -48,7 +50,8 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         sections = info.sections
         isRightToLeft = info.rightToLeft
         chapters = reader.contents().compactMap(\.chapter)
-        self.place = place
+        self.place = at?.place ?? place
+        self.at = at
         self.look = look
         super.init()
         host.pages.slides = look.slide
@@ -105,7 +108,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
 
     func show(_ found: Found) {
         guard let spot = found.spot as? Spot else { return }
-        shown = Mark(range: spot.range, color: 0x80F5_B83D)
+        shown = Mark(range: spot.range, color: foundColor)
         paint()
         host.pages.go(to: spot.place)
     }
@@ -162,14 +165,7 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         let reader = reader
         for mark in marks where !mark.isBookmark && ranges[mark.id] == nil {
             guard let place = mark.place else { continue }
-            let quote = Locator(
-                href: place.href,
-                progress: place.progression,
-                totalProgress: place.totalProgression,
-                textBefore: mark.before,
-                text: mark.text,
-                textAfter: mark.after
-            )
+            let quote = Quote(place: place, before: mark.before, text: mark.text, after: mark.after, chapter: nil).locator
             ranges[mark.id] = await Task.detached { reader.findLocator(locator: quote) }.value
         }
         drawn = marks.compactMap { mark -> (id: String, mark: Mark)? in
@@ -193,7 +189,18 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
         if opened {
             apply(look: look)
         } else {
-            host.pages.open(reader, style: look.style(edges: next), at: place?.locator)
+            host.pages.open(reader, style: look.style(edges: next), at: at?.locator ?? place?.locator)
+            if let at { show(at) }
+        }
+    }
+
+    private func show(_ quote: Quote) {
+        guard !quote.text.isEmpty else { return }
+        let (reader, quote) = (reader, quote.locator)
+        Task {
+            guard let range = await Task.detached(operation: { reader.findLocator(locator: quote) }).value else { return }
+            shown = Mark(range: range, color: foundColor)
+            paint()
         }
     }
 
@@ -404,6 +411,19 @@ private extension Locator {
 
     var quote: Quote? {
         place.map { Quote(place: $0, before: textBefore ?? "", text: text ?? "", after: textAfter ?? "", chapter: title) }
+    }
+}
+
+private extension Quote {
+    var locator: Locator {
+        Locator(
+            href: place.href,
+            progress: place.progression,
+            totalProgress: place.totalProgression,
+            textBefore: before,
+            text: text,
+            textAfter: after
+        )
     }
 }
 
