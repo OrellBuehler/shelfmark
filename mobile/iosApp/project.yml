@@ -32,7 +32,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark
         TARGETED_DEVICE_FAMILY: '1'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]: Shelfmark.entitlements
         ENABLE_USER_SCRIPT_SANDBOXING: 'NO'
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
