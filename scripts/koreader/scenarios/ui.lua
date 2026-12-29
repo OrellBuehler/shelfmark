@@ -5,6 +5,7 @@ local ENTRIES = {
     "Sync now",
     "Browse the library…",
     "Sync when Wi-Fi connects",
+    "Turn on Wi-Fi to sync before the Kindle sleeps",
     "Go to where you read last on another device",
     "List all books on the device",
     "Ask for a rating at the end of a book",
@@ -78,7 +79,8 @@ end
 local function tour(where)
     menu_of(where)
 
-    for _, toggle in ipairs({ "Sync when Wi-Fi connects", "Go to where you read last on another device",
+    for _, toggle in ipairs({ "Sync when Wi-Fi connects", "Turn on Wi-Fi to sync before the Kindle sleeps",
+            "Go to where you read last on another device",
             "List all books on the device", "Ask for a rating at the end of a book", "Collect the words you look up",
             "Show a highlight on the sleep screen",
             "Show this device's screen in Shelfmark", "Send logs to Shelfmark", "Update the plugin automatically" }) do
