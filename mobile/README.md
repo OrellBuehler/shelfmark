@@ -69,10 +69,14 @@ Both apps get their lists from `Car` in `shared`.
 
 **Android Auto** and cars with Android built in browse and play through `ListeningService`. Android Auto also takes a spoken title or author, and goes on with the last audiobook when the car asks for it. Android Auto only shows apps from Google Play, so for any other build open the Android Auto settings on the phone, tap *Version and permission info* ten times, then switch on *Unknown sources* under *Developer settings* in the menu. [Google's guide](https://developer.android.com/training/cars/testing/dhu) shows how to try it without a car.
 
-**CarPlay** (`CarScene.swift`) needs Apple's permission for audio apps, `com.apple.developer.carplay-audio`. The texts for the [request](https://developer.apple.com/contact/carplay/) are in [`store/ios.md`](store/ios.md#carplay).
+**CarPlay** (`CarScene.swift`) needs Apple's permission for audio apps. The texts for the [request](https://developer.apple.com/contact/carplay/) are in [`store/ios.md`](store/ios.md#carplay). Until then CarPlay does not show the app, and nothing else changes. Once Apple agrees:
 
-1. Until Apple agrees, only builds for the simulator have the entitlement in `iosApp/Shelfmark.entitlements`. On an iPhone the app works as before and CarPlay does not show it.
-2. Once Apple agrees, switch CarPlay on for the app ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). This makes the signing profile invalid, so the next `testflight` run makes a new one, finds the permission in it and signs the app with it.
+1. Switch CarPlay on for the app ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). The next `testflight` run then makes a new signing profile, because this makes the old one invalid.
+2. Add `com.apple.developer.carplay-audio: true` to the entitlements of the app in `iosApp/project.yml`. Doing this earlier breaks the signing.
+
+The simulator of Xcode 27 has no CarPlay screen. To try it without a car, connect an iPhone to the Mac and open *CarPlay Simulator* from the Additional Tools for Xcode.
+
+## Version
 
 The apps, the server and the desktop app have the same version. A release raises it in `Cargo.toml`, `package.json`, `src-tauri/tauri.conf.json`, `androidApp/build.gradle.kts` and `iosApp/project.yml`, and a test of the server fails when they differ. The settings of the app show its own version and that of the server, and say which one to update when they are not the same.
 
