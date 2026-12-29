@@ -21,7 +21,9 @@ import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ConnectionResult
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import app.shelfmark.library.CarAuthor
 import app.shelfmark.library.CarLibrary
 import app.shelfmark.library.CarTab
@@ -45,6 +47,7 @@ import kotlinx.coroutines.runBlocking
 private const val ROOT = "root"
 private const val AUTHOR = "author/"
 private const val BOOK = "book/"
+private val SPEED = SessionCommand("app.shelfmark.speed", Bundle.EMPTY)
 
 val MediaItem.ride get() = mediaId.takeIf { it.startsWith(BOOK) }?.removePrefix(BOOK)?.toLongOrNull()
 
@@ -106,7 +109,7 @@ class ListeningService : MediaLibraryService() {
                 CommandButton
                     .Builder(CommandButton.ICON_UNDEFINED)
                     .setCustomIconResId(picture(it.speed))
-                    .setPlayerCommand(Player.COMMAND_SET_SPEED_AND_PITCH, it.nextSpeed)
+                    .setSessionCommand(SPEED)
                     .setDisplayName(getString(R.string.speed))
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build()
@@ -150,13 +153,19 @@ private class Shelves(
     ): ListenableFuture<ConnectionResult> {
         val drives = session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
         val result = ConnectionResult.AcceptedResultBuilder(session, controller)
-        if (drives) {
-            result
-                .setAvailableSessionCommands(ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS)
-                .setAvailablePlayerCommands(ConnectionResult.DEFAULT_PLAYER_COMMANDS)
-            scope.launch { if (catalog.account.value?.signedIn == true) catalog.refresh() }
-        } else if (!controller.isTrusted) {
+        if (drives || controller.isTrusted) {
+            result.setAvailableSessionCommands(
+                ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                    .buildUpon()
+                    .add(SPEED)
+                    .build(),
+            )
+        } else {
             result.setAvailableSessionCommands(ConnectionResult.DEFAULT_UNTRUSTED_SESSION_COMMANDS)
+        }
+        if (drives) {
+            result.setAvailablePlayerCommands(ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+            scope.launch { if (catalog.account.value?.signedIn == true) catalog.refresh() }
         }
         if (session.isMediaNotificationController(controller)) {
             result.setAvailablePlayerCommands(
@@ -171,6 +180,18 @@ private class Shelves(
             )
         }
         return Futures.immediateFuture(result.build())
+    }
+
+    override fun onCustomCommand(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        customCommand: SessionCommand,
+        args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        if (customCommand != SPEED) return super.onCustomCommand(session, controller, customCommand, args)
+        catalog.player.playing.value
+            ?.let { catalog.player.setSpeed(it.nextSpeed) }
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     override fun onGetLibraryRoot(
