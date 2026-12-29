@@ -21,6 +21,7 @@
 	import { Input } from "#lib/components/ui/input";
 	import * as Resizable from "#lib/components/ui/resizable";
 	import * as Select from "#lib/components/ui/select";
+	import * as ToggleGroup from "#lib/components/ui/toggle-group";
 	import { plural } from "#lib/format";
 	import { phone } from "#lib/phone";
 	import ToolButton from "#lib/reader/ToolButton.svelte";
@@ -34,6 +35,7 @@
 
 	let leaving = $state<string | null>(null);
 	let offering = $state(false);
+	let picked = $state("");
 	let marks = $state({ bold: false, italic: false });
 	let list = $state<HTMLElement>();
 
@@ -41,6 +43,7 @@
 	const written = $derived(!!item && isWritten(item.block));
 	const kind = $derived(item ? kindOf(item.block.shape) : null);
 	const numbered = $derived(item && typeof item.block.shape === "object" && "numbered" in item.block.shape ? item.block.shape.numbered : null);
+	const reader = $derived(review.readers.find((r) => r.id === picked) ?? review.readers[0]);
 	const place = $derived(item ? review.visible.indexOf(item) : -1);
 	const styled = $derived(!!item && kind !== "page" && !kind?.startsWith("heading-"));
 
@@ -155,11 +158,11 @@
 									{/if}
 									{#if review.asking}
 										<span class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" role="status">
-											<LoaderCircle class="size-3.5 animate-spin" />Claude is reading, {review.asking.done} of {plural(review.asking.total, "page")}
+											<LoaderCircle class="size-3.5 animate-spin" /><span class="max-w-40 truncate">{review.asking.name}</span> is reading, {review.asking.done} of {plural(review.asking.total, "page")}
 										</span>
 										<Button size="sm" variant="outline" onclick={() => review.stop()}>Stop</Button>
-									{:else if review.claude && review.open}
-										<Button size="sm" variant="outline" onclick={() => (offering = true)}><Sparkles />Read with Claude</Button>
+									{:else if review.readers.length && review.open}
+										<Button size="sm" variant="outline" onclick={() => (offering = true)}><Sparkles />Read again</Button>
 									{/if}
 									<ToolButton label="Previous spot" disabled={!review.open} onclick={() => review.step(-1)}><ChevronLeft /></ToolButton>
 									<ToolButton label="Next spot" disabled={!review.open} onclick={() => review.step(1)}><ChevronRight /></ToolButton>
@@ -239,20 +242,33 @@
 <AlertDialog.Root bind:open={offering}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title>Let Claude read {plural(review.open, "spot")}?</AlertDialog.Title>
+			<AlertDialog.Title><span class="break-words">Let {reader?.name} read {plural(review.open, "spot")}?</span></AlertDialog.Title>
 			<AlertDialog.Description>
-				Shelfmark sends pictures and the text of {plural(review.unsure.length, "page")} to Anthropic. This costs about {review.price}, billed to your API key. Claude corrects the text, and you check it before you save.
+				Shelfmark sends pictures and the text of {plural(review.unsure.length, "page")} to {reader?.host}.
+				{#if reader?.id === "claude"}
+					This costs about {review.price}, billed to your API key.
+				{:else}
+					{reader?.billed ? "The service may bill this to your API key." : "Without a fast graphics card, a page can take several minutes."}
+				{/if}
+				The model corrects the text, and you check it before you save.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if review.readers.length > 1}
+			<ToggleGroup.Root type="single" variant="outline" class="w-full" aria-label="Model" bind:value={() => reader.id, (v) => v && (picked = v)}>
+				{#each review.readers as { id, name } (id)}
+					<ToggleGroup.Item value={id} class="min-w-0 flex-1"><span class="truncate">{name}</span></ToggleGroup.Item>
+				{/each}
+			</ToggleGroup.Root>
+		{/if}
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
 			<Button
 				onclick={() => {
 					offering = false;
-					void review.ask();
+					void review.ask(reader);
 				}}
 			>
-				Send to Claude
+				Send
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
