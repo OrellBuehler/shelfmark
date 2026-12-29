@@ -1,12 +1,16 @@
 package app.shelfmark.android
 
+import android.app.SearchManager
 import android.content.ComponentName
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.test.uiautomator.By
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -59,6 +63,26 @@ class CarTest : PhoneTest() {
                 player.close()
                 browser.disconnect()
             }
+        }
+    }
+
+    @Test
+    fun aSpokenAudiobookPlays() {
+        openLibrary()
+        val place =
+            app.catalog.heard.value[2]
+                ?.position ?: 0
+        val asked =
+            Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage(app.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(SearchManager.QUERY, "songs of the estuary")
+        app.startActivity(asked)
+        find(By.desc("Pause"))
+        shot("car-1-spoken")
+        instrumentation.runOnMainSync {
+            player.seek(place)
+            player.close()
         }
     }
 
