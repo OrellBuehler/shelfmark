@@ -14,6 +14,7 @@ mod media;
 mod net;
 pub mod openapi;
 mod ops;
+mod passages;
 mod policy;
 mod prefs;
 mod reading;

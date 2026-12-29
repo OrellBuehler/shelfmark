@@ -182,6 +182,19 @@ static TOOLS: LazyLock<Vec<Spec>> = LazyLock::new(|| {
             ),
         ),
         spec(
+            "search_inside_books",
+            "Search inside books",
+            "read",
+            "Finds passages in the text of the EPUB and PDF books: a sentence, a phrase or a few words. Exact matches come first. When no passage has all the words, closest is true and the passages have only some of them. Returns the words around each match with the book's id, title, authors and chapter, and how far into the book it is.",
+            object(
+                json!({
+                    "text": {"type": "string", "description": "The sentence or words to find"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Defaults to 20"},
+                }),
+                &["text"],
+            ),
+        ),
+        spec(
             "get_book",
             "Get a book",
             "read",
@@ -538,6 +551,18 @@ impl Mcp {
                 let total = rows.len();
                 let books: Vec<Value> = rows.into_iter().skip(offset).take(limit).map(brief).collect();
                 Ok(json!({"total": total, "offset": offset, "books": books}).to_string())
+            }
+            "search_inside_books" => {
+                let limit = count(&args, "limit", 20, 200).max(1);
+                let query = json!({"query": args.get("text"), "limit": limit});
+                let raw = self.op(access, "search_inside", query).await?;
+                let mut found: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+                for passage in found["passages"].as_array_mut().into_iter().flatten() {
+                    let at = passage["locator"]["locations"]["totalProgression"].take();
+                    passage["progress"] = at;
+                    passage.as_object_mut().and_then(|passage| passage.remove("locator"));
+                }
+                Ok(found.to_string())
             }
             "get_book" => self.op(access, "get_book", pick(&args, &["id"])).await,
             "list_categories" => {

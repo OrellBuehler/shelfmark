@@ -29,6 +29,7 @@ const SMALL: f32 = 0.85;
 const INITIAL: f32 = 1.8;
 const VISIBLE: i32 = 30;
 const MARK: usize = 8;
+const LEADING: f32 = 1.7;
 const UNKNOWN: char = '\u{fffd}';
 const BOLD: [&str; 7] = ["bold", "black", "heavy", "demi", "extrabd", "-bd", "-blk"];
 const ITALIC: [&str; 5] = ["italic", "oblique", "slanted", "kursiv", "ital"];
@@ -146,11 +147,12 @@ struct Reader<'f> {
     letters: Vec<Letter>,
     clear: Vec<bool>,
     clips: Vec<Bounds>,
+    hidden: bool,
 }
 
 impl Reader<'_> {
     fn cover(&mut self, bounds: Bounds, within: impl Fn(Point) -> bool) {
-        if self.clear.contains(&true) {
+        if self.hidden || self.clear.contains(&true) {
             return;
         }
         let clips = &self.clips;
@@ -199,16 +201,15 @@ fn written(text: Option<BfString>, symbols: bool) -> String {
 
 impl<'a> Device<'a> for Reader<'_> {
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
-        if matches!(mode, DrawMode::Invisible)
-            || matches!(run.writing_mode(), WritingMode::Vertical)
-        {
+        let unseen = matches!(mode, DrawMode::Invisible) && !self.hidden;
+        if unseen || matches!(run.writing_mode(), WritingMode::Vertical) {
             return;
         }
         let [r, g, b, alpha] = match &props.paint {
             Paint::Color(color) => color.to_rgba().to_rgba8(),
             Paint::Pattern(_) => [0, 0, 0, 255],
         };
-        if alpha == 0 {
+        if alpha == 0 && !self.hidden {
             return;
         }
         for glyph in run.glyphs() {
@@ -235,7 +236,7 @@ impl<'a> Device<'a> for Reader<'_> {
                 turned,
             };
             let middle = letter.middle();
-            if self.clips.iter().all(|clip| clip.contains(middle)) {
+            if self.hidden || self.clips.iter().all(|clip| clip.contains(middle)) {
                 self.letters.push(letter);
             }
         }
@@ -307,6 +308,16 @@ impl<'a> Device<'a> for Reader<'_> {
 }
 
 pub(crate) fn letters(page: &Page, scale: f32, fonts: &Fonts) -> Vec<Letter> {
+    read(page, scale, fonts, &InterpreterCache::new(), false)
+}
+
+fn read<'a>(
+    page: &'a Page<'a>,
+    scale: f32,
+    fonts: &Fonts,
+    cache: &InterpreterCache<'a>,
+    hidden: bool,
+) -> Vec<Letter> {
     let (width, height) = page.render_dimensions();
     let scale = f64::from(scale);
     let place = Affine::scale(scale) * Affine::new(page.initial_transform(true).as_coeffs());
@@ -316,17 +327,57 @@ pub(crate) fn letters(page: &Page, scale: f32, fonts: &Fonts) -> Vec<Letter> {
         f64::from(width) * scale,
         f64::from(height) * scale,
     );
-    let cache = InterpreterCache::new();
     let settings = InterpreterSettings::default();
-    let mut context = Context::new(place, bounds, &cache, page.xref(), settings);
+    let mut context = Context::new(place, bounds, cache, page.xref(), settings);
     let mut reader = Reader {
         fonts,
         letters: Vec::new(),
         clear: Vec::new(),
         clips: Vec::new(),
+        hidden,
     };
     interpret_page(page, &mut context, &mut reader);
     reader.letters
+}
+
+pub(crate) fn plain<'a>(page: &'a Page<'a>, cache: &InterpreterCache<'a>) -> String {
+    let mut text = String::new();
+    let mut line: Vec<Letter> = Vec::new();
+    for letter in read(page, 1.0, &Fonts(HashMap::new()), cache, true) {
+        if letter.turned || letter.text.contains(UNKNOWN) {
+            continue;
+        }
+        let Some(last) = line.last() else {
+            text.push_str(letter.text.trim_start());
+            line.push(letter);
+            continue;
+        };
+        let size = last.size.max(letter.size);
+        let down = letter.base - last.base;
+        if down.abs() > size * 0.5 {
+            if !(0.0..size * LEADING).contains(&down) {
+                text.push('\n');
+            } else if text.trim_end().ends_with('-')
+                && letter.text.starts_with(char::is_lowercase)
+            {
+                text.truncate(text.trim_end().len() - 1);
+            } else {
+                text.push(' ');
+            }
+            line.clear();
+        } else if line.iter().any(|there| {
+            there.text == letter.text
+                && !letter.is_space()
+                && (there.x0 - letter.x0).abs() < size * 0.1
+        }) {
+            continue;
+        } else if !(-size * 0.5..size * SPACE).contains(&(letter.x0 - last.x1)) {
+            text.push(' ');
+        }
+        text.push_str(&letter.text);
+        line.push(letter);
+    }
+    text
 }
 
 impl Letter {

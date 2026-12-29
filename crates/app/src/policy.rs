@@ -22,6 +22,8 @@ const MEMBER_OPS: &[&str] = &[
     "current_library",
     "recent_libraries",
     "list_books",
+    "search_inside",
+    "passage_cfi",
     "get_book",
     "get_categories",
     "completions",

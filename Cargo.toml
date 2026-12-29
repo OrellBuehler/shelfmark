@@ -18,6 +18,7 @@ shelfmark-audible = { path = "crates/audible" }
 shelfmark-aax = { path = "crates/aax" }
 shelfmark-convert = { path = "crates/convert" }
 shelfmark-reflow = { path = "crates/reflow" }
+shelfmark-passages = { path = "crates/passages" }
 shelfmark-app = { path = "crates/app" }
 shelfmark-accounts = { path = "crates/accounts" }
 shelfmark-discover = { path = "crates/discover" }

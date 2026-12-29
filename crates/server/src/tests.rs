@@ -6186,6 +6186,14 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     let found: Value = serde_json::from_str(&found).unwrap();
     assert_eq!(found["total"], 1);
     assert_eq!(found["books"][0]["id"], book);
+    inside(&f, &mia, "arrakis", book).await;
+    let words = json!({"text": "one arrakis"});
+    let (failed, found) = tool(&f, &token, "search_inside_books", words).await;
+    assert!(!failed, "{found}");
+    let found: Value = serde_json::from_str(&found).unwrap();
+    let passage = &found["passages"][0];
+    assert_eq!((&passage["book"], &passage["text"]), (&json!(book), &json!("One Arrakis")));
+    assert_eq!((&passage["progress"], &passage["locator"]), (&json!(0.0), &Value::Null));
 
     let (failed, why) = tool(&f, &token, "send_to_device", json!({"ids": [book], "target": "device:1"})).await;
     assert!(failed);
@@ -8912,6 +8920,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     for (name, value) in patch.as_object().unwrap() {
         assert_eq!(&edited[name], value, "{name}");
     }
+    check_sample("inside", inside(&f, &cookie, "the tide", id).await);
     let mut audiobooks = serde_json::Map::new();
     for id in [songs, orchard] {
         let mut book = rpc(&f.app, &cookie, "audiobook", json!({"id": id})).await.json();
@@ -8922,6 +8931,19 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         audiobooks.insert(id.to_string(), book);
     }
     check_sample("audiobooks", Value::Object(audiobooks));
+}
+
+async fn inside(f: &Fixture, cookie: &str, query: &str, book: i64) -> Value {
+    for _ in 0..400 {
+        let args = json!({"query": query, "limit": 4});
+        let found = rpc(&f.app, cookie, "search_inside", args).await.json();
+        let passages = found["passages"].as_array().unwrap();
+        if found["left"] == 0 && passages.iter().any(|passage| passage["book"] == book) {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{query} was not found in book {book}")
 }
 
 fn check_sample(name: &str, mut answer: Value) {

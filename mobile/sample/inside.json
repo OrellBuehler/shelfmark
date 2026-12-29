@@ -1,0 +1,104 @@
+{
+  "passages": [
+    {
+      "book": 1,
+      "title": "Alice",
+      "authors": [
+        "Lewis Carroll"
+      ],
+      "format": "EPUB",
+      "chapter": "CHAPTER X. The Lobster Quadrille",
+      "before": "…are all dry, he is gay as a lark, And will talk in contemptuous tones of the Shark, But, when ",
+      "text": "the tide",
+      "after": " rises and sharks are around, His voice has a timid and tremulous sound.] “That’s different from what I used to say when I was a child,” said the Gryphon. “Well, I never…",
+      "locator": {
+        "href": "OEBPS/8620333367427747180_11-h-10.htm.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+          "progression": 0.7174431202600217,
+          "totalProgression": 0.7333531835023492
+        },
+        "text": {
+          "before": "temptuous tones of the Shark, But, when ",
+          "highlight": "the tide"
+        }
+      }
+    },
+    {
+      "book": 6,
+      "title": "Harbour Walks",
+      "authors": [
+        "Nora Feld"
+      ],
+      "format": "PDF",
+      "chapter": "The Old Pier",
+      "before": "The Old Pier 1.1 The path begins at the fish market and keeps the water on your left. At low ",
+      "text": "tide the",
+      "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
+      "locator": {
+        "href": "1",
+        "type": "application/pdf",
+        "locations": {
+          "progression": 0.0,
+          "totalProgression": 0.08333333333333333
+        },
+        "text": {
+          "before": "nd keeps the water on your left. At low ",
+          "highlight": "tide the"
+        }
+      }
+    },
+    {
+      "book": 6,
+      "title": "Harbour Walks",
+      "authors": [
+        "Nora Feld"
+      ],
+      "format": "PDF",
+      "chapter": "The Old Pier",
+      "before": "The Old Pier 2.1 The path begins at the fish market and keeps the water on your left. At low ",
+      "text": "tide the",
+      "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
+      "locator": {
+        "href": "2",
+        "type": "application/pdf",
+        "locations": {
+          "progression": 0.0,
+          "totalProgression": 0.16666666666666666
+        },
+        "text": {
+          "before": "nd keeps the water on your left. At low ",
+          "highlight": "tide the"
+        }
+      }
+    },
+    {
+      "book": 6,
+      "title": "Harbour Walks",
+      "authors": [
+        "Nora Feld"
+      ],
+      "format": "PDF",
+      "chapter": "The Old Pier",
+      "before": "The Old Pier 3.1 The path begins at the fish market and keeps the water on your left. At low ",
+      "text": "tide the",
+      "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
+      "locator": {
+        "href": "3",
+        "type": "application/pdf",
+        "locations": {
+          "progression": 0.0,
+          "totalProgression": 0.25
+        },
+        "text": {
+          "before": "nd keeps the water on your left. At low ",
+          "highlight": "tide the"
+        }
+      }
+    }
+  ],
+  "closest": false,
+  "more": true,
+  "left": 0,
+  "unread": 2
+}

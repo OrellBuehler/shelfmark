@@ -84,8 +84,8 @@ struct SentPosition {
 }
 
 #[derive(Deserialize, JsonSchema)]
-struct Locator {
-    href: String,
+pub struct Locator {
+    pub(crate) href: String,
     #[serde(default)]
     locations: Locations,
     #[serde(default)]
@@ -222,7 +222,7 @@ pub struct Position {
 }
 
 #[derive(Serialize, JsonSchema)]
-struct TextLocator {
+pub struct TextLocator {
     href: String,
     #[serde(rename = "type")]
     media_type: String,
@@ -391,6 +391,20 @@ fn cfi_page(cfi: &str) -> Option<i64> {
     digits.parse::<i64>().ok().map(|step| step / 2)
 }
 
+fn find_in(places: &mut Places, at: &Locator) -> Option<Spot> {
+    let text = at.text.highlight.as_ref().or(at.text.after.as_ref());
+    let text = text.map_or("", String::as_str);
+    let progression = at.locations.progression.unwrap_or(0.0);
+    places.find_locator(&at.href, progression, text)
+}
+
+pub(crate) fn range_in(places: &mut Places, at: &Locator) -> Option<String> {
+    let spot = find_in(places, at)?;
+    let text = at.text.highlight.as_deref().unwrap_or("");
+    let range = places.range(&spot, text);
+    Some(range.unwrap_or(spot.cfi))
+}
+
 pub(crate) struct Books<'a> {
     open: &'a OpenLibrary,
     formats: HashMap<BookId, Vec<String>>,
@@ -432,17 +446,11 @@ impl<'a> Books<'a> {
     }
 
     fn find(&mut self, book: BookId, at: &Locator) -> Option<Spot> {
-        let text = at.text.highlight.as_ref().or(at.text.after.as_ref());
-        let text = text.map_or("", String::as_str);
-        let progression = at.locations.progression.unwrap_or(0.0);
-        self.places(book)?.find_locator(&at.href, progression, text)
+        find_in(self.places(book)?, at)
     }
 
     fn range(&mut self, book: BookId, at: &Locator) -> Option<String> {
-        let spot = self.find(book, at)?;
-        let text = at.text.highlight.as_deref().unwrap_or("");
-        let range = self.places(book)?.range(&spot, text);
-        Some(range.unwrap_or(spot.cfi))
+        range_in(self.places(book)?, at)
     }
 
     fn pages(&mut self, user: i64, book: BookId, sent: Option<i64>) -> R<i64> {
@@ -508,6 +516,27 @@ fn sessions(span: &SentSpan, pages: i64, start: i64) -> Vec<Session> {
             }
         })
         .collect()
+}
+
+impl TextLocator {
+    pub(crate) fn new(
+        href: String,
+        media_type: String,
+        progression: f64,
+        total: f64,
+        before: String,
+        highlight: String,
+    ) -> Self {
+        TextLocator {
+            href,
+            media_type,
+            locations: TextLocations {
+                progression,
+                total_progression: Some(total),
+            },
+            text: TextAround { before, highlight },
+        }
+    }
 }
 
 fn locator(spot: Spot, total_progression: Option<f64>, text: Option<&str>) -> TextLocator {
