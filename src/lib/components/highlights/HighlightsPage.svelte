@@ -100,7 +100,7 @@
 		<button
 			type="button"
 			class="flex w-full gap-3 rounded-lg py-2.5 pr-20 pl-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-			onclick={() => lib.readBook(book)}
+			onclick={() => lib.readBook(book, undefined, mark.position)}
 		>
 			<span class="w-1 shrink-0 rounded-full" style:background={mark.kind === "highlight" ? colorValue(mark.color) : "var(--ribbon)"}></span>
 			<span class="min-w-0 flex-1">
@@ -169,7 +169,7 @@
 				<button
 					type="button"
 					class="flex w-full gap-5 rounded-2xl bg-soft p-5 text-left text-soft-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-					onclick={() => lib.readBook(daily.book)}
+					onclick={() => lib.readBook(daily.book, undefined, daily.mark.position)}
 				>
 					<span class="min-w-0 flex-1">
 						<span class="block text-xs font-semibold">Highlight of the day</span>

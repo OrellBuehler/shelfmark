@@ -78,7 +78,7 @@ fun HighlightsScreen(
         ) {
             shown.forEach { (entry, marks) ->
                 item(entry.id) { Source(entry) { onChoose(entry.id) } }
-                items(marks, { it.id }) { MarkRow(it, { null }, { open(entry) }, { editing = it.id }) }
+                items(marks, { it.id }) { MarkRow(it, { null }, { open(entry, it) }, { editing = it.id }) }
             }
             if (shown.isEmpty()) {
                 item { Remark(stringResource(if (all.isEmpty()) R.string.no_highlights else R.string.nothing_found)) }
@@ -113,14 +113,14 @@ fun Remembered(
 fun opening(
     library: Library,
     onOpen: (OpenBook) -> Unit,
-): (Entry) -> Unit {
+): (Entry, Marking) -> Unit {
     val scope = rememberCoroutineScope()
     var opens by remember { mutableStateOf(false) }
-    return { entry ->
+    return { entry, mark ->
         if (!opens) {
             opens = true
             scope.launch {
-                library.open(entry)?.let(onOpen)
+                library.open(entry, mark.quote)?.let(onOpen)
                 opens = false
             }
         }

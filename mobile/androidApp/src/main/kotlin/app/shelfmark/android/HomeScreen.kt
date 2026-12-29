@@ -122,7 +122,8 @@ fun HomeScreen(
                 }
                 remembered?.let { mark ->
                     val entry = catalog.find(mark.book) ?: return@let
-                    item { Box(Modifier.padding(horizontal = MARGIN)) { Remembered(mark, entry, { openMarked(entry) }, onHighlights) } }
+                    val read = { openMarked(entry, mark) }
+                    item { Box(Modifier.padding(horizontal = MARGIN)) { Remembered(mark, entry, read, onHighlights) } }
                 }
                 items(lanes, { it.lane }) { (lane, books) ->
                     Strip(lane.label, if (lane.all == null) null else ({ onLane(lane) })) { books(books, downloads, onChoose) }

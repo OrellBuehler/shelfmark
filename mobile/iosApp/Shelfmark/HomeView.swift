@@ -81,7 +81,7 @@ private struct RememberedPanel: View {
                     .font(.subheadline)
                     .accessibilityLabel("See all: Highlights")
             }
-            MarkButton(entry: entry, open: $open) {
+            MarkButton(mark: mark, entry: entry, open: $open) {
                 VStack(alignment: .leading, spacing: 10) {
                     Quoted(mark: mark, lines: 6)
                     if let note = mark.note { Text(note).font(.subheadline).lineLimit(3) }

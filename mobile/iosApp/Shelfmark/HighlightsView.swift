@@ -58,7 +58,7 @@ struct HighlightsView: View {
 
     private func row(_ mark: Marking, of entry: Entry) -> some View {
         HStack(spacing: 12) {
-            MarkButton(entry: entry, open: $open) { MarkRow(mark: mark) }
+            MarkButton(mark: mark, entry: entry, open: $open) { MarkRow(mark: mark) }
             Button("Edit", systemImage: "pencil") { editing = MarkRef(id: mark.id) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -76,6 +76,7 @@ struct HighlightsView: View {
 }
 
 struct MarkButton<Content: View>: View {
+    let mark: Marking
     let entry: Entry
     @Binding var open: OpenBook?
     @ViewBuilder let content: Content
@@ -87,7 +88,7 @@ struct MarkButton<Content: View>: View {
         Button {
             opens = true
             Task {
-                open = await model.open(entry, dark: scheme == .dark)
+                open = await model.open(entry, at: mark.quote, dark: scheme == .dark)
                 opens = false
             }
         } label: {
