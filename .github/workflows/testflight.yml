@@ -64,6 +64,7 @@ jobs:
           profiles="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$profiles"
           cp "$profile" "$profiles/$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist").mobileprovision"
+          /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.carplay-audio' "$RUNNER_TEMP/profile.plist" || /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.carplay-audio' Shelfmark.entitlements
           echo "TEAM_ID=$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v6
         with:
