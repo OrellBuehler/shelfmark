@@ -304,7 +304,11 @@ fun SentScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).imePadding().fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp)) {
+        LazyColumn(
+            Modifier.padding(padding).imePadding().fillMaxSize(),
+            contentPadding = PaddingValues(16.dp, 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             items(shown, { it.bookId }) { Delivery(devices, it, it.title, snackbar, it.byline, scope) }
             if (shown.isEmpty()) item { Remark(stringResource(if (search.isEmpty()) R.string.no_sent else R.string.nothing_found)) }
         }
