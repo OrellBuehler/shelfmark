@@ -13,6 +13,7 @@ private const val NEAR = 0.02
 private const val FAR = 0.03
 private const val CLOSE = 0.0001
 private const val ENOUGH = 120.0
+private const val SLACK = 0.001
 
 fun List<Chapter>.chapterAt(progress: Double) = lastOrNull { it.start != null && it.start <= progress + CLOSE }
 
@@ -71,18 +72,23 @@ class Reading internal constructor(
         private set
     private var sheets: Int? = null
     private var leaves = false
+    private var visited: Place? = null
+    private var arrives = false
     var isVisit = false
         private set
 
     fun reached(next: Place) {
         val before = place?.takeIf { since != null }
+        if (arrives && visited?.let { next.isUpTo(it) } == false) visited = next
+        arrives = false
         if (before == next) return
-        isVisit = leaves
+        visited = visited?.takeIf { next.isUpTo(it, SLACK) }
+        isVisit = leaves || visited != null
         leaves = false
         finish(next)
         place = next
         since = now()
-        if (before == null || settles(before, next)) return
+        if (before == null || visited != null || settles(before, next)) return
         if (now() - jumped >= SETTLING && abs(next.totalProgression - before.totalProgression) > FAR) {
             back = before
             jumped = now()
@@ -96,9 +102,25 @@ class Reading internal constructor(
     }
 
     fun leave() {
-        back = place
+        if (visited == null) back = place
+        visited = null
         jumped = now()
         leaves = true
+    }
+
+    fun visit(place: Place) {
+        back = this.place
+        this.place = place
+        jumped = now()
+        visited = place
+        arrives = true
+        isVisit = true
+    }
+
+    fun stays(newest: Place): Boolean {
+        if (visited == null) return false
+        back = newest
+        return true
     }
 
     fun outlook(
@@ -200,6 +222,7 @@ class Reading internal constructor(
 
     fun follow(place: Place) {
         finish()
+        visited = null
         this.place = place
         opened = now()
         jumped = opened
@@ -224,14 +247,18 @@ class Reading internal constructor(
     private fun settles(
         before: Place,
         next: Place,
-    ) = now() - opened < SETTLING &&
-        if (next.href == before.href) next.progression <= before.progression else next.totalProgression <= before.totalProgression
+    ) = now() - opened < SETTLING && next.isUpTo(before)
+
+    private fun Place.isUpTo(
+        other: Place,
+        slack: Double = 0.0,
+    ) = if (href == other.href) progression <= other.progression + slack else totalProgression <= other.totalProgression
 
     private fun finish(next: Place? = null) {
         val here = place?.totalProgression ?: return
         val start = since ?: return
         val seconds = ((now() - start) / 1000).coerceAtMost(LONGEST)
-        if (seconds < SHORTEST) return
+        if (seconds < SHORTEST || visited != null) return
         val from = sheets?.let { (here - 1.0 / it).coerceAtLeast(0.0) } ?: here
         val to = if (sheets != null) here else next?.totalProgression?.takeIf { it - from in 0.0..NEAR } ?: from
         onRead(Read(start, seconds, from, to))

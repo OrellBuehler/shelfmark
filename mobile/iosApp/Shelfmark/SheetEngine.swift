@@ -24,14 +24,14 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     private let host: SheetsController
     private var look: Look
 
-    init(_ source: any Source, place: Place?, look: Look) {
+    init(_ source: any Source, place: Place?, at: Quote?, look: Look) {
         pages = source.sheets
         chapters = source.chapters
         count = Int(source.sheets.count)
         isText = source.isText
         reader = SheetReader(source)
         self.look = look
-        let start = place.map { Int(source.sheets.index(progress: $0.totalProgression)) } ?? 0
+        let start = (at?.place ?? place).map { Int(source.sheets.index(progress: $0.totalProgression)) } ?? 0
         host = SheetsController(reader: reader, count: count, index: start, paper: look.paper)
         self.place = pages.place(index: Int32(start))
         super.init()
@@ -43,6 +43,21 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
             guard let self else { return }
             if share < edge { turn(forward: self.look.edgesForward) } else if share > 1 - edge { turn(forward: true) } else { onMiddleTap() }
         }
+        if let at, let words = words(at.text) {
+            Task {
+                let hits = await reader.search(start, words)
+                let best = hits.max { $0.snippet.before.ending(at.before) < $1.snippet.before.ending(at.before) }
+                host.spot = best.map { Spot(index: start, areas: $0.areas) }
+            }
+        }
+    }
+
+    private func words(_ text: String) -> NSRegularExpression? {
+        guard isText, text.contains(where: { !$0.isWhitespace }) else { return nil }
+        let pattern = text.split(whereSeparator: \.isWhitespace)
+            .map { NSRegularExpression.escapedPattern(for: String($0)) }
+            .joined(separator: "\\s+")
+        return try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
     }
 
     func turn(forward: Bool) {
@@ -63,11 +78,9 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
 
     func search(_ text: String) -> AsyncStream<[Found]> {
         let (pages, chapters, reader) = (pages, chapters, reader)
-        let pattern = text.split(whereSeparator: \.isWhitespace)
-            .map { NSRegularExpression.escapedPattern(for: String($0)) }
-            .joined(separator: "\\s+")
+        let words = words(text)
         return AsyncStream { found in
-            guard isText, let words = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return found.finish() }
+            guard let words else { return found.finish() }
             let work = Task {
                 for index in 0 ..< count where !Task.isCancelled {
                     let at = pages.place(index: Int32(index)).totalProgression
@@ -133,6 +146,10 @@ final class SheetEngine: NSObject, ObservableObject, @preconcurrency ReaderEngin
     func preview(at progress: Double, in window: CGSize, paper: Paper) async -> UIImage? {
         await reader.picture(Int(pages.index(progress: progress)), in: window, scale: UIScreen.main.scale, paper: paper)?.image
     }
+}
+
+private extension String {
+    func ending(_ other: String) -> Int { zip(reversed(), other.reversed()).prefix { $0 == $1 }.count }
 }
 
 private struct Spot {
