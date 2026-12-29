@@ -68,6 +68,7 @@ class CatalogTest {
     private var unmetered = false
     private var slow = false
     private var old = false
+    private var secured = false
     private var token = "a".repeat(64)
     private var session = answer("session")
     private var books = answer("books")
@@ -96,7 +97,14 @@ class CatalogTest {
 
                 path == "/api/v1/login" -> {
                     assertEquals("1", request.headers["X-Shelfmark"])
-                    if ("correct horse" in request.body.toByteArray().decodeToString()) {
+                    val login = request.body.toByteArray().decodeToString()
+                    if (secured && "correct horse" in login && "123456" !in login) {
+                        respond(
+                            """{"error":"Enter the code from your authenticator app","reason":"code"}""",
+                            HttpStatusCode.Forbidden,
+                            headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    } else if ("correct horse" in login) {
                         respond(
                             "",
                             HttpStatusCode.NoContent,
@@ -373,6 +381,18 @@ class CatalogTest {
             online = false
             assertEquals(Problem.Unreachable, signIn())
             assertNull(catalog.account.value)
+        }
+
+    @Test
+    fun aSecuredAccountAlsoNeedsACode() =
+        runBlocking<Unit> {
+            secured = true
+            val signIn: suspend (String?) -> Problem? = { catalog.signIn("books.example.com", "admin", "correct horse", it) }
+            assertEquals(Problem.NeedsCode, signIn(null))
+            assertEquals(Problem.WrongCode, signIn("654321"))
+            assertNull(catalog.account.value)
+            assertNull(signIn(" 123456 "))
+            assertEquals("admin", catalog.account.value?.name)
         }
 
     @Test

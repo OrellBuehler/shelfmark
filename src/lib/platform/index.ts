@@ -45,7 +45,8 @@ export interface Adapter {
 	stage(files: FileRef[], onProgress?: (sent: number, total: number) => void): Promise<string[]>;
 	onFileDrop(handler: (e: DropEvent) => void): () => void;
 	toggleFullscreen(): Promise<boolean>;
-	login?(name: string, password: string): Promise<void>;
+	login?(name: string, password: string, code?: string): Promise<void>;
+	passkeyLogin?(): Promise<void>;
 	setup?(code: string, name: string, password: string): Promise<void>;
 	logout?(): Promise<void>;
 }

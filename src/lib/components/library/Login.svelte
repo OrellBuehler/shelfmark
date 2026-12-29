@@ -1,20 +1,26 @@
 <script lang="ts">
+	import KeyRound from "@lucide/svelte/icons/key-round";
 	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
 	import { Button } from "#lib/components/ui/button";
 	import * as Dialog from "#lib/components/ui/dialog";
 	import { Input } from "#lib/components/ui/input";
 	import { Label } from "#lib/components/ui/label";
 	import { errorMessage } from "#lib/format";
+	import { passkeysWork } from "#lib/passkeys";
 	import { platform } from "#lib/platform";
-	import { session } from "#lib/platform/session.svelte";
+	import { CodeNeeded, session } from "#lib/platform/session.svelte";
 	import AppIcon from "./AppIcon.svelte";
 
 	let name = $state(session.user?.name ?? "");
 	let password = $state("");
+	let code = $state("");
+	let asking = $state(false);
+	let recovery = $state(false);
 	let error = $state("");
 	let busy = $state(false);
 	let nameInput = $state<HTMLInputElement | null>(null);
 	let passwordInput = $state<HTMLInputElement | null>(null);
+	let codeInput = $state<HTMLInputElement | null>(null);
 
 	const message = $derived(error || session.error);
 
@@ -22,20 +28,49 @@
 		if (!session.started) nameInput?.focus();
 	});
 
+	$effect(() => {
+		if (asking) codeInput?.focus();
+	});
+
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || !name.trim() || !password) return;
+		if (busy || !name.trim() || !password || (asking && !code.trim())) return;
 		busy = true;
 		error = "";
 		try {
-			await platform.login?.(name.trim(), password);
+			await platform.login?.(name.trim(), password, asking ? code.trim() : undefined);
+			back();
 			password = "";
 		} catch (err) {
-			error = errorMessage(err);
-			passwordInput?.select();
+			if (asking || !(err instanceof CodeNeeded)) error = errorMessage(err);
+			else asking = true;
+			(asking ? codeInput : passwordInput)?.select();
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function withPasskey() {
+		busy = true;
+		error = "";
+		try {
+			await platform.passkeyLogin?.();
+		} catch (err) {
+			error = errorMessage(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function back() {
+		asking = recovery = false;
+		code = error = "";
+	}
+
+	function switchCode() {
+		recovery = !recovery;
+		code = error = "";
+		codeInput?.focus();
 	}
 </script>
 
@@ -47,6 +82,34 @@
 			{/if}
 			<Button onclick={() => location.reload()}>Reload</Button>
 		</div>
+	{:else if asking}
+		<form class="grid w-full gap-3" onsubmit={submit}>
+			<div class="grid gap-2">
+				<Label for="login-code">{recovery ? "Recovery code" : "Code from your authenticator app"}</Label>
+				<Input
+					id="login-code"
+					autocomplete={recovery ? "off" : "one-time-code"}
+					inputmode={recovery ? "text" : "numeric"}
+					placeholder={recovery ? "XXXX-XXXX-XXXX" : "000000"}
+					spellcheck={false}
+					bind:ref={codeInput}
+					bind:value={code}
+					aria-invalid={!!error}
+					aria-describedby={error ? "login-error" : undefined}
+				/>
+			</div>
+			{#if error}
+				<p id="login-error" class="text-[13px] text-destructive" role="alert">{error}</p>
+			{/if}
+			<Button type="submit" disabled={busy || !code.trim()}>
+				{#if busy}<LoaderCircle class="animate-spin" />{/if}
+				Sign in
+			</Button>
+			<Button type="button" variant="outline" disabled={busy} onclick={switchCode}>
+				{recovery ? "Use the authenticator app" : "Use a recovery code"}
+			</Button>
+			<Button type="button" variant="ghost" disabled={busy} onclick={back}>Back</Button>
+		</form>
 	{:else}
 		<form class="grid w-full gap-3" onsubmit={submit}>
 			<div class="grid gap-2">
@@ -72,6 +135,9 @@
 				{#if busy}<LoaderCircle class="animate-spin" />{/if}
 				Sign in
 			</Button>
+			{#if passkeysWork}
+				<Button type="button" variant="outline" disabled={busy} onclick={withPasskey}><KeyRound />Sign in with a passkey</Button>
+			{/if}
 		</form>
 	{/if}
 {/snippet}

@@ -18,6 +18,8 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "service", "http1"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 ring = "0.17"
+webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }
+webauthn-rs-proto = "0.6.3"
 base64 = "0.23"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 rmcp = { version = "~3.16", default-features = false, features = ["server", "transport-streamable-http-server"] }

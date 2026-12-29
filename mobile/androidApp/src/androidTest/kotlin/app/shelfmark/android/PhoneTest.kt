@@ -76,6 +76,10 @@ abstract class PhoneTest {
         }
         shot("0-sign-in")
         tap(By.text("Sign in").enabled(true))
+        find(By.textContains("authenticator app"))
+        find(By.clazz("android.widget.EditText")).text = "123456"
+        shot("0-sign-in-code")
+        tap(By.text("Sign in").enabled(true))
     }
 
     protected fun server(state: String) {

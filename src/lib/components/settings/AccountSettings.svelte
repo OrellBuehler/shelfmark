@@ -11,6 +11,7 @@
 	import { errorMessage, formatDateTime } from "#lib/format";
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
+	import SignInMethods from "./SignInMethods.svelte";
 
 	let current = $state("");
 	let next = $state("");
@@ -128,9 +129,9 @@
 				</div>
 			</form>
 		</section>
-	{/if}
 
-	{#if !session.proxy}
+		<SignInMethods />
+
 		<section class="space-y-3" aria-labelledby="account-sessions">
 			<h3 id="account-sessions" class="text-base font-semibold">Sessions</h3>
 			{#if listError}

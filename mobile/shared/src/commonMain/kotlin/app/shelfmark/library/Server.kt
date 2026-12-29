@@ -124,6 +124,8 @@ enum class Problem {
     Proxy,
     NotSetUp,
     WrongLogin,
+    NeedsCode,
+    WrongCode,
     TooManyTries,
     SignedOut,
     Outdated,
@@ -228,14 +230,17 @@ internal class Server(
     suspend fun login(
         name: String,
         password: String,
+        code: String?,
     ): String =
         reach {
             if (base == null) session()
-            val response = api.login(Credentials(name, password)).response
+            val response = api.login(Credentials(name = name, password = password, code = code)).response
             when {
+                response.status.isSuccess() -> {}
                 response.status == HttpStatusCode.Unauthorized -> throw Refused(Problem.WrongLogin)
                 response.status == HttpStatusCode.TooManyRequests -> throw Refused(Problem.TooManyTries)
-                !response.status.isSuccess() -> throw Refused(Problem.Failed)
+                refusal(response)?.reason == "code" -> throw Refused(if (code == null) Problem.NeedsCode else Problem.WrongCode)
+                else -> throw Refused(Problem.Failed)
             }
             response.setCookie().firstOrNull { it.name == COOKIE }?.value ?: throw Refused(Problem.Failed)
         }
@@ -560,8 +565,10 @@ internal class Server(
             else -> throw Refused(Problem.Failed, reason(response))
         }
 
+    private suspend fun refusal(response: HttpResponse) = runCatching { response.body<Refusal>() }.getOrNull()
+
     private suspend fun reason(response: HttpResponse) =
-        runCatching { response.body<Refusal>().error }.getOrNull()
+        refusal(response)?.error
             ?: "This is too large for your server.".takeIf { response.status == HttpStatusCode.PayloadTooLarge }
 
     private suspend fun <T> reach(work: suspend () -> T): T =

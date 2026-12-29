@@ -68,6 +68,12 @@ class PhoneTests: XCTestCase {
         app.secureTextFields["Password"].typeText("correct horse")
         shot("0-sign-in")
         app.typeText("\n")
+        let code = app.textFields["Code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 30))
+        code.tap()
+        code.typeText("123456")
+        shot("0-sign-in-code")
+        app.buttons["Sign in"].tap()
     }
 
     func text(_ text: String) -> XCUIElement {

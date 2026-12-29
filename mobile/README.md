@@ -80,4 +80,4 @@ The app asks for `/api/v1/…` first. A server up to 1.14.0 does not know these 
 
 `./gradlew :shared:testAndroidHostTest` tests the shared code against the answers in `sample`. The server's tests fail when it answers differently; `UPDATE_SAMPLES=1 cargo test -p shelfmark-server mobile_app` in the main folder rewrites them.
 
-The tests on the emulator and the simulator use a small stand-in server. Start it first with `python3 sample/server.py`. To try the app with it, sign in as `admin` with the password `correct horse`, at `http://10.0.2.2:8765` on the Android emulator or `http://localhost:8765` on the iPhone simulator.
+The tests on the emulator and the simulator use a small stand-in server. Start it first with `python3 sample/server.py`. To try the app with it, sign in as `admin` with the password `correct horse` and the code `123456`, at `http://10.0.2.2:8765` on the Android emulator or `http://localhost:8765` on the iPhone simulator.

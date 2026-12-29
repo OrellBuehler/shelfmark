@@ -1,8 +1,9 @@
 import type { JobEvent } from "#lib/api";
 import { browseFolder } from "#lib/components/library/FolderBrowser.svelte";
+import { usePasskey } from "#lib/passkeys";
 import { dropPrefs, flushPrefs } from "#lib/prefs-sync";
 import type { Args, DropEvent, FileRef, InvokeOptions, PickOptions } from "./index";
-import { session, type SessionInfo } from "./session.svelte";
+import { CodeNeeded, session, type SessionInfo } from "./session.svelte";
 
 const POLL_MS = 500;
 const MAX_BACKOFF_MS = 8000;
@@ -190,19 +191,40 @@ export async function start() {
 	}
 }
 
-async function authenticate(url: string, body: unknown) {
+function reason(text: string) {
+	try {
+		return JSON.parse(text)?.reason;
+	} catch {
+		return undefined;
+	}
+}
+
+async function knock(url: string, body: unknown = {}) {
 	let res: Response;
 	try {
 		res = await fetch(url, { method: "POST", headers: JSON_POST, body: JSON.stringify(body) });
 	} catch {
 		throw OFFLINE;
 	}
-	if (!res.ok) throw failure(res.status, res.statusText, await res.text());
+	if (res.ok) return res;
+	const text = await res.text();
+	const message = failure(res.status, res.statusText, text);
+	throw reason(text) === "code" ? new CodeNeeded(message) : message;
+}
+
+async function authenticate(url: string, body: unknown) {
+	await knock(url, body);
 	await enter();
 }
 
-export function login(name: string, password: string) {
-	return authenticate("/api/login", { name, password });
+export function login(name: string, password: string, code?: string) {
+	return authenticate("/api/login", { name, password, code });
+}
+
+export async function passkeyLogin() {
+	const { id, options } = await (await knock("/api/login/passkey/start")).json();
+	const credential = await usePasskey(options);
+	if (credential) await authenticate("/api/login/passkey", { id, credential });
 }
 
 export function setup(code: string, name: string, password: string) {
