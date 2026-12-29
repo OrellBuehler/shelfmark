@@ -37,6 +37,10 @@ LISTEN
 • Chapters, speed and a sleep timer
 • Plays in the background, with controls on the lock screen
 
+ON YOUR APPLE WATCH
+• Download audiobooks to your watch and listen without your iPhone
+• Chapters, speed and a sleep timer on your wrist
+
 GO ON ANYWHERE
 • Books and audiobooks open where you stopped on another device
 • Highlights, notes, bookmarks, ratings and goals are the same on all your devices
@@ -78,7 +82,7 @@ Shelfmark brings the books and audiobooks from your own Shelfmark server to your
 **What to test**
 
 ```
-Sign in to your server, download a book and read it. Check that it opens at the same place on another device, and that page turns are smooth. Then play an audiobook with the screen locked.
+Sign in to your server, download a book and read it. Check that it opens at the same place on another device, and that page turns are smooth. Then play an audiobook with the screen locked. On an Apple Watch, download an audiobook and listen to it without your iPhone.
 ```
 
 ## Age rating
@@ -98,12 +102,13 @@ Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryptio
 Needed before the first release:
 
 - a demo server that Apple can reach, with an account
-- screenshots of 1320 × 2868 pixels
+- screenshots of 1320 × 2868 pixels, and of 416 × 496 pixels for the Apple Watch
 
 ```
 Shelfmark is the app for a self-hosted server, so it needs a server address, a user name and a password. Please use the demo server and the account given above. It holds free books from Project Gutenberg.
 
 READ: open a book in the library and tap Read.
 LISTEN: open the audiobook and tap Listen. It goes on with the screen locked.
+APPLE WATCH: sign in on the iPhone first. The watch app then shows the audiobooks by itself.
 HTTP: many people run their server at home without a certificate, so the app also accepts http addresses.
 ```
