@@ -140,7 +140,7 @@ end
 
 function Shelfmark:onSuspend()
     Log.write("Going to sleep")
-    Positions.left(self)
+    Positions.asleep(self)
 end
 
 function Shelfmark:onResume()
@@ -728,6 +728,20 @@ function Shelfmark:position(path)
         cfi = doc:readSetting("last_epubcfi"),
         status = type(summary) == "table" and summary.status or nil,
     }
+end
+
+function Shelfmark:owesProgress()
+    local checked = self:table("checked_progress")
+    for path, id in pairs(self:books()) do
+        local stamp = self:stamp(path)
+        if not stamp or checked[tostring(id)] ~= stamp then
+            local at = Positions.position(self, path)
+            if at and Positions.unsent(self, id, at, Positions.time(self, path, id, at)) then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 function Shelfmark:sendProgress(result, timeout)
@@ -2139,6 +2153,16 @@ function Shelfmark:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     settings:flipNilOrTrue("auto")
+                    settings:flush()
+                end,
+            },
+            {
+                text = _("Turn on Wi-Fi to sync before the Kindle sleeps"),
+                checked_func = function()
+                    return settings:nilOrTrue("sleep_wifi")
+                end,
+                callback = function()
+                    settings:flipNilOrTrue("sleep_wifi")
                     settings:flush()
                 end,
             },
