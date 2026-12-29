@@ -1,6 +1,7 @@
 <script lang="ts">
 	import "../app.css";
 	import { onMount } from "svelte";
+	import { page } from "$app/state";
 	import { ModeWatcher } from "mode-watcher";
 	import { appearance, defaultTheme } from "#lib/appearance.svelte";
 	import AppIcon from "#lib/components/library/AppIcon.svelte";
@@ -19,6 +20,7 @@
 	let { children } = $props();
 
 	let failed = $state(false);
+	const standalone = $derived(page.route.id === "/app");
 
 	onMount(() => void platform.init().then(() => updater.init(), () => (failed = true)));
 
@@ -43,12 +45,14 @@
 
 <ModeWatcher {defaultTheme} />
 <Tooltip.Provider delayDuration={500} skipDelayDuration={150}>
-	{#if session.started}
+	{#if session.started || standalone}
 		{@render children()}
+	{/if}
+	{#if session.started}
 		<UpdateDialog />
 		{#if platform.kind === "web"}<FolderBrowser />{/if}
 	{/if}
-	{#if session.ready && !session.authenticated}
+	{#if session.ready && !session.authenticated && !standalone}
 		{#if session.setup}<Setup />{:else}<Login />{/if}
 	{/if}
 	{#if failed}

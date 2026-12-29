@@ -484,3 +484,59 @@ async fn behind_a_proxy_there_is_nothing_to_set_up() {
     let refused = send(&f.app, start).await;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_passkey_in_the_browser_signs_the_phone_app_in() {
+    let f = fixture(password, 1 << 20);
+    let cookie = sign_in(&f.app).await;
+    let mut phone = Phone::new(b"phone");
+    add_passkey(&f, &cookie, &mut phone).await;
+
+    let start = async || ask(&f, "login/app/start", None, json!({})).await.json();
+    let mut allow = async |app: &Value| {
+        let asked = ask(&f, "login/passkey/start", None, json!({})).await.json();
+        let credential = phone.sign(&asked["options"]);
+        let body = json!({ "app": app["id"], "id": asked["id"], "credential": credential });
+        ask(&f, "login/app/passkey", None, body).await
+    };
+    let enter = async |app: &Value, code: &Value| {
+        let body = json!({ "id": app["id"], "secret": app["secret"], "code": code });
+        ask(&f, "login/app", None, body).await
+    };
+
+    let app = start().await;
+    let early = enter(&app, &json!("")).await;
+    assert_eq!(early.status, StatusCode::BAD_REQUEST, "nobody signed in");
+    let gone = allow(&app).await;
+    assert_eq!(gone.status, StatusCode::BAD_REQUEST, "a request works once");
+
+    let app = start().await;
+    let allowed = allow(&app).await;
+    assert_eq!(allowed.status, StatusCode::OK);
+    assert!(allowed.headers.get(header::SET_COOKIE).is_none());
+    let code = &allowed.json()["code"];
+    let entered = enter(&app, code).await;
+    assert_eq!(entered.status, StatusCode::NO_CONTENT);
+    let own = entered.header(header::SET_COOKIE);
+    let own = own.split(';').next().unwrap();
+    let session = send(&f.app, get("/api/session", Some(own))).await.json();
+    assert_eq!(session["user"]["name"], ADMIN);
+    assert_eq!(enter(&app, code).await.status, StatusCode::BAD_REQUEST);
+
+    let (mine, other) = (start().await, start().await);
+    let code = allow(&other).await.json()["code"].clone();
+    let mixed = json!({ "id": other["id"], "secret": mine["secret"] });
+    let refused = enter(&mixed, &code).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "not its secret");
+
+    let app = start().await;
+    allow(&app).await;
+    let refused = enter(&app, &json!("guess")).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "not its code");
+
+    let app = start().await;
+    let code = allow(&app).await.json()["code"].clone();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    let late = enter(&app, &code).await;
+    assert_eq!(late.status, StatusCode::BAD_REQUEST, "too late");
+}

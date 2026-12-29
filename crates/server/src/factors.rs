@@ -30,20 +30,26 @@ use crate::routes::{
 };
 
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
+const WAY_BACK: Duration = Duration::from_secs(60);
 const MAX_CEREMONIES: usize = 10_000;
 const ISSUER: &str = "Shelfmark";
 const EXPIRED: &str = "This took too long. Try again.";
 const UNKNOWN: &str = "This passkey does not belong to an account here";
 
+struct Site {
+    name: String,
+    webauthn: Webauthn,
+}
+
 enum Step {
-    Register(i64, PasskeyRegistration),
-    SignIn(DiscoverableAuthentication),
+    Register(i64, Site, PasskeyRegistration),
+    SignIn(Site, DiscoverableAuthentication),
+    App(String),
+    Granted(String, String, i64),
 }
 
 struct Ceremony {
     until: Instant,
-    site: String,
-    webauthn: Webauthn,
     step: Step,
 }
 
@@ -73,6 +79,32 @@ pub(crate) struct PasskeyLogin {
     id: String,
     #[schemars(with = "Value")]
     credential: PublicKeyCredential,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct AppPasskeyLogin {
+    app: String,
+    id: String,
+    #[schemars(with = "Value")]
+    credential: PublicKeyCredential,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(crate) struct AppLogin {
+    id: String,
+    secret: String,
+    code: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct AppRequest {
+    id: String,
+    secret: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct AppCode {
+    code: String,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -111,13 +143,21 @@ pub(crate) struct PasskeyRequest {
     options: Value,
 }
 
+fn fresh() -> Result<String, Denied> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
+    Ok(Uuid::from_bytes(bytes).simple().to_string())
+}
+
+fn expired() -> Denied {
+    error(StatusCode::BAD_REQUEST, EXPIRED).into()
+}
+
 impl Ceremonies {
-    fn begin(&self, ceremony: Ceremony) -> Result<String, Denied> {
-        let mut bytes = [0u8; 16];
-        SystemRandom::new()
-            .fill(&mut bytes)
-            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))?;
-        let id = Uuid::from_bytes(bytes).simple().to_string();
+    fn begin(&self, step: Step) -> Result<String, Denied> {
+        let id = fresh()?;
         let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let at = Instant::now();
         if open.len() >= MAX_CEREMONIES {
@@ -131,15 +171,29 @@ impl Ceremonies {
         {
             open.remove(&oldest);
         }
-        open.insert(id.clone(), ceremony);
+        let until = at + PATIENCE;
+        open.insert(id.clone(), Ceremony { until, step });
         Ok(id)
     }
 
-    fn take(&self, id: &str) -> Result<Ceremony, Denied> {
+    fn take(&self, id: &str) -> Result<Step, Denied> {
         let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         open.remove(id)
             .filter(|ceremony| ceremony.until > Instant::now())
-            .ok_or_else(|| error(StatusCode::BAD_REQUEST, EXPIRED).into())
+            .map(|ceremony| ceremony.step)
+            .ok_or_else(expired)
+    }
+
+    fn grant(&self, id: &str, user: i64) -> Result<String, Denied> {
+        let code = fresh()?;
+        let Step::App(secret) = self.take(id)? else {
+            return Err(expired());
+        };
+        let until = Instant::now() + WAY_BACK;
+        let step = Step::Granted(secret, code.clone(), user);
+        let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        open.insert(id.to_string(), Ceremony { until, step });
+        Ok(code)
     }
 }
 
@@ -195,7 +249,7 @@ async fn with<T: Send + 'static>(
         .map_err(|err| failure(err).into())
 }
 
-fn site(headers: &HeaderMap) -> Result<(String, Webauthn), Denied> {
+fn site(headers: &HeaderMap) -> Result<Site, Denied> {
     let refused = || {
         error(
             StatusCode::BAD_REQUEST,
@@ -207,11 +261,11 @@ fn site(headers: &HeaderMap) -> Result<(String, Webauthn), Denied> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| Url::parse(v).ok())
         .ok_or_else(refused)?;
-    let site = origin.domain().ok_or_else(refused)?.to_string();
-    let webauthn = WebauthnBuilder::new(&site, &origin)
+    let name = origin.domain().ok_or_else(refused)?.to_string();
+    let webauthn = WebauthnBuilder::new(&name, &origin)
         .and_then(|builder| builder.rp_name(ISSUER).timeout(PATIENCE).build())
         .map_err(|_| refused())?;
-    Ok((site, webauthn))
+    Ok(Site { name, webauthn })
 }
 
 fn rejected(err: WebauthnError) -> Denied {
@@ -323,16 +377,17 @@ pub(crate) async fn start_passkey(
     headers: HeaderMap,
     body: Bytes,
 ) -> Reply {
-    let (site, webauthn) = site(&headers)?;
+    let site = site(&headers)?;
     confirm(&server, &authed, &info, &body).await?;
-    let (id, known) = (authed.user.id, site.clone());
+    let (id, known) = (authed.user.id, site.name.clone());
     let (handle, known) = with(&server, move |accounts| {
         Ok((accounts.handle(id)?, accounts.credential_ids(id, &known)?))
     })
     .await?;
     let known = known.into_iter().map(CredentialID::from).collect();
     let name = &authed.user.name;
-    let (mut asked, state) = webauthn
+    let (mut asked, state) = site
+        .webauthn
         .start_passkey_registration(Uuid::from_bytes(handle), name, name, Some(known))
         .map_err(rejected)?;
     if let Some(wanted) = &mut asked.public_key.authenticator_selection {
@@ -340,12 +395,9 @@ pub(crate) async fn start_passkey(
         wanted.require_resident_key = true;
     }
     let options = serde_json::to_value(asked.public_key).map_err(broken)?;
-    let id = own(&server)?.ceremonies.begin(Ceremony {
-        until: Instant::now() + PATIENCE,
-        site,
-        webauthn,
-        step: Step::Register(id, state),
-    })?;
+    let id = own(&server)?
+        .ceremonies
+        .begin(Step::Register(id, site, state))?;
     Ok(Json(PasskeyRequest { id, options }).into_response())
 }
 
@@ -356,21 +408,20 @@ pub(crate) async fn add_passkey(
 ) -> Reply {
     let request: NewPasskey = parse(&body)?;
     let user = authed.user.id;
-    let ceremony = own(&server)?.ceremonies.take(&request.id)?;
-    let Step::Register(owner, state) = ceremony.step else {
-        return Err(error(StatusCode::BAD_REQUEST, EXPIRED).into());
+    let Step::Register(owner, site, state) = own(&server)?.ceremonies.take(&request.id)? else {
+        return Err(expired());
     };
     if owner != user {
-        return Err(error(StatusCode::BAD_REQUEST, EXPIRED).into());
+        return Err(expired());
     }
-    let passkey = ceremony
+    let passkey = site
         .webauthn
         .finish_passkey_registration(&request.credential, &state)
         .map_err(rejected)?;
     let credential = serde_json::to_string(&passkey).map_err(broken)?;
     let added = with(&server, move |accounts| {
         let id = passkey.cred_id().as_slice();
-        accounts.add_passkey(user, &request.name, &ceremony.site, id, &credential, now())
+        accounts.add_passkey(user, &request.name, &site.name, id, &credential, now())
     })
     .await?;
     Ok((StatusCode::CREATED, Json(OwnPasskey::from(added))).into_response())
@@ -389,48 +440,41 @@ pub(crate) async fn remove_passkey(
 
 pub(crate) async fn start_sign_in(State(server): State<Server>, headers: HeaderMap) -> Reply {
     let cookies = own(&server)?;
-    let (site, webauthn) = site(&headers)?;
-    let (asked, state) = webauthn
+    let site = site(&headers)?;
+    let (asked, state) = site
+        .webauthn
         .start_discoverable_authentication()
         .map_err(rejected)?;
     let options = serde_json::to_value(asked.public_key).map_err(broken)?;
-    let id = cookies.ceremonies.begin(Ceremony {
-        until: Instant::now() + PATIENCE,
-        site,
-        webauthn,
-        step: Step::SignIn(state),
-    })?;
+    let id = cookies.ceremonies.begin(Step::SignIn(site, state))?;
     Ok(Json(PasskeyRequest { id, options }).into_response())
 }
 
-pub(crate) async fn sign_in(
-    State(server): State<Server>,
+async fn recognise(
+    server: &Server,
     info: Peer,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Reply {
-    let cookies = own(&server)?;
-    let request: PasskeyLogin = parse(&body)?;
-    let ceremony = cookies.ceremonies.take(&request.id)?;
-    let Step::SignIn(state) = ceremony.step else {
-        return Err(error(StatusCode::BAD_REQUEST, EXPIRED).into());
+    headers: &HeaderMap,
+    request: PasskeyLogin,
+) -> Result<i64, Denied> {
+    let Step::SignIn(site, state) = own(server)?.ceremonies.take(&request.id)? else {
+        return Err(expired());
     };
-    let from = origin(info.map(|Extension(ConnectInfo(peer))| peer), &headers);
+    let from = origin(info.map(|Extension(ConnectInfo(peer))| peer), headers);
     println!("passkey sign-in attempt from {from}");
-    let (handle, credential_id) = ceremony
+    let (handle, credential_id) = site
         .webauthn
         .identify_discoverable_authentication(&request.credential)
         .map_err(rejected)?;
     let credential_id = credential_id.to_vec();
-    let found = with(&server, move |accounts| accounts.present(&credential_id)).await?;
+    let found = with(server, move |accounts| accounts.present(&credential_id)).await?;
     let Some(found) = found
         .filter(|found| found.handle == *handle.as_bytes())
-        .filter(|found| found.site == ceremony.site)
+        .filter(|found| found.site == site.name)
     else {
         return Err(error(StatusCode::UNAUTHORIZED, UNKNOWN).into());
     };
     let mut passkey: Passkey = serde_json::from_str(&found.credential).map_err(broken)?;
-    let result = ceremony
+    let result = site
         .webauthn
         .finish_discoverable_authentication_v2(
             &request.credential,
@@ -440,18 +484,64 @@ pub(crate) async fn sign_in(
         .map_err(rejected)?;
     passkey.update_credential(&result);
     let credential = serde_json::to_string(&passkey).map_err(broken)?;
-    let agent = agent(&headers);
-    let token = with(&server, move |accounts| {
-        let at = now();
-        if !accounts.used_passkey(found.id, &credential, at)? {
-            return Ok(None);
+    let known = with(server, move |accounts| {
+        accounts.used_passkey(found.id, &credential, now())
+    });
+    if !known.await? {
+        return Err(error(StatusCode::UNAUTHORIZED, UNKNOWN).into());
+    }
+    Ok(found.user.id)
+}
+
+async fn begin(server: &Server, headers: &HeaderMap, user: i64) -> Reply {
+    let agent = agent(headers);
+    let token = with(server, move |accounts| accounts.begin(user, &agent, now())).await?;
+    Ok(signed_in(&token, own(server)?.secure))
+}
+
+pub(crate) async fn sign_in(
+    State(server): State<Server>,
+    info: Peer,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply {
+    let user = recognise(&server, info, &headers, parse(&body)?).await?;
+    begin(&server, &headers, user).await
+}
+
+pub(crate) async fn start_app(State(server): State<Server>) -> Reply {
+    let secret = fresh()?;
+    let id = own(&server)?.ceremonies.begin(Step::App(secret.clone()))?;
+    Ok(Json(AppRequest { id, secret }).into_response())
+}
+
+pub(crate) async fn let_app_in(
+    State(server): State<Server>,
+    info: Peer,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply {
+    let request: AppPasskeyLogin = parse(&body)?;
+    let login = PasskeyLogin {
+        id: request.id,
+        credential: request.credential,
+    };
+    let user = recognise(&server, info, &headers, login).await?;
+    let code = own(&server)?.ceremonies.grant(&request.app, user)?;
+    Ok(Json(AppCode { code }).into_response())
+}
+
+pub(crate) async fn sign_app_in(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply {
+    let request: AppLogin = parse(&body)?;
+    match own(&server)?.ceremonies.take(&request.id)? {
+        Step::Granted(secret, code, user) if secret == request.secret && code == request.code => {
+            begin(&server, &headers, user).await
         }
-        accounts.begin(found.user.id, &agent, at).map(Some)
-    })
-    .await?;
-    match token {
-        Some(token) => Ok(signed_in(&token, cookies.secure)),
-        None => Err(error(StatusCode::UNAUTHORIZED, UNKNOWN).into()),
+        _ => Err(expired()),
     }
 }
 

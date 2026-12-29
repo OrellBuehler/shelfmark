@@ -1,6 +1,7 @@
 package app.shelfmark.android
 
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.ui.autofill.contentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.shelfmark.library.Account
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Problem
@@ -58,8 +61,11 @@ import kotlinx.coroutines.launch
 fun SignInScreen(
     catalog: Catalog,
     account: Account?,
+    passkey: String?,
+    onPasskeyUsed: () -> Unit,
     onDone: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val address = rememberTextFieldState(account?.address.orEmpty())
     val name = rememberTextFieldState(account?.name.orEmpty())
@@ -93,6 +99,27 @@ fun SignInScreen(
         code.clearText()
     }
     BackHandler(asking) { ask(false, false) }
+    val openBrowser: () -> Unit = {
+        working = true
+        scope.launch {
+            val page = catalog.passkeyPage(address.text.toString())
+            working = false
+            problem = page.problem
+            page.url?.let { url ->
+                runCatching { CustomTabsIntent.Builder().build().launchUrl(context, url.toUri()) }.onFailure { problem = Problem.Failed }
+            }
+        }
+    }
+    LaunchedEffect(passkey) {
+        if (passkey == null) return@LaunchedEffect
+        onPasskeyUsed()
+        working = true
+        scope.launch {
+            problem = catalog.finishPasskey(passkey)
+            working = false
+            if (problem == null) onDone()
+        }
+    }
 
     val field = Modifier.widthIn(max = 480.dp).fillMaxWidth()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -167,7 +194,9 @@ fun SignInScreen(
                     Text(stringResource(R.string.sign_in))
                 }
             }
-            if (asking) {
+            if (!asking) {
+                TextButton(openBrowser, enabled = !working && address.text.isNotBlank()) { Text(stringResource(R.string.use_passkey)) }
+            } else {
                 TextButton({ ask(true, !recovery) }, enabled = !working) {
                     Text(stringResource(if (recovery) R.string.use_code else R.string.use_recovery_code))
                 }

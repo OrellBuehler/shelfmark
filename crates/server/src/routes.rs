@@ -431,6 +431,15 @@ pub fn router(server: Server) -> Router {
             "/api/login/passkey",
             post(factors::sign_in).layer(DefaultBodyLimit::max(PASSKEY_LIMIT)),
         )
+        .route(
+            "/api/login/app",
+            post(factors::sign_app_in).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route("/api/login/app/start", post(factors::start_app))
+        .route(
+            "/api/login/app/passkey",
+            post(factors::let_app_in).layer(DefaultBodyLimit::max(PASSKEY_LIMIT)),
+        )
         .route("/api/logout", post(logout))
         .route("/api/account/sign-in-methods", get(factors::show))
         .route(
@@ -725,6 +734,9 @@ async fn guard(State(server): State<Server>, mut request: Request, next: Next) -
             | "/api/login"
             | "/api/login/passkey"
             | "/api/login/passkey/start"
+            | "/api/login/app"
+            | "/api/login/app/start"
+            | "/api/login/app/passkey"
             | "/api/logout"
     );
     let safe = matches!(*request.method(), Method::GET | Method::HEAD);

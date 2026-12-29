@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -93,6 +94,23 @@ class CatalogTest {
             when {
                 path == "/api/v1/session" -> {
                     respond(session, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+
+                path == "/api/v1/login/app/start" && old -> {
+                    respond("""{"error":"sign in first"}""", HttpStatusCode.Unauthorized)
+                }
+
+                path == "/api/v1/login/app/start" -> {
+                    respond("""{"id":"1d","secret":"5ecret"}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+
+                path == "/api/v1/login/app" -> {
+                    val login = Json.parseToJsonElement(request.body.toByteArray().decodeToString())
+                    if (login == Json.parseToJsonElement("""{"id":"1d","secret":"5ecret","code":"c0de"}""")) {
+                        respond("", HttpStatusCode.NoContent, headersOf(HttpHeaders.SetCookie, "shelfmark_session=$token; Path=/"))
+                    } else {
+                        respond("""{"error":"This took too long. Try again."}""", HttpStatusCode.BadRequest)
+                    }
                 }
 
                 path == "/api/v1/login" -> {
@@ -393,6 +411,20 @@ class CatalogTest {
             assertNull(catalog.account.value)
             assertNull(signIn(" 123456 "))
             assertEquals("admin", catalog.account.value?.name)
+        }
+
+    @Test
+    fun aPasskeySignsInThroughTheBrowser() =
+        runBlocking<Unit> {
+            assertEquals(Problem.Failed, catalog.finishPasskey("c0de"))
+            assertEquals(PasskeyPage("https://books.example.com/app?request=1d", null), catalog.passkeyPage("books.example.com"))
+            assertEquals(Problem.Failed, catalog.finishPasskey("wrong"))
+            catalog.passkeyPage("books.example.com")
+            assertNull(catalog.finishPasskey("c0de"))
+            assertEquals("https://books.example.com", catalog.account.value?.address)
+            shown { it.size == 8 }
+            old = true
+            assertEquals(PasskeyPage(null, Problem.Outdated), catalog.passkeyPage("books.example.com"))
         }
 
     @Test
