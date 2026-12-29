@@ -18,7 +18,6 @@ use crate::{Error, Result, epub};
 pub(crate) const SAVED: &str = "META-INF/shelfmark.json";
 const SURE: f32 = 0.9;
 const LOWEST: u8 = 4;
-const CLOSEUP_HEIGHT: u32 = 1600;
 
 type Zip = ZipArchive<BufReader<File>>;
 
@@ -204,7 +203,12 @@ pub fn page(pdf: &Path, index: usize) -> Result<Option<Vec<u8>>> {
     (index < pdf.len()).then(|| pdf.preview(index)).transpose()
 }
 
-pub fn closeups(pdf: &Path, index: usize, rects: &[[f32; 4]]) -> Result<Option<Closeups>> {
+pub fn closeups(
+    pdf: &Path,
+    index: usize,
+    height: u32,
+    rects: &[[f32; 4]],
+) -> Result<Option<Closeups>> {
     let pdf = Pdf::open(pdf)?;
     if index >= pdf.len() {
         return Ok(None);
@@ -213,7 +217,7 @@ pub fn closeups(pdf: &Path, index: usize, rects: &[[f32; 4]]) -> Result<Option<C
     let spots = rects.iter().map(|rect| closeup(&image, rect));
     Ok(Some(Closeups {
         spots: spots.collect::<Result<_>>()?,
-        page: jpeg(&image, CLOSEUP_HEIGHT)?,
+        page: jpeg(&image, height)?,
     }))
 }
 

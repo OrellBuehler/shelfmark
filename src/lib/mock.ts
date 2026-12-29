@@ -40,7 +40,8 @@ import type {
 	SyncRequest,
 	TransferPlan,
 	TransferPlanItem,
-	TransferResult
+	TransferResult,
+	VisionServer
 } from "./api";
 import { mockAnswer, mockReview, mockSaveReview } from "#lib/review/mock";
 import { generatedCover } from "./covers";
@@ -513,6 +514,7 @@ interface State {
 	audio: AudioMock;
 	converter?: boolean;
 	claude?: boolean;
+	vision?: VisionServer;
 }
 
 let state: State | null = null;
@@ -1202,6 +1204,22 @@ function startConversion(s: State, bookId: number, onEvent: (e: JobEvent<{ bookI
 	return id;
 }
 
+function startAnswer<R>(s: State, wait: number, onEvent: (e: JobEvent<R>) => void, answer: () => R) {
+	const id = ++s.audio.nextJob;
+	const job = { cancelled: false };
+	s.audio.jobs.set(id, job);
+	void (async () => {
+		for (let waited = 0; waited < wait && !job.cancelled; waited += 100) await sleep(100);
+		if (job.cancelled) return onEvent({ event: "cancelled" });
+		try {
+			onEvent({ event: "done", result: answer() });
+		} catch (e) {
+			onEvent({ event: "failed", message: String(e) });
+		}
+	})().finally(() => s.audio.jobs.delete(id));
+	return id;
+}
+
 function startSync(s: State, onEvent: (e: JobEvent<AudibleSyncResult>) => void) {
 	const au = s.audio;
 	if (au.audible.source === null) throw "Audible is not connected";
@@ -1489,16 +1507,29 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		case "review":
 			await sleep(200);
 			return structuredClone(mockReview(a.id));
-		case "claude_ready":
-			return !!s.claude;
+		case "vision_status":
+			return { claude: !!s.claude, server: s.vision ?? null };
+		case "vision_models":
+			await sleep(400);
+			if (a.url.includes("fail")) throw `${new URL(a.url).host} could not be reached. connection refused`;
+			return ["gemma4:12b", "qwen3-vl:8b-instruct", "seeing-nothing:1b"];
+		case "vision_connect":
+			return startAnswer(s, 2500, a.onEvent, () => {
+				const { url, model, key } = a.server;
+				if (model.includes("nothing")) throw `${model} could not read a test picture. Choose a model that can see pictures.`;
+				s.vision = { url, model, hasKey: key === null ? !!s.vision?.hasKey : !!key };
+				return null;
+			});
+		case "vision_remove":
+			s.vision = undefined;
+			return null;
 		case "claude_set_key":
 			await sleep(400);
 			if (a.key && !a.key.startsWith("sk-")) throw "Anthropic does not accept this API key";
 			s.claude = !!a.key;
 			return null;
-		case "ask_claude":
-			await sleep(1500);
-			return mockAnswer(a.sheet);
+		case "read_again":
+			return startAnswer(s, 1500, a.onEvent, () => mockAnswer(a.sheet, a.reader === "claude" ? 0.034 : 0));
 		case "save_review": {
 			await sleep(500);
 			mockSaveReview(a.id, a.changes);

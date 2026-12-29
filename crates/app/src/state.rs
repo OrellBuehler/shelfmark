@@ -131,6 +131,10 @@ impl AppState {
         self.config_path.with_file_name("claude.json")
     }
 
+    pub(crate) fn vision_file(&self) -> PathBuf {
+        self.config_path.with_file_name("vision.json")
+    }
+
     fn user_dir(&self, user: i64) -> PathBuf {
         self.config_path
             .with_file_name("users")
