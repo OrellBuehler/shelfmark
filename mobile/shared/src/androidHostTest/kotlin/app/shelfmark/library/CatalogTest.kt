@@ -904,6 +904,26 @@ class CatalogTest {
         }
 
     @Test
+    fun theVersionOfTheServerIsKeptAndChecked() =
+        runBlocking {
+            assertNull(catalog.serverVersion.value)
+            catalog.checkServer()
+            signIn()
+            assertEquals("1.0.0", catalog.serverVersion.value)
+
+            session = session.replace("1.0.0", "2.0.0")
+            catalog.checkServer()
+            assertEquals("2.0.0", catalog.serverVersion.value)
+
+            online = false
+            catalog = open()
+            catalog.checkServer()
+            assertEquals("2.0.0", catalog.serverVersion.value)
+            catalog.signOut()
+            assertNull(catalog.serverVersion.value)
+        }
+
+    @Test
     fun suggestionsBecomeWishes() =
         runBlocking<Unit> {
             signIn()

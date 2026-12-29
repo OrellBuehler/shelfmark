@@ -12,7 +12,10 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            SettingsList(title: "Settings") {
+            SettingsList(title: "Settings", load: {
+                try await model.catalog.checkServer()
+                return nil
+            }) {
                 if model.account?.signedIn == false {
                     ConnectionNotice(problem: nil) { signsIn = true }
                         .listRowInsets(EdgeInsets())
@@ -46,7 +49,17 @@ struct SettingsView: View {
                         NavigationLink { UsersView() } label: { label("Users", "Who can use this library") }
                     }
                 }
-                Section {} footer: { Text("Shelfmark \(version)").frame(maxWidth: .infinity) }
+                Section("Versions") {
+                    LabeledContent("App", value: "\(version) (\(build))")
+                    LabeledContent("Server", value: model.serverVersion ?? "Unknown")
+                    if let server = model.serverVersion, let problem = VersionKt.versionProblem(app: version, server: server) {
+                        Label {
+                            Small(problem)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
+                    }
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -68,8 +81,11 @@ struct SettingsView: View {
         .tint(Color(argb: palette.accent))
     }
 
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    private var version: String { fact("CFBundleShortVersionString") }
+    private var build: String { fact("CFBundleVersion") }
+
+    private func fact(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
     }
 
     private func label(_ name: String, _ hint: String) -> some View {
