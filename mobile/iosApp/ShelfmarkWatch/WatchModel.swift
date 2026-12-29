@@ -16,6 +16,7 @@ final class WatchModel: NSObject, ObservableObject {
     let catalog: Catalog
     let speaker: PhoneSpeaker
     private let covers = NSCache<NSString, UIImage>()
+    private var refreshed = Date.distantPast
 
     override init() {
         var folder = URL.applicationSupportDirectory.appending(path: "Books")
@@ -43,7 +44,10 @@ final class WatchModel: NSObject, ObservableObject {
         Task { for await appearance in catalog.appearance { self.appearance = appearance } }
         Task { for await problem in catalog.problem { self.problem = problem } }
         #if DEBUG
-            if let account = ProcessInfo.processInfo.environment["ACCOUNT"] { return follow(account) }
+            if let account = ProcessInfo.processInfo.environment["ACCOUNT"] {
+                follow(account)
+                return
+            }
         #endif
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -54,7 +58,17 @@ final class WatchModel: NSObject, ObservableObject {
     }
 
     func refresh() async {
-        if account?.signedIn == true { _ = try? await catalog.refresh() }
+        guard account?.signedIn == true else { return }
+        refreshed = .now
+        _ = try? await catalog.refresh()
+    }
+
+    func wake() async {
+        if -refreshed.timeIntervalSinceNow > 300 {
+            await refresh()
+        } else if catalog.hasUnsent() {
+            try? await catalog.sync()
+        }
     }
 
     func settleDownloads() async {

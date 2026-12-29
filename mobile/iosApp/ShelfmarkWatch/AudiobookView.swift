@@ -6,6 +6,7 @@ struct AudiobookView: View {
     let onPlay: () -> Void
     @EnvironmentObject private var model: WatchModel
     @EnvironmentObject private var speaker: PhoneSpeaker
+    @Environment(\.palette) private var palette
     @State private var isFull = false
 
     var body: some View {
@@ -25,7 +26,7 @@ struct AudiobookView: View {
                     model.catalog.player.open(entry: entry, at: nil)
                     onPlay()
                 }
-                .listItemTint(.accent)
+                .listItemTint(Color(argb: palette.accent))
                 if let progress {
                     Section {
                         ProgressView(value: progress) { Text("Downloading") }
@@ -40,8 +41,10 @@ struct AudiobookView: View {
                 } else {
                     Button { download(entry) } label: {
                         Label {
-                            Text("Download")
-                            Text((entry.audio?.size ?? 0).formatted(.byteCount(style: .file))).font(.caption2).foregroundStyle(.secondary)
+                            VStack(alignment: .leading) {
+                                Text("Download")
+                                Text((entry.audio?.size ?? 0).formatted(.byteCount(style: .file))).font(.caption2).foregroundStyle(.secondary)
+                            }
                         } icon: {
                             Image(systemName: "arrow.down.circle")
                         }

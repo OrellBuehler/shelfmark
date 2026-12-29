@@ -39,14 +39,14 @@ struct PlayerView: View {
                 .background { Volume().frame(width: 1, height: 1).opacity(0.01).accessibilityHidden(true) }
                 .sheet(isPresented: $chooses) { ChoicesView(player: player, now: now) { chooses = false } }
             } else if speaker.problem != nil {
-                Text("This audiobook can't be played. Download it to listen without a connection.")
+                Text("This audiobook can't be played. Check the connection to your server, or download it.")
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .onDisappear { player.dismiss() }
             }
         }
         .onChange(of: speaker.playing == nil) { _, over in
-            if over, speaker.problem == nil { dismiss() }
+            if over, player.problem.value == nil { dismiss() }
         }
     }
 }

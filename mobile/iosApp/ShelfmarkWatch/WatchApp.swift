@@ -11,7 +11,7 @@ struct WatchApp: App {
             RootView().environmentObject(model).environmentObject(model.speaker)
         }
         .onChange(of: phase, initial: true) { _, phase in
-            if phase == .active { Task { await model.refresh() } }
+            if phase == .active { Task { await model.wake() } }
             if phase == .background { model.sendLater() }
         }
         .backgroundTask(.urlSession(WatchKt.DOWNLOADS)) { await model.settleDownloads() }
