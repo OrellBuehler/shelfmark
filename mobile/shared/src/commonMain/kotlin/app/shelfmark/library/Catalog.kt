@@ -169,6 +169,7 @@ class Catalog internal constructor(
     val audible = Audible(country, child(), ::ask) { refresh() }
     val audioFolders = AudioFolders(child(), ::ask) { refresh() }
 
+    val car = Car(account, entries, heard)
     val player = Player(recorder(), CoroutineScope(SupervisorJob() + Dispatchers.Main), now)
     val voiceSpeed: StateFlow<Float> = voicing.asStateFlow()
     val voiceSpeeds = player.speeds.filter { it <= FASTEST }
