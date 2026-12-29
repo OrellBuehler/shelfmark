@@ -1,22 +1,8 @@
 use anthropic::transport::mock::{InstantSleep, MockHttpClient};
+use serde_json::json;
 
 use super::*;
-
-fn sheet() -> Sheet {
-    serde_json::from_value(json!({
-        "page": 4,
-        "blocks": [
-            { "block": 1, "type": "heading-1", "text": "The Lamp" },
-            { "block": 2, "type": "picture", "text": "" },
-            { "block": 3, "type": "paragraph", "text": "He tumed it on." },
-        ],
-        "spots": [
-            { "spot": 1, "rect": [0.1, 0.2, 0.3, 0.4], "text": "tumed" },
-            { "spot": 2, "rect": [0.1, 0.6, 0.3, 0.7], "text": "" },
-        ],
-    }))
-    .unwrap()
-}
+use crate::reflow::reread::tests::{FOUND, sheet};
 
 fn reply(stop: &str, text: &str) -> String {
     json!({
@@ -49,8 +35,6 @@ async fn asked(replies: &[(u16, String)]) -> (R<Answer>, MockHttpClient) {
     };
     (send(&client, &sheet(), &closeups).await, mock)
 }
-
-const FOUND: &str = r#"{"changes":[{"spot":1,"block":3,"old":"tumed","new":"turned"}],"added":[{"spot":2,"after":3,"type":"paragraph","text":"It was bright."}]}"#;
 
 #[tokio::test]
 async fn claude_gets_the_page_with_its_spots_and_returns_changes() {
@@ -109,9 +93,9 @@ async fn a_refusal_and_a_wrong_key_are_explained() {
 #[tokio::test]
 async fn without_a_key_nothing_is_sent() {
     let dir = tempfile::tempdir().unwrap();
-    let state = Arc::new(AppState::load(&dir.path().join("a"), &dir.path().join("b")));
+    let state = AppState::load(&dir.path().join("a"), &dir.path().join("b"));
     assert!(!ready(&state));
-    assert_eq!(ask(&state, 1, sheet()).await, Err(NO_KEY.into()));
+    assert_eq!(ask(&state, 1, &sheet()).await, Err(NO_KEY.into()));
     write_private(&state.claude_file(), br#"{"key":"a-key"}"#).unwrap();
     assert!(ready(&state));
     set_key(&state, None).await.unwrap();

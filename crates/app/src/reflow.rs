@@ -1,6 +1,8 @@
 pub mod claude;
+pub mod reread;
 #[cfg(test)]
 mod tests;
+pub mod vision;
 
 use std::fs::File;
 use std::io::Write;

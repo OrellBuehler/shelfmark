@@ -1617,15 +1617,15 @@ fn closeups_show_the_page_and_its_spots() {
     let draw = "BT /F 10 Tf 20 200 Td (The lamp) Tj ET";
     fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
     let rects = [[0.4, 0.3, 0.6, 0.4], [0.9, 0.95, 1.0, 1.0], [0.0; 4]];
-    let shown = closeups(&path, 0, &rects).unwrap().unwrap();
+    let shown = closeups(&path, 0, 1000, &rects).unwrap().unwrap();
     let size = |jpeg: &[u8]| {
         let image = image::load_from_memory(jpeg).unwrap();
         (image.width(), image.height())
     };
-    assert_eq!(size(&shown.page), (833, 1250));
+    assert_eq!(size(&shown.page), (666, 1000));
     let spots: Vec<_> = shown.spots.iter().map(|jpeg| size(jpeg)).collect();
     assert_eq!(spots, [(500, 350), (250, 176), (82, 50)]);
-    assert!(closeups(&path, 1, &rects).unwrap().is_none());
+    assert!(closeups(&path, 1, 1000, &rects).unwrap().is_none());
 }
 
 #[test]
