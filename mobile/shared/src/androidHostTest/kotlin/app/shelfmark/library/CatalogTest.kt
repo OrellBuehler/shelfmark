@@ -979,6 +979,9 @@ class CatalogTest {
             fun parcel(id: Long) = kindle.parcels(books.first { it.id == id }, listOf(reader), kindle.parcels.value).single()
             assertEquals(Delivery.Absent, parcel(1).state)
             assertEquals("Waiting for the next sync", parcel(5).text)
+            val sent = { target: String, search: String -> kindle.sent(target, search, kindle.parcels.value).map { it.title to it.byline } }
+            assertEquals(listOf("A Distant Almanac" to "Marek Lund, Ada Birk"), sent(reader.target, "birk ALMA"))
+            assertEquals(emptyList(), sent(reader.target, "orchard") + sent("email", ""))
             assertNull(kindle.move(parcel(1)))
             assertNull(kindle.move(parcel(5)))
             devices = devices.replace("\"onDevice\": false", "\"onDevice\": true")

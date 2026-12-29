@@ -519,6 +519,15 @@ final class ReaderTests: PhoneTests {
         app.alerts.buttons["Remove"].tap()
         XCTAssertTrue(text("Will be removed at the next sync").waitForExistence(timeout: 10))
         shot("devices-3-files")
+        app.navigationBars["Files on the device"].buttons.firstMatch.tap()
+        XCTAssertTrue(button("Show all 3 sent books").waitForExistence(timeout: 10))
+        button("Show all 3 sent books").tap()
+        XCTAssertTrue(app.staticTexts["The Salt Road"].waitForExistence(timeout: 10))
+        shot("devices-4-sent")
+        find("albrecht orchard")
+        XCTAssertTrue(app.staticTexts["The Salt Road"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["The Quiet Orchard"].exists)
+        shot("devices-5-sent-search")
     }
 
     func testABookIsRead() {
