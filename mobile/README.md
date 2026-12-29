@@ -67,7 +67,7 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 
 Both apps get their lists from `Car` in `shared`.
 
-**Android Auto** and cars with Android built in browse and play through `ListeningService`. Android Auto also takes a spoken title or author, and goes on with the last audiobook when the car asks for it. Android Auto only shows apps from Google Play, so for any other build open the Android Auto settings on the phone, tap *Version and permission info* ten times, then switch on *Unknown sources* under *Developer settings* in the menu. [Google's guide](https://developer.android.com/training/cars/testing/dhu) shows how to try it without a car.
+**Android Auto** browses and plays through `ListeningService`. It also takes a spoken title or author, and goes on with the last audiobook when the car asks for it. It only shows apps from Google Play, so for any other build open the Android Auto settings on the phone, tap *Version and permission info* ten times, then switch on *Unknown sources* under *Developer settings* in the menu. [Google's guide](https://developer.android.com/training/cars/testing/dhu) shows how to try it without a car.
 
 **CarPlay** (`CarScene.swift`) needs Apple's permission for audio apps. The texts for the [request](https://developer.apple.com/contact/carplay/) are in [`store/ios.md`](store/ios.md#carplay). Until then CarPlay does not show the app, and nothing else changes. Once Apple agrees:
 
