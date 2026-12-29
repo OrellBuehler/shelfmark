@@ -60,12 +60,7 @@ class PhoneTests: XCTestCase {
     }
 
     private func signIn(_ address: XCUIElement) {
-        address.tap()
-        address.typeText(Self.server + "\n")
-        app.textFields["Name"].tap()
-        app.textFields["Name"].typeText("admin\n")
-        app.secureTextFields["Password"].tap()
-        app.secureTextFields["Password"].typeText("correct horse")
+        fillIn(address, Self.server, password: "correct horse")
         shot("0-sign-in")
         app.typeText("\n")
         let code = app.textFields["Code"]
@@ -74,6 +69,15 @@ class PhoneTests: XCTestCase {
         code.typeText("123456")
         shot("0-sign-in-code")
         app.buttons["Sign in"].tap()
+    }
+
+    func fillIn(_ address: XCUIElement, _ server: String, password: String) {
+        address.tap()
+        address.typeText(server + "\n")
+        app.textFields["Name"].tap()
+        app.textFields["Name"].typeText("admin\n")
+        app.secureTextFields["Password"].tap()
+        app.secureTextFields["Password"].typeText(password)
     }
 
     func text(_ text: String) -> XCUIElement {
