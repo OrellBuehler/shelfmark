@@ -27,10 +27,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shelfmark_accounts::{
-    Device, DeviceKind, Error as AccountsError, MAX_SCREEN, MAX_SYNCS, MAX_WALLPAPER, Patch, User,
-    now,
+    Accounts, Device, DeviceKind, Entry, Error as AccountsError, Factors, MAX_SCREEN, MAX_SYNCS,
+    MAX_WALLPAPER, Patch, User, now,
 };
 use shelfmark_app::jobs::Started;
+use shelfmark_app::openapi::later;
 use shelfmark_app::{
     Browse, DeviceCall, DeviceCondition, DeviceReport, DeviceSync, Grouping, MetaRequest,
     NEEDS_ADMIN, Role, Service,
@@ -45,6 +46,7 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 
 use crate::auth::{self, Authed, DeviceAuthed, Gate, LIFETIME, blocking};
 use crate::eink;
+use crate::factors;
 use crate::log;
 use crate::look;
 use crate::mcp;
@@ -53,6 +55,7 @@ use crate::profiles;
 
 const COVER_WIDTHS: &[u32] = &[120, 240, 400, 600, 800, 1200];
 const LOGIN_LIMIT: usize = 4096;
+const PASSKEY_LIMIT: usize = 64 * 1024;
 const DEVICE_LIMIT: usize = 1 << 20;
 const FILES_LIMIT: usize = 4 << 20;
 const QUICK: Duration = Duration::from_secs(30);
@@ -119,7 +122,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn users(&self) -> &Arc<shelfmark_accounts::Accounts> {
+    pub(crate) fn users(&self) -> &Arc<Accounts> {
         self.gate.users()
     }
 
@@ -167,6 +170,7 @@ pub(crate) struct Setup {
 pub(crate) struct Credentials {
     name: String,
     password: String,
+    code: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -212,6 +216,7 @@ pub(crate) struct SignIn {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(transform = later(["twoFactor", "passkeys"]))]
 pub(crate) struct Account {
     id: i64,
     name: String,
@@ -219,6 +224,8 @@ pub(crate) struct Account {
     disabled: bool,
     created: i64,
     has_password: bool,
+    two_factor: bool,
+    passkeys: i64,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -419,7 +426,41 @@ pub fn router(server: Server) -> Router {
             "/api/login",
             post(login).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
+        .route("/api/login/passkey/start", post(factors::start_sign_in))
+        .route(
+            "/api/login/passkey",
+            post(factors::sign_in).layer(DefaultBodyLimit::max(PASSKEY_LIMIT)),
+        )
         .route("/api/logout", post(logout))
+        .route("/api/account/sign-in-methods", get(factors::show))
+        .route(
+            "/api/account/two-factor",
+            post(factors::start_two_factor).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/two-factor/confirm",
+            post(factors::confirm_two_factor).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/two-factor/remove",
+            post(factors::remove_two_factor).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/recovery-codes",
+            post(factors::renew_recovery_codes).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/passkeys/start",
+            post(factors::start_passkey).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
+        )
+        .route(
+            "/api/account/passkeys",
+            post(factors::add_passkey).layer(DefaultBodyLimit::max(PASSKEY_LIMIT)),
+        )
+        .route(
+            "/api/account/passkeys/{id}",
+            delete(factors::remove_passkey),
+        )
         .route(
             "/api/account/password",
             post(change_password).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
@@ -438,6 +479,7 @@ pub fn router(server: Server) -> Router {
                 .delete(delete_user)
                 .layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
         )
+        .route("/api/users/{id}/sign-in-methods", delete(factors::reset))
         .route(
             "/api/account/devices",
             post(add_device).layer(DefaultBodyLimit::max(LOGIN_LIMIT)),
@@ -678,7 +720,12 @@ async fn guard(State(server): State<Server>, mut request: Request, next: Next) -
     let device = opds || path.starts_with("/api/device/");
     let open = matches!(
         path,
-        "/api/session" | "/api/setup" | "/api/login" | "/api/logout"
+        "/api/session"
+            | "/api/setup"
+            | "/api/login"
+            | "/api/login/passkey"
+            | "/api/login/passkey/start"
+            | "/api/logout"
     );
     let safe = matches!(*request.method(), Method::GET | Method::HEAD);
     if !safe
@@ -747,7 +794,7 @@ fn peer(request: &Request) -> Option<SocketAddr> {
         .map(|info| info.0)
 }
 
-fn origin(peer: Option<SocketAddr>, headers: &HeaderMap) -> String {
+pub(crate) fn origin(peer: Option<SocketAddr>, headers: &HeaderMap) -> String {
     let peer = peer.map_or_else(|| "unknown".to_string(), |p| p.ip().to_string());
     match headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
         Some(forwarded) => format!("{peer} (forwarded for {forwarded})"),
@@ -819,8 +866,8 @@ impl From<Role> for Kind {
     }
 }
 
-impl From<User> for Account {
-    fn from(user: User) -> Self {
+impl From<(User, Factors)> for Account {
+    fn from((user, factors): (User, Factors)) -> Self {
         Account {
             id: user.id,
             name: user.name,
@@ -828,6 +875,8 @@ impl From<User> for Account {
             disabled: user.disabled,
             created: user.created,
             has_password: user.has_password,
+            two_factor: factors.totp,
+            passkeys: factors.passkeys,
         }
     }
 }
@@ -844,7 +893,7 @@ pub(crate) fn failure(err: AccountsError) -> Response {
     }
 }
 
-fn throttled(wait: Duration) -> Response {
+pub(crate) fn throttled(wait: Duration) -> Response {
     let seconds = wait.as_millis().div_ceil(1000).max(1);
     let mut response = error(
         StatusCode::TOO_MANY_REQUESTS,
@@ -861,7 +910,7 @@ pub(crate) fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Denied> {
         .map_err(|err| error(StatusCode::BAD_REQUEST, &format!("invalid request: {err}")).into())
 }
 
-fn admin(authed: &Authed) -> Result<(), Denied> {
+pub(crate) fn admin(authed: &Authed) -> Result<(), Denied> {
     if authed.admin() {
         Ok(())
     } else {
@@ -869,14 +918,14 @@ fn admin(authed: &Authed) -> Result<(), Denied> {
     }
 }
 
-fn ip(info: &Option<Extension<ConnectInfo<SocketAddr>>>) -> String {
+pub(crate) fn ip(info: &Option<Extension<ConnectInfo<SocketAddr>>>) -> String {
     info.as_ref().map_or_else(
         || "unknown".to_string(),
         |Extension(ConnectInfo(peer))| peer.ip().to_string(),
     )
 }
 
-fn agent(headers: &HeaderMap) -> String {
+pub(crate) fn agent(headers: &HeaderMap) -> String {
     headers
         .get(USER_AGENT)
         .and_then(|v| v.to_str().ok())
@@ -884,7 +933,7 @@ fn agent(headers: &HeaderMap) -> String {
         .to_string()
 }
 
-fn signed_in(token: &str, secure: bool) -> Response {
+pub(crate) fn signed_in(token: &str, secure: bool) -> Response {
     let cookie = auth::cookie(token, LIFETIME, secure);
     (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response()
 }
@@ -959,16 +1008,49 @@ async fn login(
     println!("sign-in attempt from {from}");
     let accounts = server.gate.users().clone();
     let agent = agent(&headers);
-    let found = blocking(move || accounts.login(&request.name, &request.password, &agent, now()))
-        .await
-        .map_err(failure)?;
-    match found {
-        Some((token, _)) => {
+    let entry = blocking(move || {
+        let code = request.code.as_deref();
+        accounts.enter(&request.name, &request.password, code, now())
+    })
+    .await
+    .map_err(failure)?;
+    match entry {
+        Entry::Open(user) => {
             cookies.leave(&keys);
+            let accounts = server.gate.users().clone();
+            let token = blocking(move || accounts.begin(user.id, &agent, now()))
+                .await
+                .map_err(failure)?;
             Ok(signed_in(&token, cookies.secure))
         }
-        None => Err(error(StatusCode::UNAUTHORIZED, "Wrong name or password").into()),
+        Entry::Refused => Err(error(StatusCode::UNAUTHORIZED, "Wrong name or password").into()),
+        Entry::NeedsCode => {
+            cookies.leave(&keys);
+            Err(code_needed("Enter the code from your authenticator app").into())
+        }
+        Entry::WrongCode => Err(code_needed("Wrong code").into()),
+        Entry::UsedCode => {
+            Err(code_needed("This code was already used. Wait for the next one.").into())
+        }
+        Entry::Locked(wait) => Err(locked(wait).into()),
     }
+}
+
+fn code_needed(message: &str) -> Response {
+    let body = json!({ "error": message, "reason": "code" });
+    (StatusCode::FORBIDDEN, Json(body)).into_response()
+}
+
+fn locked(wait: i64) -> Response {
+    let seconds = wait.unsigned_abs().div_ceil(1000).max(1);
+    let time = match seconds {
+        ..=60 => format!("{seconds} seconds"),
+        _ => format!("{} minutes", seconds.div_ceil(60)),
+    };
+    let message = format!("Too many wrong codes. Try again in {time}, or use a recovery code.");
+    let body = json!({ "error": message, "reason": "code" });
+    let retry = [(RETRY_AFTER, HeaderValue::from(seconds))];
+    (StatusCode::TOO_MANY_REQUESTS, retry, Json(body)).into_response()
 }
 
 async fn logout(State(server): State<Server>, headers: HeaderMap) -> Response {
@@ -1678,11 +1760,22 @@ async fn device_progress(
     device_call(server, linked, DeviceCall::Progress(id)).await
 }
 
+fn described(accounts: &Accounts, user: User) -> Result<Account, AccountsError> {
+    let factors = accounts.factors(user.id)?;
+    Ok(Account::from((user, factors)))
+}
+
 async fn users(State(server): State<Server>, Extension(authed): Extension<Authed>) -> Reply {
     admin(&authed)?;
     let accounts = server.gate.users().clone();
-    let all = blocking(move || accounts.list()).await.map_err(failure)?;
-    let all: Vec<Account> = all.into_iter().map(Account::from).collect();
+    let all: Vec<Account> = blocking(move || {
+        let users = accounts.list()?.into_iter();
+        users
+            .map(|user| described(&accounts, user))
+            .collect::<Result<_, _>>()
+    })
+    .await
+    .map_err(failure)?;
     Ok(Json(all).into_response())
 }
 
@@ -1698,15 +1791,16 @@ async fn create_user(
     }
     let accounts = server.gate.users().clone();
     let user = blocking(move || {
-        accounts.create(
+        let user = accounts.create(
             &request.name,
             request.password.as_deref(),
             request.role.role(),
-        )
+        )?;
+        described(&accounts, user)
     })
     .await
     .map_err(failure)?;
-    Ok((StatusCode::CREATED, Json(Account::from(user))).into_response())
+    Ok((StatusCode::CREATED, Json(user)).into_response())
 }
 
 async fn update_user(
@@ -1733,11 +1827,11 @@ async fn update_user(
         if user.disabled || demoted {
             service.cancel_jobs(id);
         }
-        Ok::<_, AccountsError>(user)
+        described(&accounts, user)
     })
     .await
     .map_err(failure)?;
-    Ok(Json(Account::from(user)).into_response())
+    Ok(Json(user).into_response())
 }
 
 async fn delete_user(

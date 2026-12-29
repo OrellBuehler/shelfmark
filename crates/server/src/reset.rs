@@ -69,7 +69,7 @@ pub fn reset(data: &Path, args: &[String], input: &mut impl BufRead) -> Result<S
         Ok(format!("created the admin {}", user.name))
     } else {
         Ok(format!(
-            "changed the password of {}, turned the account on, made it an admin and signed it out everywhere",
+            "changed the password of {}, turned the account on, made it an admin, removed its two-factor authentication and passkeys and signed it out everywhere",
             user.name
         ))
     }

@@ -11,7 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
-use shelfmark_accounts::Accounts;
+use shelfmark_accounts::{Accounts, Entry};
 use shelfmark_app::{Caller, Hosted, PrefsStore, Role, Security, Service, Smtp};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -23,6 +23,7 @@ use crate::{Limits, bootstrap, config, serve};
 
 #[path = "../../audio/tests/common/audio_gen.rs"]
 mod audio_gen;
+mod factors;
 
 const PASSWORD: &str = "correct horse";
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -1432,17 +1433,8 @@ async fn the_environment_password_creates_the_admin_and_adopts_the_old_reading_s
         .unwrap();
     assert_eq!(again, None);
     assert_eq!(f.accounts.count().unwrap(), 1);
-    let login = f
-        .accounts
-        .login(
-            "librarian",
-            "another password",
-            "",
-            shelfmark_accounts::now(),
-        )
-        .unwrap();
     assert!(
-        login.is_none(),
+        !enters(&f.accounts, "librarian", "another password"),
         "the environment password is ignored once accounts exist"
     );
 }
@@ -3140,6 +3132,12 @@ async fn deleting_a_user_removes_their_reading_data_and_audible_connection() {
     assert_eq!(status.get(), r#"{"status":null,"rating":null}"#);
 }
 
+fn enters(accounts: &Accounts, name: &str, password: &str) -> bool {
+    let now = shelfmark_accounts::now();
+    let entry = accounts.enter(name, password, None, now).unwrap();
+    matches!(entry, Entry::Open(_))
+}
+
 fn reset_with(data: &Path, args: &[&str], input: &str) -> Result<String, String> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     crate::reset::reset(
@@ -3166,7 +3164,7 @@ fn reset_password_recovers_an_admin_and_can_make_one() {
 
     let accounts = Accounts::open(&data).unwrap();
     let t = shelfmark_accounts::now();
-    assert!(accounts.login("admin", new, "", t).unwrap().is_some());
+    assert!(enters(&accounts, "admin", new));
     let guest = accounts
         .proxy_user("viewer", Some("nobody"))
         .unwrap()
@@ -3187,7 +3185,9 @@ fn reset_password_recovers_an_admin_and_can_make_one() {
     assert!(done.contains("signed it out everywhere"), "{done}");
     let accounts = Accounts::open(&data).unwrap();
     assert!(accounts.resolve(&token, t).unwrap().is_none());
-    let (_, user) = accounts.login("viewer", new, "", t).unwrap().unwrap();
+    let Entry::Open(user) = accounts.enter("viewer", new, None, t).unwrap() else {
+        panic!("the new password works");
+    };
     assert_eq!((user.role, user.disabled), (Role::Admin, false));
     assert_eq!(accounts.count().unwrap(), 2);
 
@@ -3206,7 +3206,7 @@ fn reset_password_recovers_an_admin_and_can_make_one() {
     }
     assert_eq!(accounts.count().unwrap(), 2);
     assert!(
-        accounts.login("admin", new, "", t).unwrap().is_some(),
+        enters(&accounts, "admin", new),
         "a refused reset changes nothing"
     );
 }

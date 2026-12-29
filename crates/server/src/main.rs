@@ -1,6 +1,7 @@
 mod abs;
 mod auth;
 mod eink;
+mod factors;
 mod log;
 mod look;
 mod mcp;
