@@ -219,6 +219,7 @@ class MainActivity : ComponentActivity() {
                                     is Route.Files -> FilesScreen(catalog, shown.target, back)
                                     is Route.Sent -> SentScreen(catalog, shown.target, back)
                                     Route.Words -> WordsScreen(catalog, choose, back)
+                                    Route.Highlights -> HighlightsScreen(catalog, library, choose, { open = it }, back, mini)
                                     Route.Settings -> SettingsScreen(catalog, signIn, back)
                                     Page.Home -> {
                                         HomeScreen(
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                                 page = Page.Library
                                             },
                                             { page = Page.Stats },
+                                            { go(Route.Highlights) },
                                             { go(Route.Settings) },
                                             signIn,
                                             { adds = true },
@@ -247,7 +249,7 @@ class MainActivity : ComponentActivity() {
                                     }
 
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
-                                    Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, signIn, bar)
+                                    Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, { go(Route.Highlights) }, signIn, bar)
                                     Page.Devices -> DevicesScreen(catalog, { go(Route.Files(it)) }, { go(Route.Sent(it)) }, signIn, bar)
                                 }
                             }
@@ -300,6 +302,10 @@ private sealed interface Route {
 
     data object Words : Route {
         override val key get() = "words"
+    }
+
+    data object Highlights : Route {
+        override val key get() = "highlights"
     }
 
     data object Settings : Route {

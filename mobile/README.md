@@ -16,7 +16,7 @@ Audiobooks play from the server or from a download, in the background and with c
 
 Pull a page of an EPUB up, or the bar at the bottom of any open book, to look around: the pages show up small, to leaf through or to reach with the slider. Tap one to read there, or go back to the page you were on. A tap on the sign of a footnote opens the note in a small window beside it.
 
-Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
+Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Home* brings back one old highlight each day, and *See all* there, or *Highlights* in the insights, opens the highlights and notes of all books with a search. This works without a connection. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
 
 Paper, text, scrolling, the line at the bottom of the page and how pages turn are set in *Settings*, *Reader*, or while reading. The settings are kept on the phone and synced with the account, so every phone reads the same way. A phone that was offline sends its changes later, and the newest change of each setting wins.
 

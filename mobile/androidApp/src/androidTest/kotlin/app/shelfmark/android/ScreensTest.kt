@@ -13,7 +13,7 @@ class ScreensTest : PhoneTest() {
     fun theHomePageLeadsToTheAudiobooks() {
         openLibrary()
         tap(By.text("Home"))
-        find(By.text("Recently added"))
+        reach(By.text("Recently added"))
         shot("home-1")
         reach(By.desc("See all: Audiobooks"))
         shot("home-2")
@@ -25,6 +25,37 @@ class ScreensTest : PhoneTest() {
         find(By.text("Songs of the Estuary"))
         shot("home-4-list")
         tap(By.desc("Show covers"))
+    }
+
+    @Test
+    fun highlightsOfAllBooksAreSearched() {
+        val quote = By.text("the poor little thing")
+        val field = By.clazz("android.widget.EditText")
+        openLibrary()
+        tap(By.text("Home"))
+        reach(By.desc("See all: Highlights"))
+        find(quote)
+        shot("highlights-1-home")
+        tap(By.desc("See all: Highlights"))
+        find(By.text("Search highlights and notes"))
+        find(quote)
+        shot("highlights-2")
+        find(field).text = "zeppelin"
+        find(By.text("Nothing found."))
+        find(field).text = "MIND baby"
+        find(quote)
+        shot("highlights-3-search")
+        tap(quote)
+        assertTrue(device.wait(Until.gone(field), 60_000))
+        closeGuide()
+        shot("highlights-4-book")
+        showControls()
+        tap(By.desc("Back to books"))
+        find(quote)
+        device.pressBack()
+        tap(By.text("Insights"))
+        reach(By.text(Pattern.compile("\\d+ highlights? from \\d+ books?")))
+        shot("highlights-5-insights")
     }
 
     @Test

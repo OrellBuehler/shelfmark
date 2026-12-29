@@ -228,6 +228,9 @@
         <item quantity="one">%1$d highlight or bookmark</item>
         <item quantity="other">%1$d highlights and bookmarks</item>
     </plurals>
+    <string name="highlight_of_the_day">Highlight of the day</string>
+    <string name="search_highlights">Search highlights and notes</string>
+    <string name="no_highlights">What you highlight and note in your books appears here.</string>
     <string name="bookmark">Bookmark</string>
     <string name="remove_bookmark">Remove bookmark</string>
     <string name="remove_bookmark_at">Remove bookmark at %1$s</string>

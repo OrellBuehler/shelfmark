@@ -19,6 +19,37 @@ final class ScreensTests: PhoneTests {
         app.buttons["Show covers"].tap()
     }
 
+    func testHighlightsOfAllBooksAreSearched() {
+        let quote = button("the poor little thing")
+        openLibrary()
+        app.tabBars.buttons["Home"].tap()
+        let all = app.buttons["See all: Highlights"]
+        reveal(all)
+        XCTAssertTrue(quote.exists)
+        shot("highlights-1-home")
+        all.tap()
+        let search = app.searchFields["Search highlights and notes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        shot("highlights-2")
+        search.tap()
+        search.typeText("zeppelin")
+        XCTAssertTrue(app.staticTexts["Nothing found."].waitForExistence(timeout: 10))
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "mind baby\n")
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        shot("highlights-3-search")
+        quote.tap()
+        waitUntilGone(quote)
+        closeGuide()
+        shot("highlights-4-book")
+        showControls()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Insights"].tap()
+        reach(button("Highlights,"))
+        shot("highlights-5-insights")
+    }
+
     func testABookIsContinuedAndReadAloud() {
         openLibrary()
         server("read")

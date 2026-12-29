@@ -1,3 +1,7 @@
+<script lang="ts" module>
+	let query = $state("");
+</script>
+
 <script lang="ts">
 	import Copy from "@lucide/svelte/icons/copy";
 	import Search from "@lucide/svelte/icons/search";
@@ -16,7 +20,6 @@
 	let books = $state.raw<MarkedBook[] | null>(null);
 	let today = $state<string | null>(null);
 	let failed = $state<string | null>(null);
-	let query = $state("");
 
 	const words = $derived(fold(query).split(/\s+/).filter(Boolean));
 	const shown = $derived.by(() => {

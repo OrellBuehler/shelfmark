@@ -14,6 +14,8 @@ final class Model: ObservableObject {
     @Published private(set) var problem: Problem?
     @Published private(set) var spots: [KotlinLong: Spot] = [:]
     @Published private(set) var marks: [KotlinLong: [Marking]] = [:]
+    @Published private(set) var highlights: [Marked] = []
+    @Published private(set) var remembered: Marking?
     @Published private(set) var words: [Vocable] = []
     @Published private(set) var stats: Stats?
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
@@ -81,6 +83,8 @@ final class Model: ObservableObject {
         Task { for await problem in catalog.problem { self.problem = problem } }
         Task { for await spots in catalog.spots { self.spots = spots } }
         Task { for await marks in catalog.marks { self.marks = marks } }
+        Task { for await highlights in catalog.highlights { self.highlights = highlights } }
+        Task { for await remembered in catalog.remembered { self.remembered = remembered } }
         Task { for await words in catalog.words { self.words = words } }
         Task { for await stats in catalog.stats { self.stats = stats } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }

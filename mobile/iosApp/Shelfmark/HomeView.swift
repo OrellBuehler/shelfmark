@@ -29,6 +29,9 @@ struct HomeView: View {
                             .buttonStyle(.plain)
                             .padding(.horizontal)
                     }
+                    if let mark = model.remembered, let entry = model.catalog.find(id: mark.book) {
+                        RememberedPanel(mark: mark, entry: entry, open: $open).padding(.horizontal)
+                    }
                     ForEach(model.lanes, id: \.lane) { lined in
                         Strip(title: lined.lane.label, onAll: lined.lane.all == nil ? nil : { onLane(lined.lane) }) {
                             ForEach(lined.books, id: \.id) { BookLink(entry: $0).frame(width: 112) }
@@ -62,6 +65,31 @@ struct HomeView: View {
         }
         .sheet(isPresented: $settles) { SettingsView() }
         .fullScreenCover(item: $open) { OpenBookView(model: model, open: $0) }
+    }
+}
+
+private struct RememberedPanel: View {
+    let mark: Marking
+    let entry: Entry
+    @Binding var open: OpenBook?
+
+    var body: some View {
+        Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Muted(text: "Highlight of the day").frame(maxWidth: .infinity, alignment: .leading)
+                NavigationLink("See all", value: Route.highlights)
+                    .font(.subheadline)
+                    .accessibilityLabel("See all: Highlights")
+            }
+            MarkButton(entry: entry, open: $open) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Quoted(mark: mark, lines: 6)
+                    if let note = mark.note { Text(note).font(.subheadline).lineLimit(3) }
+                    Muted(text: ([entry.title] + entry.authors).joined(separator: ", ")).lineLimit(1)
+                }
+            }
+            .padding(.top, 10)
+        }
     }
 }
 

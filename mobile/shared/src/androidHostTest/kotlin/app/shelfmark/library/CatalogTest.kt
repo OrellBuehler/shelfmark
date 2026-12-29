@@ -653,6 +653,23 @@ class CatalogTest {
         }
 
     @Test
+    fun highlightsOfAllBooksAreKeptTogetherAndOneComesBackEachDay() =
+        runBlocking<Unit> {
+            signIn()
+            assertEquals("a1", catalog.remembered.first { it != null }?.id)
+            val id = catalog.mark(2, Quote(Place("c1.xhtml", 0.02, 0.01), "One Ar", "rakis.", "", "One"), Ink.Yellow)
+            val books = catalog.highlights.first { it.size == 2 }
+            assertEquals(listOf(2L to listOf(id), 1L to listOf("a1")), books.map { book -> book.entry.id to book.marks.map { it.id } })
+            catalog.remove(
+                books
+                    .last()
+                    .marks
+                    .single(),
+            )
+            assertNull(catalog.remembered.first { it == null })
+        }
+
+    @Test
     fun readingIsSentAndFollowedOnOtherDevices() =
         runBlocking<Unit> {
             signIn()

@@ -121,6 +121,7 @@ class Catalog internal constructor(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
                 ?: DailyReminder(),
         )
+    private val today = MutableStateFlow(day(now(), offset()))
     private val release = MutableStateFlow(table.setting(SERVER).executeAsOneOrNull())
     private val voicing = MutableStateFlow(table.setting(VOICE).executeAsOneOrNull()?.toFloatOrNull() ?: 1f)
     private var pace = 1f
@@ -150,6 +151,12 @@ class Catalog internal constructor(
     val lanes: StateFlow<List<Lined>> =
         combine(entries, started) { all, started -> lanes(all.orEmpty(), started) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val highlights: StateFlow<List<Marked>> =
+        combine(entries, marks) { all, marks -> highlights(all.orEmpty(), marks) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val remembered: StateFlow<Marking?> =
+        combine(highlights, today) { all, today -> all.flatMap { it.marks }.ofTheDay(today) }
+            .stateIn(scope, SharingStarted.Eagerly, null)
     val isList: StateFlow<Boolean> = listing.asStateFlow()
     val appearance: StateFlow<Appearance> = look.asStateFlow()
     val reader: StateFlow<ReaderSettings> = tuned.asStateFlow()
@@ -338,13 +345,15 @@ class Catalog internal constructor(
         }
     }
 
-    suspend fun refresh(): Problem? =
-        attempt { refresh(signedIn()) }.also {
+    suspend fun refresh(): Problem? {
+        today.value = day(now(), offset())
+        return attempt { refresh(signedIn()) }.also {
             sync()
             dress()
             prepare()
             devices.refresh()
         }
+    }
 
     suspend fun checkServer() {
         run {
