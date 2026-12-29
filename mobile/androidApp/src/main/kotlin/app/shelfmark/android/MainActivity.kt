@@ -47,6 +47,7 @@ private val VOLUME = listOf(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUM
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as ShelfmarkApp
+    private var passkey by mutableStateOf<String?>(null)
     var onVolume: ((down: Boolean) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +80,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun take(intent: Intent) {
+        if (intent.data?.scheme == "shelfmark") {
+            passkey = intent.data?.getQueryParameter("code")
+            return
+        }
         val files =
             when (intent.action) {
                 Intent.ACTION_VIEW -> listOfNotNull(intent.data)
@@ -139,7 +144,7 @@ class MainActivity : ComponentActivity() {
 
             account == null || signsIn -> {
                 BackHandler(signsIn) { signsIn = false }
-                SignInScreen(catalog, account, onDone = { signsIn = false })
+                SignInScreen(catalog, account, passkey, onPasskeyUsed = { passkey = null }, onDone = { signsIn = false })
             }
 
             else -> {

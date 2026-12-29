@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Shared
 import SwiftUI
 
@@ -5,6 +6,7 @@ struct SignInView: View {
     var onDone: () -> Void = {}
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
+    @Environment(\.webAuthenticationSession) private var browser
     @State private var address = ""
     @State private var name = ""
     @State private var password = ""
@@ -83,14 +85,16 @@ struct SignInView: View {
                 if let problem { Text(problem.text).foregroundStyle(.red) }
             }
             .listRowBackground(Color(argb: palette.surface))
-            if asking {
-                Section {
+            Section {
+                if asking {
                     Button(recovery ? "Use the authenticator app" : "Use a recovery code") { ask(true, recovery: !recovery) }
                     Button("Back") { ask(false) }
+                } else {
+                    Button("Sign in with a passkey", action: usePasskey).disabled(address.isEmpty)
                 }
-                .disabled(working)
-                .listRowBackground(Color(argb: palette.surface))
             }
+            .disabled(working)
+            .listRowBackground(Color(argb: palette.surface))
         }
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
@@ -114,6 +118,26 @@ struct SignInView: View {
             } else {
                 problem = found
             }
+        }
+    }
+
+    private func usePasskey() {
+        working = true
+        Task {
+            defer { working = false }
+            guard let page = try? await model.catalog.passkeyPage(address: address) else { return }
+            problem = page.problem
+            guard let url = page.url.flatMap(URL.init(string:)),
+                  let back = try? await browser.authenticate(
+                      using: url,
+                      callback: .customScheme("shelfmark"),
+                      preferredBrowserSession: .ephemeral,
+                      additionalHeaderFields: [:]
+                  ),
+                  let code = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
+            else { return }
+            problem = try? await model.catalog.finishPasskey(code: code)
+            if problem == nil { onDone() }
         }
     }
 

@@ -1,6 +1,7 @@
 package app.shelfmark.library
 
 import app.cash.sqldelight.db.SqlDriver
+import app.shelfmark.api.models.AppRequest
 import app.shelfmark.api.models.SentDevice
 import app.shelfmark.api.models.Session
 import app.shelfmark.api.models.Sync
@@ -65,6 +66,11 @@ data class Account(
     val signedIn get() = token != null
 }
 
+data class PasskeyPage(
+    val url: String?,
+    val problem: Problem?,
+)
+
 class Catalog internal constructor(
     driver: SqlDriver,
     private val http: HttpClient,
@@ -83,6 +89,7 @@ class Catalog internal constructor(
     private val vocabulary = Vocabulary(table)
     private val listenings = Listenings(table)
     private val changing = Mutex()
+    private var asked: Pair<String, AppRequest>? = null
     private val syncing = Mutex()
     private val dressing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
@@ -264,16 +271,43 @@ class Catalog internal constructor(
         name: String,
         password: String,
         code: String? = null,
-    ): Problem? {
+    ): Problem? =
+        enter {
+            val found = serverAt(address)
+            found to Server(http, found).login(name.trim(), password, code?.trim())
+        }
+
+    suspend fun passkeyPage(address: String): PasskeyPage {
+        val refused =
+            run {
+                val found = serverAt(address)
+                asked = found to Server(http, found).startPasskey()
+            }
+        val (found, request) = asked?.takeIf { refused == null } ?: return PasskeyPage(null, refused?.problem)
+        return PasskeyPage("$found/app?request=${request.id}", null)
+    }
+
+    suspend fun finishPasskey(code: String): Problem? =
+        enter {
+            val (found, request) = asked ?: throw Refused(Problem.Failed)
+            asked = null
+            found to Server(http, found).finishPasskey(request, code)
+        }
+
+    private suspend fun serverAt(address: String): String {
+        val (found, session) = Server(http, address.toAddress()).session()
+        when {
+            session.auth != "accounts" -> throw Refused(Problem.Proxy)
+            session.setup -> throw Refused(Problem.NotSetUp)
+        }
+        return found
+    }
+
+    private suspend fun enter(knock: suspend () -> Pair<String, String>): Problem? {
         player.close()
         return withContext(NonCancellable) {
             attempt {
-                val (found, session) = Server(http, address.toAddress()).session()
-                when {
-                    session.auth != "accounts" -> throw Refused(Problem.Proxy)
-                    session.setup -> throw Refused(Problem.NotSetUp)
-                }
-                val token = Server(http, found).login(name.trim(), password, code?.trim())
+                val (found, token) = knock()
                 val user = Server(http, found, token).session().second.user ?: throw Refused(Problem.Failed)
                 val next = Account(found, user.id, user.name, token, user.role == UserRole.admin)
                 changing.withLock {

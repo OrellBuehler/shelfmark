@@ -15,6 +15,7 @@
     <string name="code_hint">Your account also needs a code from your authenticator app.</string>
     <string name="code">Code</string>
     <string name="recovery_code">Recovery code</string>
+    <string name="use_passkey">Sign in with a passkey</string>
     <string name="use_password">Back</string>
     <string name="use_code">Use the authenticator app</string>
     <string name="use_recovery_code">Use a recovery code</string>

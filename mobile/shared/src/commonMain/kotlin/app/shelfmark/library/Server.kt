@@ -4,6 +4,8 @@ import app.shelfmark.api.apis.ShelfmarkApi
 import app.shelfmark.api.models.AddBooksRequest
 import app.shelfmark.api.models.AddFormatRequest
 import app.shelfmark.api.models.AddOutcome
+import app.shelfmark.api.models.AppLogin
+import app.shelfmark.api.models.AppRequest
 import app.shelfmark.api.models.AudibleLoginCancelRequest
 import app.shelfmark.api.models.AudibleLoginFinishRequest
 import app.shelfmark.api.models.AudibleLoginStartRequest
@@ -242,8 +244,33 @@ internal class Server(
                 refusal(response)?.reason == "code" -> throw Refused(if (code == null) Problem.NeedsCode else Problem.WrongCode)
                 else -> throw Refused(Problem.Failed)
             }
-            response.setCookie().firstOrNull { it.name == COOKIE }?.value ?: throw Refused(Problem.Failed)
+            cookie(response)
         }
+
+    suspend fun startPasskey(): AppRequest =
+        reach {
+            if (base == null) session()
+            val answer = api.startAppLogin()
+            when (answer.response.status) {
+                HttpStatusCode.Unauthorized, HttpStatusCode.NotFound -> throw Refused(Problem.Outdated)
+                else -> check(answer.response)
+            }
+            answer.body()
+        }
+
+    suspend fun finishPasskey(
+        request: AppRequest,
+        code: String,
+    ): String =
+        reach {
+            if (base == null) session()
+            val response = api.appLogin(AppLogin(id = request.id, secret = request.secret, code = code)).response
+            check(response)
+            cookie(response)
+        }
+
+    private fun cookie(response: HttpResponse) =
+        response.setCookie().firstOrNull { it.name == COOKIE }?.value ?: throw Refused(Problem.Failed)
 
     suspend fun logout() = tell { api.logout() }
 

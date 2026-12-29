@@ -33,6 +33,8 @@ The settings, behind the icon at the top of *Home*, also change your password, l
 - `iosApp`: SwiftUI
 - `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), with a made-up PDF, comic and audiobook, for the tests
 
+*Sign in with a passkey* opens the server in the browser, because an app can only use passkeys itself for addresses that are built into it. The page hands a code back to the app through `shelfmark://signed-in`, which the app exchanges for its own sign-in together with a secret that never leaves it.
+
 The app needs a server that signs people in itself. A server that leaves this to a proxy is not supported yet.
 
 ## Android
