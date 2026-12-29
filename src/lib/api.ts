@@ -592,13 +592,24 @@ export interface ReviewChanges {
 	read: Record<number, string>;
 }
 
-export interface ClaudeSheet {
+export interface VisionServer {
+	url: string;
+	model: string;
+	hasKey: boolean;
+}
+
+export interface VisionStatus {
+	claude: boolean;
+	server: VisionServer | null;
+}
+
+export interface ReviewSheet {
 	page: number;
 	blocks: { block: number; type: string; text: string }[];
 	spots: { spot: number; rect: PageRect; text: string }[];
 }
 
-export interface ClaudeAnswer {
+export interface ReviewAnswer {
 	changes: { spot: number | null; block: number; old: string; new: string }[];
 	added: { spot: number | null; after: number; type: string; text: string }[];
 	cost: number;
@@ -753,9 +764,12 @@ export const api = {
 		runJob<{ bookId: BookId }>("pdf_to_epub", { id, replace }, onProgress),
 	reviewSpots: (id: BookId) => invoke<number | null>("review_spots", { id }),
 	review: (id: BookId) => invoke<ConversionReview>("review", { id }),
-	claudeReady: () => invoke<boolean>("claude_ready"),
+	visionStatus: () => invoke<VisionStatus>("vision_status"),
 	setClaudeKey: (key: string | null) => invoke<void>("claude_set_key", { key }),
-	askClaude: (id: BookId, sheet: ClaudeSheet) => invoke<ClaudeAnswer>("ask_claude", { id, sheet }),
+	visionModels: (url: string, key: string | null) => invoke<string[]>("vision_models", { url, key }),
+	connectVision: (server: { url: string; model: string; key: string | null }) => runJob<null>("vision_connect", { server }, () => {}),
+	removeVision: () => invoke<void>("vision_remove"),
+	readAgain: (reader: keyof VisionStatus, id: BookId, sheet: ReviewSheet) => runJob<ReviewAnswer>("read_again", { reader, id, sheet }, () => {}),
 	saveReview: (id: BookId, changes: ReviewChanges) => invoke<Book>("save_review", { id, changes }),
 	deleteBooks: (ids: BookId[]) => invoke<void>("delete_books", { ids }),
 	showInFolder: (id: BookId) => invoke<void>("show_in_folder", { id }),

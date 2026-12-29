@@ -300,7 +300,7 @@ pub fn describe(spec: &mut Spec) {
     ordered.values().for_each(|op| (op.describe)(spec));
 }
 
-fn all() -> [Named; 101] {
+fn all() -> [Named; 106] {
     [
         op("current_library", [], |s, _, ()| {
             Ok(library::current_library(s))
@@ -360,6 +360,10 @@ fn all() -> [Named; 101] {
         ),
         op("converter_status", [], |s, _, ()| Ok(reflow::status(s))),
         op("claude_ready", [], |s, _, ()| Ok(reflow::claude::ready(s))),
+        op("vision_status", [], |s, _, ()| {
+            Ok(reflow::reread::status(s))
+        }),
+        op("vision_remove", [], |s, _, ()| reflow::vision::remove(s)),
         op("review_spots", ["id"], |s, _, (id,)| {
             reflow::review_spots(s, id)
         }),
@@ -638,7 +642,14 @@ fn all() -> [Named; 101] {
         later(
             "ask_claude",
             ["id", "sheet"],
-            |s, _, (id, sheet)| async move { reflow::claude::ask(&s, id, sheet).await },
+            |s, _, (id, sheet)| async move {
+                reflow::reread::ask(&s, reflow::reread::Reader::Claude, id, sheet).await
+            },
+        ),
+        later(
+            "vision_models",
+            ["url", "key"],
+            |s, _, (url, key)| async move { reflow::vision::models(&s, url, key).await },
         ),
         later(
             "discover_shelf",
@@ -687,6 +698,14 @@ fn all() -> [Named; 101] {
         }),
         job("pdf_to_epub", ["id", "replace"], |s, _, (id, replace)| {
             reflow::pdf_to_epub(s, id, replace)
+        }),
+        job(
+            "read_again",
+            ["reader", "id", "sheet"],
+            |s, _, (reader, id, sheet)| Ok(reflow::reread::read_again(s, reader, id, sheet)),
+        ),
+        job("vision_connect", ["server"], |s, _, (server,)| {
+            Ok(reflow::reread::connect(s, server))
         }),
     ]
 }

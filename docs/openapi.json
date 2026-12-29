@@ -4551,6 +4551,47 @@
         }
       }
     },
+    "/api/v1/jobs/read_again": {
+      "post": {
+        "operationId": "startReadAgain",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartReadAgainRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rpc/reading_position": {
       "post": {
         "operationId": "readingPosition",
@@ -5662,6 +5703,185 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/vision_connect": {
+      "post": {
+        "operationId": "startVisionConnect",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartVisionConnectRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/vision_models": {
+      "post": {
+        "operationId": "visionModels",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisionModelsRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/vision_remove": {
+      "post": {
+        "operationId": "visionRemove",
+        "tags": [
+          "Shelfmark"
+        ],
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done"
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/vision_status": {
+      "post": {
+        "operationId": "visionStatus",
+        "tags": [
+          "Shelfmark"
+        ],
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionStatus"
                 }
               }
             }
@@ -10255,6 +10475,47 @@
           "reason"
         ]
       },
+      "VisionStatus": {
+        "type": "object",
+        "properties": {
+          "claude": {
+            "type": "boolean"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Server"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "claude",
+          "server"
+        ]
+      },
+      "Server": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "hasKey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "model",
+          "hasKey"
+        ]
+      },
       "Setup": {
         "type": "object",
         "properties": {
@@ -10713,6 +10974,13 @@
           "size",
           "publisher",
           "duration"
+        ]
+      },
+      "Reader": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "server"
         ]
       },
       "AnnotationInput": {
@@ -11481,6 +11749,27 @@
             "default": null
           }
         }
+      },
+      "Given": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "model"
+        ]
       },
       "DiscoverItemInput": {
         "type": "object",
@@ -12536,6 +12825,26 @@
           "replace"
         ]
       },
+      "StartReadAgainRequest": {
+        "type": "object",
+        "properties": {
+          "reader": {
+            "$ref": "#/components/schemas/Reader"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sheet": {
+            "$ref": "#/components/schemas/Sheet"
+          }
+        },
+        "required": [
+          "reader",
+          "id",
+          "sheet"
+        ]
+      },
       "ReadingPositionRequest": {
         "type": "object",
         "properties": {
@@ -12778,6 +13087,34 @@
         "required": [
           "id",
           "patch"
+        ]
+      },
+      "StartVisionConnectRequest": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/Given"
+          }
+        },
+        "required": [
+          "server"
+        ]
+      },
+      "VisionModelsRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url"
         ]
       },
       "WishlistRequest": {

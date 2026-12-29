@@ -4,12 +4,13 @@ import {
 	api,
 	reviewImageUrl,
 	type BlockShape,
-	type ClaudeAnswer,
 	type ConversionReview,
 	type Inline,
 	type PageRect,
+	type ReviewAnswer,
 	type ReviewBlock,
-	type ReviewSpot
+	type ReviewSpot,
+	type VisionStatus
 } from "#lib/api";
 import { errorMessage, plural } from "#lib/format";
 import { lib } from "#lib/stores/library.svelte";
@@ -43,8 +44,23 @@ export type Kind = keyof typeof KINDS;
 const NOWHERE: PageRect = [0, 0, 0, 0];
 const HISTORY = 200;
 const PAUSE = 1500;
-const AT_ONCE = 3;
+const AT_ONCE = { claude: 3, server: 1 };
+const MOST_ERRORS = 3;
 const PAGE_PRICE = 0.05;
+
+export interface Reader {
+	id: keyof VisionStatus;
+	name: string;
+	host: string;
+	billed: boolean;
+}
+
+export function readersOf({ claude, server }: VisionStatus): Reader[] {
+	return [
+		...(server ? [{ id: "server" as const, name: server.model.split("/").at(-1)!, host: new URL(server.url).host, billed: server.hasKey }] : []),
+		...(claude ? [{ id: "claude" as const, name: "Claude", host: "Anthropic", billed: true }] : [])
+	];
+}
 
 export const dollars = (cost: number) => `$${Math.max(cost, 0.01).toFixed(2)}`;
 
@@ -75,8 +91,8 @@ export class Review {
 	error = $state("");
 	title = $state("");
 	saving = $state(false);
-	claude = $state(false);
-	asking = $state.raw<{ done: number; total: number } | null>(null);
+	readers = $state.raw<Reader[]>([]);
+	asking = $state.raw<{ name: string; done: number; total: number } | null>(null);
 	page = $state(0);
 	spot = $state<number | null>(null);
 	selected = $state<number | null>(null);
@@ -88,6 +104,7 @@ export class Review {
 	private saved = $state.raw<{ items: Item[]; spots: ReviewSpot[] }>({ items: [], spots: [] });
 	private typing = { key: -1, at: 0 };
 	private stopped = false;
+	private running = new Set<{ cancel(): void }>();
 	private next = 0;
 	private opened = "";
 
@@ -118,7 +135,7 @@ export class Review {
 			this.opened = data.version;
 			this.show(data);
 			this.status = "ready";
-			api.claudeReady().then((ready) => (this.claude = ready), () => {});
+			api.visionStatus().then((status) => (this.readers = readersOf(status)), () => {});
 			const first = this.spots.findIndex((s) => !s.done);
 			if (first >= 0) this.goTo(first);
 			else this.turn(this.items.find((item) => item.block.origins.length)?.block.origins[0].page ?? 0);
@@ -355,40 +372,45 @@ export class Review {
 		this.check(this.spot);
 	}
 
-	async ask() {
+	async ask({ id, name }: Reader) {
 		if (this.asking || this.saving) return;
 		const pages = [...this.unsure];
 		this.stopped = false;
-		this.asking = { done: 0, total: pages.length };
+		this.asking = { name, done: 0, total: pages.length };
 		const errors: string[] = [];
+		let read = 0;
 		let changed = 0;
 		let cost = 0;
 		const work = async () => {
-			while (pages.length && !this.stopped && errors.length < AT_ONCE) {
+			while (pages.length && !this.stopped && errors.length < MOST_ERRORS) {
 				try {
-					const [found, price] = await this.askPage(pages.shift()!);
-					changed += found;
-					cost += price;
+					const found = await this.askPage(id, pages.shift()!);
+					if (!found) continue;
+					read++;
+					changed += found.count;
+					cost += found.cost;
 				} catch (e) {
 					errors.push(errorMessage(e));
 				}
-				this.asking = { done: this.asking!.done + 1, total: this.asking!.total };
+				this.asking = { ...this.asking!, done: this.asking!.done + 1 };
 			}
 		};
-		await Promise.all(Array.from({ length: AT_ONCE }, work));
+		await Promise.all(Array.from({ length: AT_ONCE[id] }, work));
 		this.asking = null;
-		if (errors.length) toast.error("Claude could not read every page", { description: errors[0], duration: 10000 });
-		if (cost) toast.success(`Claude changed ${plural(changed, "place")}`, { description: `Check the spots before you save. This cost about ${dollars(cost)}.`, duration: 10000 });
+		if (errors.length) toast.error(`${name} could not read every page`, { description: errors[0], duration: 10000 });
+		const price = cost ? ` This cost about ${dollars(cost)}.` : "";
+		if (read) toast.success(`${name} changed ${plural(changed, "place")}`, { description: `Check the spots before you save.${price}`, duration: 10000 });
 	}
 
 	stop() {
 		this.stopped = true;
+		for (const job of this.running) job.cancel();
 	}
 
-	private async askPage(page: number) {
+	private async askPage(reader: Reader["id"], page: number) {
 		const items = this.on(page);
 		const spots = this.spots.flatMap((spot, at) => (spot.page === page && !spot.done ? [at] : []));
-		const answer = await api.askClaude(this.id, {
+		const job = api.readAgain(reader, this.id, {
 			page,
 			blocks: items.map(({ block }, at) => {
 				const kind = kindOf(block.shape);
@@ -396,10 +418,13 @@ export class Review {
 			}),
 			spots: spots.map((at, number) => ({ spot: number + 1, rect: this.spots[at].rect, text: this.spots[at].text }))
 		});
-		return [this.apply(page, items.map((item) => item.key), spots, answer), answer.cost] as const;
+		this.running.add(job);
+		const end = await job.result.finally(() => this.running.delete(job));
+		if (end.event === "failed") throw end.message;
+		return end.event === "done" ? { count: this.apply(page, items.map((item) => item.key), spots, end.result), cost: end.result.cost } : null;
 	}
 
-	private apply(page: number, keys: number[], spots: number[], { changes, added }: ClaudeAnswer) {
+	private apply(page: number, keys: number[], spots: number[], { changes, added }: ReviewAnswer) {
 		let count = 0;
 		const start = () => {
 			if (!count++) this.remember();
