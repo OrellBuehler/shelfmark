@@ -203,3 +203,65 @@ jobs:
         with:
           name: watch-screens
           path: ${{ runner.temp }}/screens
+
+  pair:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+      - run: |
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: ../reader/ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios-sim
+      - run: xcodegen generate
+        working-directory: mobile/iosApp
+      - run: |
+          set -o pipefail
+          xcrun simctl list pairs
+          phone=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          watch=$(xcrun simctl list devices available | grep -E 'Apple Watch Series [0-9]+ \(42mm\)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          echo "WATCH=$watch" >> "$GITHUB_ENV"
+          xcrun simctl pair "$watch" "$phone" || xcrun simctl list pairs
+          xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme Shelfmark -destination "id=$phone" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: mobile/iosApp
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
+      - run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl bootstatus "$WATCH" -b
+          xcrun simctl list pairs
+          app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/Shelfmark.app"
+          ls "$app/Watch"
+          xcrun simctl install "$PHONE" "$app"
+          xcrun simctl install "$WATCH" "$app/Watch/ShelfmarkWatch.app"
+          xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/ScreensTests || true
+          xcrun simctl launch "$PHONE" ch.orellbuehler.shelfmark
+          xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
+          for n in 1 2 3 4; do sleep 15; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n.png"; done
+          xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/screens/phone.png"
+          cp "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
+        working-directory: mobile/iosApp
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pair-screens
+          path: ${{ runner.temp }}/screens
