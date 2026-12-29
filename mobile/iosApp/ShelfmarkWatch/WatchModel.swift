@@ -24,13 +24,13 @@ final class WatchModel: NSObject, ObservableObject {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
-        catalog = WatchKt.openCatalog(vault: Keychain(), books: folder.path, covers: URL.cachesDirectory.appending(path: "Covers").path)
+        let catalog = WatchKt.openCatalog(vault: Keychain(), books: folder.path, covers: URL.cachesDirectory.appending(path: "Covers").path)
+        self.catalog = catalog
         speaker = PhoneSpeaker(player: catalog.player)
         account = catalog.account.value
         appearance = catalog.appearance.value
         super.init()
         covers.countLimit = 60
-        let catalog = catalog
         Task {
             for await account in catalog.account {
                 self.account = account
@@ -82,7 +82,7 @@ final class WatchModel: NSObject, ObservableObject {
 
     func sendLater() {
         guard speaker.playing?.plays == true || catalog.hasUnsent() else { return }
-        WKApplication.shared().scheduleBackgroundRefresh(withPreferredDate: .now + 20 * 60, userInfo: nil) { _ in }
+        WKApplication.shared().scheduleBackgroundRefresh(withPreferredDate: Date.now + 20 * 60, userInfo: nil) { _ in }
     }
 
     func progress(of entry: Entry) -> Double? {
@@ -90,8 +90,9 @@ final class WatchModel: NSObject, ObservableObject {
     }
 
     func hasRoom(for entry: Entry) -> Bool {
-        let free = try? URL.applicationSupportDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        return Int64(free ?? .max) - (entry.audio?.size ?? 0) > 200_000_000
+        let disk = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+        let free = (disk?[.systemFreeSize] as? NSNumber)?.int64Value ?? .max
+        return free - (entry.audio?.size ?? 0) > 200_000_000
     }
 
     func facts(_ entry: Entry) -> String {
