@@ -291,6 +291,16 @@ export interface Annotation {
 	updated: string;
 }
 
+export interface MarkedBook {
+	book: BookSummary;
+	marks: Annotation[];
+}
+
+export interface Highlights {
+	today: string | null;
+	books: MarkedBook[];
+}
+
 export interface ReadAt {
 	book: BookId;
 	source: string;
@@ -809,6 +819,7 @@ export const api = {
 	sync: (request: SyncRequest, keepalive = false) =>
 		platform.invoke<void>("sync", { ...request }, { keepalive }),
 	annotations: (id: BookId) => invoke<Annotation[]>("annotations", { id }),
+	highlights: () => invoke<Highlights>("highlights", { offset: -new Date().getTimezoneOffset() }),
 
 	audioStatus: () => invoke<AudioStatus>("audio_status"),
 	audioAddRoot: (inLibrary: boolean, path?: string) =>

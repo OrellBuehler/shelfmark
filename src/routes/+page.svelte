@@ -9,6 +9,7 @@
 	import ReadingPage from "#lib/components/reading/ReadingPage.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
+	import HighlightsPage from "#lib/components/highlights/HighlightsPage.svelte";
 	import Activity from "#lib/components/library/Activity.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import BookCount from "#lib/components/library/BookCount.svelte";
@@ -140,7 +141,7 @@
 	const sidebarMax = pct(460);
 	const detailsMin = pct(360);
 	const detailsMax = pct(700);
-	const PAGES = { discover: DiscoverArea, reading: ReadingPage, devices: DevicesPage, settings: SettingsPage };
+	const PAGES = { discover: DiscoverArea, highlights: HighlightsPage, reading: ReadingPage, devices: DevicesPage, settings: SettingsPage };
 	const Page = $derived(lib.page === "library" ? null : PAGES[lib.page]);
 	const SHEET = "overflow-hidden rounded-2xl border bg-background";
 	const GAP = "w-2.5 bg-transparent after:inset-y-[45%] after:rounded-full after:transition-colors hover:after:bg-foreground/25 data-[active]:after:bg-primary";
