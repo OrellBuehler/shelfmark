@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: app.shelfmark
   deploymentTarget:
     iOS: '18.0'
+    watchOS: '11.0'
 
 packages:
   ShelfmarkReader:
@@ -13,25 +14,16 @@ settings:
     SWIFT_VERSION: '5.0'
     CODE_SIGN_STYLE: Automatic
 
-targets:
-  Shelfmark:
-    type: application
-    platform: iOS
-    sources:
-      - path: Shelfmark
-      - path: ../androidApp/src/main/assets/preview.epub
-        buildPhase: resources
-    dependencies:
-      - package: ShelfmarkReader
+targetTemplates:
+  Kotlin:
     preBuildScripts:
       - name: Build the shared Kotlin code
-        script: cd "$SRCROOT/.." && ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        script: |
+          mkdir -p "$SRCROOT/../build"
+          cd "$SRCROOT/.." && lockf -k build/xcode.lock ./gradlew :shared:embedAndSignAppleFrameworkForXcode
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark
-        TARGETED_DEVICE_FAMILY: '1'
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: 'NO'
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
@@ -41,6 +33,24 @@ targets:
           - -framework
           - Shared
           - -lsqlite3
+
+targets:
+  Shelfmark:
+    templates: [Kotlin]
+    type: application
+    platform: iOS
+    sources:
+      - path: Shelfmark
+      - path: ../androidApp/src/main/assets/preview.epub
+        buildPhase: resources
+    dependencies:
+      - package: ShelfmarkReader
+      - target: ShelfmarkWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark
+        TARGETED_DEVICE_FAMILY: '1'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Info.plist
       properties:
@@ -79,6 +89,33 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+  ShelfmarkWatch:
+    templates: [Kotlin]
+    type: application
+    platform: watchOS
+    sources:
+      - path: ShelfmarkWatch
+      - path: Shelfmark/Assets.xcassets
+      - path: Shelfmark/Keychain.swift
+      - path: Shelfmark/PhoneSpeaker.swift
+      - path: Shelfmark/PrivacyInfo.xcprivacy
+      - path: Shelfmark/Theme.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: WatchInfo.plist
+      properties:
+        CFBundleDisplayName: Shelfmark
+        CFBundleShortVersionString: 2.0.0
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIBackgroundModes:
+          - audio
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: ch.orellbuehler.shelfmark
   ShelfmarkUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -89,6 +126,17 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark.uitests
+        GENERATE_INFOPLIST_FILE: 'YES'
+  ShelfmarkWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources:
+      - path: ShelfmarkWatchUITests
+    dependencies:
+      - target: ShelfmarkWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark.watchkitapp.uitests
         GENERATE_INFOPLIST_FILE: 'YES'
 
 schemes:
@@ -102,3 +150,13 @@ schemes:
       preferredScreenCaptureFormat: screenshots
       targets:
         - ShelfmarkUITests
+  ShelfmarkWatch:
+    build:
+      targets:
+        ShelfmarkWatch: all
+        ShelfmarkWatchUITests: [test]
+    test:
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
+      targets:
+        - ShelfmarkWatchUITests

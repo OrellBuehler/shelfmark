@@ -18,6 +18,7 @@ import io.ktor.http.fullPath
 import io.ktor.http.headersOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -315,7 +316,7 @@ class CatalogTest {
     private fun String.with(settings: JsonArray) =
         JsonObject(json.parseToJsonElement(this).jsonObject + ("settings" to settings)).toString()
 
-    private fun open(): Catalog {
+    private fun open(courier: Courier? = null): Catalog {
         val fresh = !File(folder, "library.db").exists()
         val driver = JdbcSqliteDriver(database)
         if (fresh) Database.Schema.create(driver)
@@ -330,6 +331,7 @@ class CatalogTest {
             { 60 },
             { unmetered },
             { clock },
+            courier,
         ).also { opened += it }
     }
 
@@ -904,6 +906,74 @@ class CatalogTest {
             shown { all -> all.any { it.audioSaved } }
             assertEquals(listOf(1000), continued)
             assertContentEquals(second, File(folder, "books/audio-2-1-${second.size}.m4a").readBytes())
+        }
+
+    @Test
+    fun aDownloadOnTheWatchIsFinishedAfterTheAppWasClosed() =
+        runBlocking<Unit> {
+            signIn()
+            val asked = MutableStateFlow(emptyList<Piece>())
+            val forgotten = mutableListOf<String>()
+            val courier =
+                object : Courier {
+                    override suspend fun bring(
+                        pieces: List<Piece>,
+                        cookie: String,
+                        onProgress: (Long) -> Unit,
+                    ) {
+                        assertEquals("shelfmark_session=$token", cookie)
+                        onProgress(pieces.first().size)
+                        asked.value = pieces
+                        pieces.forEach { piece -> while (piece.name !in files("books")) delay(10) }
+                    }
+
+                    override fun forget(prefix: String) {
+                        forgotten += prefix
+                    }
+                }
+            catalog = open(courier)
+            catalog.downloadAudio(shown { it.size == 8 }.first { it.isAudiobook })
+            val pieces = withTimeout(10_000) { asked.first { it.isNotEmpty() } }
+            assertEquals("https://books.example.com/api/audiobooks/2/files/0", pieces.first().url)
+            assertEquals(0.5f, assertNotNull(catalog.downloads.value[-2]), 0.01f)
+            catalog.close()
+
+            online = false
+            asked.value = emptyList()
+            catalog = open(courier)
+            withTimeout(10_000) { asked.first { it.isNotEmpty() } }
+            pieces.forEach { File(folder, "books/${it.name}").writeBytes(ByteArray(it.size.toInt())) }
+            shown { all -> all.any { it.audioSaved } }
+            catalog.settleDownloads()
+            assertEquals(emptyMap(), catalog.downloads.value)
+
+            catalog.removeAudio(shown().first { it.isAudiobook })
+            assertEquals(listOf("audio-2-"), forgotten)
+            assertEquals(emptyList(), files("books"))
+        }
+
+    @Test
+    fun theWatchFollowsTheSignInOfThePhone() =
+        runBlocking<Unit> {
+            assertNull(catalog.handover())
+            signIn()
+            val handover = assertNotNull(catalog.handover())
+            catalog.signOut()
+
+            catalog.follow(handover)
+            downloadAlice()
+            val before = token
+            token = "b".repeat(64)
+            assertEquals(Problem.SignedOut, catalog.refresh())
+            catalog.follow(handover.replace(before, token))
+            assertTrue(assertNotNull(catalog.account.value).signedIn)
+            assertNull(catalog.refresh())
+            assertNotNull(shown().first { it.id == 1L }.file)
+
+            catalog.follow("")
+            assertNull(catalog.account.value)
+            assertNull(vault.text)
+            assertEquals(emptyList(), files("books"))
         }
 
     @Test

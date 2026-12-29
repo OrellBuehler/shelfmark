@@ -82,6 +82,7 @@ class Catalog internal constructor(
     private val offset: () -> Int = { 0 },
     private val unmetered: () -> Boolean = { false },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val courier: Courier? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val table = Database(driver).libraryQueries
@@ -197,6 +198,7 @@ class Catalog internal constructor(
                 table.setting(SPEED).executeAsOneOrNull()?.let { pace = it.toFloatOrNull() ?: pace }
                 load()
             }
+            if (courier != null) saveWantedAudio()
         }
     }
 
@@ -323,6 +325,23 @@ class Catalog internal constructor(
                 devices.refresh()
             }
         }
+    }
+
+    fun handover(): String? = current.value?.let { json.encodeToString(it) }
+
+    suspend fun follow(handover: String) {
+        val next = if (handover.isEmpty()) null else runCatching { json.decodeFromString<Account>(handover) }.getOrNull() ?: return
+        val before = current.value
+        if (next == before) return
+        val stays = before != null && next?.address == before.address && next.user == before.user
+        if (!stays) player.close()
+        withContext(Dispatchers.IO + NonCancellable) {
+            changing.withLock {
+                if (before != null && !stays) wipe()
+                keep(next)
+            }
+        }
+        if (next != null) refresh()
     }
 
     suspend fun signOut() {
@@ -739,6 +758,7 @@ class Catalog internal constructor(
     private suspend fun forgetAudio(id: Long) =
         changing.withLock {
             table.removeAudiobook(id)
+            courier?.forget(Audiobook.prefix(id))
             SystemFileSystem
                 .list(Path(books))
                 .filter { it.name.startsWith(Audiobook.prefix(id)) }
@@ -748,7 +768,7 @@ class Catalog internal constructor(
 
     private suspend fun audiobook(id: Long): Audiobook {
         val before = table.audiobook(id).executeAsOneOrNull()
-        if (before?.saved == 1L) return json.decodeFromString(before.answer)
+        if (before?.saved == 1L || courier != null && before?.wanted == 1L) return json.decodeFromString(before.answer)
         val account = signedIn()
         val found =
             try {
@@ -771,21 +791,27 @@ class Catalog internal constructor(
         val wanted = table.audiobook(id).executeAsOne().copy(wanted = 1)
         table.setAudiobook(wanted)
         val total = book.sounds.sumOf { it.size }.toFloat()
-        var done = 0L
         var shown = 0f
+        val show = { bytes: Float ->
+            val progress = bytes / total
+            if (progress - shown >= STEP) {
+                shown = progress
+                running.update { it + (-id to progress) }
+            }
+        }
         try {
-            book.sounds.forEachIndexed { n, sound ->
-                val target = Path(books, book.name(n))
-                if (!SystemFileSystem.exists(target)) {
-                    server(account).save(book.path(n), target, sound.size) { part ->
-                        val progress = (done + part * sound.size) / total
-                        if (progress - shown >= STEP) {
-                            shown = progress
-                            running.update { it + (-id to progress) }
-                        }
+            if (courier != null) {
+                val pieces = book.sounds.mapIndexed { n, sound -> Piece(account.address + book.path(n), book.name(n), sound.size) }
+                courier.bring(pieces, "$COOKIE=${account.token}") { show(it.toFloat()) }
+            } else {
+                var done = 0L
+                book.sounds.forEachIndexed { n, sound ->
+                    val target = Path(books, book.name(n))
+                    if (!SystemFileSystem.exists(target)) {
+                        server(account).save(book.path(n), target, sound.size) { part -> show(done + part * sound.size) }
                     }
+                    done += sound.size
                 }
-                done += sound.size
             }
         } catch (refused: Refused) {
             if (refused.problem == Problem.Failed) table.setAudiobook(wanted.copy(wanted = 0))
@@ -797,6 +823,14 @@ class Catalog internal constructor(
             load()
         }
     }
+
+    private fun saveWantedAudio() = table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
+
+    suspend fun settleDownloads() {
+        withTimeoutOrNull(DELIVERY) { running.first { it.isEmpty() } }
+    }
+
+    fun hasUnsent() = listenings.waiting().isNotEmpty()
 
     private fun recorder() =
         object : Recorder {
@@ -904,7 +938,7 @@ class Catalog internal constructor(
             if (current.value != account) return
             keep(found.map { (name, query) -> searches.value.find { it.name == name && it.query == query } ?: Search(name, query) })
         }
-        table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
+        saveWantedAudio()
         val session = server(account).session().second
         meet(account, session)
         session.user?.let { user ->
@@ -1020,6 +1054,7 @@ class Catalog internal constructor(
 
     private fun wipe() {
         jobs.values.forEach { it.cancel() }
+        courier?.forget("")
         table.transaction {
             table.removeEntries()
             table.removeAbouts()
@@ -1070,6 +1105,7 @@ class Catalog internal constructor(
         const val CURSOR = "cursor"
         const val DEVICE = "device"
         const val DEVICES = "devices"
+        const val DELIVERY = 10_000L
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SERVER = "server"

@@ -28,12 +28,14 @@ extension EnvironmentValues {
     var palette: Palette { colorScheme == .dark ? theme.dark : theme.light }
 }
 
-extension Brightness {
-    var style: UIUserInterfaceStyle {
-        switch self {
-        case .phone: .unspecified
-        case .light: .light
-        case .dark: .dark
+#if os(iOS)
+    extension Brightness {
+        var style: UIUserInterfaceStyle {
+            switch self {
+            case .phone: .unspecified
+            case .light: .light
+            case .dark: .dark
+            }
         }
     }
-}
+#endif

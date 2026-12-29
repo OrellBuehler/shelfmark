@@ -156,3 +156,50 @@ jobs:
         with:
           name: ios-screens
           path: ${{ runner.temp }}/screens
+
+  watch:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+      - run: |
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: |
+          for try in 1 2 3; do
+            ./gradlew :shared:compileKotlinWatchosSimulatorArm64 && exit
+            sleep 20
+          done
+          exit 1
+      - run: xcodegen generate
+        working-directory: mobile/iosApp
+      - run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available | grep -E 'Apple Watch Series [0-9]+ \(46mm\)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme ShelfmarkWatch -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: mobile/iosApp
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
+      - run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme ShelfmarkWatch -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
+        working-directory: mobile/iosApp
+      - if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+          cp -R ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: watch-screens
+          path: ${{ runner.temp }}/screens
