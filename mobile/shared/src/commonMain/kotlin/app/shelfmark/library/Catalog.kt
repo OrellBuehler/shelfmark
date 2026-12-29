@@ -2,6 +2,7 @@ package app.shelfmark.library
 
 import app.cash.sqldelight.db.SqlDriver
 import app.shelfmark.api.models.SentDevice
+import app.shelfmark.api.models.Session
 import app.shelfmark.api.models.Sync
 import app.shelfmark.api.models.UserRole
 import app.shelfmark.library.db.Database
@@ -113,12 +114,14 @@ class Catalog internal constructor(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
                 ?: DailyReminder(),
         )
+    private val release = MutableStateFlow(table.setting(SERVER).executeAsOneOrNull())
     private val voicing = MutableStateFlow(table.setting(VOICE).executeAsOneOrNull()?.toFloatOrNull() ?: 1f)
     private var pace = 1f
     private var reached: Server? = null
     private val index = entries.map { it?.let(::Index) }.stateIn(scope, SharingStarted.Eagerly, null)
 
     val account: StateFlow<Account?> = current.asStateFlow()
+    val serverVersion: StateFlow<String?> = release.asStateFlow()
     val filter: StateFlow<Filter> = filtering.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
     val spots: StateFlow<Map<Long, Spot>> = journal.spots
@@ -307,6 +310,13 @@ class Catalog internal constructor(
             prepare()
             devices.refresh()
         }
+
+    suspend fun checkServer() {
+        run {
+            val account = current.value ?: return@run
+            meet(account, server(account).session().second)
+        }
+    }
 
     fun reading(id: Long) =
         Reading(
@@ -860,11 +870,22 @@ class Catalog internal constructor(
             keep(found.map { (name, query) -> searches.value.find { it.name == name && it.query == query } ?: Search(name, query) })
         }
         table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
-        server(account).session().second.user?.let { user ->
+        val session = server(account).session().second
+        meet(account, session)
+        session.user?.let { user ->
             changing.withLock {
                 if (current.value == account) keep(account.copy(name = user.name, isAdmin = user.role == UserRole.admin))
             }
         }
+    }
+
+    private suspend fun meet(
+        account: Account,
+        session: Session,
+    ) = changing.withLock {
+        if (current.value != account) return@withLock
+        release.value = session.version
+        keep(SERVER, session.version)
     }
 
     private suspend fun find(
@@ -977,6 +998,7 @@ class Catalog internal constructor(
         vocabulary.clear()
         listenings.clear()
         entries.value = null
+        release.value = null
         searches.value = emptyList()
         figures.value = null
         skipped.value = emptyMap()
@@ -1015,6 +1037,7 @@ class Catalog internal constructor(
         const val DEVICES = "devices"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
+        const val SERVER = "server"
         const val SKIPPED = "skipped"
         const val READER = "reader"
         const val REMINDER = "reminder"
