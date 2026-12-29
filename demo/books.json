@@ -1,0 +1,151 @@
+{
+  "books": [
+    {
+      "id": 514,
+      "title": "Little Women",
+      "tags": ["Classics", "Family"],
+      "about": "Four sisters grow up in Massachusetts while their father is away in the war. Meg, Jo, Beth and Amy share one house, little money and very different dreams.",
+      "read": 341,
+      "rating": 8
+    },
+    {
+      "id": 236,
+      "title": "The Jungle Book",
+      "tags": ["Adventure", "Short stories"],
+      "about": "Mowgli, a boy raised by wolves, learns the Law of the Jungle from a bear and a panther. Six more tales tell of a mongoose, a white seal and an elephant driver's son.",
+      "read": 298,
+      "rating": 8
+    },
+    {
+      "id": 345,
+      "title": "Dracula",
+      "tags": ["Classics", "Horror"],
+      "about": "A young lawyer travels to a castle in Transylvania and finds that his host never eats, casts no reflection and has just bought a house in London.",
+      "read": 252,
+      "rating": 9
+    },
+    {
+      "id": 244,
+      "title": "A Study in Scarlet",
+      "series": ["Sherlock Holmes", 1],
+      "tags": ["Classics", "Mystery"],
+      "about": "Doctor Watson looks for cheap rooms in London and meets the strangest flatmate of his life. Their first case begins with one word on a wall.",
+      "read": 207,
+      "rating": 8
+    },
+    {
+      "id": 36,
+      "title": "The War of the Worlds",
+      "tags": ["Classics", "Science fiction"],
+      "about": "Metal cylinders fall on the quiet fields of Surrey. What climbs out of them has watched the Earth for a long time.",
+      "read": 171,
+      "rating": 9
+    },
+    {
+      "id": 1661,
+      "title": "The Adventures of Sherlock Holmes",
+      "series": ["Sherlock Holmes", 3],
+      "tags": ["Mystery", "Short stories"],
+      "about": "Twelve cases from Baker Street, from a scandal in Bohemia to a red-headed league, a blue gem and a speckled band.",
+      "read": 126,
+      "rating": 10
+    },
+    {
+      "id": 113,
+      "title": "The Secret Garden",
+      "tags": ["Children", "Classics"],
+      "about": "A lonely girl comes to a house on the moor with a hundred closed rooms, and finds the key to a garden that nobody has entered for ten years.",
+      "status": "want"
+    },
+    {
+      "id": 289,
+      "title": "The Wind in the Willows",
+      "tags": ["Children", "Classics"],
+      "about": "Mole leaves his spring cleaning for the river, where Rat has a boat, Badger has opinions and Toad has a new motor car."
+    },
+    {
+      "id": 103,
+      "title": "Around the World in Eighty Days",
+      "tags": ["Adventure", "Classics"],
+      "about": "Phileas Fogg bets half his fortune that he can travel around the world in eighty days. A detective follows him the whole way.",
+      "read": 84,
+      "rating": 9
+    },
+    {
+      "id": 16,
+      "title": "Peter Pan",
+      "tags": ["Adventure", "Children"],
+      "about": "Second to the right, and straight on till morning: the Darling children follow a boy who will not grow up to an island of pirates, mermaids and a ticking crocodile."
+    },
+    {
+      "id": 55,
+      "title": "The Wonderful Wizard of Oz",
+      "series": ["Oz", 1],
+      "tags": ["Children", "Fantasy"],
+      "about": "A storm carries Dorothy and her dog from Kansas to a country of witches and winged monkeys. Only the Wizard can send her home, if he can be found.",
+      "status": "want"
+    },
+    {
+      "id": 11,
+      "title": "Alice's Adventures in Wonderland",
+      "series": ["Alice", 1],
+      "tags": ["Children", "Fantasy"],
+      "about": "Alice follows a white rabbit down a hole and lands where the tea never ends, the cat fades to a grin and the Queen has one answer to everything."
+    },
+    {
+      "id": 120,
+      "title": "Treasure Island",
+      "tags": ["Adventure", "Classics"],
+      "about": "An old sailor dies at the inn and leaves a map. Jim Hawkins sails for the island, with a crew that knows more about the treasure than it should.",
+      "read": 43,
+      "rating": 9
+    },
+    {
+      "id": 2852,
+      "title": "The Hound of the Baskervilles",
+      "series": ["Sherlock Holmes", 5],
+      "tags": ["Classics", "Mystery"],
+      "about": "Sir Charles Baskerville is found dead on the moor, his face twisted with fear. Next to him are the footprints of a gigantic hound.",
+      "at": "That is the great Grimpen Mire",
+      "days": [36, 15],
+      "marks": [
+        { "text": "The world is full of obvious things which nobody by any chance ever observes.", "color": "blue", "chapter": "Chapter 3. The Problem" }
+      ]
+    },
+    {
+      "id": 1342,
+      "title": "Pride and Prejudice",
+      "tags": ["Classics", "Romance"],
+      "about": "Elizabeth Bennet has four sisters, a mother in search of sons-in-law and a firm opinion of Mr. Darcy. He has one of her, too.",
+      "at": "In vain have I struggled",
+      "days": [13, 0],
+      "rating": 10,
+      "marks": [
+        { "text": "I could easily forgive his pride, if he had not mortified mine.", "color": "pink", "chapter": "Chapter V.", "note": "The whole book in one sentence." },
+        { "text": "I cannot comprehend the neglect of a family library in such days as these.", "color": "green", "chapter": "Chapter VIII.", "note": "Frame this for the living room." },
+        { "text": "My good opinion once lost is lost for ever.", "color": "blue", "chapter": "Chapter XI." },
+        { "text": "You must allow me to tell you how ardently I admire and love you.", "color": "yellow", "chapter": "Chapter XXXIV." }
+      ]
+    }
+  ],
+  "audiobooks": [
+    {
+      "item": "alices_adventures_1003",
+      "title": "Alice's Adventures in Wonderland",
+      "author": "Lewis Carroll",
+      "narrator": "Kara Shallenberg",
+      "about": "Alice follows a white rabbit down a hole and lands where the tea never ends, the cat fades to a grin and the Queen has one answer to everything.",
+      "heard": 0.41,
+      "day": 1
+    },
+    {
+      "item": "timemachine_sjm_librivox",
+      "title": "The Time Machine",
+      "author": "H. G. Wells",
+      "narrator": "Mark Nelson",
+      "about": "An inventor tells his dinner guests that he has been to the year 802,701. He has dust on his coat, a limp and two strange white flowers.",
+      "heard": 0.18,
+      "day": 17
+    }
+  ]
+}
