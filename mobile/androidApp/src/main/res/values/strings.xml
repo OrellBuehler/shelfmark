@@ -12,6 +12,13 @@
     <string name="proxy">This server leaves the sign-in to a proxy. The app doesn\'t support that yet.</string>
     <string name="not_set_up">This server has no account yet. Open it in a browser to set it up.</string>
     <string name="wrong_login">Wrong name or password.</string>
+    <string name="code_hint">Your account also needs a code from your authenticator app.</string>
+    <string name="code">Code</string>
+    <string name="recovery_code">Recovery code</string>
+    <string name="use_password">Back</string>
+    <string name="use_code">Use the authenticator app</string>
+    <string name="use_recovery_code">Use a recovery code</string>
+    <string name="wrong_code">This code is wrong or was already used.</string>
     <string name="too_many_tries">Too many tries. Wait a moment and try again.</string>
     <string name="outdated">Your server is too old for this app. Update the server.</string>
     <string name="failed">The server reported an error.</string>

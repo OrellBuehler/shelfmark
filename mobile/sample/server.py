@@ -209,8 +209,11 @@ class Handler(BaseHTTPRequestHandler):
                 session = {**session, "authenticated": False, "user": None}
             return self.answer(200, json.dumps(session).encode())
         if path == "/api/login":
-            if json.loads(body) != {"name": "admin", "password": "correct horse"}:
+            login = json.loads(body)
+            if (login["name"], login["password"]) != ("admin", "correct horse"):
                 return self.answer(401, b'{"error":"Wrong name or password"}')
+            if login.get("code") != "123456":
+                return self.answer(403, b'{"error":"Wrong code","reason":"code"}')
             Handler.books = Books(Handler.books.version + 1)
             Handler.settings = Settings()
             Handler.prefs = {}
