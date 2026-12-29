@@ -8942,6 +8942,21 @@ fn sample(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mobile/sample").join(name)
 }
 
+#[test]
+fn every_app_has_the_version_of_the_server() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (file, before, after) in [
+        ("package.json", "\"version\": \"", "\""),
+        ("src-tauri/tauri.conf.json", "\"version\": \"", "\""),
+        ("mobile/androidApp/build.gradle.kts", "versionName = \"", "\""),
+        ("mobile/iosApp/project.yml", "CFBundleShortVersionString: ", "\n"),
+    ] {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let version = text.split_once(before).unwrap().1.split_once(after).unwrap().0;
+        assert_eq!(version.trim(), env!("CARGO_PKG_VERSION"), "{file}");
+    }
+}
+
 async fn add_audiobooks(f: &Fixture, cookie: &str) -> (Value, Value) {
     let audiobooks = f.dir.path().join("media/Audiobooks");
     std::fs::create_dir_all(&audiobooks).unwrap();

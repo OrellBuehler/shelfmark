@@ -41,7 +41,7 @@ Needs [Rust and the Android NDK](../reader/README.md#android).
 
 `./gradlew :androidApp:installDebug`, or install `shelfmark-android` from the `mobile` workflow run.
 
-There are no Android releases yet, so the version in `androidApp/build.gradle.kts` is fixed. A release workflow has to raise it by itself, as [TestFlight](#testflight) does.
+There are no Android releases yet. A release workflow has to raise the `versionCode` in `androidApp/build.gradle.kts` by itself, as [TestFlight](#testflight) does with the build number.
 
 ## iPhone
 
@@ -54,10 +54,14 @@ Needs Xcode 27 on a Mac with an Apple chip, a JDK, the Android SDK, [Rust](../re
 
 ### TestFlight
 
-The `testflight` workflow builds, signs and uploads the app after each merge that changes it. For a pull request that changes `iosApp/project.yml` or the signing, Apple only checks the app. The build number is the number of the workflow run, and the version ends with it, as in 0.1.29, so every upload has a higher version than the one before. Its first two parts are in `iosApp/testflight.yml`. Raise them there for a larger step, never lower them. A build on your own Mac is always 0.1.0.
+The `testflight` workflow builds, signs and uploads the app after each merge that changes it. For a pull request that changes `iosApp/project.yml` or the signing, Apple only checks the app. The version is that of the [server](#version), and the build number is the number of the workflow run, so several builds can have the same version. Once a version is in the App Store, Apple takes no more builds of it, so the next upload needs a new version.
 
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
 - `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
+
+## Version
+
+The apps, the server and the desktop app have the same version. A release raises it in `Cargo.toml`, `package.json`, `src-tauri/tauri.conf.json`, `androidApp/build.gradle.kts` and `iosApp/project.yml`, and a test of the server fails when they differ. The settings of the app show its own version and that of the server, and say which one to update when they are not the same.
 
 ## Server API
 

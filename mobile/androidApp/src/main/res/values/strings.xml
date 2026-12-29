@@ -270,7 +270,9 @@
     <string name="more_in">More in %1$s</string>
     <string name="more_by">More by %1$s</string>
     <string name="app">App</string>
-    <string name="version">Shelfmark %1$s</string>
+    <string name="versions">Versions</string>
+    <string name="server">Server</string>
+    <string name="unknown">Unknown</string>
     <string name="show_more">Show more</string>
     <string name="show_less">Show less</string>
     <string name="your_time">Your time</string>

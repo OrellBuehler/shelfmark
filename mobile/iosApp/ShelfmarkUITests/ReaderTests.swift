@@ -366,6 +366,8 @@ final class ReaderTests: PhoneTests {
         app.buttons["Settings"].tap()
         XCTAssertTrue(button("Appearance").waitForExistence(timeout: 10))
         shot("settings-1")
+        reach(text("Your server is older than the app"))
+        shot("settings-versions")
         reach(button("Users"))
         button("Users").tap()
         XCTAssertTrue(text("Member · Disabled").waitForExistence(timeout: 10))

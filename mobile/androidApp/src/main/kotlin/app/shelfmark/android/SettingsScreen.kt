@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -74,6 +75,7 @@ import app.shelfmark.library.Login
 import app.shelfmark.library.Member
 import app.shelfmark.library.People
 import app.shelfmark.library.passwordProblem
+import app.shelfmark.library.versionProblem
 import kotlinx.coroutines.launch
 
 private enum class Area { All, Appearance, Reader, Downloads, Logins, Audible, Titles, Folders, Users }
@@ -130,7 +132,13 @@ private fun AllSettings(
                 .orEmpty()
         }
 
-    SettingsPage(stringResource(R.string.settings), snackbar, onBack) {
+    val server by catalog.serverVersion.collectAsState()
+    val load: suspend () -> String? = {
+        catalog.checkServer()
+        null
+    }
+
+    SettingsPage(stringResource(R.string.settings), snackbar, onBack, load) {
         if (account?.signedIn == false) item { Notice(null, account, onSignIn) }
         item {
             Block {
@@ -160,7 +168,7 @@ private fun AllSettings(
                 }
             }
         }
-        item { Muted(stringResource(R.string.version, version), Modifier.padding(vertical = 4.dp)) }
+        item { Versions(version, server) }
     }
     if (changes) {
         PasswordForm(
@@ -181,6 +189,31 @@ private fun AllSettings(
             onDismiss = { leaves = false },
         )
     }
+}
+
+@Composable
+private fun Versions(
+    app: String,
+    server: String?,
+) = Block {
+    Heading(stringResource(R.string.versions))
+    VersionLine(stringResource(R.string.app), app)
+    VersionLine(stringResource(R.string.server), server ?: stringResource(R.string.unknown))
+    server?.let { versionProblem(app, it) }?.let { problem ->
+        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(20.dp), MaterialTheme.colorScheme.error)
+            Text(problem, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun VersionLine(
+    name: String,
+    version: String,
+) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, Arrangement.SpaceBetween) {
+    Text(name)
+    Text(version, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
