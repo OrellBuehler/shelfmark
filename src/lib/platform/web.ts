@@ -221,10 +221,20 @@ export function login(name: string, password: string, code?: string) {
 	return authenticate("/api/login", { name, password, code });
 }
 
-export async function passkeyLogin() {
+async function askForPasskey() {
 	const { id, options } = await (await knock("/api/login/passkey/start")).json();
 	const credential = await usePasskey(options);
-	if (credential) await authenticate("/api/login/passkey", { id, credential });
+	return credential && { id, credential };
+}
+
+export async function passkeyLogin() {
+	const answer = await askForPasskey();
+	if (answer) await authenticate("/api/login/passkey", answer);
+}
+
+export async function passkeyForApp(app: string): Promise<string | null> {
+	const answer = await askForPasskey();
+	return answer && (await (await knock("/api/login/app/passkey", { ...answer, app })).json()).code;
 }
 
 export function setup(code: string, name: string, password: string) {

@@ -3,8 +3,8 @@ use shelfmark_app::jobs::JobSnapshot;
 use shelfmark_app::openapi::Spec;
 
 use crate::factors::{
-    AuthenticatorSetup, CodeCheck, NewPasskey, OwnPasskey, PasskeyLogin, PasskeyRequest,
-    PasswordCheck, RecoveryCodes, SignInMethods,
+    AppCode, AppLogin, AppPasskeyLogin, AppRequest, AuthenticatorSetup, CodeCheck, NewPasskey,
+    OwnPasskey, PasskeyLogin, PasskeyRequest, PasswordCheck, RecoveryCodes, SignInMethods,
 };
 use crate::routes::{
     Account, Change, Credentials, Edit, NewUser, Session, Setup, SignIn, Uploaded,
@@ -29,6 +29,14 @@ fn rest(spec: &mut Spec) {
         .gives::<PasskeyRequest>(200);
     spec.route("post", "/api/v1/login/passkey", "passkeyLogin")
         .takes::<PasskeyLogin>()
+        .nothing(204);
+    spec.route("post", "/api/v1/login/app/start", "startAppLogin")
+        .gives::<AppRequest>(200);
+    spec.route("post", "/api/v1/login/app/passkey", "passkeyLoginForApp")
+        .takes::<AppPasskeyLogin>()
+        .gives::<AppCode>(200);
+    spec.route("post", "/api/v1/login/app", "appLogin")
+        .takes::<AppLogin>()
         .nothing(204);
     spec.route("post", "/api/v1/logout", "logout").nothing(204);
     spec.route("post", "/api/v1/account/password", "changePassword")
