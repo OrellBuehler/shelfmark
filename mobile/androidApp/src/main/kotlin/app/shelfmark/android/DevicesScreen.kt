@@ -65,11 +65,14 @@ import app.shelfmark.library.Devices
 import app.shelfmark.library.EReader
 import app.shelfmark.library.Parcel
 import app.shelfmark.library.Problem
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
-private fun rememberChange(snackbar: SnackbarHostState): (suspend () -> Problem?) -> Unit {
-    val scope = rememberCoroutineScope()
+private fun rememberChange(
+    snackbar: SnackbarHostState,
+    scope: CoroutineScope = rememberCoroutineScope(),
+): (suspend () -> Problem?) -> Unit {
     val resources = LocalResources.current
     return { change -> scope.launch { change()?.let { snackbar.showSnackbar(resources.getString(it.text)) } } }
 }
@@ -79,6 +82,7 @@ private fun rememberChange(snackbar: SnackbarHostState): (suspend () -> Problem?
 fun DevicesScreen(
     catalog: Catalog,
     onFiles: (String) -> Unit,
+    onSent: (String) -> Unit,
     onSignIn: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
@@ -123,7 +127,14 @@ fun DevicesScreen(
             ) {
                 if (problem != null || account?.signedIn == false) item { Notice(problem, account, onSignIn) }
                 items(readers.orEmpty(), { it.target }) { reader ->
-                    Reader(devices, reader, parcels.filter { it.target == reader.target }, snackbar) { onFiles(reader.target) }
+                    Reader(
+                        devices,
+                        reader,
+                        parcels.filter { it.target == reader.target },
+                        snackbar,
+                        { onFiles(reader.target) },
+                        { onSent(reader.target) },
+                    )
                 }
                 if (readers == null && problem == null) item { Loading() }
                 if (readers?.isEmpty() == true) item { Remark(stringResource(R.string.no_devices)) }
@@ -155,9 +166,9 @@ private fun Reader(
     parcels: List<Parcel>,
     snackbar: SnackbarHostState,
     onFiles: () -> Unit,
+    onSent: () -> Unit,
 ) {
     val change = rememberChange(snackbar)
-    var all by rememberSaveable { mutableStateOf(false) }
     val open = parcels.filter { it.state != Delivery.There && it.state != Delivery.Gone }
     Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(16.dp, 16.dp, 16.dp, 8.dp)) {
@@ -191,20 +202,21 @@ private fun Reader(
                     change { devices.setRemoveFinished(reader, it) }
                 }
             }
-            reader.files?.let { files ->
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClick = onFiles).padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(pluralStringResource(R.plurals.files_on_it, files, files), Modifier.weight(1f))
-                    Icon(painterResource(R.drawable.ic_next), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            (if (all) parcels else open).forEach { Delivery(devices, it, it.title, snackbar) }
-            if (!all && open.size < parcels.size) {
-                TextButton({ all = true }) { Text(pluralStringResource(R.plurals.sent_books, parcels.size, parcels.size)) }
-            }
+            reader.files?.let { More(pluralStringResource(R.plurals.files_on_it, it, it), onFiles) }
+            open.forEach { Delivery(devices, it, it.title, snackbar) }
+            if (open.size < parcels.size) More(pluralStringResource(R.plurals.sent_books, parcels.size, parcels.size), onSent)
         }
+    }
+}
+
+@Composable
+private fun More(
+    text: String,
+    onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_next), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -234,12 +246,23 @@ fun Delivery(
     parcel: Parcel,
     name: String,
     snackbar: SnackbarHostState,
+    byline: String = "",
+    scope: CoroutineScope = rememberCoroutineScope(),
 ) {
-    val change = rememberChange(snackbar)
+    val change = rememberChange(snackbar, scope)
     var moves by remember(parcel) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name, overflow = TextOverflow.Ellipsis, maxLines = 1)
+            if (byline.isNotEmpty()) {
+                Text(
+                    byline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Text(
                 parcel.text,
                 color =
@@ -251,6 +274,44 @@ fun Delivery(
             moves = true
             change { devices.move(parcel).also { moves = false } }
         }, enabled = !moves) { Text(parcel.state.label) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SentScreen(
+    catalog: Catalog,
+    target: String,
+    onBack: () -> Unit,
+) {
+    val devices = catalog.devices
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val parcels by devices.parcels.collectAsState()
+    var search by rememberSaveable { mutableStateOf("") }
+    val shown = remember(parcels, target, search) { devices.sent(target, search, parcels) }
+    val background = MaterialTheme.colorScheme.background
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { SearchField(search, stringResource(R.string.search_sent)) { search = it } },
+                navigationIcon = {
+                    IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.go_back)) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.padding(padding).imePadding().fillMaxSize(),
+            contentPadding = PaddingValues(16.dp, 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(shown, { it.bookId }) { Delivery(devices, it, it.title, snackbar, it.byline, scope) }
+            if (shown.isEmpty()) item { Remark(stringResource(if (search.isEmpty()) R.string.no_sent else R.string.nothing_found)) }
+        }
     }
 }
 

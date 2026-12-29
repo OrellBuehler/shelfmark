@@ -17,6 +17,7 @@ import app.shelfmark.api.models.EntryKind
 import app.shelfmark.api.models.JobEvent
 import app.shelfmark.api.models.KindleStatus
 import app.shelfmark.api.models.LoginStart
+import app.shelfmark.api.models.QueueRow
 import app.shelfmark.api.models.ReadingStats
 import app.shelfmark.api.models.RootInfo
 import app.shelfmark.api.models.SendRules
@@ -146,8 +147,10 @@ internal fun KindleStatus.fleet() =
     Fleet(
         email = email?.let { Mailbox(it.address, it.auto, it.rules?.rules()) },
         devices = devices.map { it.reader() },
-        queue = queue.map { Parcel(it.target, it.bookId, it.title, it.queued, it.delivered, it.error, it.onDevice, it.removing) },
+        queue = queue.map { it.parcel() },
     )
+
+private fun QueueRow.parcel() = Parcel(target, bookId, title, queued, delivered, error, onDevice, removing, authors)
 
 private fun SendRules.rules() = Rules(match.map { Rule(it.field.value, it.value) }, keep)
 

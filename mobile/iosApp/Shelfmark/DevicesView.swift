@@ -37,6 +37,7 @@ struct DevicesView: View {
             .refreshable { await refresh() }
             .task { await refresh() }
             .navigationDestination(for: String.self) { FilesView(target: $0) }
+            .navigationDestination(for: Sent.self) { SentView(target: $0.target) }
         }
     }
 
@@ -45,12 +46,15 @@ struct DevicesView: View {
     }
 }
 
+private struct Sent: Hashable {
+    let target: String
+}
+
 private struct ReaderSection: View {
     let reader: EReader
     let parcels: [Parcel]
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
-    @State private var showsAll = false
     @State private var fails = false
 
     var body: some View {
@@ -76,9 +80,11 @@ private struct ReaderSection: View {
             if let files = reader.files?.intValue {
                 NavigationLink(value: reader.target) { Text(files == 1 ? "1 file on the device" : "\(files) files on the device") }
             }
-            ForEach(showsAll ? parcels : open, id: \.bookId) { DeliveryRow(name: $0.title, parcel: $0) }
-            if !showsAll, open.count < parcels.count {
-                Button(parcels.count == 1 ? "Show 1 sent book" : "Show all \(parcels.count) sent books") { showsAll = true }
+            ForEach(open, id: \.bookId) { DeliveryRow(name: $0.title, parcel: $0) }
+            if open.count < parcels.count {
+                NavigationLink(value: Sent(target: reader.target)) {
+                    Text(parcels.count == 1 ? "Show 1 sent book" : "Show all \(parcels.count) sent books")
+                }
             }
         } header: {
             VStack(alignment: .leading, spacing: 2) {
@@ -109,6 +115,7 @@ private struct ReaderSection: View {
 struct DeliveryRow: View {
     let name: String
     let parcel: Parcel
+    var byline = ""
     @EnvironmentObject private var model: Model
     @Environment(\.palette) private var palette
     @State private var moves = false
@@ -118,6 +125,7 @@ struct DeliveryRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(Color(argb: palette.ink)).lineLimit(1)
+                if !byline.isEmpty { Text(byline).font(.footnote).foregroundStyle(Color(argb: palette.muted)).lineLimit(1) }
                 Text(parcel.text)
                     .font(.footnote)
                     .foregroundStyle(parcel.state == .failed ? .red : Color(argb: palette.muted))
@@ -134,6 +142,32 @@ struct DeliveryRow: View {
             .disabled(moves)
         }
         .alert("Not saved. The server can't be reached.", isPresented: $fails) {}
+    }
+}
+
+private struct SentView: View {
+    let target: String
+    @EnvironmentObject private var model: Model
+    @Environment(\.palette) private var palette
+    @State private var search = ""
+
+    var body: some View {
+        let shown = model.catalog.devices.sent(target: target, search: search, all: model.parcels)
+        List {
+            ForEach(shown, id: \.bookId) { DeliveryRow(name: $0.title, parcel: $0, byline: $0.byline) }
+                .listRowBackground(Color(argb: palette.surface))
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color(argb: palette.background))
+        .overlay {
+            if shown.isEmpty {
+                Text(search.isEmpty ? "No sent books." : "Nothing found.").foregroundStyle(Color(argb: palette.muted))
+            }
+        }
+        .navigationTitle("Sent books")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
+        .autocorrectionDisabled()
     }
 }
 

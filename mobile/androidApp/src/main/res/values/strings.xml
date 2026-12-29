@@ -330,6 +330,8 @@
         <item quantity="one">Show %1$d sent book</item>
         <item quantity="other">Show all %1$d sent books</item>
     </plurals>
+    <string name="search_sent">Search sent books</string>
+    <string name="no_sent">No sent books.</string>
     <string name="unknown_files">Not in your library</string>
     <string name="no_files">No files on the device.</string>
     <string name="cut_list">The device has more files than it reports.</string>

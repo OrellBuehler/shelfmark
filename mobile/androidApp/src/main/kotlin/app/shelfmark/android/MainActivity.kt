@@ -217,6 +217,7 @@ class MainActivity : ComponentActivity() {
                                     is Route.Shelf -> ShelfScreen(catalog, shown.pick, choose, signIn, back, mini)
                                     is Route.Browse -> BrowseScreen(catalog, shown.kind, pick, back, mini)
                                     is Route.Files -> FilesScreen(catalog, shown.target, back)
+                                    is Route.Sent -> SentScreen(catalog, shown.target, back)
                                     Route.Words -> WordsScreen(catalog, choose, back)
                                     Route.Settings -> SettingsScreen(catalog, signIn, back)
                                     Page.Home -> {
@@ -247,7 +248,7 @@ class MainActivity : ComponentActivity() {
 
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
                                     Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, signIn, bar)
-                                    Page.Devices -> DevicesScreen(catalog, { go(Route.Files(it)) }, signIn, bar)
+                                    Page.Devices -> DevicesScreen(catalog, { go(Route.Files(it)) }, { go(Route.Sent(it)) }, signIn, bar)
                                 }
                             }
                         }
@@ -289,6 +290,12 @@ private sealed interface Route {
         val target: String,
     ) : Route {
         override val key get() = "files $target"
+    }
+
+    data class Sent(
+        val target: String,
+    ) : Route {
+        override val key get() = "sent $target"
     }
 
     data object Words : Route {

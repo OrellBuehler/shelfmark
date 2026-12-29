@@ -135,7 +135,10 @@ data class Parcel(
     private val error: String? = null,
     private val onDevice: Boolean = false,
     private val removing: Boolean = false,
+    private val authors: List<String> = emptyList(),
 ) {
+    val byline get() = authors.joinToString()
+    internal val words get() = "$title $byline".folded()
     val state
         get() =
             when {
@@ -244,6 +247,15 @@ class Devices internal constructor(
         readers.map { reader ->
             sent.find { it.target == reader.target && it.bookId == book.id } ?: Parcel(reader.target, book.id, book.title)
         }
+
+    fun sent(
+        target: String,
+        search: String,
+        all: List<Parcel>,
+    ): List<Parcel> {
+        val words = search.words()
+        return all.filter { parcel -> parcel.target == target && parcel.words.let { text -> words.all { it in text } } }
+    }
 
     suspend fun move(parcel: Parcel): Problem? =
         change { server ->

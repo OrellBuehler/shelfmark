@@ -463,6 +463,14 @@ class ReaderTest : PhoneTest() {
         find(By.text("Will be removed at the next sync"))
         shot("devices-3-files")
         tap(By.desc("Go back"))
+        tap(By.text("Show all 3 sent books"))
+        find(By.text("The Salt Road"))
+        shot("devices-4-sent")
+        find(By.clazz("android.widget.EditText")).text = "albrecht orchard"
+        assertTrue(device.wait(Until.gone(By.text("The Salt Road")), 10_000))
+        find(By.text("The Quiet Orchard"))
+        shot("devices-5-sent-search")
+        tap(By.desc("Go back"))
         find(By.text("Paperwhite"))
     }
 

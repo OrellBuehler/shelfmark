@@ -17,6 +17,10 @@ COOKIE = "shelfmark_session=" + "a" * 64
 NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks", "matches")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
 ANSWERS["news"]["books"].append({"book": 3, "pages": 44, "seconds": 0, "fraction": 0.0})
+for book, on_device in ((2, True), (3, False), (4, True)):
+    sent = next(row for row in ANSWERS["books"] if row["id"] == book)
+    state = {"queued": "2026-12-20T18:00:00.000Z", "delivered": "2026-12-21T07:00:00.000Z", "onDevice": on_device}
+    ANSWERS["devices"]["queue"].append({**ANSWERS["devices"]["queue"][0], **{part: sent[part] for part in ("title", "authors")}, "bookId": book, **state})
 with zipfile.ZipFile(EPUB) as book:
     COVER = book.read(next(name for name in book.namelist() if name.endswith("cover.jpg")))
 
