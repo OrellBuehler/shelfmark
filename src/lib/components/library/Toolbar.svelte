@@ -35,7 +35,7 @@
 			{/if}
 		</p>
 		<ScopeSwitch />
-		<ViewMenu />
+		{#if !lib.inside}<ViewMenu />{/if}
 		<IconButton
 			label={lib.detailsOpen ? "Hide details" : "Show details"}
 			shortcut="I"

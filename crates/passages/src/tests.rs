@@ -109,7 +109,7 @@ fn a_sentence_is_found_with_its_book_chapter_and_place() {
     assert_eq!(hit.href, "part%200.xhtml");
     assert_eq!(hit.media_type, "application/xhtml+xml");
     assert_eq!(hit.text, "lit the old lamp, and");
-    assert_eq!(hit.before, "The Lamp It was late. The keeper ");
+    assert_eq!(hit.before, "It was late. The keeper ");
     assert_eq!(hit.after, " then he went to bed. He slept.");
     assert_eq!(hit.lead, "The Lamp It was late. The keeper ");
     let ink = "TheLampItwaslate.Thekeeper".len() as f64;

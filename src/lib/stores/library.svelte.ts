@@ -173,13 +173,14 @@ class LibraryState {
 	text = $state("");
 	appliedText = $state("");
 	insidePref = $state(false);
-	inside = $derived(this.insidePref && this.text.trim() !== "");
 	sortBy = $state<SortField>("added");
 	descending = $state(true);
 	scopePref = $state<Scope>("all");
 	audioSource = $derived(audio.hasLocation || audible.hasTitles);
 	audiobooksExist = $derived(audio.hasAudio || audible.hasTitles);
 	scope = $derived<Scope>(this.audioSource ? this.scopePref : "ebooks");
+
+	inside = $derived(this.insidePref && this.scope !== "audiobooks" && this.text.trim() !== "");
 
 	page = $state<Page>("library");
 	discoverCountry = $state(localCountry());
@@ -598,9 +599,9 @@ class LibraryState {
 
 	setInside(on: boolean) {
 		if (on === this.insidePref) return;
+		clearTimeout(this.debounce);
 		this.insidePref = on;
-		if (on || this.appliedText === this.text) return;
-		this.applyTextNow(this.text);
+		this.appliedText = on ? "" : this.text;
 		this.queryChanged();
 	}
 
@@ -620,13 +621,15 @@ class LibraryState {
 		if (scope === this.scopePref) return;
 		this.scopePref = scope;
 		this.normalizeSort();
-		this.queryChanged();
+		if (scope === "audiobooks" && this.insidePref) this.setInside(false);
+		else this.queryChanged();
 	}
 
 	setQuery(q: string) {
 		const before = this.query;
 		const p = parseQuery(q);
 		this.filters = p.filters;
+		this.insidePref = false;
 		this.applyTextNow(p.text);
 		this.filtersChanged(before);
 	}

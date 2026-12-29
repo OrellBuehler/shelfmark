@@ -94,7 +94,7 @@
       "passages": [
         {
           "chapter": "The Old Pier",
-          "before": "The Old Pier 1.1 The path begins at the fish market and keeps the water on your left. At low ",
+          "before": "1.1 The path begins at the fish market and keeps the water on your left. At low ",
           "text": "tide the",
           "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
           "locator": {
@@ -112,7 +112,7 @@
         },
         {
           "chapter": "The Old Pier",
-          "before": "The Old Pier 2.1 The path begins at the fish market and keeps the water on your left. At low ",
+          "before": "2.1 The path begins at the fish market and keeps the water on your left. At low ",
           "text": "tide the",
           "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
           "locator": {
@@ -130,7 +130,7 @@
         },
         {
           "chapter": "The Old Pier",
-          "before": "The Old Pier 3.1 The path begins at the fish market and keeps the water on your left. At low ",
+          "before": "3.1 The path begins at the fish market and keeps the water on your left. At low ",
           "text": "tide the",
           "after": " steps below the wall are dry and you can reach the small beach. Watch for the ferry, which sounds its horn twice before it turns. A bench stands where the wall bends, and from…",
           "locator": {

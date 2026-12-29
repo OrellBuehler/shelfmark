@@ -4,7 +4,7 @@ use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -18,6 +18,7 @@ use crate::{R, e};
 
 const LIMIT: usize = 50;
 const MOST: usize = 200;
+const COUNTING: Duration = Duration::from_millis(500);
 
 #[derive(Serialize, JsonSchema)]
 pub struct InsideBooks {
@@ -90,6 +91,16 @@ impl Passages {
             reading: AtomicBool::new(false),
             left: AtomicUsize::new(0),
             unread: AtomicUsize::new(0),
+        }
+    }
+
+    fn counted(&self) {
+        let start = Instant::now();
+        while self.reading.load(Ordering::Acquire)
+            && self.left.load(Ordering::Relaxed) == 0
+            && start.elapsed() < COUNTING
+        {
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -204,6 +215,8 @@ fn update(open: &OpenLibrary, next: &Stale) -> R<bool> {
 pub fn search_inside(state: &AppState, query: String, limit: Option<usize>) -> R<InsideBooks> {
     let open = state.current()?;
     let index = open.passages.index.as_ref()?;
+    refresh(state);
+    open.passages.counted();
     let limit = limit.unwrap_or(LIMIT).clamp(1, MOST);
     let found = index.search(&query, limit).map_err(e)?;
     let mut books: Vec<InsideBook> = Vec::new();

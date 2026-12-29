@@ -13,7 +13,7 @@ const WIDEST: usize = 240;
 const BEFORE: usize = 100;
 const AFTER: usize = 180;
 const LEAD: usize = 40;
-const SPREAD: f64 = 0.3;
+const SPREAD: f64 = 0.7;
 const RANKED: usize = 200;
 const RARE: usize = 8;
 const NEAR: usize = 20;
@@ -138,15 +138,16 @@ fn spaced(text: &str) -> String {
 }
 
 fn before(text: &str) -> String {
+    let text = text.rsplit('\n').next().unwrap_or(text);
     let from = text.ceil_char_boundary(text.len().saturating_sub(BEFORE));
     let near = &text[from..];
-    let ends = [". ", "! ", "? ", "” ", "\n"].iter();
+    let ends = [". ", "! ", "? ", "” "].iter();
     let sentence = ends.filter_map(|end| near.find(end).map(|at| at + end.len()));
     let word = near.find(' ').map_or(0, |at| at + 1);
     match sentence.min() {
-        _ if from == 0 => spaced(near),
-        Some(at) => spaced(&near[at..]),
-        None => format!("…{}", spaced(&near[word..])),
+        _ if from == 0 => near.to_string(),
+        Some(at) => near[at..].to_string(),
+        None => format!("…{}", &near[word..]),
     }
 }
 

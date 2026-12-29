@@ -319,7 +319,6 @@ fn all() -> [Named; 108] {
             library::list_books(s, caller.user, query)
         }),
         op("search_inside", ["query", "limit"], |s, _, (query, limit)| {
-            passages::refresh(s);
             passages::search_inside(s, query, limit)
         }),
         op(
