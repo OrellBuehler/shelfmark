@@ -59,7 +59,7 @@ Needs Xcode 27 on a Mac with an Apple chip, a JDK, the Android SDK, [Rust](../re
 The `testflight` workflow builds, signs and uploads the app after each merge that changes it. For a pull request that changes `iosApp/project.yml` or the signing, Apple only checks the app. The version is that of the [server](#version), and the build number is the number of the workflow run, so several builds can have the same version. Once a version is in the App Store, Apple takes no more builds of it, so the next upload needs a new version.
 
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
-- `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
+- `iosApp/testflight/export.plist` lists the app IDs with the names of their signing profiles. `iosApp/testflight/profile.mjs` gets the profiles from Apple, registers an app ID that is new, and makes a new profile when it is missing or no longer valid. An extension needs an entry there and a target in `iosApp/testflight.yml`.
 
 ## Version
 
