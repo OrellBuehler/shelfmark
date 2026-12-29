@@ -149,14 +149,19 @@ private class SheetEngine(
             }
         }
 
-    private fun words(text: String) =
-        Regex(text.split(SPACES).joinToString("\\s+") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+    private fun words(text: String) = Regex(text.split(SPACES).joinToString("\\s+") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
 
     suspend fun mark(quote: Quote) {
         if (quote.text.isBlank()) return
         val index = sheets.index(quote.place.totalProgression)
         val hits = open.ask { search(index, words(quote.text.trim())) }.orEmpty()
-        spot = hits.maxByOrNull { it.snippet.before.commonSuffixWith(quote.before).length }?.let { Here(index, it) }
+        spot =
+            hits
+                .maxByOrNull {
+                    it.snippet.before
+                        .commonSuffixWith(quote.before)
+                        .length
+                }?.let { Here(index, it) }
     }
 
     override fun show(found: Found) {
