@@ -170,7 +170,7 @@ private final class CarScreen: NSObject, @preconcurrency CPNowPlayingTemplateObs
         painting = Task { [weak self] in
             for (item, entry) in self?.books ?? [] where entry.pictured {
                 guard let self, !Task.isCancelled else { return }
-                let key = key(entry)
+                let key = self.key(entry)
                 if covers[key] == nil, let cover = await model.cover(entry, width: 400) { covers[key] = picture(cover, of: entry) }
                 if let cover = covers[key], item.image !== cover { item.setImage(cover) }
             }
