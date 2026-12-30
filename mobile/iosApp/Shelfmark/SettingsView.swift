@@ -40,9 +40,8 @@ struct SettingsView: View {
                     }
                     ReminderSetting()
                 }
-                Section("Library") {
-                    NavigationLink { AudibleView() } label: { label("Audible", "Bring your audiobooks into the library") }
-                    if model.account?.isAdmin == true {
+                if model.account?.isAdmin == true {
+                    Section("Library") {
                         NavigationLink { AudioFoldersView() } label: {
                             label("Audiobook folders", "Where the server finds your audiobooks")
                         }

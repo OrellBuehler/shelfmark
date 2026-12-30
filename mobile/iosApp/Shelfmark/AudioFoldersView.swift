@@ -83,7 +83,7 @@ struct AudioFoldersView: View {
             set: { on in change { try await $0.setManaged(folder: folder, on: on) } }
         )) {
             Text("Shelfmark may add files here")
-            Small("Needed for audiobooks from Audible.")
+            Small("Needed for new and moved audiobooks.")
         }
         if folder.missing > 0 { Button("Forget missing") { forgets = folder }.disabled(!idle) }
         Button("Scan") { model.catalog.audioFolders.scan(folder: folder) }.disabled(!idle || !folder.enabled || !folder.available)

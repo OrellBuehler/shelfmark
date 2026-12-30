@@ -398,29 +398,6 @@ final class ReaderTests: PhoneTests {
         XCTAssertTrue(text("2 audiobooks, 1 new").waitForExistence(timeout: 30))
         shot("settings-5-folders")
         app.navigationBars["Audiobook folders"].buttons.firstMatch.tap()
-
-        XCTAssertTrue(button("Audible").waitForExistence(timeout: 10))
-        button("Audible").tap()
-        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10))
-        app.buttons["Sign in"].tap()
-        let page = app.navigationBars["www.amazon.com"]
-        XCTAssertTrue(page.waitForExistence(timeout: 30))
-        shot("settings-6-sign-in")
-        page.buttons["Cancel"].tap()
-        XCTAssertTrue(page.waitForNonExistence(timeout: 10))
-        server("connect")
-        app.navigationBars["Audible"].buttons.firstMatch.tap()
-        XCTAssertTrue(button("Audible").waitForExistence(timeout: 10))
-        button("Audible").tap()
-        XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 10))
-        app.buttons["Sync now"].tap()
-        XCTAssertTrue(text("14 titles, 2 new").waitForExistence(timeout: 30))
-        XCTAssertTrue(button("Add audiobooks (2)").waitForExistence(timeout: 30))
-        button("Add audiobooks (2)").tap()
-        XCTAssertTrue(text("The Winter Ferry").waitForExistence(timeout: 10))
-        app.buttons["Add"].firstMatch.tap()
-        XCTAssertTrue(text("1 audiobook added to your library").waitForExistence(timeout: 30))
-        shot("settings-7-added")
     }
 
     private func fill(_ names: [String], _ words: String) {
