@@ -14,17 +14,24 @@ struct AudiobookView: View {
             let progress = model.progress(of: entry)
             List {
                 VStack(spacing: 4) {
-                    CoverView(entry: entry, width: 480).frame(height: 84)
+                    CoverView(entry: entry, width: 480).frame(height: 60)
                     Text(entry.title).font(.headline)
                     Text(entry.byline).font(.footnote)
-                    Text(facts(entry)).font(.caption2).foregroundStyle(.secondary)
+                    Group {
+                        if let readers = entry.audio?.narrators, !readers.isEmpty { Text("Read by \(readers.joined(separator: ", "))") }
+                        Text(model.facts(entry))
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
-                Button(heard(entry) ? "Listen on" : "Listen", systemImage: "play.fill") {
+                Button {
                     model.catalog.player.open(entry: entry, at: nil)
                     onPlay()
+                } label: {
+                    Label(heard(entry) ? "Listen on" : "Listen", systemImage: "play.fill").foregroundStyle(Color(argb: palette.onAccent))
                 }
                 .listItemTint(Color(argb: palette.accent))
                 if let progress {
@@ -51,17 +58,13 @@ struct AudiobookView: View {
                     }
                 }
             }
+            .tint(Color(argb: palette.accent))
             .alert("There is not enough free space on your watch.", isPresented: $isFull) {}
         }
     }
 
     private func heard(_ entry: Entry) -> Bool {
         entry.audiobookId.flatMap { model.heard[$0] }.map { $0.position > 0 } ?? false
-    }
-
-    private func facts(_ entry: Entry) -> String {
-        let narrators = entry.audio?.narrators.joined(separator: ", ") ?? ""
-        return [narrators.isEmpty ? nil : "Read by \(narrators)", model.facts(entry)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func download(_ entry: Entry) {

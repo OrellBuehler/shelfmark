@@ -31,7 +31,6 @@ private struct RootView: View {
                 BooksView()
             }
         }
-        .tint(Color(argb: theme.dark.accent))
         .environment(\.theme, theme)
     }
 }

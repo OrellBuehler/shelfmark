@@ -9,19 +9,21 @@ enum Screen: Hashable {
 struct BooksView: View {
     @EnvironmentObject private var model: WatchModel
     @EnvironmentObject private var speaker: PhoneSpeaker
+    @Environment(\.palette) private var palette
     @State private var path: [Screen] = []
     @State private var search = ""
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if let trouble { Text(trouble).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear) }
+                if !isAway { note }
                 if let books = model.books {
                     sections(books)
                 } else if trouble == nil {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
             }
+            .tint(Color(argb: palette.accent))
             .navigationTitle("Audiobooks")
             .searchable(text: $search)
             .onChange(of: search) { _, search in model.show(search: search) }
@@ -33,6 +35,12 @@ struct BooksView: View {
                 }
             }
         }
+    }
+
+    private var isAway: Bool { model.books != nil && model.account?.signedIn != false && model.problem == .unreachable }
+
+    @ViewBuilder private var note: some View {
+        if let trouble { Text(trouble).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear) }
     }
 
     private var trouble: String? {
@@ -57,6 +65,7 @@ struct BooksView: View {
             let saved = books.filter { $0.audioSaved || model.progress(of: $0) != nil }
             if !saved.isEmpty { Section("On this watch") { rows(saved) } }
         }
+        if isAway { note }
         Section(search.isEmpty ? "All audiobooks" : "Found") {
             if books.isEmpty { Text(search.isEmpty ? "There are no audiobooks on your server yet." : "No audiobook found.").foregroundStyle(.secondary) }
             rows(books)
