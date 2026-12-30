@@ -77,6 +77,8 @@ return function()
     plugin():remember("auto", true)
     web(1, "epubcfi(/6/8!/4/14/1:0)", 0.9)
     open(book(1))
+    local rolling = reader().rolling
+    until_(function() return rolling.mark_func or rolling.unmark_func end, 10, "the mark beside the line")
     until_(function() return shows("Paragraph 405 begins") end, 10, "the paragraph open in the browser")
     shot("paragraph")
     check(shows("Paragraph 405 begins"), "a book opens at the browser's sentence, not at its percentage")
