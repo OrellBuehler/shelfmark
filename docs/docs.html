@@ -279,6 +279,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#using">Using Shelfmark</a>
 <ul>
 <li><a href="#calibre">With a calibre library</a></li>
+<li><a href="#search-inside">Searching inside the books</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#reading">Reading</a></li>
@@ -331,6 +332,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#using">Using Shelfmark</a>
 <ul>
 <li><a href="#calibre">With a calibre library</a></li>
+<li><a href="#search-inside">Searching inside the books</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#reading">Reading</a></li>
@@ -381,6 +383,10 @@ nav.toc { margin: 0; display: block; }
 <p>Reading positions, highlights and notes are stored in a separate <code>shelfmark.db</code> next to <code>metadata.db</code>, so calibre's own data stays as calibre expects it.</p>
 <p>The library view offers a cover grid and a table, calibre search syntax (<code>tags:fantasy and rating:&gt;=4</code>), a browser for authors, series, tags, publishers, languages and formats, and saved searches. You can edit the metadata of one book or many at once, read embedded metadata from EPUB and PDF, and download metadata and covers from Open Library and Google Books. The reader opens EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes.</p>
 <p>Devices: send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, and copy books from a device back into the library.</p>
+
+<h3 id="search-inside"><a href="#search-inside">Searching inside the books</a></h3>
+<p>Type a sentence or a few words into the library search and choose <strong>Inside the books</strong> to find the passages that have them, in whichever book they are. A passage opens the reader there, with the words marked. Capitals, accents and punctuation don't matter, the last word can be incomplete, and a sentence you only half remember finds what comes closest. In the phone app the search has the row <strong>Search inside the books</strong>.</p>
+<p>EPUB, KEPUB and PDF files are searched, scans only if they contain recognized text. For that Shelfmark reads the text of each book once, in the background, when you open the library after adding or changing books, and keeps it in its own cache folder and not in the library. That takes about as much space as the text itself, around 0.5 MB for a novel.</p>
 
 <h3 id="audiobooks"><a href="#audiobooks">Audiobooks</a></h3>
 <p>Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:</p>
@@ -692,7 +698,7 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 <table style="margin-bottom: 20px">
 <thead><tr><th>Permission</th><th>Allows</th></tr></thead>
 <tbody>
-<tr><td>Read</td><td>search and read books, highlights, reading progress and statistics, devices and the files on them</td></tr>
+<tr><td>Read</td><td>search and read books, find a sentence inside them, highlights, reading progress and statistics, devices and the files on them</td></tr>
 <tr><td>Edit</td><td>change metadata, tags and series, look up metadata online, set reading status and rating</td></tr>
 <tr><td>Send</td><td>send books to devices and to Kindle by email, take them off the list, set the rules of automatic sending</td></tr>
 <tr><td>Devices</td><td>remove books and other files from devices, manage and assign reader settings</td></tr>
@@ -754,6 +760,7 @@ python3 scripts/koreader/check.py --server target/debug/shelfmark-server --korea
 <tr><td data-label="Path"><code>crates/devices</code></td><td data-label="Contents">E-reader detection and transfer</td></tr>
 <tr><td data-label="Path"><code>crates/reading</code></td><td data-label="Contents">Reading positions and annotations</td></tr>
 <tr><td data-label="Path"><code>crates/audio</code></td><td data-label="Contents">Audiobook index, folder scanning and transfers</td></tr>
+<tr><td data-label="Path"><code>crates/passages</code></td><td data-label="Contents">Index and search of the text inside the books</td></tr>
 <tr><td data-label="Path"><code>crates/reflow</code></td><td data-label="Contents">Turns PDFs into EPUBs with text recognition</td></tr>
 <tr><td data-label="Path"><code>crates/aax</code></td><td data-label="Contents">Turns Audible downloads into M4B files</td></tr>
 <tr><td data-label="Path"><code>crates/audible</code></td><td data-label="Contents">Audible library sync and downloads</td></tr>
