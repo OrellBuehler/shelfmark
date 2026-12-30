@@ -175,6 +175,15 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: ../reader/ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios-sim
       - run: |
           for try in 1 2 3; do
             ./gradlew :shared:compileKotlinWatchosSimulatorArm64 && exit
