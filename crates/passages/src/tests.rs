@@ -119,6 +119,18 @@ fn a_sentence_is_found_with_its_book_chapter_and_place() {
 }
 
 #[test]
+fn the_place_in_the_book_counts_the_size_of_the_files_like_the_readers_do() {
+    let shelf = Shelf::new();
+    let small = format!("<p>{}</p>", "Short words. ".repeat(20));
+    let large = format!("<p class=\"{}\">The last words.</p>", "wide ".repeat(400));
+    shelf.put(1, &[("One", &small), ("Two", &large)]);
+    let sizes = [page("One", &small).len() as f64, page("Two", &large).len() as f64];
+    let hit = &shelf.find("the last words").hits[0];
+    let place = (sizes[0] + hit.progression * sizes[1]) / (sizes[0] + sizes[1]);
+    assert!((hit.total - place).abs() < 1e-9);
+}
+
+#[test]
 fn writing_does_not_have_to_be_the_same() {
     let shelf = filled();
     assert_eq!(shelf.find("WHO'S THERE").hits[0].text, "Who’s there");

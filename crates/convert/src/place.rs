@@ -45,7 +45,6 @@ pub struct Section {
     pub href: String,
     pub media_type: String,
     pub ink: usize,
-    pub characters: usize,
     pub blocks: Vec<(usize, String)>,
     pub chapters: Vec<(usize, String)>,
 }
@@ -553,6 +552,12 @@ impl Places {
         self.epub.refs.len()
     }
 
+    pub fn size(&mut self, section: usize) -> u64 {
+        let linear = self.epub.refs.get(section).filter(|r| r.linear);
+        let path = linear.map(|r| self.epub.items[r.item].href.clone());
+        path.map_or(0, |path| self.epub.size(&path))
+    }
+
     pub fn section(&mut self, section: usize) -> Option<Section> {
         let item = self.epub.items[self.epub.refs.get(section)?.item].clone();
         let mut titles = Vec::new();
@@ -578,7 +583,6 @@ impl Places {
             href: encoded(&item.href),
             media_type: item.media_type,
             ink: words.ink.len(),
-            characters: words.characters(),
             blocks: blocks.map(|(&at, end)| (at, words.excerpt(at..end))).collect(),
             chapters,
         })

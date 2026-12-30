@@ -31,12 +31,13 @@ final class ScreensTests: PhoneTests {
         closeGuide()
         shot("inside-2-book")
         showControls()
-        let place = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page .* 7[23]%")).firstMatch
+        let place = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page .* 7[34]%")).firstMatch
         XCTAssertTrue(place.waitForExistence(timeout: 30))
         app.buttons["Back to books"].tap()
 
         let page = button("Page 2")
         XCTAssertTrue(page.waitForExistence(timeout: 30))
+        app.swipeUp(velocity: .slow)
         page.tap()
         XCTAssertTrue(app.images["Page 2"].waitForExistence(timeout: 60))
         closeGuide()
