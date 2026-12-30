@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    implementation(libs.glance)
     implementation(libs.pdfium)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)

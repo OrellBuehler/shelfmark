@@ -3,6 +3,8 @@ package app.shelfmark.library
 import app.cash.sqldelight.db.SqlDriver
 import app.shelfmark.api.models.AppRequest
 import app.shelfmark.api.models.SentDevice
+import app.shelfmark.api.models.SentListening
+import app.shelfmark.api.models.SentSpan
 import app.shelfmark.api.models.Session
 import app.shelfmark.api.models.Sync
 import app.shelfmark.api.models.UserRole
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -106,6 +109,9 @@ class Catalog internal constructor(
     private val figures = MutableStateFlow<Stats?>(null)
     private val skipped = MutableStateFlow(emptyMap<Long, Set<String>>())
     private val ready = MutableStateFlow(Offline())
+    private val uncounted = MutableStateFlow(emptyMap<String, Spent>())
+    private var included = emptyMap<String, Spent>()
+    private var counted = 0L
     private val look =
         MutableStateFlow(
             table.setting(APPEARANCE).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<Appearance>(it) }.getOrNull() }
@@ -160,6 +166,14 @@ class Catalog internal constructor(
     val purchases: StateFlow<List<Entry>> = purchased.asStateFlow()
     val hasAudio: StateFlow<Boolean> =
         entries.map { all -> all.orEmpty().any { it.playable } }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    val glimpses: Flow<Glimpse> =
+        combine(started, figures, uncounted, look, current) { _ -> }
+            .conflate()
+            .map {
+                delay(BRIEFLY)
+                glimpse()
+            }.distinctUntilChanged()
 
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
@@ -535,6 +549,7 @@ class Catalog internal constructor(
             val news = server(account).sync(sent)
             changing.withLock {
                 if (current.value != account) return
+                uncounted.update { it + spent(spans, listened) }
                 journal.keep(sent, news)
                 news.words?.let { vocabulary.keep(words, it) }
                 news.listened?.let { listenings.keep(listened, it) }
@@ -563,11 +578,58 @@ class Catalog internal constructor(
         }
 
     private suspend fun count(account: Account) {
+        counted = now()
+        val known = uncounted.value
         val found = server(account).stats(offset())
         changing.withLock {
             if (current.value != account) return
             table.setSetting(STATS, json.encodeToString(found))
+            included += known
+            uncounted.update { it.filter { (id, spent) -> known[id] != spent } }
             figures.value = found
+        }
+    }
+
+    private fun spent(
+        read: List<SentSpan>,
+        listened: List<SentListening>,
+    ) = read.associate { it.id to Spent(day(it.start, offset()), it.seconds.toLong()) } +
+        listened.associate { it.id to Spent(day(it.start, offset()), (it.seconds ?: 0.0).toLong()) }
+
+    suspend fun glimpse(): Glimpse =
+        withContext(Dispatchers.IO) {
+            awaitEntries()
+            withContext(writing) {}
+            changing.withLock {
+                val book = started(entries.value.orEmpty(), spots.value, heard.value).firstOrNull()
+                val more =
+                    (uncounted.value + spent(journal.spans(), listenings.waiting())).map { (id, spent) ->
+                        spent.copy(seconds = spent.seconds - (included[id]?.seconds ?: 0))
+                    }
+                Glimpse(
+                    hasAccount = current.value != null,
+                    book = book,
+                    left = book?.takeIf { !it.listens }?.let { timeLeft(it.entry.id) },
+                    days = tallies(figures.value, more, day(now(), offset())),
+                    appearance = look.value,
+                )
+            }
+        }
+
+    private suspend fun awaitEntries() {
+        if (current.value != null) withTimeoutOrNull(PATIENCE) { entries.filterNotNull().first() }
+    }
+
+    suspend fun freshen() {
+        if (current.value?.signedIn != true) return
+        awaitEntries()
+        if (now() - counted < FRESH) return
+        counted = now()
+        sync()
+        run {
+            val account = signedIn()
+            server(account).books(known()?.ifEmpty { null })?.let { keep(it, account) }
+            count(account)
         }
     }
 
@@ -1037,6 +1099,9 @@ class Catalog internal constructor(
         release.value = null
         searches.value = emptyList()
         figures.value = null
+        uncounted.value = emptyMap()
+        included = emptyMap()
+        counted = 0
         skipped.value = emptyMap()
         ready.value = Offline()
         look.value = Appearance()
@@ -1064,6 +1129,8 @@ class Catalog internal constructor(
     private fun Entry.coverName(width: Int) = "$id-${lastModified.filter { it.isLetterOrDigit() }}-$width"
 
     private companion object {
+        const val BRIEFLY = 10_000L
+        const val FRESH = 1_800_000L
         const val LIST = "list"
         const val MOST = 3
         const val ORDER = "order"
