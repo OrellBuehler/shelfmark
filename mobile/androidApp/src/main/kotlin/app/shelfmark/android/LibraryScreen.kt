@@ -81,6 +81,7 @@ fun LibraryScreen(
     onChoose: (Long) -> Unit,
     onPick: (Pick) -> Unit,
     onBrowse: (Kind) -> Unit,
+    onInside: (String) -> Unit,
     onDiscover: (String) -> Unit,
     onSignIn: () -> Unit,
     bar: @Composable () -> Unit,
@@ -139,7 +140,7 @@ fun LibraryScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Notice(problem, account, onSignIn)
                         if (searches) {
-                            Suggestions(suggested, onPick)
+                            Suggestions(suggested, onPick, onInside = { onInside(filter.search) })
                         } else {
                             Doors(Kind.entries.filter { kind -> kind != Kind.Status && choices.any { it.pick.kind == kind } }, onBrowse)
                         }
@@ -200,17 +201,31 @@ private fun Doors(
 private fun Suggestions(
     found: List<Choice>,
     onPick: (Pick) -> Unit,
+    onInside: () -> Unit,
 ) {
+    Suggestion(R.drawable.ic_search_text, null, stringResource(R.string.search_inside), onClick = onInside)
     found.forEach { choice ->
-        Row(
-            Modifier.fillMaxWidth().clickable { onPick(choice.pick) }.padding(vertical = 4.dp),
-            Arrangement.spacedBy(14.dp),
-            Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(choice.pick.kind.icon), stringResource(choice.pick.kind.label), tint = MaterialTheme.colorScheme.primary)
-            Text(choice.pick.name, Modifier.weight(1f), overflow = TextOverflow.Ellipsis, maxLines = 1)
-            Muted(choice.text)
-        }
+        val kind = choice.pick.kind
+        Suggestion(kind.icon, stringResource(kind.label), choice.pick.name, choice.text) { onPick(choice.pick) }
+    }
+}
+
+@Composable
+private fun Suggestion(
+    icon: Int,
+    label: String?,
+    text: String,
+    hint: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
+        Arrangement.spacedBy(14.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), label, tint = MaterialTheme.colorScheme.primary)
+        Text(text, Modifier.weight(1f), overflow = TextOverflow.Ellipsis, maxLines = 1)
+        if (hint != null) Muted(hint)
     }
 }
 

@@ -33,6 +33,7 @@ class ReaderTest : PhoneTest() {
         find(By.text("By the coast"))
         tap(By.desc("Go back"))
         find(title)
+        assertTrue(device.wait(Until.gone(By.text("By the coast")), 10_000))
         find(By.clazz("android.widget.EditText")).text = "zund"
         find(By.text("Émile und die Brücke"))
         find(By.text("Jürg Zünd"))

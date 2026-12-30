@@ -19,6 +19,68 @@ final class ScreensTests: PhoneTests {
         app.buttons["Show covers"].tap()
     }
 
+    func testHighlightsOfAllBooksAreSearched() {
+        let quote = button("the poor little thing")
+        openLibrary()
+        app.tabBars.buttons["Home"].tap()
+        let all = app.buttons["See all: Highlights"]
+        reveal(all)
+        XCTAssertTrue(quote.exists)
+        shot("highlights-1-home")
+        all.tap()
+        let search = app.searchFields["Search highlights and notes"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        shot("highlights-2")
+        search.tap()
+        search.typeText("zeppelin")
+        XCTAssertTrue(app.staticTexts["Nothing found."].waitForExistence(timeout: 10))
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "mind baby\n")
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        shot("highlights-3-search")
+        quote.tap()
+        waitUntilGone(quote)
+        closeGuide()
+        shot("highlights-4-book")
+        showControls()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(quote.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Insights"].tap()
+        reach(button("Highlights,"))
+        shot("highlights-5-insights")
+    }
+
+    func testASentenceIsFoundInsideTheBooks() {
+        openLibrary()
+        find("the tide")
+        button("Search inside the books").tap()
+        let passage = button("contemptuous tones")
+        XCTAssertTrue(passage.waitForExistence(timeout: 30))
+        shot("inside-1")
+        passage.tap()
+        waitUntilGone(passage)
+        closeGuide()
+        shot("inside-2-book")
+        showControls()
+        let place = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page .* 7[34]%")).firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 30))
+        app.buttons["Back to books"].tap()
+
+        let page = button("Page 2")
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        app.swipeUp(velocity: .slow)
+        page.tap()
+        XCTAssertTrue(app.images["Page 2"].waitForExistence(timeout: 60))
+        closeGuide()
+        shot("inside-3-pdf")
+        showControls()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        find("xyz")
+        XCTAssertTrue(text("No book has these words").waitForExistence(timeout: 30))
+        shot("inside-4-nothing")
+    }
+
     func testABookIsContinuedAndReadAloud() {
         openLibrary()
         server("read")

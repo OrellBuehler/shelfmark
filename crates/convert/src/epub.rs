@@ -51,6 +51,7 @@ pub struct SpineRef {
     pub step: usize,
     pub id: Option<String>,
     pub item: usize,
+    pub linear: bool,
 }
 
 pub struct Epub {
@@ -143,6 +144,11 @@ impl Epub {
             return Err(invalid(format!("{path} is too large")));
         }
         Ok(buf)
+    }
+
+    pub fn size(&mut self, path: &str) -> u64 {
+        let entry = self.names.get(path);
+        entry.and_then(|&at| self.zip.by_index_raw(at).ok()).map_or(0, |f| f.size())
     }
 
     pub fn has(&self, path: &str) -> bool {
@@ -255,6 +261,7 @@ impl Epub {
                     step: 2 * at + 2,
                     id: r.attr("id").map(String::from),
                     item: i,
+                    linear: r.attr("linear") != Some("no"),
                 });
                 if is_xhtml(&self.items[i].media_type) && !self.spine.contains(&i) {
                     self.spine.push(i);

@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_interpret::{InterpreterCache, InterpreterSettings};
 use hayro::hayro_syntax::{self, LoadPdfError};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
@@ -52,6 +52,12 @@ impl Pdf {
         let page = &self.0.pages()[index];
         let (width, height) = page.render_dimensions();
         digital::text(digital::letters(page, scale(width, height), fonts), image)
+    }
+
+    pub(crate) fn plain(&self) -> Vec<String> {
+        let cache = InterpreterCache::new();
+        let pages = self.0.pages().iter();
+        pages.map(|page| digital::plain(page, &cache)).collect()
     }
 
     pub(crate) fn render(&self, index: usize) -> RgbImage {

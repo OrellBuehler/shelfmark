@@ -9,6 +9,7 @@
 	import ReadingPage from "#lib/components/reading/ReadingPage.svelte";
 	import DevicesSheet from "#lib/components/devices/DevicesSheet.svelte";
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
+	import HighlightsPage from "#lib/components/highlights/HighlightsPage.svelte";
 	import Activity from "#lib/components/library/Activity.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import BookCount from "#lib/components/library/BookCount.svelte";
@@ -18,7 +19,9 @@
 	import PhoneBar from "#lib/components/library/PhoneBar.svelte";
 	import PhoneSheet from "#lib/components/library/PhoneSheet.svelte";
 	import PlayerBar from "#lib/components/library/PlayerBar.svelte";
+	import InsideArea from "#lib/components/library/InsideArea.svelte";
 	import KindleSendDialog from "#lib/components/library/KindleSendDialog.svelte";
+	import SearchIn from "#lib/components/library/SearchIn.svelte";
 	import SettingsPage from "#lib/components/settings/SettingsPage.svelte";
 	import SideMenu from "#lib/components/library/SideMenu.svelte";
 	import TabBar from "#lib/components/library/TabBar.svelte";
@@ -97,6 +100,8 @@
 		if (key === "/" && !mod) {
 			e.preventDefault();
 			lib.searchEl?.focus();
+		} else if (lib.inside) {
+			return;
 		} else if (mod && key === "a") {
 			e.preventDefault();
 			lib.selectAll();
@@ -140,13 +145,22 @@
 	const sidebarMax = pct(460);
 	const detailsMin = pct(360);
 	const detailsMax = pct(700);
-	const PAGES = { discover: DiscoverArea, reading: ReadingPage, devices: DevicesPage, settings: SettingsPage };
+	const PAGES = { discover: DiscoverArea, highlights: HighlightsPage, reading: ReadingPage, devices: DevicesPage, settings: SettingsPage };
 	const Page = $derived(lib.page === "library" ? null : PAGES[lib.page]);
 	const SHEET = "overflow-hidden rounded-2xl border bg-background";
 	const GAP = "w-2.5 bg-transparent after:inset-y-[45%] after:rounded-full after:transition-colors hover:after:bg-foreground/25 data-[active]:after:bg-primary";
 </script>
 
 <svelte:window {onkeydown} />
+
+{#snippet books()}
+	{#if lib.inside}
+		<div class="min-h-0 flex-1"><InsideArea /></div>
+	{:else}
+		<FilterChips />
+		<div class="min-h-0 flex-1"><BookArea /></div>
+	{/if}
+{/snippet}
 
 {#if !lib.ready}
 	<div class="size-full bg-background"></div>
@@ -160,8 +174,8 @@
 				<div class="min-h-0 flex-1"><Page /></div>
 			{:else}
 				<main class="flex min-h-0 flex-1 flex-col">
-					<FilterChips />
-					<div class="min-h-0 flex-1"><BookArea /></div>
+					<SearchIn />
+					{@render books()}
 				</main>
 				<PhoneSheet open={lib.filterSheet} title="Filter" onclose={() => (lib.filterSheet = false)} class="h-[85dvh]!">
 					<div class="min-h-0 flex-1 bg-sidebar p-2 pb-0"><Browse /></div>
@@ -205,8 +219,8 @@
 							<Resizable.Pane order={1} minSize={30} class={SHEET}>
 								<main class="flex h-full min-w-0 flex-col">
 									<Toolbar />
-									<FilterChips />
-									<div class="min-h-0 flex-1"><BookArea /></div>
+									<SearchIn />
+									{@render books()}
 								</main>
 							</Resizable.Pane>
 							{#if lib.detailsOpen}

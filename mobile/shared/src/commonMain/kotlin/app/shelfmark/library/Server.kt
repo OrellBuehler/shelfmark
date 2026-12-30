@@ -49,6 +49,7 @@ import app.shelfmark.api.models.RemoveFormatRequest
 import app.shelfmark.api.models.RootUpdate
 import app.shelfmark.api.models.SavedSearch
 import app.shelfmark.api.models.Scope
+import app.shelfmark.api.models.SearchInsideRequest
 import app.shelfmark.api.models.Session
 import app.shelfmark.api.models.SetCoverFromFileRequest
 import app.shelfmark.api.models.SetCoverFromUrlRequest
@@ -119,6 +120,8 @@ private const val VERSIONED = "/api/v1/"
 private const val UNVERSIONED = "/api/"
 private const val CHUNK = 64L * 1024
 private const val PATIENCE = 180_000L
+private const val PASSAGES = 100L
+private val missing = listOf("Command search_inside not found", "This needs an admin account")
 
 enum class Problem {
     Unreachable,
@@ -286,6 +289,13 @@ internal class Server(
 
     suspend fun find(query: String): Set<Long> =
         ask { api.listBooks(ListBooksRequest(ListQuery(search = query, scope = Scope.all))) }.mapTo(mutableSetOf()) { it.id }
+
+    suspend fun inside(search: String): Passages =
+        try {
+            ask { slow.searchInside(SearchInsideRequest(search, PASSAGES)) }.passages(search)
+        } catch (refused: Refused) {
+            throw if (refused.message in missing) Refused(Problem.Outdated) else refused
+        }
 
     suspend fun sync(sent: Sync): Synced = ask { api.sync(sent) }
 

@@ -73,6 +73,7 @@ import app.shelfmark.library.GoalKind
 import app.shelfmark.library.Sheet
 import app.shelfmark.library.Stats
 import app.shelfmark.library.Term
+import app.shelfmark.library.counted
 import app.shelfmark.library.duration
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -85,6 +86,7 @@ fun StatsScreen(
     catalog: Catalog,
     onChoose: (Long) -> Unit,
     onWords: () -> Unit,
+    onHighlights: () -> Unit,
     onSignIn: () -> Unit,
     bar: @Composable () -> Unit,
 ) {
@@ -94,6 +96,7 @@ fun StatsScreen(
     val problem by catalog.problem.collectAsState()
     val account by catalog.account.collectAsState()
     val words by catalog.words.collectAsState()
+    val highlights by catalog.highlights.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.background
@@ -131,13 +134,16 @@ fun StatsScreen(
             ) {
                 if (problem != null || account?.signedIn == false) wide { Notice(problem, account, onSignIn) }
                 val shown = stats
-                val practice: @Composable () -> Unit = {
-                    if (words.isNotEmpty()) Words(words.size, remember(words) { catalog.due().size }, onWords)
+                val kept: @Composable () -> Unit = {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (words.isNotEmpty()) Words(words.size, remember(words) { catalog.due().size }, onWords)
+                        if (highlights.isNotEmpty()) More(stringResource(R.string.marks), counted(highlights), onHighlights)
+                    }
                 }
                 if (shown != null) {
-                    numbers(shown, catalog, practice, onChoose)
+                    numbers(shown, catalog, kept, onChoose)
                 } else {
-                    wide(practice)
+                    wide(kept)
                     if (problem == null) wide { Loading() }
                 }
             }
@@ -154,7 +160,7 @@ fun StatsScreen(
 private fun LazyGridScope.numbers(
     stats: Stats,
     catalog: Catalog,
-    practice: @Composable () -> Unit,
+    kept: @Composable () -> Unit,
     onChoose: (Long) -> Unit,
 ) {
     wide { Goals(stats.aims.filter { it.isSet }) }
@@ -165,7 +171,7 @@ private fun LazyGridScope.numbers(
         wide { Month(stats) }
         wide { Weekdays(stats) }
     }
-    wide(practice)
+    wide(kept)
     if (stats.books.isNotEmpty()) {
         wide {
             Ranking(
@@ -363,14 +369,22 @@ private fun Words(
     all: Int,
     due: Int,
     onOpen: () -> Unit,
+) = More(
+    stringResource(R.string.words),
+    pluralStringResource(R.plurals.words_kept, all, all) + if (due > 0) " · " + stringResource(R.string.words_due, due) else "",
+    onOpen,
+)
+
+@Composable
+private fun More(
+    title: String,
+    text: String,
+    onOpen: () -> Unit,
 ) = Panel {
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Title(stringResource(R.string.words))
-            Muted(
-                pluralStringResource(R.plurals.words_kept, all, all) +
-                    if (due > 0) " · " + stringResource(R.string.words_due, due) else "",
-            )
+            Title(title)
+            Muted(text)
         }
         Icon(painterResource(R.drawable.ic_next), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

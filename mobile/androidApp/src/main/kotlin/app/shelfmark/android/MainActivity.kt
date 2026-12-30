@@ -262,9 +262,14 @@ class MainActivity : ComponentActivity() {
 
                                     is Route.Shelf -> ShelfScreen(catalog, shown.pick, choose, signIn, back, mini)
                                     is Route.Browse -> BrowseScreen(catalog, shown.kind, pick, back, mini)
+                                    is Route.Inside -> {
+                                        InsideScreen(catalog, library, shown.search, { open = it }, choose, signIn, back, mini)
+                                    }
+
                                     is Route.Files -> FilesScreen(catalog, shown.target, back)
                                     is Route.Sent -> SentScreen(catalog, shown.target, back)
                                     Route.Words -> WordsScreen(catalog, choose, back)
+                                    Route.Highlights -> HighlightsScreen(catalog, library, choose, { open = it }, back, mini)
                                     Route.Settings -> SettingsScreen(catalog, signIn, back)
                                     Page.Home -> {
                                         HomeScreen(
@@ -277,6 +282,7 @@ class MainActivity : ComponentActivity() {
                                                 page = Page.Library
                                             },
                                             { page = Page.Stats },
+                                            { go(Route.Highlights) },
                                             { go(Route.Settings) },
                                             signIn,
                                             { adds = true },
@@ -289,11 +295,12 @@ class MainActivity : ComponentActivity() {
                                             scope.launch { catalog.discover.search(search) }
                                             page = Page.Discover
                                         }
-                                        LibraryScreen(catalog, choose, pick, { go(Route.Browse(it)) }, discover, signIn, bar)
+                                        val inside = { search: String -> go(Route.Inside(search)) }
+                                        LibraryScreen(catalog, choose, pick, { go(Route.Browse(it)) }, inside, discover, signIn, bar)
                                     }
 
                                     Page.Discover -> DiscoverScreen(catalog, choose, signIn, bar)
-                                    Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, signIn, bar)
+                                    Page.Stats -> StatsScreen(catalog, choose, { go(Route.Words) }, { go(Route.Highlights) }, signIn, bar)
                                     Page.Devices -> DevicesScreen(catalog, { go(Route.Files(it)) }, { go(Route.Sent(it)) }, signIn, bar)
                                 }
                             }
@@ -332,6 +339,12 @@ private sealed interface Route {
         override val key get() = "browse"
     }
 
+    data class Inside(
+        val search: String,
+    ) : Route {
+        override val key get() = "inside"
+    }
+
     data class Files(
         val target: String,
     ) : Route {
@@ -346,6 +359,10 @@ private sealed interface Route {
 
     data object Words : Route {
         override val key get() = "words"
+    }
+
+    data object Highlights : Route {
+        override val key get() = "highlights"
     }
 
     data object Settings : Route {

@@ -6243,6 +6243,7 @@ dependencies = [
  "shelfmark-formats",
  "shelfmark-library",
  "shelfmark-model",
+ "shelfmark-passages",
  "shelfmark-reading",
  "shelfmark-reflow",
  "tempfile",
@@ -6376,6 +6377,20 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "shelfmark-passages"
+version = "2.0.0"
+dependencies = [
+ "flate2",
+ "rusqlite",
+ "shelfmark-convert",
+ "shelfmark-reflow",
+ "tempfile",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "zip",
 ]
 
 [[package]]

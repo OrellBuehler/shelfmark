@@ -11,7 +11,7 @@ use crate::kindle::{self, DeviceCall, DeviceFile, DeviceStore, Pending, Smtp};
 use crate::ops::{Args, OPS, Run, unknown};
 use crate::policy::{Hosted, Policy, Staged};
 use crate::state::AppState;
-use crate::{Caller, PrefsStore, R, audible, audio, device_files, e, library, media, reflow};
+use crate::{Caller, PrefsStore, R, audible, audio, device_files, e, library, media, passages, reflow};
 
 #[derive(Clone)]
 pub struct Service {
@@ -24,9 +24,9 @@ impl Service {
     }
 
     pub fn new(config_dir: &Path, cache_dir: &Path) -> Self {
-        Service {
-            state: Arc::new(AppState::load(config_dir, cache_dir)),
-        }
+        let state = Arc::new(AppState::load(config_dir, cache_dir));
+        passages::refresh(&state);
+        Service { state }
     }
 
     pub fn hosted(
@@ -36,9 +36,9 @@ impl Service {
         prefs: Option<Arc<dyn PrefsStore>>,
     ) -> R<Self> {
         let policy = Policy::new(&hosted)?;
-        Ok(Service {
-            state: Arc::new(AppState::hosted(config_dir, cache_dir, policy, prefs)?),
-        })
+        let state = Arc::new(AppState::hosted(config_dir, cache_dir, policy, prefs)?);
+        passages::refresh(&state);
+        Ok(Service { state })
     }
 
     fn admit(&self, caller: &Caller, op: &str, a: &mut Args) -> R<Staged> {

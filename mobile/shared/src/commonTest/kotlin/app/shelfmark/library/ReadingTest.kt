@@ -96,6 +96,42 @@ class ReadingTest {
     }
 
     @Test
+    fun lookingUpAPassageIsNotReading() {
+        val reading = reading(place(0.1))
+        reading.visit(place(0.5, "two.xhtml"))
+        reading.resume()
+        assertEquals(place(0.1), reading.back)
+        reading.reached(place(0.502, "two.xhtml"))
+        clock += 60_000
+        reading.reached(place(0.4, "two.xhtml"))
+        assertTrue(reading.isVisit)
+        assertTrue(reading.stays(place(0.2)))
+        clock += 60_000
+        reading.pause()
+        reading.resume()
+        assertEquals(emptyList(), places)
+        assertEquals(emptyList(), reads)
+        reading.reached(place(0.5, "two.xhtml"))
+        clock += 30_000
+        reading.reached(place(0.6, "two.xhtml"))
+        assertFalse(reading.isVisit)
+        assertFalse(reading.stays(place(0.3)))
+        assertEquals(listOf(0.6), places)
+        assertEquals(listOf(Read(120_000, 30, 0.05, 0.06)), reads)
+        assertEquals(place(0.2), reading.back)
+        reading.visit(place(0.5))
+        reading.leave()
+        assertEquals(place(0.6, "two.xhtml"), reading.back)
+        reading.reached(place(0.0))
+        assertEquals(listOf(0.6, 0.0), places)
+        reading.visit(place(0.5))
+        reading.reached(place(0.5))
+        clock += 1_000
+        reading.reached(place(0.6))
+        assertEquals(listOf(0.6, 0.0, 0.6), places)
+    }
+
+    @Test
     fun theTimeLeftFollowsYourPace() {
         val chapters = listOf(Chapter("One", "one.xhtml", 0, 0.0), Chapter("Two", "two.xhtml", 0, 0.5), Chapter("Note", "note.xhtml", 0))
         assertEquals(Outlook(chapters[0], null, null, null, null), reading().outlook(chapters, 0.1))

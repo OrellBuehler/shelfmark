@@ -25,10 +25,15 @@
 	import { appPalette, palettes, type Palette } from "./themes";
 	import TopBar from "./TopBar.svelte";
 
-	let { id, format, src }: { id: number; format: string | null; src: string | null } = $props();
+	let {
+		id,
+		format,
+		src,
+		at
+	}: { id: number; format: string | null; src: string | null; at: string | null } = $props();
 
 	prefs.init();
-	const reader = untrack(() => new Reader(id, format, src));
+	const reader = untrack(() => new Reader(id, format, src, at));
 	const root = document.documentElement;
 	const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -227,12 +232,17 @@
 					</span>
 				</div>
 			{/if}
-			{#if reader.resumed}
+			{#if reader.resumed && (reader.resumed.fresh || chromeShown)}
 				<div
-					class="bg-popover text-popover-foreground ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto flex max-w-full items-center rounded-2xl py-1 pr-1 pl-4 text-sm shadow-lg ring-1"
+					class={cn(
+						"bg-popover text-popover-foreground ring-foreground/10 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto flex max-w-full items-center rounded-2xl py-1 pr-1 text-sm shadow-lg ring-1",
+						reader.resumed.from ? "pl-4" : "pl-1"
+					)}
 					role="status"
 				>
-					<span class="mr-1 line-clamp-2 min-w-0 text-balance">Continued from {reader.resumed.from}</span>
+					{#if reader.resumed.from}
+						<span class="mr-1 line-clamp-2 min-w-0 text-balance">Continued from {reader.resumed.from}</span>
+					{/if}
 					{#if reader.resumed.back}
 						<Button variant="ghost" size="sm" class="rounded-full" onclick={() => reader.goBack()}>
 							<Undo2 /> Go back to {Math.round(reader.resumed.back.fraction * 100)}%

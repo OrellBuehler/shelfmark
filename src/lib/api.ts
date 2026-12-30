@@ -291,6 +291,16 @@ export interface Annotation {
 	updated: string;
 }
 
+export interface MarkedBook {
+	book: BookSummary;
+	marks: Annotation[];
+}
+
+export interface Highlights {
+	today: string | null;
+	books: MarkedBook[];
+}
+
 export interface ReadAt {
 	book: BookId;
 	source: string;
@@ -364,6 +374,33 @@ export interface SyncRequest extends SyncQueue {
 	device: { id: string; name: string };
 	sentAt: number;
 	pull: boolean;
+}
+
+export interface BookPassage {
+	chapter: string | null;
+	before: string;
+	text: string;
+	after: string;
+	locator: {
+		href: string;
+		type: string;
+		locations: { progression: number; totalProgression: number };
+		text: { before: string; highlight: string };
+	};
+}
+
+export interface InsideBook {
+	book: BookSummary;
+	format: string;
+	passages: BookPassage[];
+}
+
+export interface InsideBooks {
+	books: InsideBook[];
+	closest: boolean;
+	more: boolean;
+	left: number;
+	unread: number;
 }
 
 export interface AudioRoot {
@@ -734,6 +771,9 @@ export const api = {
 	createLibrary: (path: string) => invoke<LibraryInfo>("create_library", { path }),
 
 	listBooks: (query: ListQuery = {}) => invoke<BookSummary[]>("list_books", { query }),
+	searchInside: (query: string, limit?: number) => invoke<InsideBooks>("search_inside", { query, limit: limit ?? null }),
+	passageCfi: (book: BookId, format: string, locator: BookPassage["locator"]) =>
+		invoke<string | null>("passage_cfi", { book, format, locator }),
 	getBook: (id: BookId) => invoke<Book>("get_book", { id }),
 	categories: (search?: string | null, scope?: Scope) =>
 		invoke<Category[]>("get_categories", { search: search ?? null, scope: scope ?? null }),
@@ -809,6 +849,7 @@ export const api = {
 	sync: (request: SyncRequest, keepalive = false) =>
 		platform.invoke<void>("sync", { ...request }, { keepalive }),
 	annotations: (id: BookId) => invoke<Annotation[]>("annotations", { id }),
+	highlights: () => invoke<Highlights>("highlights", { offset: -new Date().getTimezoneOffset() }),
 
 	audioStatus: () => invoke<AudioStatus>("audio_status"),
 	audioAddRoot: (inLibrary: boolean, path?: string) =>

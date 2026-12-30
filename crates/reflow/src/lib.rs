@@ -29,6 +29,20 @@ pub use error::{Error, Result};
 pub use files::{Download, install, missing, supported, sweep};
 pub use review::{Changes, Closeups, Review, closeups, page, picture, review, revise};
 
+pub struct PdfText {
+    pub pages: Vec<String>,
+    pub chapters: Vec<(usize, String)>,
+}
+
+pub fn pdf_text(src: &Path) -> Result<PdfText> {
+    let pdf = pdf::Pdf::open(src)?;
+    let marks = pdf.outline().into_iter();
+    Ok(PdfText {
+        pages: pdf.plain(),
+        chapters: marks.map(|mark| (mark.sheet, mark.title)).collect(),
+    })
+}
+
 pub fn pdf_to_epub(
     src: &Path,
     dst: &Path,

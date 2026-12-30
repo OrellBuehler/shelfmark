@@ -4490,6 +4490,55 @@ async fn readers_sync_what_they_did_while_offline() {
 }
 
 #[tokio::test]
+async fn highlights_of_all_books_come_in_one_list() {
+    let f = fixture(password, 1 << 20);
+    let dune = add_book(&f, "Dune.epub").await;
+    let other = add_file(&f, "Inline.fb2", fb2()).await;
+    let ann = sign_in(&f.app).await;
+    let mia = member(&f, "mia").await;
+    let save = async |cookie: &str, id: &str, book: i64, more: Value| {
+        let mut mark = json!({
+            "id": id, "bookId": book, "kind": "highlight", "position": "epubcfi(/6/2)", "text": id,
+            "created": "2020-01-01T00:00:00Z", "updated": "2020-01-01T00:00:00Z",
+        });
+        mark.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let reply = rpc(&f.app, cookie, "save_annotation", json!({"annotation": mark})).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+    };
+    let list = async |cookie: &str| {
+        let reply = rpc(&f.app, cookie, "highlights", json!({"offset": 60})).await;
+        assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json());
+        reply.json()
+    };
+    assert_eq!(list(&ann).await, json!({"today": null, "books": []}));
+
+    save(&ann, "second", dune, json!({"created": "2021-01-01T00:00:00Z"})).await;
+    save(&ann, "first", dune, json!({"note": "worms"})).await;
+    save(&ann, "third", other, json!({"created": "2022-01-01T00:00:00Z"})).await;
+    save(&ann, "bare", dune, json!({"kind": "bookmark"})).await;
+    save(&ann, "noted", dune, json!({"kind": "bookmark", "note": "here"})).await;
+    save(&mia, "hers", dune, json!({})).await;
+
+    let mine = list(&ann).await;
+    let ids = |book: &Value| -> Vec<String> {
+        let marks = book["marks"].as_array().unwrap();
+        marks.iter().map(|m| m["id"].as_str().unwrap().into()).collect()
+    };
+    assert_eq!(mine["books"][0]["book"]["id"], other);
+    assert_eq!(ids(&mine["books"][0]), ["third"]);
+    assert_eq!(mine["books"][1]["book"]["id"], dune);
+    assert_eq!(ids(&mine["books"][1]), ["first", "noted", "second"]);
+    assert!(["first", "second", "third"].contains(&mine["today"].as_str().unwrap()));
+    assert_eq!(list(&mia).await["today"], "hers");
+
+    let gone = rpc(&f.app, &ann, "delete_books", json!({"ids": [dune]})).await;
+    assert_eq!(gone.status, StatusCode::OK, "{:?}", gone.json());
+    let mine = list(&ann).await;
+    assert_eq!(mine["books"].as_array().unwrap().len(), 1);
+    assert_eq!(mine["today"], "third");
+}
+
+#[tokio::test]
 async fn words_looked_up_on_one_device_can_be_practised_on_another() {
     let f = fixture(password, 1 << 20);
     let book = add_book(&f, "Dune.epub").await;
@@ -6186,6 +6235,15 @@ async fn an_access_token_opens_mcp_within_its_permissions_and_nothing_else() {
     let found: Value = serde_json::from_str(&found).unwrap();
     assert_eq!(found["total"], 1);
     assert_eq!(found["books"][0]["id"], book);
+    inside(&f, &mia, "arrakis", book).await;
+    let words = json!({"text": "one arrakis"});
+    let (failed, found) = tool(&f, &token, "search_inside_books", words).await;
+    assert!(!failed, "{found}");
+    let found: Value = serde_json::from_str(&found).unwrap();
+    assert_eq!(found["books"][0]["book"]["id"], book);
+    let passage = &found["books"][0]["passages"][0];
+    assert_eq!(passage["text"], "One Arrakis");
+    assert_eq!((&passage["progress"], &passage["locator"]), (&json!(0.0), &Value::Null));
 
     let (failed, why) = tool(&f, &token, "send_to_device", json!({"ids": [book], "target": "device:1"})).await;
     assert!(failed);
@@ -8912,6 +8970,7 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
     for (name, value) in patch.as_object().unwrap() {
         assert_eq!(&edited[name], value, "{name}");
     }
+    check_sample("inside", inside(&f, &cookie, "the tide", id).await);
     let mut audiobooks = serde_json::Map::new();
     for id in [songs, orchard] {
         let mut book = rpc(&f.app, &cookie, "audiobook", json!({"id": id})).await.json();
@@ -8922,6 +8981,19 @@ async fn the_answers_the_mobile_app_is_tested_with_are_up_to_date() {
         audiobooks.insert(id.to_string(), book);
     }
     check_sample("audiobooks", Value::Object(audiobooks));
+}
+
+async fn inside(f: &Fixture, cookie: &str, query: &str, book: i64) -> Value {
+    for _ in 0..400 {
+        let args = json!({"query": query, "limit": 4});
+        let found = rpc(&f.app, cookie, "search_inside", args).await.json();
+        let books = found["books"].as_array().unwrap();
+        if found["left"] == 0 && books.iter().any(|there| there["book"]["id"] == book) {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{query} was not found in book {book}")
 }
 
 fn check_sample(name: &str, mut answer: Value) {

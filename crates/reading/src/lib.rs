@@ -307,6 +307,19 @@ impl ReadingStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn highlights(&self, user: i64) -> Result<Vec<Annotation>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, book_id, kind, position, text, note, color, chapter, created, updated
+             FROM annotation
+             WHERE user_id = ?1 AND book_id > 0
+               AND (kind = 'highlight' OR length(trim(coalesce(note, ''))) > 0)
+             ORDER BY created, rowid",
+        )?;
+        let rows = stmt.query_map([user], annotation_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn save_annotation(&self, user: i64, a: &Annotation) -> Result<()> {
         if a.id.is_empty() {
             return Err(Error::Invalid("annotation id is empty".into()));

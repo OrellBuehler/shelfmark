@@ -11,6 +11,7 @@ use shelfmark_library::Library;
 use shelfmark_reading::ReadingStore;
 
 use crate::audible::{self, AudibleAccount, PendingLogin};
+use crate::passages::{self, Passages};
 use crate::policy::Policy;
 use crate::{PrefsStore, R, e, lock};
 
@@ -20,6 +21,7 @@ pub struct OpenLibrary {
     pub library: Library,
     pub reading: ReadingStore,
     pub audio: AudioStore,
+    pub(crate) passages: Passages,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, JsonSchema)]
@@ -187,16 +189,21 @@ impl AppState {
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
         audio.set_folders(lock(&self.config).audio_folders.clone().into_iter().collect());
         let info = info(&library);
+        let texts = self.cache_dir.with_file_name("text");
+        let passages = Passages::open(&texts, &info.path);
         self.jobs.cancel_all();
         *self.open.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(OpenLibrary {
             library,
             reading,
             audio,
+            passages,
         }));
         let mut config = lock(&self.config);
         config.recent.retain(|r| r.path != info.path);
         config.recent.insert(0, info.clone());
         config.recent.truncate(10);
+        let kept: Vec<_> = config.recent.iter().map(|r| r.path.clone()).collect();
+        passages::sweep(&texts, &kept);
         self.save(&config);
         Ok(info)
     }
