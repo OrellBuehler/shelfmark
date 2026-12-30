@@ -1,8 +1,10 @@
 package app.shelfmark.android
 
+import android.app.SearchManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -36,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.shelfmark.library.Catalog
 import app.shelfmark.library.Entry
@@ -84,6 +87,10 @@ class MainActivity : ComponentActivity() {
             passkey = intent.data?.getQueryParameter("code")
             return
         }
+        if (intent.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            lifecycleScope.launch { play(intent.getStringExtra(SearchManager.QUERY).orEmpty()) }
+            return
+        }
         val files =
             when (intent.action) {
                 Intent.ACTION_VIEW -> listOfNotNull(intent.data)
@@ -104,6 +111,16 @@ class MainActivity : ComponentActivity() {
             app.library.add(files)
         } else {
             Toast.makeText(this, R.string.only_admins, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private suspend fun play(spoken: String) {
+        val library = app.catalog.car.load() ?: return
+        val found = library.find(spoken).firstOrNull()
+        if (found == null) {
+            Toast.makeText(this, R.string.no_audiobook_found, Toast.LENGTH_LONG).show()
+        } else {
+            app.library.listen(found.entry)
         }
     }
 
