@@ -90,6 +90,7 @@ private struct RememberedPanel: View {
                 Muted(text: "Highlight of the day").frame(maxWidth: .infinity, alignment: .leading)
                 NavigationLink("See all", value: Route.highlights)
                     .font(.subheadline)
+                    .foregroundStyle(.tint)
                     .accessibilityLabel("See all: Highlights")
             }
             MarkButton(mark: mark, entry: entry, open: $open) {
