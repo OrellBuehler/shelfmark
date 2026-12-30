@@ -24,6 +24,8 @@ private const val NEAR_END = 30_000L
 private const val LAST = 250L
 private const val AT_START = 3_000L
 private const val MINUTE = 60_000L
+private const val BEFORE = 2
+private val SPEEDS = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
 
 class Track(
     val source: String,
@@ -80,7 +82,13 @@ data class Playing(
     val fraction get() = if (duration > 0) (position.toDouble() / duration).coerceIn(0.0, 1.0) else 0.0
     val left get() = ((duration - position) / speed).toLong().coerceAtLeast(0)
     val book get() = -(entry.audiobookId ?: 0)
+    val nextSpeed get() = SPEEDS.firstOrNull { it > speed } ?: SPEEDS.first()
     val here get() = Quote(Place("$position", 0.0, fraction), "", "", "", section?.title)
+
+    fun chapters(most: Int): List<AudioChapter> {
+        val first = ((section?.index ?: 0) - BEFORE).coerceAtMost(sections.size - most).coerceAtLeast(0)
+        return sections.drop(first).take(most)
+    }
 }
 
 data class Sleep(
@@ -126,7 +134,12 @@ class Player internal constructor(
 
     val playing: StateFlow<Playing?> = current.asStateFlow()
     val problem: StateFlow<Problem?> = trouble.asStateFlow()
-    val speeds = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+    val speeds = SPEEDS
+    val place: Long?
+        get() {
+            val speaker = speaker ?: return null
+            return sound?.tracks?.getOrNull(speaker.track)?.let { it.start + speaker.offset }
+        }
 
     fun open(
         entry: Entry,
@@ -309,11 +322,11 @@ class Player internal constructor(
 
     private fun tick() {
         val before = current.value ?: return
-        val track = sound?.tracks?.getOrNull(speaker?.track ?: return) ?: return
+        val place = place ?: return
         val time = now()
         if (before.plays && !before.loads) listened += (time - ticked).coerceIn(0, 4 * TICK)
         ticked = time
-        val next = before.at(track.start + (speaker?.offset ?: 0))
+        val next = before.at(place)
         val sleep = next.sleep
         val over = sleep?.section?.let { next.position >= next.sections[it].end - TICK } == true || sleep?.until?.let { time >= it } == true
         val left = sleep?.until?.let { ((it - time + MINUTE - 1) / MINUTE).toInt() }

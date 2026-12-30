@@ -12,6 +12,7 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
     }
 
     private struct Shown {
+        let book: Int64
         let chapter: Int32?
         let plays: Bool
         let speed: Float
@@ -20,7 +21,7 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
 
         func leads(to next: Shown) -> Bool {
             let passed = plays ? next.at.timeIntervalSince(at) * Double(speed) : 0
-            return chapter == next.chapter && plays == next.plays && speed == next.speed && abs(place + passed - next.place) < 1.5
+            return book == next.book && chapter == next.chapter && plays == next.plays && speed == next.speed && abs(place + passed - next.place) < 1.5
         }
     }
 
@@ -280,10 +281,11 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
 
     private func show(_ now: Playing?) {
         playing = now
-        guard let now, let sound else { return clear() }
+        guard let now else { return clear() }
         let start = now.section?.start ?? 0
         let end = now.section?.end ?? now.duration
         let next = Shown(
+            book: now.entry.id,
             chapter: now.section?.index,
             plays: now.plays && !now.loads,
             speed: now.speed,
@@ -292,9 +294,9 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         if let shown, shown.leads(to: next) { return }
         shown = next
         var facts: [String: Any] = [
-            MPMediaItemPropertyTitle: sound.title,
-            MPMediaItemPropertyArtist: now.section?.title ?? sound.byline,
-            MPMediaItemPropertyAlbumTitle: sound.byline,
+            MPMediaItemPropertyTitle: now.entry.title,
+            MPMediaItemPropertyArtist: now.section?.title ?? now.entry.byline,
+            MPMediaItemPropertyAlbumTitle: now.entry.byline,
             MPMediaItemPropertyPlaybackDuration: Double(end - start) / 1000,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: next.place,
             MPNowPlayingInfoPropertyPlaybackRate: next.plays ? Double(now.speed) : 0,

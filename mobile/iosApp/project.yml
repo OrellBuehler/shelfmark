@@ -55,7 +55,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Shelfmark
-        CFBundleShortVersionString: 2.0.0
+        CFBundleShortVersionString: &version 2.0.0
         CFBundleDocumentTypes:
           - CFBundleTypeName: Book
             CFBundleTypeRole: Viewer
@@ -71,6 +71,13 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Shelfmark connects to your own server.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: Car
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarScene
         UIBackgroundModes:
           - audio
         UTImportedTypeDeclarations:
@@ -109,7 +116,7 @@ targets:
       path: WatchInfo.plist
       properties:
         CFBundleDisplayName: Shelfmark
-        CFBundleShortVersionString: 2.0.0
+        CFBundleShortVersionString: *version
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

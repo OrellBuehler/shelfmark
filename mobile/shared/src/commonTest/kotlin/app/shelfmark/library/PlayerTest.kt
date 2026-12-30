@@ -274,4 +274,26 @@ class PlayerTest {
             assertNull(room.player.problem.value)
             assertEquals(true, room.playing.plays)
         }
+
+    @Test
+    fun aShortListShowsTheChaptersAround() {
+        val chapters = List(10) { AudioChapter(it, "$it", it * MINUTE, (it + 1) * MINUTE) }
+        val playing = Playing(Entry(-1, "The Quiet Orchard"), sections = chapters)
+
+        fun shown(
+            chapter: Int?,
+            most: Int,
+        ) = playing.copy(section = chapter?.let(chapters::get)).chapters(most).map { it.index }
+        assertEquals((0..9).toList(), shown(5, 100))
+        assertEquals((0..3).toList(), shown(null, 4))
+        assertEquals((3..6).toList(), shown(5, 4))
+        assertEquals((6..9).toList(), shown(9, 4))
+    }
+
+    @Test
+    fun theSpeedGoesRound() {
+        val playing = Playing(Entry(-1, "The Quiet Orchard"))
+        assertEquals(1.1f, playing.nextSpeed)
+        assertEquals(0.75f, playing.copy(speed = 3f).nextSpeed)
+    }
 }
