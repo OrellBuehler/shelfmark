@@ -127,6 +127,7 @@ class Catalog internal constructor(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
                 ?: DailyReminder(),
         )
+    private val today = MutableStateFlow(day(now(), offset()))
     private val release = MutableStateFlow(table.setting(SERVER).executeAsOneOrNull())
     private val voicing = MutableStateFlow(table.setting(VOICE).executeAsOneOrNull()?.toFloatOrNull() ?: 1f)
     private var pace = 1f
@@ -156,6 +157,12 @@ class Catalog internal constructor(
     val lanes: StateFlow<List<Lined>> =
         combine(entries, started) { all, started -> lanes(all.orEmpty(), started) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val highlights: StateFlow<List<Marked>> =
+        combine(entries, marks) { all, marks -> highlights(all.orEmpty(), marks) }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val remembered: StateFlow<Marking?> =
+        combine(highlights, today) { all, today -> all.flatMap { it.marks }.ofTheDay(today) }
+            .stateIn(scope, SharingStarted.Eagerly, null)
     val isList: StateFlow<Boolean> = listing.asStateFlow()
     val appearance: StateFlow<Appearance> = look.asStateFlow()
     val reader: StateFlow<ReaderSettings> = tuned.asStateFlow()
@@ -177,6 +184,7 @@ class Catalog internal constructor(
 
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
+    val inside = Inside(::reach)
 
     val imports = Imports(scope, ::tell) { refresh() }
     val people = People(::tell)
@@ -258,6 +266,8 @@ class Catalog internal constructor(
         if (search.isBlank()) emptyList() else SUGGESTED.flatMap { kind -> find(kind, search).take(MOST) }
 
     fun find(id: Long): Entry? = entries.value?.find { it.id == id }
+
+    fun find(volume: Volume): Entry? = find(volume.entry.id)?.takeIf { it.format == volume.format }
 
     fun find(heard: AudiobookHeard): Entry? = entries.value?.find { it.audiobookId == heard.audiobookId }
 
@@ -353,13 +363,15 @@ class Catalog internal constructor(
         }
     }
 
-    suspend fun refresh(): Problem? =
-        attempt { refresh(signedIn()) }.also {
+    suspend fun refresh(): Problem? {
+        today.value = day(now(), offset())
+        return attempt { refresh(signedIn()) }.also {
             sync()
             dress()
             prepare()
             devices.refresh()
         }
+    }
 
     suspend fun checkServer() {
         run {
@@ -1109,6 +1121,7 @@ class Catalog internal constructor(
         reminding.value = DailyReminder()
         discover.clear()
         devices.clear()
+        inside.clear()
         imports.clear()
         people.clear()
         audible.clear()

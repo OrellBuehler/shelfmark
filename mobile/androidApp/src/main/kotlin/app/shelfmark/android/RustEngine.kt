@@ -122,7 +122,17 @@ class RustEngine(
         return Quote(place, locator.textBefore.orEmpty(), locator.text.orEmpty(), locator.textAfter.orEmpty(), locator.title)
     }
 
-    fun open(place: Place?) = view.open(reader, look.toStyle(edges), place?.toLocator())
+    fun open(
+        place: Place?,
+        at: Quote?,
+    ) {
+        view.open(reader, look.toStyle(edges), at?.toLocator() ?: place?.toLocator())
+        if (at == null || at.text.isBlank()) return
+        scope.launch {
+            shown = ask { reader.findLocator(at.toLocator()) }?.let { Mark(it, MARK.toUInt()) }
+            paint()
+        }
+    }
 
     suspend fun measure() {
         ask { reader.measureContents() }?.let { found -> chapters = found.mapNotNull { it.toChapter() } }
@@ -163,7 +173,8 @@ class RustEngine(
     }
 
     private fun paint() {
-        view.marks = drawn.map { it.second } + listOfNotNull(shown)
+        val marks = drawn.map { it.second }
+        view.marks = marks + listOfNotNull(shown?.takeIf { found -> marks.none { it.range == found.range } })
     }
 
     override fun clearSelection() = view.clearSelection()
@@ -244,9 +255,7 @@ class RustEngine(
     }
 
     private fun find(mark: Marking) =
-        mark.place?.toLocator()?.let {
-            reader.findLocator(it.copy(textBefore = mark.before, text = mark.text, textAfter = mark.after))
-        }
+        mark.place?.let { reader.findLocator(Quote(it, mark.before, mark.text, mark.after, mark.chapter).toLocator()) }
 
     private suspend fun <T : Any> ask(question: () -> T?): T? =
         withContext(Dispatchers.Default) {
@@ -275,7 +284,7 @@ class RustEngine(
 
 @Composable
 fun TextPages(
-    reader: EpubReader,
+    open: TextBook,
     place: Place?,
     look: Look,
     onEngine: (Pages) -> Unit,
@@ -297,8 +306,8 @@ fun TextPages(
             view.onTap = onMiddleTap
             view.onPull = onPull
             view.onHit = { hit = it }
-            RustEngine(reader, view, look, edges, scope, onPlace, onMark).also {
-                it.open(place)
+            RustEngine(open.reader, view, look, edges, scope, onPlace, onMark).also {
+                it.open(place, open.at)
                 engine = it
                 onEngine(it)
             }
@@ -307,7 +316,7 @@ fun TextPages(
         modifier = Modifier.fillMaxSize(),
         onRelease = {
             it.close()
-            reader.close()
+            open.reader.close()
         },
         update = { engine?.apply(edges) },
     )
@@ -417,5 +426,7 @@ private fun TextRange.overlaps(other: TextRange) = section == other.section && s
 private fun ContentsEntry.toChapter() = href?.let { Chapter(title, it, level.toInt(), progress) }
 
 private fun Locator.toPlace() = href?.let { Place(Uri.encode(it, "/"), progress ?: 0.0, totalProgress ?: 0.0) }
+
+private fun Quote.toLocator() = place.toLocator().copy(textBefore = before, text = text, textAfter = after)
 
 private fun Place.toLocator() = Locator(href, progress = progression, totalProgress = totalProgression)

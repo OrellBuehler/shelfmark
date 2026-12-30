@@ -15,12 +15,15 @@ final class Model: ObservableObject {
     @Published private(set) var problem: Problem?
     @Published private(set) var spots: [KotlinLong: Spot] = [:]
     @Published private(set) var marks: [KotlinLong: [Marking]] = [:]
+    @Published private(set) var highlights: [Marked] = []
+    @Published private(set) var remembered: Marking?
     @Published private(set) var words: [Vocable] = []
     @Published private(set) var stats: Stats?
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
     @Published private(set) var ideas: [Idea]?
     @Published private(set) var wishes: [Tip] = []
     @Published private(set) var hits: Hits?
+    @Published private(set) var passages: Passages?
     @Published private(set) var countries: [Country] = []
     @Published private(set) var country = ""
     @Published private(set) var readers: [EReader]?
@@ -84,12 +87,15 @@ final class Model: ObservableObject {
         Task { for await problem in catalog.problem { self.problem = problem } }
         Task { for await spots in catalog.spots { self.spots = spots } }
         Task { for await marks in catalog.marks { self.marks = marks } }
+        Task { for await highlights in catalog.highlights { self.highlights = highlights } }
+        Task { for await remembered in catalog.remembered { self.remembered = remembered } }
         Task { for await words in catalog.words { self.words = words } }
         Task { for await stats in catalog.stats { self.stats = stats } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
         Task { for await ideas in catalog.discover.ideas { self.ideas = ideas } }
         Task { for await wishes in catalog.discover.wishes { self.wishes = wishes } }
         Task { for await hits in catalog.discover.found { self.hits = hits } }
+        Task { for await passages in catalog.inside.found { self.passages = passages } }
         Task { for await countries in catalog.discover.countries { self.countries = countries } }
         Task { for await country in catalog.discover.country { self.country = country } }
         Task { for await readers in catalog.devices.readers { self.readers = readers } }
@@ -163,17 +169,18 @@ final class Model: ObservableObject {
         downloads[KotlinLong(value: id)]?.doubleValue
     }
 
-    func open(_ entry: Entry, dark: Bool) async -> OpenBook? {
+    func open(_ entry: Entry, at: Quote? = nil, dark: Bool) async -> OpenBook? {
         var file = entry.file
         if file == nil { file = try? await catalog.download(entry: entry) }
         guard let file else { return nil }
-        let book = await open(Book(id: entry.id, title: entry.title, path: file), dark: dark)
+        let book = await library.open(
+            Book(id: entry.id, title: entry.title, path: file),
+            place: spots[KotlinLong(value: entry.id)]?.place,
+            at: at,
+            look: reader.look.shown(dark: dark, minute: .minuteOfDay)
+        )
         cannotOpen = book == nil
         return book
-    }
-
-    func open(_ book: Book, dark: Bool) async -> OpenBook? {
-        await library.open(book, place: spots[KotlinLong(value: book.id)]?.place, look: reader.look.shown(dark: dark, minute: .minuteOfDay))
     }
 
     func ready(_ key: String) -> UIImage? {

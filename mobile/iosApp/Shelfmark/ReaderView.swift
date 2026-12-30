@@ -41,7 +41,7 @@ struct ReaderView<Pages: ReaderPages>: View {
     @State private var word: Word?
     @State private var translation: String?
 
-    init(model: Model, book: Book, engine: Pages) {
+    init(model: Model, book: Book, at: Quote?, engine: Pages) {
         self.model = model
         self.book = book
         self.engine = engine
@@ -50,9 +50,14 @@ struct ReaderView<Pages: ReaderPages>: View {
         _guides = State(initialValue: model.library.shelf.needsGuide)
         let reading = model.catalog.reading(id: book.id)
         if let sheets = engine.sheets { reading.count(sheets: Int32(sheets.count)) }
+        if let at {
+            reading.visit(place: at.place)
+            if let sheets = engine.sheets, let place = sheets.place { reading.reached(next: place) }
+        }
         _reading = State(initialValue: reading)
+        _back = State(initialValue: reading.back)
         _known = State(initialValue: spot)
-        _continued = State(initialValue: spot)
+        _continued = State(initialValue: at == nil ? spot : nil)
     }
 
     private var look: Look { chosen.shown(dark: scheme == .dark, minute: minute) }
@@ -530,11 +535,15 @@ struct ReaderView<Pages: ReaderPages>: View {
         reading.resume()
         Task {
             guard let spot = try? await model.catalog.newer(id: book.id, known: known) else { return }
-            let back = engine.place
+            let left = engine.place
             known = spot
+            if reading.stays(newest: spot.place) {
+                back = reading.back
+                return
+            }
             reading.follow(place: spot.place)
             engine.goTo(place: spot.place)
-            tell(spot.device ?? "", back: back)
+            tell(spot.device ?? "", back: left)
         }
     }
 

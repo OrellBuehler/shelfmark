@@ -23,6 +23,7 @@ import type {
 	DownloadPhase,
 	DownloadTarget,
 	IdentifyQuery,
+	InsideBooks,
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
@@ -82,6 +83,16 @@ const SENT = [
 ];
 
 const NOW = Date.UTC(2026, 10, 24);
+
+const MARKS: [book: number, days: number, color: string, chapter: string, text: string, note?: string][] = [
+	[1, 210, "yellow", "1. Arrivals", "A map is only a promise somebody made about a place, and promises age faster than coastlines."],
+	[1, 208, "green", "4. The Survey", "She measured the harbour twice, once for the office and once for herself, and only the second figure was honest.", "Compare with the first chapter."],
+	[1, 190, "blue", "11. Low Water", "Nobody is lost who still knows what they were looking for."],
+	[3, 95, "pink", "Prologue", "We kept the letters in the flour tin, because hunger was the one thing the house could be trusted to check on every day."],
+	[3, 90, "yellow", "6. The Night Train", "Grief, she found, keeps office hours: it arrives at nine and is surprised to find you working."],
+	[7, 12, "purple", "2. A Short History of Salt", "Every trade route begins as somebody's bad idea about dinner.", "For the talk in spring"],
+	[7, 5, "green", "5. Ledgers", "The accounts were perfect, which is how they knew that he had lied."]
+];
 
 function params() {
 	const sp = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
@@ -580,7 +591,12 @@ function init(): State {
 		progress,
 		reading: new Map(),
 		reads: [],
-		annotations: [],
+		annotations: MARKS.flatMap(([at, days, color, chapter, text, note], i) => {
+			const book = books[at];
+			const created = new Date(NOW - days * 864e5).toISOString();
+			const position = `epubcfi(/6/${2 * i + 4}!/4/4,/1:0,/1:20)`;
+			return book ? [{ id: `mark${i}`, bookId: book.id, kind: "highlight" as const, position, text, note: note ?? null, color, chapter, created, updated: created }] : [];
+		}),
 		deviceFiles: new Map([
 			["kobo-libra", dev("kobo")],
 			["kindle-scribe", kindleFiles(books)],
@@ -874,6 +890,36 @@ function statusOwner(s: State, id: number) {
 	const { pairs, byId } = catalog(s);
 	const pair = pairs.get(a.id);
 	return (pair && byId.get(pair.bookId)) || a;
+}
+
+function searchInside(s: State, query: string): InsideBooks {
+	const words = query.trim();
+	const books = words.length < 3 || words.length > 40 ? [] : s.books.filter((b) => b.formats.includes("EPUB") || b.formats.includes("PDF")).slice(0, 12);
+	return {
+		books: books.map((b, i) => {
+			const format = b.formats.includes("EPUB") ? "EPUB" : "PDF";
+			return {
+				book: plain(ebookHit(b, undefined)),
+				format,
+				passages: Array.from({ length: ((i * 7) % 5) + 1 }, (_, n) => ({
+					chapter: `Chapter ${n + 2}`,
+					before: "…it was late when the keeper came down again, and nobody had seen ",
+					text: words,
+					after: " since the morning, though the lamp was still lit and the door stood open to the rain…",
+					locator: {
+						href: String(n * 12 + 3),
+						type: "application/xhtml+xml",
+						locations: { progression: 0.5, totalProgression: (n + 1) / 8 },
+						text: { before: "", highlight: words }
+					}
+				}))
+			};
+		}),
+		closest: false,
+		more: false,
+		left: 0,
+		unread: s.books.filter((b) => !b.formats.includes("EPUB") && !b.formats.includes("PDF")).length
+	};
 }
 
 function find(s: State, id: number) {
@@ -1397,6 +1443,11 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			out.sort(q.descending ? (x, y) => cmp(y, x) : cmp);
 			return out.map(plain);
 		}
+		case "search_inside":
+			await sleep(120);
+			return searchInside(s, a.query);
+		case "passage_cfi":
+			return null;
 		case "get_book":
 			return full(find(s, a.id));
 		case "get_categories":
@@ -1728,6 +1779,14 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 		}
 		case "annotations":
 			return s.annotations.filter((x) => x.bookId === a.id);
+		case "highlights": {
+			const marks = s.annotations.filter((x) => x.bookId > 0 && (x.kind === "highlight" || x.note));
+			const ids = [...new Set(marks.map((x) => x.bookId))].reverse();
+			return {
+				today: marks.find((x) => x.kind === "highlight")?.id ?? null,
+				books: ids.map((id) => ({ book: summary(s.books.find((b) => b.id === id)!), marks: marks.filter((x) => x.bookId === id) }))
+			};
+		}
 		case "reading_position":
 			return s.reads.filter((r) => r.book === a.id).sort((x, y) => y.at - x.at);
 		case "sync": {

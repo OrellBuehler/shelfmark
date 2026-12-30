@@ -613,15 +613,6 @@ final class ReaderTests: PhoneTests {
         shot("read-99-words")
     }
 
-    private func find(_ text: String) {
-        let search = app.searchFields.firstMatch
-        for _ in 0 ..< 5 {
-            search.tap()
-            if app.keyboards.firstMatch.waitForExistence(timeout: 20) { break }
-        }
-        search.typeText(text)
-    }
-
     private func hold() -> XCUICoordinate? {
         [0.35, 0.3, 0.4, 0.25].map { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: $0)) }.first { spot in
             spot.press(forDuration: 1.5)

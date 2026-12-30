@@ -197,7 +197,7 @@ fun MarkSheet(
 }
 
 @Composable
-private fun Quoted(
+fun Quoted(
     mark: Marking,
     lines: Int,
 ) {
@@ -234,7 +234,7 @@ fun MarksList(
 }
 
 @Composable
-private fun MarkRow(
+fun MarkRow(
     mark: Marking,
     pageAt: (Double) -> Int?,
     onOpen: () -> Unit,

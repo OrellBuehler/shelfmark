@@ -4,7 +4,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::dom::{self, Elem, Node};
-use crate::epub::{Epub, is_xhtml};
+use crate::epub::{Epub, TocNode, is_xhtml};
 use crate::error::Result;
 
 const SPLIT: usize = 8192;
@@ -38,6 +38,15 @@ pub struct Spot {
     pub progression: f64,
     pub before: String,
     pub after: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Section {
+    pub href: String,
+    pub media_type: String,
+    pub ink: usize,
+    pub blocks: Vec<(usize, String)>,
+    pub chapters: Vec<(usize, String)>,
 }
 
 pub struct Places {
@@ -165,7 +174,9 @@ struct Words {
     at: Vec<(usize, usize)>,
     apart: Vec<bool>,
     nodes: Vec<Vec<usize>>,
+    blocks: Vec<usize>,
     gap: bool,
+    fresh: bool,
 }
 
 impl Words {
@@ -182,6 +193,7 @@ impl Words {
             return;
         }
         self.gap |= is_block(e) || e.is("br");
+        self.fresh |= is_block(e);
         for (i, node) in e.children.iter().enumerate() {
             path.push(i);
             match node {
@@ -191,6 +203,9 @@ impl Words {
                     self.nodes.push(path.clone());
                     for (offset, c) in t.chars().enumerate() {
                         if is_ink(&c) {
+                            if std::mem::take(&mut self.fresh) {
+                                self.blocks.push(self.ink.len());
+                            }
                             self.ink.push(c);
                             self.at.push((node, offset));
                             self.apart.push(std::mem::take(&mut self.gap));
@@ -202,6 +217,7 @@ impl Words {
             path.pop();
         }
         self.gap |= is_block(e);
+        self.fresh |= is_block(e);
     }
 
     fn index(&self, place: &Place) -> usize {
@@ -220,6 +236,10 @@ impl Words {
             text.push(self.ink[at]);
         }
         text
+    }
+
+    fn characters(&self) -> usize {
+        self.ink.len() + self.apart.iter().filter(|apart| **apart).count()
     }
 
     fn agrees(&self, at: usize, ink: &[char]) -> bool {
@@ -286,6 +306,15 @@ fn find_id(e: &Elem, id: &str, path: &mut Vec<usize>) -> bool {
         }
     }
     false
+}
+
+fn titles_in(toc: &[TocNode], href: &str, out: &mut Vec<(String, String)>) {
+    for node in toc {
+        if let Some((_, id)) = node.target.as_ref().filter(|(path, _)| path == href) {
+            out.push((node.title.clone(), id.clone()));
+        }
+        titles_in(&node.children, href, out);
+    }
 }
 
 fn body_of(root: &Elem) -> Option<usize> {
@@ -519,6 +548,46 @@ impl Places {
         self.spot(&place)
     }
 
+    pub fn sections(&self) -> usize {
+        self.epub.refs.len()
+    }
+
+    pub fn size(&mut self, section: usize) -> u64 {
+        let linear = self.epub.refs.get(section).filter(|r| r.linear);
+        let path = linear.map(|r| self.epub.items[r.item].href.clone());
+        path.map_or(0, |path| self.epub.size(&path))
+    }
+
+    pub fn section(&mut self, section: usize) -> Option<Section> {
+        let item = self.epub.items[self.epub.refs.get(section)?.item].clone();
+        let mut titles = Vec::new();
+        titles_in(&self.epub.toc, &item.href, &mut titles);
+        let root = self.load(section)?;
+        let body = body_of(root)?;
+        let words = Words::of(root, body);
+        let mut chapters: Vec<(usize, String)> = Vec::new();
+        for (title, id) in titles {
+            let mut path = Vec::new();
+            let offset = None;
+            let at = match !id.is_empty() && find_id(root, &id, &mut path) {
+                true => words.index(&Place { section, path, offset }),
+                false => 0,
+            };
+            chapters.push((at, title));
+        }
+        chapters.sort_by_key(|(at, _)| *at);
+        let ends = words.blocks.iter().skip(1).copied();
+        let ends = ends.chain([words.ink.len()]);
+        let blocks = words.blocks.iter().zip(ends);
+        Some(Section {
+            href: encoded(&item.href),
+            media_type: item.media_type,
+            ink: words.ink.len(),
+            blocks: blocks.map(|(&at, end)| (at, words.excerpt(at..end))).collect(),
+            chapters,
+        })
+    }
+
     pub fn characters(&mut self) -> usize {
         (0..self.epub.refs.len())
             .map(|section| self.characters_in(section))
@@ -526,9 +595,7 @@ impl Places {
     }
 
     fn characters_in(&mut self, section: usize) -> usize {
-        self.words(section).map_or(0, |words| {
-            words.ink.len() + words.apart.iter().filter(|apart| **apart).count()
-        })
+        self.words(section).map_or(0, |words| words.characters())
     }
 
     pub fn fraction(&mut self, spot: &Spot) -> Option<f64> {
@@ -1207,6 +1274,20 @@ mod tests {
             (spot.progression, spot.before.as_str(), spot.after.as_str()),
             (0.0, "", "")
         );
+    }
+
+    #[test]
+    fn a_section_is_read_in_the_paragraphs_of_the_book() {
+        let body = "<h1>One</h1><div>Two <b>of</b>\n them<p>Three</p></div><p> </p><p>Fo\u{ad}ur<br/>five</p>";
+        let (_dir, mut places) = places(&format!("<html><body>{body}</body></html>"));
+        assert_eq!((places.sections(), places.section(0)), (3, None));
+        let section = places.section(1).unwrap();
+        let blocks = [(0, "One"), (3, "Two of them"), (12, "Three"), (17, "Four five")];
+        let blocks = blocks.map(|(at, text)| (at, text.to_string()));
+        assert_eq!(section.blocks, blocks);
+        assert_eq!((section.href.as_str(), section.ink), ("one.xhtml", 25));
+        let spot = places.find_locator("one.xhtml", 12.0 / 25.0, "").unwrap();
+        assert!(spot.after.starts_with("Three"));
     }
 
     #[test]

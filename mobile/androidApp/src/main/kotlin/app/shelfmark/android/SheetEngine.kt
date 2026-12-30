@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import app.shelfmark.library.Marking
+import app.shelfmark.library.Quote
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Paper
@@ -139,7 +140,7 @@ private class SheetEngine(
 
     override fun search(text: String) =
         flow {
-            val words = Regex(text.split(SPACES).joinToString("\\s+") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+            val words = words(text)
             repeat(sheets.count) { index ->
                 val hits = open.ask { search(index, words) }.orEmpty()
                 val at = sheets.place(index).totalProgression
@@ -147,6 +148,21 @@ private class SheetEngine(
                 emit(hits.map { Found(chapter, it.snippet.before, it.snippet.text, it.snippet.after, at, Here(index, it)) })
             }
         }
+
+    private fun words(text: String) = Regex(text.split(SPACES).joinToString("\\s+") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
+
+    suspend fun mark(quote: Quote) {
+        if (quote.text.isBlank()) return
+        val index = sheets.index(quote.place.totalProgression)
+        val hits = open.ask { search(index, words(quote.text.trim())) }.orEmpty()
+        spot =
+            hits
+                .maxByOrNull {
+                    it.snippet.before
+                        .commonSuffixWith(quote.before)
+                        .length
+                }?.let { Here(index, it) }
+    }
 
     override fun show(found: Found) {
         val next = found.spot as Here
@@ -210,6 +226,7 @@ fun SheetPages(
         onEngine(engine)
         onDispose { open.close() }
     }
+    LaunchedEffect(engine) { open.at?.let { engine.mark(it) } }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPlace(open.sheets.place(it)) } }
     HorizontalPager(
         state = pager,

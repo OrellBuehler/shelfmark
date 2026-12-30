@@ -12,7 +12,7 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     ConnectionNotice(problem: model.problem, onSignIn: onSignIn)
-                    if let stats = model.stats { numbers(stats) } else if !model.words.isEmpty { words }
+                    if let stats = model.stats { numbers(stats) } else { kept }
                 }
                 .padding(.horizontal)
                 .padding(.bottom)
@@ -41,20 +41,34 @@ struct StatsView: View {
         let due = model.catalog.due().count
         let all = model.words.count == 1 ? "1 word looked up" : "\(model.words.count) words looked up"
         return NavigationLink { WordsView() } label: {
-            Panel {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text("Words").font(.headline)
-                        Muted(text: due > 0 ? "\(all) · \(due) to practise" : all)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(argb: palette.muted))
-                }
-            }
+            more("Words", due > 0 ? "\(all) · \(due) to practise" : all)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var kept: some View {
+        if !model.words.isEmpty { words }
+        if !model.highlights.isEmpty {
+            NavigationLink(value: Route.highlights) {
+                more("Highlights", HighlightsKt.counted(books: model.highlights))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func more(_ title: String, _ text: String) -> some View {
+        Panel {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(title).font(.headline)
+                    Muted(text: text)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(argb: palette.muted))
+            }
+        }
     }
 
     @ViewBuilder private func numbers(_ stats: Stats) -> some View {
@@ -69,7 +83,7 @@ struct StatsView: View {
             MonthPanel(stats: stats)
             WeekdaysPanel(stats: stats)
         }
-        if !model.words.isEmpty { words }
+        kept
         RankingPanel(title: "Most read books", books: stats.books.map {
             Ranked(fact: $0.fact, amount: $0.seconds, known: $0.entry, entry: model.catalog.find(id: $0.bookId))
         })

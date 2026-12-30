@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -250,27 +251,41 @@ private fun FoundRow(
     found: Found,
     page: Int?,
     onClick: () -> Unit,
+) = PassageRow(found.chapter, page?.toString() ?: percent(found.progress), found.before, found.text, found.after, onClick = onClick)
+
+@Composable
+fun PassageRow(
+    chapter: String?,
+    at: String,
+    before: String,
+    text: String,
+    after: String,
+    lines: Int = 3,
+    font: FontFamily? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(
-                found.chapter.orEmpty(),
+                chapter.orEmpty(),
                 Modifier.weight(1f),
                 color = muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text(page?.toString() ?: percent(found.progress), color = muted, style = MaterialTheme.typography.bodySmall)
+            Text(at, color = muted, style = MaterialTheme.typography.bodySmall)
         }
         Text(
             buildAnnotatedString {
-                append(found.before)
-                withStyle(SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)) { append(found.text) }
-                append(found.after)
+                append(before)
+                withStyle(SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)) { append(text) }
+                append(after)
             },
-            maxLines = 3,
+            fontFamily = font,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
         )
     }

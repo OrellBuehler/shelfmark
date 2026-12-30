@@ -14,8 +14,8 @@ use crate::jobs::{End, Job, Started};
 use crate::openapi::{Body, Route, Spec};
 use crate::state::AppState;
 use crate::{
-    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, kindle, library,
-    policy, reading, reflow, send_rules, sync,
+    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, highlights, kindle,
+    library, passages, policy, reading, reflow, send_rules, sync,
 };
 
 pub(crate) struct Args {
@@ -300,7 +300,7 @@ pub fn describe(spec: &mut Spec) {
     ordered.values().for_each(|op| (op.describe)(spec));
 }
 
-fn all() -> [Named; 106] {
+fn all() -> [Named; 109] {
     [
         op("current_library", [], |s, _, ()| {
             Ok(library::current_library(s))
@@ -315,8 +315,17 @@ fn all() -> [Named; 106] {
             library::create_library(s, path)
         }),
         op("list_books", ["query"], |s, caller, (query,)| {
+            passages::refresh(s);
             library::list_books(s, caller.user, query)
         }),
+        op("search_inside", ["query", "limit"], |s, _, (query, limit)| {
+            passages::search_inside(s, query, limit)
+        }),
+        op(
+            "passage_cfi",
+            ["book", "format", "locator"],
+            |s, _, (book, format, locator)| passages::passage_cfi(s, book, format, locator),
+        ),
         op("get_book", ["id"], |s, caller, (id,)| {
             library::get_book(s, caller.user, id)
         }),
@@ -418,6 +427,9 @@ fn all() -> [Named; 106] {
         whole("sync", |s, caller, sent| sync::sync(s, caller.user, sent)),
         op("annotations", ["id"], |s, caller, (id,)| {
             library::annotations(s, caller.user, id)
+        }),
+        op("highlights", ["offset"], |s, caller, (offset,)| {
+            highlights::highlights(s, caller.user, offset)
         }),
         op(
             "save_annotation",

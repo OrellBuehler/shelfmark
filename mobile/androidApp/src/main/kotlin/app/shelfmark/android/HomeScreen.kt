@@ -56,6 +56,7 @@ fun HomeScreen(
     onOpen: (OpenBook) -> Unit,
     onLane: (Lane) -> Unit,
     onInsights: () -> Unit,
+    onHighlights: () -> Unit,
     onSettings: () -> Unit,
     onSignIn: () -> Unit,
     onImports: () -> Unit,
@@ -67,6 +68,8 @@ fun HomeScreen(
     val lanes by catalog.lanes.collectAsState()
     val shown by catalog.shown.collectAsState()
     val stats by catalog.stats.collectAsState()
+    val remembered by catalog.remembered.collectAsState()
+    val openMarked = opening(library, onOpen)
     val downloads by catalog.downloads.collectAsState()
     val problem by catalog.problem.collectAsState()
     val account by catalog.account.collectAsState()
@@ -116,6 +119,11 @@ fun HomeScreen(
                 item { ContinueRow(catalog, library, onOpen) }
                 stats?.takeIf(catalog::isToday)?.let { found ->
                     item { Box(Modifier.padding(horizontal = MARGIN)) { Today(found, onInsights) } }
+                }
+                remembered?.let { mark ->
+                    val entry = catalog.find(mark.book) ?: return@let
+                    val read = { openMarked(entry, mark) }
+                    item { Box(Modifier.padding(horizontal = MARGIN)) { Remembered(mark, entry, read, onHighlights) } }
                 }
                 items(lanes, { it.lane }) { (lane, books) ->
                     Strip(lane.label, if (lane.all == null) null else ({ onLane(lane) })) { books(books, downloads, onChoose) }

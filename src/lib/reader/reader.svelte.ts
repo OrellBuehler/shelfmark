@@ -51,8 +51,9 @@ export interface Selection {
 }
 
 export interface Resumed {
-	from: string;
+	from: string | null;
 	back: Spot | null;
+	fresh: boolean;
 }
 
 type Spot = Pick<ReadAt, "format" | "cfi" | "fraction">;
@@ -68,6 +69,7 @@ const THE_END = 0.999;
 const SAME_TIME_MS = 5000;
 const CHECK_MS = 5000;
 const IDLE_MS = 120_000;
+const FOUND = "found";
 const EXTENSIONS: Record<string, string> = {
 	EPUB: "epub",
 	KEPUB: "epub",
@@ -148,6 +150,7 @@ export class Reader {
 	#unsaved = false;
 	#activeAt = Date.now();
 	#followed: ReadAt | null = null;
+	#visit: string | null = null;
 	#readStatus: ReadStatus | null | undefined;
 	#clock = new ReadingClock((span) => this.#onRead(span));
 	#resumedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -169,7 +172,8 @@ export class Reader {
 	constructor(
 		readonly id: BookId,
 		format: string | null,
-		readonly src: string | null
+		readonly src: string | null,
+		readonly at: string | null = null
 	) {
 		this.format = format ?? "";
 	}
@@ -250,27 +254,38 @@ export class Reader {
 			this.rating = read?.rating ?? 0;
 			const newest = reads[0] ?? null;
 			const saved = newest && this.#cfiIn(newest);
-			try {
-				await view.init({ lastLocation: saved });
-				if (saved) await this.#startPage(saved);
-			} catch (e) {
-				console.warn("could not restore position", e);
-				await view.init({});
+			this.#visit = this.at?.startsWith("epubcfi(") ? this.at : null;
+			if (this.#visit && !(await this.#openAt(this.#visit))) this.#visit = null;
+			if (!this.#visit) {
+				if (saved && (await this.#openAt(saved))) await this.#startPage(saved);
+				else await view.init({});
+				if (!saved && newest && newest.fraction > 0 && newest.fraction < 1)
+					await view.goToFraction(newest.fraction).catch(() => {});
 			}
-			if (!saved && newest && newest.fraction > 0 && newest.fraction < 1)
-				await view.goToFraction(newest.fraction).catch(() => {});
-			this.#loadedPosition = saved;
+			this.#loadedPosition = this.#visit ? (view.lastLocation?.cfi ?? null) : saved;
 			this.#followed = newest;
 			this.#ready = true;
 			this.status = "ready";
 			this.#count("");
-			if (newest?.device && !sync.isOwn(newest))
+			if (this.#visit) this.#showResumed(null, newest);
+			else if (newest?.device && !sync.isOwn(newest))
 				this.#showResumed(newest.device, reads.find(sync.isOwn) ?? null);
 			this.#schedulePoke();
 		} catch (e) {
 			if (this.#destroyed) return;
 			console.error(e);
 			await this.#fail(e);
+		}
+	}
+
+	async #openAt(cfi: string) {
+		if (!this.view?.resolveNavigation(cfi)) return false;
+		try {
+			await this.view.init({ lastLocation: cfi });
+			return true;
+		} catch (e) {
+			console.warn("could not open position", e);
+			return false;
 		}
 	}
 
@@ -328,7 +343,7 @@ export class Reader {
 				d.draw(
 					(rects: DOMRectList, options: { color?: string }) =>
 						this.#Overlayer!.highlight(this.#start?.trim(rects) ?? rects, options),
-					{ color: colorValue(d.annotation.color) }
+					{ color: d.annotation.color === FOUND ? this.#ribbon() : colorValue(d.annotation.color) }
 				)
 		);
 		on("show-annotation", (d: { value: string; range: Range }) => this.#onShowAnnotation(d));
@@ -340,7 +355,15 @@ export class Reader {
 		view.history.addEventListener("index-change", () => this.#onHistory());
 	}
 
+	#ribbon() {
+		return getComputedStyle(document.documentElement).getPropertyValue("--ribbon");
+	}
+
 	#onHistory() {
+		if (this.#ready && this.#visit) {
+			this.#endVisit();
+			this.#save();
+		}
 		const h = this.view?.history;
 		clearTimeout(this.#jumpTimer);
 		if (!this.#ready || this.#following || !h?.canGoBack) {
@@ -637,12 +660,28 @@ export class Reader {
 		this.#updateFeet();
 		if (!this.#ready) return;
 		const reason = this.#reason;
+		if (this.#visit && reason !== "anchor" && !this.#visits(d.cfi)) this.#endVisit();
 		this.#count(reason);
-		if (reason === "anchor" || this.#following || d.cfi === this.#loadedPosition) return;
+		if (this.#visit || reason === "anchor" || this.#following || d.cfi === this.#loadedPosition) return;
 		this.finished = this.place.fraction === 1 && this.#readStatus !== "read" && !this.#dismissed;
 		this.#wake();
 		if (this.#checking) this.#unsaved = true;
 		else this.#save();
+	}
+
+	#visits(position: string) {
+		const cfi = this.#cfi;
+		if (!cfi || !this.#visit) return false;
+		return cfi.compare(cfi.collapse(position), cfi.collapse(this.#visit)) <= 0;
+	}
+
+	#endVisit() {
+		const value = this.#visit;
+		this.#visit = null;
+		if (!value || this.fixed) return;
+		const under = this.annotations.find((a) => a.kind === "highlight" && a.position === value);
+		if (under) this.#draw(under);
+		else void this.view?.deleteAnnotation({ value }).catch(() => {});
 	}
 
 	#save() {
@@ -672,7 +711,7 @@ export class Reader {
 	}
 
 	#count(reason: string) {
-		if (document.visibilityState === "hidden") return;
+		if (document.visibilityState === "hidden" || this.#visit) return;
 		const [from, to] = this.#extent().map((f) => Math.min(1, Math.max(0, f)));
 		if (reason === "anchor") this.#clock.adjust(from, to);
 		else if (this.view?.renderer.scrolled) this.#clock.scroll(from, to);
@@ -719,6 +758,10 @@ export class Reader {
 		if (this.annotations === before) this.#adopt(annotations);
 		const newest = reads[0];
 		if (!newest || this.#knows(newest) || this.editor || this.selection) return;
+		if (this.#visit) {
+			this.#followed = newest;
+			return this.#showResumed(null, newest);
+		}
 		const back = this.#here();
 		this.#unsaved = false;
 		await this.#follow(newest);
@@ -787,11 +830,14 @@ export class Reader {
 		}
 	}
 
-	#showResumed(from: string, back: Spot | null) {
+	#showResumed(from: string | null, back: Spot | null) {
 		const far = back && Math.round(back.fraction * 100) !== Math.round((this.place?.fraction ?? 0) * 100);
-		this.resumed = { from, back: far ? back : null };
+		this.resumed = from || far ? { from, back: far ? back : null, fresh: true } : null;
 		clearTimeout(this.#resumedTimer);
-		this.#resumedTimer = setTimeout(() => (this.resumed = null), NOTICE_MS);
+		this.#resumedTimer = setTimeout(() => {
+			if (from) this.resumed = null;
+			else if (this.resumed) this.resumed.fresh = false;
+		}, NOTICE_MS);
 	}
 
 	async goBack() {
@@ -867,6 +913,9 @@ export class Reader {
 	#drawAnnotations(index: number) {
 		for (const a of this.annotations)
 			if (a.kind === "highlight" && this.#indexOf(a) === index) this.#draw(a);
+		const value = this.#visit;
+		if (value && !this.fixed && this.view?.resolveNavigation(value)?.index === index)
+			this.view.addAnnotation({ value, color: FOUND }).catch(() => {});
 	}
 
 	#draw(a: Annotation) {
@@ -1073,7 +1122,7 @@ export class Reader {
 			for await (const r of view.search({
 				query,
 				draw: this.#Overlayer!.highlight as never,
-				drawOptions: { color: getComputedStyle(document.documentElement).getPropertyValue("--ribbon") }
+				drawOptions: { color: this.#ribbon() }
 			})) {
 				if (run !== this.#searchRun) return;
 				if (r === "done") break;

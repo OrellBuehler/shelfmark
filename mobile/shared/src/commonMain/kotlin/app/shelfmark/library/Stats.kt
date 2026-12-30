@@ -365,7 +365,7 @@ internal fun grouped(number: Long) =
         .joinToString(",")
         .reversed()
 
-private fun date(day: Long) = Instant.fromEpochSeconds(day * DAY).toString().take(10)
+internal fun date(day: Long) = Instant.fromEpochSeconds(day * DAY).toString().take(10)
 
 private fun day(date: String) = Instant.parse("${date}T00:00:00Z").epochSeconds / DAY
 

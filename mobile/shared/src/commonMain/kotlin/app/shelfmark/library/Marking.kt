@@ -57,6 +57,7 @@ data class Marking(
     val isBookmark get() = ink == null
     val position get() = if (book < 0) place?.href?.toLongOrNull() else null
     val title get() = text.ifBlank { chapter ?: "Bookmark" }
+    val quote get() = place?.let { Quote(it, before, text, after, chapter) }
 }
 
 class Quote(

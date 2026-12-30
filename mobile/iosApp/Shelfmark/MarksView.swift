@@ -146,7 +146,7 @@ struct MarkView: View {
     }
 }
 
-private struct Quoted: View {
+struct Quoted: View {
     let mark: Marking
     let lines: Int
 
@@ -178,7 +178,7 @@ struct MarksView: View {
             }
             ForEach(marks, id: \.id) { mark in
                 HStack(spacing: 12) {
-                    Button { open(mark) } label: { row(mark).contentShape(.rect) }
+                    Button { open(mark) } label: { MarkRow(mark: mark, page: page).contentShape(.rect) }
                         .buttonStyle(.plain)
                     if onOpen != nil {
                         Button("Edit", systemImage: "pencil") { editing = MarkRef(id: mark.id) }
@@ -206,8 +206,13 @@ struct MarksView: View {
     private func open(_ mark: Marking) {
         if let onOpen { onOpen(mark) } else { editing = MarkRef(id: mark.id) }
     }
+}
 
-    private func row(_ mark: Marking) -> some View {
+struct MarkRow: View {
+    let mark: Marking
+    var page: (Double) -> Int? = { _ in nil }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if mark.isBookmark { Image(systemName: "bookmark.fill").accessibilityLabel("Bookmark") }

@@ -122,7 +122,7 @@ private struct BookCell: View {
     }
 }
 
-private struct BookLine: View {
+struct BookLine: View {
     let entry: Entry
     @Environment(\.palette) private var palette
 
