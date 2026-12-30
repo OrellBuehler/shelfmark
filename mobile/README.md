@@ -24,7 +24,9 @@ Paper, text, scrolling, the line at the bottom of the page and how pages turn ar
 
 *Appearance* in the settings has the color themes of the web, light or dark. The choice is shared with your account, unless you keep it for the phone only.
 
-*Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open.
+*Remind me to read* shows a notification at a time you choose, on days when you have neither read nor listened. Android asks the server first, so reading on the Kindle or the web counts too. The iPhone only knows what the app has seen the last time it was open or refreshed in the background.
+
+Two widgets for the home screen: *Current book* shows how far you are and opens the book or audiobook there, *Reading today* shows your reading time, your daily goal and how many days in a row you have read. The wide *Current book* has both, and on the iPhone *Reading today* also fits on the lock screen. They follow what you do in the app at once. What you read on the Kindle or the web comes in about once an hour, on the iPhone when iOS lets the app refresh in the background.
 
 *Read aloud*, at the bottom of an open EPUB, reads the book with a voice of the phone from the page you are on. It marks the sentence, turns the pages and goes on with the screen off, with controls on the lock screen. The reading timer pauses it, and the time counts as reading time.
 
@@ -32,7 +34,7 @@ The settings, behind the icon at the top of *Home*, also change your password an
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose
-- `iosApp`: SwiftUI
+- `iosApp`: SwiftUI. The widgets are a target of their own, `ShelfmarkWidgets`. The app writes what they show into the keychain, which both can read: sharing files needs an app group, and Apple has no API to set one up for TestFlight.
 - `sample`: answers of the real server and *Alice's Adventures in Wonderland* from [Project Gutenberg](https://www.gutenberg.org/ebooks/11), with a made-up PDF, comic and audiobook, for the tests
 
 *Sign in with a passkey* opens the server in the browser, because an app can only use passkeys itself for addresses that are built into it. The page hands a code back to the app through `shelfmark://signed-in`, which the app exchanges for its own sign-in together with a secret that never leaves it.
@@ -61,7 +63,7 @@ Needs Xcode 27 on a Mac with an Apple chip, a JDK, the Android SDK, [Rust](../re
 The `testflight` workflow builds, signs and uploads the app after each merge that changes it. For a pull request that changes `iosApp/project.yml` or the signing, Apple only checks the app. The version is that of the [server](#version), and the build number is the number of the workflow run, so several builds can have the same version. Once a version is in the App Store, Apple takes no more builds of it, so the next upload needs a new version.
 
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
-- `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
+- `iosApp/testflight/export.plist` lists the app IDs with the names of their signing profiles. `iosApp/testflight/profile.mjs` gets the profiles from Apple, registers an app ID that is new, and makes a new profile when it is missing or no longer valid. An extension needs an entry there and a target in `iosApp/testflight.yml`.
 
 ## Car
 

@@ -50,7 +50,7 @@ struct PagesView: View {
             }
         }
         .onChange(of: model.imports.count) { _, count in adds = count > 0 }
-        .onOpenURL { model.add([$0]) }
+        .onOpenURL { $0.scheme == "shelfmark" ? follow($0) : model.add([$0]) }
         .alert("Only administrators of your server can add books.", isPresented: $model.refusesFiles) {}
         .alert("This book can't be opened.", isPresented: $model.cannotOpen) {}
     }
@@ -62,6 +62,26 @@ struct PagesView: View {
     private func discover(_ search: String) {
         Task { try? await model.catalog.discover.search(text: search) }
         page = .discover
+    }
+
+    private func follow(_ link: URL) {
+        guard let id = Int64(link.lastPathComponent) else {
+            if !model.isReading { page = .stats }
+            return
+        }
+        if link.host() == "listen" {
+            Task {
+                for await entry in model.catalog.entry(id: id) {
+                    guard let entry else { continue }
+                    model.catalog.player.open(entry: entry, at: nil)
+                    return
+                }
+            }
+        } else if !model.isReading {
+            (signsIn, listens, adds) = (false, false, false)
+            page = .home
+            model.resumes = id
+        }
     }
 
     private func signIn() {

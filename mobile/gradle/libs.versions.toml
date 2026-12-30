@@ -13,6 +13,7 @@ ktor = "3.6.3"
 sqldelight = "2.4.1"
 skie = "0.10.17"
 coil = "3.7.0"
+glance = "1.2.0"
 pdfium = "2.0.3"
 media3 = "1.11.2"
 test-runner = "1.7.0"
@@ -43,6 +44,7 @@ sqldelight-jvm = { group = "app.cash.sqldelight", name = "sqlite-driver", versio
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }
+glance = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 pdfium = { module = "io.legere:pdfiumandroid", version.ref = "pdfium" }
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }

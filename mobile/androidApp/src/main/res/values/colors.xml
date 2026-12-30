@@ -1,3 +1,4 @@
 <resources>
     <color name="icon_background">#0D5E42</color>
+    <color name="widget">#FCFEFD</color>
 </resources>
