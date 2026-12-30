@@ -16,11 +16,17 @@ final class StoreTests: PhoneTests {
         if address.exists {
             fillIn(address, "http://localhost:8080", password: password)
             app.typeText("\n")
-            let save = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
-            if save.waitForExistence(timeout: 15) { save.tap() }
+            XCTAssertTrue(library.waitForExistence(timeout: 60))
+            Thread.sleep(forTimeInterval: 10)
+            app.terminate()
+            app.launch()
         }
         XCTAssertTrue(library.waitForExistence(timeout: 60))
-        library.tap()
+        for _ in 0 ..< 5 where !button("Authors").exists {
+            library.tap()
+            _ = button("Authors").waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(button("Authors").exists)
         let book = button("Pride and Prejudice")
         XCTAssertTrue(book.waitForExistence(timeout: 60))
         picture("library")
