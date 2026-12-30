@@ -92,7 +92,7 @@ jobs:
         working-directory: mobile/iosApp
       - run: |
           xcrun simctl bootstatus "$DEVICE" -b
-          xcrun simctl status_bar "$DEVICE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" --batteryState charged --batteryLevel 100
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" --batteryState discharging --batteryLevel 100
           for try in {1..60}; do
             load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
             if [ "$load" -lt 20 ]; then break; fi
@@ -124,6 +124,7 @@ jobs:
         with:
           name: app-store-screens
           path: ${{ runner.temp }}/screens
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick
       - run: python3 mobile/store/pictures.py "$RUNNER_TEMP/screens" "$RUNNER_TEMP/pictures"
       - uses: actions/upload-artifact@v7
         with:

@@ -16,6 +16,8 @@ final class StoreTests: PhoneTests {
         if address.exists {
             fillIn(address, "http://localhost:8080", password: password)
             app.typeText("\n")
+            let save = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
+            if save.waitForExistence(timeout: 15) { save.tap() }
         }
         XCTAssertTrue(library.waitForExistence(timeout: 60))
         library.tap()
@@ -29,9 +31,9 @@ final class StoreTests: PhoneTests {
 
         app.tabBars.buttons["Insights"].tap()
         XCTAssertTrue(app.segmentedControls.buttons["Month"].waitForExistence(timeout: 30))
-        picture("insights-week")
         app.segmentedControls.buttons["Month"].tap()
-        picture("insights-month")
+        if Calendar.current.component(.day, from: .now) < 15 { app.buttons["Earlier"].tap() }
+        picture("insights")
 
         library.tap()
         book.tap()
@@ -53,7 +55,7 @@ final class StoreTests: PhoneTests {
         picture("page-dark")
         showControls()
         openLook()
-        app.buttons["Auto"].tap()
+        app.buttons["Light"].tap()
         closeLook()
         app.buttons["Contents"].tap()
         XCTAssertTrue(app.buttons["Highlights"].waitForExistence(timeout: 10))

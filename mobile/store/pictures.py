@@ -17,7 +17,7 @@ PANELS = [
     ("home", "Go on reading<br>on any device"),
     ("highlights", "Keep the lines<br>you love"),
     ("page-dark", "Easy on the eyes<br>at night"),
-    ("insights-week", "See your reading<br>add up"),
+    ("insights", "See your reading<br>add up"),
 ]
 NIGHT = {"page-dark"}
 SPINES = [
