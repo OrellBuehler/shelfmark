@@ -1,6 +1,5 @@
 import Combine
 import Network
-import Security
 import Shared
 import UIKit
 
@@ -49,6 +48,7 @@ final class Model: ObservableObject {
     let library: Library
     let speaker: PhoneSpeaker
     let server: ServerModel
+    private let watch = WatchLink()
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -79,7 +79,12 @@ final class Model: ObservableObject {
         reminder = catalog.reminder.value
         account = catalog.account.value
         covers.countLimit = 200
-        Task { for await account in catalog.account { self.account = account } }
+        Task {
+            for await account in catalog.account {
+                self.account = account
+                watch.follow(catalog.handover())
+            }
+        }
         Task { for await version in catalog.serverVersion { self.serverVersion = version } }
         Task { for await books in catalog.shown { self.books = books } }
         Task { for await choices in catalog.choices { self.choices = choices } }
@@ -209,30 +214,5 @@ final class Model: ObservableObject {
         guard let image, image.size.width > 1, let ready = await image.byPreparingForDisplay() else { return nil }
         covers.setObject(ready, forKey: key as NSString)
         return ready
-    }
-}
-
-private final class Keychain: NSObject, Vault {
-    private let item: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword,
-        kSecAttrService: "app.shelfmark.ios",
-        kSecAttrAccount: "account",
-    ]
-
-    func load() -> String? {
-        var found: CFTypeRef?
-        let query = item.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    func save(text: String?) {
-        SecItemDelete(item as CFDictionary)
-        guard let text else { return }
-        let added = item.merging([
-            kSecValueData: Data(text.utf8),
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]) { $1 }
-        SecItemAdd(added as CFDictionary, nil)
     }
 }

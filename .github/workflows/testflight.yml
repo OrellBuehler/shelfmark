@@ -89,7 +89,7 @@ jobs:
           TARGETS: aarch64-apple-ios aarch64-apple-ios-sim
       - run: |
           for try in 1 2 3; do
-            ./gradlew :shared:compileKotlinIosArm64 && exit
+            ./gradlew :shared:compileKotlinIosArm64 :shared:compileKotlinWatchosArm64 :shared:compileKotlinWatchosDeviceArm64 && exit
             sleep 20
           done
           exit 1

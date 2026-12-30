@@ -10,6 +10,15 @@ targets:
     info:
       properties:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+  ShelfmarkWatch:
+    settings:
+      base:
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Distribution
+        PROVISIONING_PROFILE_SPECIFIER: Shelfmark Watch App Store
+    info:
+      properties:
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
   ShelfmarkWidgets:
     settings:
       base:

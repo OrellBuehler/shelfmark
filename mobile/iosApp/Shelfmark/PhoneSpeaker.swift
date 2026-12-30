@@ -35,6 +35,7 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
     private var goal: Goal?
     private var lands = false
     private var wants = false
+    private var routed = true
     private var stopped: Date?
     private var interrupted = false
     private var shown: Shown?
@@ -78,9 +79,17 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
     func play() {
         wants = true
         interrupted = false
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if goal == nil { sounds.play() }
+        #if os(watchOS)
+            route()
+        #else
+            try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        start()
         report()
+    }
+
+    private func start() {
+        if wants, routed, goal == nil { sounds.play() }
     }
 
     func pause() {
@@ -151,13 +160,13 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         if ready {
             if goal != nil {
                 land(item)
-            } else if wants, sounds.rate == 0 {
+            } else if wants, routed, sounds.rate == 0 {
                 wants = false
                 stopped = Date()
             }
             fill(after: item)
         }
-        player.changed(plays: wants, loads: wants && (!ready || sounds.timeControlStatus == .waitingToPlayAtSpecifiedRate))
+        player.changed(plays: wants, loads: wants && (!ready || !routed || sounds.timeControlStatus == .waitingToPlayAtSpecifiedRate))
     }
 
     private func land(_ item: AVPlayerItem) {
@@ -174,7 +183,7 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         lands = false
         if goal == reached {
             goal = nil
-            if wants { sounds.play() }
+            start()
         }
         changed()
     }
@@ -202,13 +211,32 @@ final class PhoneSpeaker: NSObject, ObservableObject, @preconcurrency Speaker {
         }
     }
 
-    private func linger() {
-        let task = UIApplication.shared.beginBackgroundTask()
-        Task {
-            try? await Task.sleep(for: .seconds(10))
-            UIApplication.shared.endBackgroundTask(task)
+    #if os(watchOS)
+        private func route() {
+            routed = false
+            Task {
+                let found = (try? await AVAudioSession.sharedInstance().activate()) ?? false
+                routed = true
+                if !found { wants = false }
+                start()
+                changed()
+            }
         }
-    }
+
+        private func linger() {
+            ProcessInfo.processInfo.performExpiringActivity(withReason: "Send the place") { expired in
+                if !expired { Thread.sleep(forTimeInterval: 10) }
+            }
+        }
+    #else
+        private func linger() {
+            let task = UIApplication.shared.beginBackgroundTask()
+            Task {
+                try? await Task.sleep(for: .seconds(10))
+                UIApplication.shared.endBackgroundTask(task)
+            }
+        }
+    #endif
 
     private func on(_ name: Notification.Name, _ act: @escaping (PhoneSpeaker, Notification) -> Void) {
         NotificationCenter.default.publisher(for: name)

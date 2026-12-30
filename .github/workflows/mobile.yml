@@ -156,3 +156,75 @@ jobs:
         with:
           name: ios-screens
           path: ${{ runner.temp }}/screens
+
+  watch:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+      - run: |
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: reader
+      - run: ../reader/ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios-sim
+      - run: |
+          for try in 1 2 3; do
+            ./gradlew :shared:compileKotlinWatchosSimulatorArm64 && exit
+            sleep 20
+          done
+          exit 1
+      - run: xcodegen generate
+        working-directory: mobile/iosApp
+      - run: |
+          set -o pipefail
+          for size in 46mm 40mm; do
+            xcrun simctl list devices available | grep -E "Apple Watch .*\($size\)" | tail -1 | grep -oE '[0-9A-F-]{36}' > "$RUNNER_TEMP/$size"
+          done
+          xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme ShelfmarkWatch -destination "id=$(cat "$RUNNER_TEMP/46mm")" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: mobile/iosApp
+      - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
+      - run: |
+          failed=0
+          for size in 46mm 40mm; do
+            device=$(cat "$RUNNER_TEMP/$size")
+            xcrun simctl bootstatus "$device" -b
+            for try in {1..100}; do
+              sleep 15
+              load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+              echo "Load $load $(ps -Acro pcpu,comm | sed -n 2,5p | xargs)"
+              if [ "$load" -lt 20 ]; then break; fi
+            done
+            xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -project Shelfmark.xcodeproj -scheme ShelfmarkWatch -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/$size.xcresult" -derivedDataPath "$RUNNER_TEMP/build" || failed=1
+            xcrun simctl shutdown "$device"
+          done
+          exit $failed
+        working-directory: mobile/iosApp
+      - if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          for size in 46mm 40mm; do
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$size.xcresult" --output-path "$RUNNER_TEMP/screens/$size" || true
+          done
+          cp -R ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: watch-screens
+          path: ${{ runner.temp }}/screens

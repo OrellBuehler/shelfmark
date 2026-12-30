@@ -38,6 +38,10 @@ LISTEN
 • Chapters, speed and a sleep timer
 • Plays in the background, with controls on the lock screen
 
+ON YOUR APPLE WATCH
+• Download audiobooks to your watch and listen without your iPhone
+• Chapters, speed and a sleep timer on your wrist
+
 GO ON ANYWHERE
 • Books and audiobooks open where you stopped on another device
 • Highlights, notes, bookmarks, ratings and goals are the same on all your devices
@@ -79,7 +83,7 @@ Shelfmark brings the books and audiobooks from your own Shelfmark server to your
 **What to test**
 
 ```
-Sign in to your server, download a book and read it. Check that it opens at the same place on another device, and that page turns are smooth. Then play an audiobook with the screen locked.
+Sign in to your server, download a book and read it. Check that it opens at the same place on another device, and that page turns are smooth. Then play an audiobook with the screen locked. On an Apple Watch, download an audiobook and listen to it without your iPhone.
 ```
 
 ## Age rating
@@ -96,7 +100,7 @@ Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryptio
 
 ## Pictures
 
-The `app-store` workflow makes the screenshots, the header and the picture for the search results, see [README.md](README.md).
+The `app-store` workflow makes the screenshots, the header and the picture for the search results, see [README.md](README.md). The screenshots for the Apple Watch, 416 × 496 pixels, come from the `mobile` workflow: its artifact `watch-screens` holds them in the folder `46mm`.
 
 ## CarPlay
 
@@ -134,6 +138,7 @@ It holds free books from Project Gutenberg and free audiobooks from LibriVox. Th
 
 READ: open "Pride and Prejudice" in the library and tap "Read on". Tap the middle of the page for the menus.
 LISTEN: open "Alice's Adventures in Wonderland" and tap "Listen on". It goes on with the screen locked.
+APPLE WATCH: sign in on the iPhone first. The watch app then shows the audiobooks by itself.
 INSIGHTS: the reading times, streaks and goals of the demo account.
 HTTP: many people run their server at home without a certificate, so the app also accepts http addresses.
 ```
