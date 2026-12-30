@@ -77,7 +77,9 @@ class CatalogTest {
     private var wishes = "[]"
     private var prefs = """{"reader":{"paper":"sepia"},"appearance":{"theme":"cobalt","mode":"dark","pages":true}}"""
     private var settings = mapOf<String, JsonElement>()
+    private var inside: String? = answer("inside")
     private val requests = mutableListOf<String>()
+    private val asked = mutableListOf<String>()
     private val sent = mutableListOf<JsonObject>()
 
     private val http =
@@ -163,6 +165,15 @@ class CatalogTest {
 
                 path == "/api/v1/rpc/saved_searches" -> {
                     respond(searches)
+                }
+
+                path == "/api/v1/rpc/search_inside" && inside == null -> {
+                    respond("""{"error":"Command search_inside not found"}""", HttpStatusCode.BadRequest)
+                }
+
+                path == "/api/v1/rpc/search_inside" -> {
+                    asked += request.body.toByteArray().decodeToString()
+                    respond(checkNotNull(inside).also { inside = answer("inside") })
                 }
 
                 path == "/api/v1/rpc/list_books" && "Coast Road" in request.body.toByteArray().decodeToString() -> {
@@ -973,6 +984,49 @@ class CatalogTest {
             assertEquals("2.0.0", catalog.serverVersion.value)
             catalog.signOut()
             assertNull(catalog.serverVersion.value)
+        }
+
+    @Test
+    fun aSentenceIsFoundInsideTheBooks() =
+        runBlocking<Unit> {
+            signIn()
+            val inside = catalog.inside
+            inside.search(" the tide ")
+            val found = assertNotNull(inside.found.value)
+            assertEquals(listOf("""{"query":"the tide","limit":100}"""), asked)
+            assertEquals("the tide", found.search)
+            assertEquals(listOf(1L, 6L), found.volumes.map { it.entry.id })
+            val (alice, walks) = found.volumes.map { it.passages.first() }
+            assertEquals("CHAPTER X. The Lobster Quadrille", alice.quote.chapter)
+            assertEquals("the tide", alice.quote.text)
+            assertTrue(alice.quote.before.endsWith("Shark, But, when "))
+            assertTrue(
+                alice.quote.place.href
+                    .endsWith("10.htm.xhtml"),
+            )
+            assertEquals(listOf(null, 1), listOf(alice.page, walks.page))
+            assertEquals("1", walks.quote.place.href)
+            assertEquals(1L, catalog.find(found.volumes.first())?.id)
+
+            inside.search("the tide")
+            assertEquals(1, asked.size)
+
+            this@CatalogTest.inside = answer("inside").replace("\"left\": 0", "\"left\": 2")
+            val searching = launch { inside.search("tides") }
+            withTimeout(10_000) { assertEquals(2, inside.found.first { it?.search == "tides" }?.left) }
+            withTimeout(10_000) { assertEquals(0, inside.found.first { it?.left == 0 }?.left) }
+            searching.join()
+            assertEquals(3, asked.size)
+
+            online = false
+            inside.search("ebb")
+            assertEquals(Problem.Unreachable, inside.found.value?.problem)
+            online = true
+            this@CatalogTest.inside = null
+            inside.search("ebb")
+            assertEquals(Problem.Outdated, inside.found.value?.problem)
+            inside.search(" ")
+            assertNull(inside.found.value)
         }
 
     @Test

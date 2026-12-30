@@ -84,6 +84,15 @@ class PhoneTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND NOT label BEGINSWITH 'Continue '", text)).firstMatch
     }
 
+    func find(_ text: String) {
+        let search = app.searchFields.firstMatch
+        for _ in 0 ..< 5 {
+            search.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 20) { break }
+        }
+        search.typeText(text)
+    }
+
     func server(_ state: String) {
         let answered = expectation(description: state)
         URLSession.shared.dataTask(with: URL(string: "\(Self.server)/\(state)")!) { _, response, _ in

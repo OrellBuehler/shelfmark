@@ -5,6 +5,7 @@ enum Route: Hashable {
     case book(Int64)
     case shelf(Pick)
     case browse(Kind)
+    case inside(String)
 }
 
 extension View {
@@ -14,6 +15,7 @@ extension View {
             case let .book(id): BookView(id: id)
             case let .shelf(pick): ShelfView(pick: pick)
             case let .browse(kind): BrowseView(kind: kind)
+            case let .inside(text): InsideView(text: text)
             }
         }
     }

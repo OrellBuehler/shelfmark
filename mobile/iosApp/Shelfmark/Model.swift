@@ -20,6 +20,7 @@ final class Model: ObservableObject {
     @Published private(set) var ideas: [Idea]?
     @Published private(set) var wishes: [Tip] = []
     @Published private(set) var hits: Hits?
+    @Published private(set) var passages: Passages?
     @Published private(set) var countries: [Country] = []
     @Published private(set) var country = ""
     @Published private(set) var readers: [EReader]?
@@ -87,6 +88,7 @@ final class Model: ObservableObject {
         Task { for await ideas in catalog.discover.ideas { self.ideas = ideas } }
         Task { for await wishes in catalog.discover.wishes { self.wishes = wishes } }
         Task { for await hits in catalog.discover.found { self.hits = hits } }
+        Task { for await passages in catalog.inside.found { self.passages = passages } }
         Task { for await countries in catalog.discover.countries { self.countries = countries } }
         Task { for await country in catalog.discover.country { self.country = country } }
         Task { for await readers in catalog.devices.readers { self.readers = readers } }

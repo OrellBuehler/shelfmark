@@ -19,6 +19,36 @@ final class ScreensTests: PhoneTests {
         app.buttons["Show covers"].tap()
     }
 
+    func testASentenceIsFoundInsideTheBooks() {
+        openLibrary()
+        find("the tide")
+        button("Search inside the books").tap()
+        let passage = button("contemptuous tones")
+        XCTAssertTrue(passage.waitForExistence(timeout: 30))
+        shot("inside-1")
+        passage.tap()
+        waitUntilGone(passage)
+        closeGuide()
+        shot("inside-2-book")
+        showControls()
+        let place = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "Page .* 7[23]%")).firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 30))
+        app.buttons["Back to books"].tap()
+
+        let page = button("Page 2")
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        page.tap()
+        XCTAssertTrue(app.images["Page 2"].waitForExistence(timeout: 60))
+        closeGuide()
+        shot("inside-3-pdf")
+        showControls()
+        app.buttons["Back to books"].tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        find("xyz")
+        XCTAssertTrue(text("No book has these words").waitForExistence(timeout: 30))
+        shot("inside-4-nothing")
+    }
+
     func testABookIsContinuedAndReadAloud() {
         openLibrary()
         server("read")

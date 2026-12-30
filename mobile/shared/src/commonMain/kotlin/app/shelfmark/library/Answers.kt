@@ -4,6 +4,7 @@ import app.shelfmark.api.models.Account
 import app.shelfmark.api.models.AudioBrief
 import app.shelfmark.api.models.AudiobookInfo
 import app.shelfmark.api.models.Book
+import app.shelfmark.api.models.BookPassage
 import app.shelfmark.api.models.BookSummary
 import app.shelfmark.api.models.DeviceFiles
 import app.shelfmark.api.models.DeviceTarget
@@ -14,6 +15,8 @@ import app.shelfmark.api.models.DiscoverLink
 import app.shelfmark.api.models.DiscoverMark
 import app.shelfmark.api.models.DownloadTarget
 import app.shelfmark.api.models.EntryKind
+import app.shelfmark.api.models.InsideBook
+import app.shelfmark.api.models.InsideBooks
 import app.shelfmark.api.models.JobEvent
 import app.shelfmark.api.models.KindleStatus
 import app.shelfmark.api.models.LoginStart
@@ -24,6 +27,7 @@ import app.shelfmark.api.models.SendRules
 import app.shelfmark.api.models.ShelfInfo
 import app.shelfmark.api.models.SourceResult
 import app.shelfmark.api.models.UserRole
+import app.shelfmark.reader.Place
 import app.shelfmark.api.models.Achieved as Reached
 import app.shelfmark.api.models.AudibleStatus as Audibles
 import app.shelfmark.api.models.Directory as Folders
@@ -88,6 +92,26 @@ internal fun ReadingStats.stats() =
     )
 
 private fun Reached.amount() = Amount(seconds, pages ?: 0, days ?: 0, books ?: 0)
+
+internal fun InsideBooks.passages(search: String) = Passages(search, books.map { it.volume() }, closest, more, left.toInt(), unread.toInt())
+
+private fun InsideBook.volume() = Volume(book.entry(), passages.map { it.passage(format) }, format)
+
+private fun BookPassage.passage(format: String) =
+    Passage(
+        quote =
+            Quote(
+                place = with(locator.locations) { Place(locator.href, progression, totalProgression ?: progression) },
+                before = locator.text.before,
+                text = locator.text.highlight,
+                after = "",
+                chapter = chapter,
+            ),
+        before = before,
+        text = text,
+        after = after,
+        page = locator.href.takeIf { format == PDF }?.toIntOrNull(),
+    )
 
 internal fun DiscoverCountry.country() = Country(code, name)
 

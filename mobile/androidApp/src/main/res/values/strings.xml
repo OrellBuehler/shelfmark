@@ -275,6 +275,20 @@
         <item quantity="other">%1$d books</item>
     </plurals>
     <string name="search_stores">Search in Discover</string>
+    <string name="search_inside">Search inside the books</string>
+    <string name="inside_hint">Type a sentence or a few words from the book.</string>
+    <string name="no_passages">No book has these words in its text.</string>
+    <string name="closest">No passage has all of these words. These come closest.</string>
+    <string name="more_passages">There are more passages. Add a word to narrow them down.</string>
+    <string name="show_passages">Show %1$d more</string>
+    <plurals name="unread_books">
+        <item quantity="one">%1$d book without an EPUB or a PDF with text cannot be searched.</item>
+        <item quantity="other">%1$d books without an EPUB or a PDF with text cannot be searched.</item>
+    </plurals>
+    <plurals name="books_left">
+        <item quantity="one">%1$d book still to be read. More passages can turn up.</item>
+        <item quantity="other">%1$d books still to be read. More passages can turn up.</item>
+    </plurals>
     <string name="more_in">More in %1$s</string>
     <string name="more_by">More by %1$s</string>
     <string name="app">App</string>
