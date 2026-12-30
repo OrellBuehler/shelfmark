@@ -93,6 +93,28 @@ Data is not collected: the app sends data only to the server the user enters, an
 
 Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryption` in `iosApp/project.yml` answers this for each build.
 
+## CarPlay
+
+The answers for https://developer.apple.com/contact/carplay/, category *Audio*. Once Apple agrees, add the line for the description under *LISTEN*.
+
+**About the app**
+
+```
+Shelfmark is a free app for listening to the audiobooks on your own Shelfmark server, and for reading books. Audiobooks are streamed or downloaded to iPhone, and listening goes on where you stopped on another device. They play in the background with chapters, playback speed and a sleep timer. The app is in TestFlight and is being prepared for the App Store. Bundle ID: ch.orellbuehler.shelfmark
+```
+
+**CarPlay features**
+
+```
+Audio only. A tab bar with lists of the audiobooks in progress, all audiobooks, authors and downloaded audiobooks. Choosing an audiobook starts it where the listener stopped and opens the Now Playing screen, with 15 seconds back, 30 seconds forward, playback speed and a chapter list. No book text is shown in the car. Everything works while iPhone is locked, and downloaded audiobooks play without a connection.
+```
+
+**Description**
+
+```
+• CarPlay: go on with your audiobook in the car
+```
+
 ## Review
 
 Needed before the first release:

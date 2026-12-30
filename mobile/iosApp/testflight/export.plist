@@ -12,6 +12,8 @@
 	<dict>
 		<key>ch.orellbuehler.shelfmark</key>
 		<string>Shelfmark App Store</string>
+		<key>ch.orellbuehler.shelfmark.widgets</key>
+		<string>Shelfmark Widgets App Store</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>

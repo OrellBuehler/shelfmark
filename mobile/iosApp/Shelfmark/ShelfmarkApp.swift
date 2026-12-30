@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct ShelfmarkApp: App {
     @Environment(\.scenePhase) private var phase
-    @StateObject private var model = Model()
+    @StateObject private var model = Model.shared
 
     var body: some Scene {
         WindowGroup {
@@ -11,8 +11,15 @@ struct ShelfmarkApp: App {
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Task { await model.refresh() } }
-            if phase == .background { Task { await model.schedule() } }
+            if phase == .background {
+                model.planFreshening()
+                Task {
+                    await model.showGlimpse()
+                    await model.schedule()
+                }
+            }
         }
+        .backgroundTask(.appRefresh(freshening)) { await model.freshen() }
     }
 }
 

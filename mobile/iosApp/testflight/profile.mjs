@@ -1,10 +1,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 
-const [certificateFile, profileFile] = process.argv.slice(2)
+const [certificateFile, folder] = process.argv.slice(2)
 const { KEY_FILE, KEY_ID, ISSUER_ID } = process.env
-const app = 'ch.orellbuehler.shelfmark'
-const name = 'Shelfmark App Store'
+const wanted = JSON.parse(fs.readFileSync(0, 'utf8'))
 
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 const now = Math.floor(Date.now() / 1000)
@@ -33,19 +32,24 @@ const certificate = certificates.find(({ attributes }) => attributes.certificate
 if (!certificate) throw new Error('Apple does not list the distribution certificate, so it was revoked or belongs to another team')
 
 const profiles = await apple('GET', 'profiles?limit=200')
-let profile = profiles.find(({ attributes }) => attributes.name === name)
-if (profile) {
+const ids = await apple('GET', 'bundleIds?limit=200')
+
+async function find(name) {
+  const profile = profiles.find(({ attributes }) => attributes.name === name)
+  if (!profile) return
   const signers = await apple('GET', `profiles/${profile.id}/certificates`)
-  if (profile.attributes.profileState !== 'ACTIVE' || !signers.some(({ id }) => id === certificate.id)) {
-    await apple('DELETE', `profiles/${profile.id}`)
-    profile = undefined
-  }
+  if (profile.attributes.profileState === 'ACTIVE' && signers.some(({ id }) => id === certificate.id)) return profile
+  await apple('DELETE', `profiles/${profile.id}`)
 }
-if (!profile) {
-  const ids = await apple('GET', 'bundleIds?limit=200')
-  const bundle = ids.find(({ attributes }) => attributes.identifier === app)
-  if (!bundle) throw new Error(`${app} is not registered with Apple`)
-  profile = await apple('POST', 'profiles', {
+
+async function make(app, name) {
+  const bundle =
+    ids.find(({ attributes }) => attributes.identifier === app) ??
+    (await apple('POST', 'bundleIds', {
+      type: 'bundleIds',
+      attributes: { identifier: app, name: name.replace(/ App Store$/, ''), platform: 'IOS' },
+    }))
+  return apple('POST', 'profiles', {
     type: 'profiles',
     attributes: { name, profileType: 'IOS_APP_STORE' },
     relationships: {
@@ -54,5 +58,10 @@ if (!profile) {
     },
   })
 }
-fs.writeFileSync(profileFile, Buffer.from(profile.attributes.profileContent, 'base64'))
-console.log(`${name}, valid until ${profile.attributes.expirationDate}`)
+
+fs.mkdirSync(folder, { recursive: true })
+for (const [app, name] of Object.entries(wanted)) {
+  const { attributes } = (await find(name)) ?? (await make(app, name))
+  fs.writeFileSync(`${folder}/${attributes.uuid}.mobileprovision`, Buffer.from(attributes.profileContent, 'base64'))
+  console.log(`${name}, valid until ${attributes.expirationDate}`)
+}

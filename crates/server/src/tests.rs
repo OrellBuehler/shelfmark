@@ -9021,7 +9021,7 @@ fn every_app_has_the_version_of_the_server() {
         ("package.json", "\"version\": \"", "\""),
         ("src-tauri/tauri.conf.json", "\"version\": \"", "\""),
         ("mobile/androidApp/build.gradle.kts", "versionName = \"", "\""),
-        ("mobile/iosApp/project.yml", "CFBundleShortVersionString: ", "\n"),
+        ("mobile/iosApp/project.yml", "CFBundleShortVersionString: &version ", "\n"),
     ] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
         let version = text.split_once(before).unwrap().1.split_once(after).unwrap().0;

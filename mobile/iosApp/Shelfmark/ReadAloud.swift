@@ -49,12 +49,12 @@ final class VoiceControls: ObservableObject {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         voice.speed = model.catalog.voiceSpeed.value.floatValue
-        voice.onPlace = { if UIApplication.shared.applicationState == .background { reading.reached(next: $0) } }
+        voice.onPlace = { if UIApplication.shared.isAway { reading.reached(next: $0) } }
         voice.$speech.dropFirst().removeDuplicates().sink { [weak self] speech in
             if speech == .playing {
                 model.catalog.player.close()
                 reading.resume()
-            } else if UIApplication.shared.applicationState == .background {
+            } else if UIApplication.shared.isAway {
                 reading.pause()
                 onRest()
             }
@@ -162,4 +162,8 @@ struct VoiceBar: View {
     private func button(_ title: String, _ image: String, act: @escaping () -> Void) -> some View {
         Button(title, systemImage: image, action: act).frame(minWidth: 44, minHeight: 44)
     }
+}
+
+private extension UIApplication {
+    var isAway: Bool { connectedScenes.allSatisfy { !($0 is UIWindowScene) || $0.activationState == .background } }
 }

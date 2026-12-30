@@ -17,10 +17,12 @@ class ShelfmarkApp :
     SingletonImageLoader.Factory {
     val catalog by lazy { openCatalog(this, PhoneVault(this)) }
     val library by lazy { Library(this, catalog) }
+    val widgets by lazy { Widgets(this, catalog) }
 
     override fun onCreate() {
         super.onCreate()
         MainScope().launch { catalog.reminder.collect { schedule(it) } }
+        widgets.follow()
     }
 
     override fun newImageLoader(context: PlatformContext) =

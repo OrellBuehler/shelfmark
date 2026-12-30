@@ -33,7 +33,7 @@ class Library(
     private val context: Context,
     private val catalog: Catalog,
 ) {
-    val speaker by lazy { PhoneSpeaker(context, catalog.player).also { catalog.player.speaker = it } }
+    val speaker by lazy { PhoneSpeaker(context, catalog).also { catalog.player.speaker = it } }
     val voice by lazy { VoiceControls(context, catalog) }
     val shelf = Shelf(context.filesDir.resolve("books").path)
     private val scope = MainScope()

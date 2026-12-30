@@ -3,6 +3,7 @@ package app.shelfmark.library
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.shelfmark.api.models.SentListening
 import app.shelfmark.library.db.Database
+import app.shelfmark.library.db.Listening
 import app.shelfmark.reader.Chapter
 import app.shelfmark.reader.Look
 import app.shelfmark.reader.Night
@@ -951,6 +952,64 @@ class CatalogTest {
             assertEquals(Problem.Unreachable, catalog.refreshStats())
             catalog.signOut()
             assertNull(catalog.stats.value)
+        }
+
+    @Test
+    fun aWidgetShowsWhatWasReadSinceTheServerCounted() =
+        runBlocking<Unit> {
+            assertEquals(Glimpse(false, null, null, tallies(null, emptyList(), clock / 86_400_000), Appearance()), catalog.glimpse())
+            clock = 20_811 * 86_400_000L + 72_000_000
+            signIn()
+            catalog.freshen()
+            val seen = catalog.glimpse()
+            assertEquals("Songs of the Estuary", seen.book?.entry?.title)
+            assertEquals("1 min left", seen.detail)
+            assertEquals(listOf("13 min", "0 min", "0 min"), seen.days.map { it.time })
+            assertEquals(listOf("1 day in a row", "1 day in a row", null), seen.days.map { it.row })
+
+            requests.clear()
+            catalog.freshen()
+            assertTrue(requests.isEmpty())
+            val reading = catalog.reading(2)
+            reading.reached(Place("c1.xhtml", 0.0, 0.0))
+            clock += 60_000
+            reading.reached(Place("c1.xhtml", 0.02, 0.01))
+            assertEquals("The Quiet Orchard" to "14 min", catalog.glimpse().let { it.book?.entry?.title to it.days.first().time })
+            catalog.sync()
+            assertEquals(
+                "14 min",
+                catalog
+                    .glimpse()
+                    .days
+                    .first()
+                    .time,
+            )
+
+            val listening = Listening("one", 1, clock, clock, 60, 60_000, 0.1)
+            val today =
+                suspend {
+                    catalog
+                        .glimpse()
+                        .days
+                        .first()
+                        .seconds
+                }
+            val before = today()
+            saved.setListening(listening)
+            assertEquals(before + 60, today())
+            catalog.sync()
+            assertEquals(before + 60, today())
+            saved.setListening(listening.copy(at = clock + 1, seconds = 150))
+            assertEquals(before + 150, today())
+            catalog.refreshStats()
+            val counted = today()
+            saved.setListening(listening.copy(at = clock + 2, seconds = 180))
+            assertEquals(counted + 30, today())
+
+            clock += 86_400_000
+            assertEquals(listOf(0L to 1, 0L to 0, 0L to 0), catalog.glimpse().days.map { it.seconds to it.streak })
+            catalog.signOut()
+            assertNull(catalog.glimpse().book)
         }
 
     @Test

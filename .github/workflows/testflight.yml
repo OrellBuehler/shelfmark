@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - name: Get the certificate and the profile
+      - name: Get the certificate and the profiles
         env:
           KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -58,12 +58,12 @@ jobs:
           security find-certificate -c 'Apple Distribution' -p "$keychain" > "$RUNNER_TEMP/certificate.pem"
 
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.p8"
-          profile="$RUNNER_TEMP/profile.mobileprovision"
-          KEY_FILE="$RUNNER_TEMP/key.p8" node testflight/profile.mjs "$RUNNER_TEMP/certificate.pem" "$profile"
-          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          plutil -extract provisioningProfiles json -o - testflight/export.plist |
+            KEY_FILE="$RUNNER_TEMP/key.p8" node testflight/profile.mjs "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/profiles"
           profiles="$HOME/Library/MobileDevice/Provisioning Profiles"
           mkdir -p "$profiles"
-          cp "$profile" "$profiles/$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist").mobileprovision"
+          cp "$RUNNER_TEMP/profiles/"* "$profiles"
+          security cms -D -i "$(ls "$RUNNER_TEMP/profiles/"* | head -1)" > "$RUNNER_TEMP/profile.plist"
           echo "TEAM_ID=$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/profile.plist")" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v6
         with:
