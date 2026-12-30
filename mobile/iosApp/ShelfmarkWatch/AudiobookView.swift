@@ -13,25 +13,27 @@ struct AudiobookView: View {
         if let entry = model.catalog.find(id: id) {
             let progress = model.progress(of: entry)
             List {
-                VStack(spacing: 4) {
-                    CoverView(entry: entry, width: 480).frame(height: 60)
-                    Text(entry.title).font(.headline)
-                    Text(entry.byline).font(.footnote)
-                    Group {
-                        if let readers = entry.audio?.narrators, !readers.isEmpty { Text("Read by \(readers.joined(separator: ", "))") }
-                        Text(model.facts(entry))
+                HStack(spacing: 8) {
+                    CoverView(entry: entry, width: 240).frame(width: 44, height: 44)
+                    VStack(alignment: .leading) {
+                        Text(entry.title).font(.headline).lineLimit(3)
+                        Text(entry.byline).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
                 Button {
                     model.catalog.player.open(entry: entry, at: nil)
                     onPlay()
                 } label: {
-                    Label(heard(entry) ? "Listen on" : "Listen", systemImage: "play.fill").foregroundStyle(Color(argb: palette.onAccent))
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text(heard(entry) ? "Listen on" : "Listen")
+                            Text(model.facts(entry)).font(.caption2).opacity(0.8)
+                        }
+                    } icon: {
+                        Image(systemName: "play.fill")
+                    }
+                    .foregroundStyle(Color(argb: palette.onAccent))
                 }
                 .listItemTint(Color(argb: palette.accent))
                 if let progress {
@@ -56,6 +58,12 @@ struct AudiobookView: View {
                             Image(systemName: "arrow.down.circle")
                         }
                     }
+                }
+                if let readers = entry.audio?.narrators, !readers.isEmpty {
+                    Text("Read by \(readers.joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
             }
             .tint(Color(argb: palette.accent))

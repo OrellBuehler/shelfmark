@@ -100,7 +100,7 @@ Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryptio
 
 ## Pictures
 
-The `app-store` workflow makes the screenshots, the header and the picture for the search results, see [README.md](README.md). The screenshots for the Apple Watch, 416 × 496 pixels, come from the `mobile` workflow: its artifact `watch-screens` holds them.
+The `app-store` workflow makes the screenshots, the header and the picture for the search results, see [README.md](README.md). The screenshots for the Apple Watch, 416 × 496 pixels, come from the `mobile` workflow: its artifact `watch-screens` holds them in the folder `46mm`.
 
 ## CarPlay
 
