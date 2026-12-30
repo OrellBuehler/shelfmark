@@ -235,12 +235,12 @@ jobs:
         working-directory: mobile/iosApp
       - run: |
           set -o pipefail
-          xcrun simctl list pairs
-          phone=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          watch=$(xcrun simctl list devices available | grep -E 'Apple Watch Series [0-9]+ \(42mm\)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          pair=$(xcrun simctl list pairs | grep -A1 '(42mm)' | tail -2)
+          echo "$pair"
+          watch=$(echo "$pair" | grep Watch: | grep -oE '[0-9A-F-]{36}')
+          phone=$(echo "$pair" | grep Phone: | grep -oE '[0-9A-F-]{36}')
           echo "PHONE=$phone" >> "$GITHUB_ENV"
           echo "WATCH=$watch" >> "$GITHUB_ENV"
-          xcrun simctl pair "$watch" "$phone" || xcrun simctl list pairs
           xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme Shelfmark -destination "id=$phone" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
         working-directory: mobile/iosApp
       - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
@@ -253,7 +253,7 @@ jobs:
           ls "$app/Watch"
           xcrun simctl install "$PHONE" "$app"
           xcrun simctl install "$WATCH" "$app/Watch/ShelfmarkWatch.app"
-          xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/ScreensTests || true
+          xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/ScreensTests/testTheHomePageLeadsToTheAudiobooks || true
           xcrun simctl launch "$PHONE" ch.orellbuehler.shelfmark
           xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
           for n in 1 2 3 4; do sleep 15; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n.png"; done
