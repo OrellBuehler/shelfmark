@@ -14,6 +14,8 @@
 		<string>Shelfmark App Store</string>
 		<key>ch.orellbuehler.shelfmark.watchkitapp</key>
 		<string>Shelfmark Watch App Store</string>
+		<key>ch.orellbuehler.shelfmark.widgets</key>
+		<string>Shelfmark Widgets App Store</string>
 	</dict>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>

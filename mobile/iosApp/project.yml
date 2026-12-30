@@ -41,11 +41,13 @@ targets:
     platform: iOS
     sources:
       - path: Shelfmark
+      - path: ShelfmarkWidgets/Snapshot.swift
       - path: ../androidApp/src/main/assets/preview.epub
         buildPhase: resources
     dependencies:
       - package: ShelfmarkReader
       - target: ShelfmarkWatch
+      - target: ShelfmarkWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark
@@ -65,6 +67,8 @@ targets:
               - com.adobe.pdf
               - app.shelfmark.cbz
               - app.shelfmark.kindle
+        BGTaskSchedulerPermittedIdentifiers:
+          - ch.orellbuehler.shelfmark.freshen
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
@@ -80,6 +84,7 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarScene
         UIBackgroundModes:
           - audio
+          - fetch
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: app.shelfmark.cbz
             UTTypeDescription: Comic
@@ -96,6 +101,11 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: Shelfmark.entitlements
+      properties:
+        keychain-access-groups: &keychain
+          - $(AppIdentifierPrefix)ch.orellbuehler.shelfmark
   ShelfmarkWatch:
     templates: [Kotlin]
     type: application
@@ -124,6 +134,26 @@ targets:
           - audio
         WKApplication: true
         WKCompanionAppBundleIdentifier: ch.orellbuehler.shelfmark
+  ShelfmarkWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShelfmarkWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ch.orellbuehler.shelfmark.widgets
+        TARGETED_DEVICE_FAMILY: '1'
+    info:
+      path: Widgets.plist
+      properties:
+        CFBundleDisplayName: Shelfmark
+        CFBundleShortVersionString: *version
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets.entitlements
+      properties:
+        keychain-access-groups: *keychain
   ShelfmarkUITests:
     type: bundle.ui-testing
     platform: iOS
