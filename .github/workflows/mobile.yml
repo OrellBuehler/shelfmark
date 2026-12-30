@@ -256,8 +256,17 @@ jobs:
           xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/ScreensTests/testTheHomePageLeadsToTheAudiobooks || true
           xcrun simctl launch "$PHONE" ch.orellbuehler.shelfmark
           xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
-          for n in 1 2 3 4; do sleep 15; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n.png"; done
+          for n in 1 2 3; do sleep 15; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n.png"; done
           xcrun simctl io "$PHONE" screenshot "$RUNNER_TEMP/screens/phone.png"
+          xcrun simctl terminate "$PHONE" ch.orellbuehler.shelfmark || true
+          xcrun simctl uninstall "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
+          sleep 5
+          xcrun simctl install "$WATCH" "$app/Watch/ShelfmarkWatch.app"
+          xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
+          for n in 1 2 3; do sleep 15; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/asks-$n.png"; done
+          for device in "$PHONE" "$WATCH"; do
+            xcrun simctl spawn "$device" log show --last 5m --info --debug --predicate 'subsystem CONTAINS[c] "wcd" OR subsystem CONTAINS[c] "watchconnectivity" OR process == "wcd"' > "$RUNNER_TEMP/screens/log-$device.txt" || true
+          done
           cp "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
         working-directory: mobile/iosApp
       - if: always()

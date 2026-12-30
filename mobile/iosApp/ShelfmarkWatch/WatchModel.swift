@@ -119,11 +119,24 @@ final class WatchModel: NSObject, ObservableObject {
 
 extension WatchModel: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith _: WCSessionActivationState, error _: (any Error)?) {
-        let account = session.receivedApplicationContext["account"] as? String
-        Task { @MainActor in follow(account) }
+        take(session.receivedApplicationContext)
+        ask(session)
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        ask(session)
     }
 
     nonisolated func session(_: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        take(context)
+    }
+
+    private nonisolated func ask(_ session: WCSession) {
+        guard session.receivedApplicationContext.isEmpty, session.isReachable else { return }
+        session.sendMessage(["asks": "account"], replyHandler: take)
+    }
+
+    private nonisolated func take(_ context: [String: Any]) {
         let account = context["account"] as? String
         Task { @MainActor in follow(account) }
     }

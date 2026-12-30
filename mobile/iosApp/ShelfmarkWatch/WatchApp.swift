@@ -40,7 +40,11 @@ private struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                Image("Bookmark").resizable().scaledToFit().frame(height: 44).accessibilityHidden(true)
+                Image("Bookmark")
+                    .resizable()
+                    .frame(width: 44, height: 44)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .accessibilityHidden(true)
                 Text("Shelfmark").font(.headline)
                 Text("Open Shelfmark on your iPhone and sign in there. Your audiobooks then show up here.")
                     .font(.footnote)

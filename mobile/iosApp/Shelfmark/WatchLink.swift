@@ -31,6 +31,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
         Task { @MainActor in send() }
     }
 
+    nonisolated func session(_: WCSession, didReceiveMessage _: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
+        Task { @MainActor in replyHandler(account.map { ["account": $0] } ?? [:]) }
+    }
+
     nonisolated func sessionDidBecomeInactive(_: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
