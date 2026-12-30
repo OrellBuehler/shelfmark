@@ -173,7 +173,8 @@ class RustEngine(
     }
 
     private fun paint() {
-        view.marks = drawn.map { it.second } + listOfNotNull(shown)
+        val marks = drawn.map { it.second }
+        view.marks = marks + listOfNotNull(shown?.takeIf { found -> marks.none { it.range == found.range } })
     }
 
     override fun clearSelection() = view.clearSelection()

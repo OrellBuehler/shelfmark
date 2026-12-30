@@ -120,7 +120,8 @@ final class RustEngine: NSObject, ObservableObject, @preconcurrency ReaderEngine
     }
 
     private func paint() {
-        host.pages.marks = drawn.map { $0.mark } + (shown.map { [$0] } ?? [])
+        let marks = drawn.map { $0.mark }
+        host.pages.marks = marks + [shown].compactMap { $0 }.filter { found in !marks.contains { $0.range == found.range } }
     }
 
     func clearSelection() {

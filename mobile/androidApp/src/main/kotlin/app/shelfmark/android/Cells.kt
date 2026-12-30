@@ -76,9 +76,10 @@ fun Short(
 @Composable
 fun Panel(
     onClick: (() -> Unit)? = null,
+    padding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit,
 ) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surface) {
-    Box(if (onClick == null) Modifier.padding(16.dp) else Modifier.clickable(onClick = onClick).padding(16.dp), Alignment.TopCenter) {
+    Box(if (onClick == null) Modifier.padding(padding) else Modifier.clickable(onClick = onClick).padding(padding), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) { content() }
     }
 }

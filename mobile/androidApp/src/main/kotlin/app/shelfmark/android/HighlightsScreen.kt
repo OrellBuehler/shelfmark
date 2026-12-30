@@ -96,13 +96,13 @@ fun Remembered(
     entry: Entry,
     onOpen: () -> Unit,
     onAll: () -> Unit,
-) = Panel(onOpen) {
+) = Panel(onOpen, PaddingValues(start = 16.dp, top = 4.dp, end = 4.dp, bottom = 16.dp)) {
     val all = stringResource(R.string.see_all_of, stringResource(R.string.marks))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Muted(stringResource(R.string.highlight_of_the_day), Modifier.weight(1f))
         TextButton(onAll, Modifier.semantics { contentDescription = all }) { Text(stringResource(R.string.see_all)) }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(end = 12.dp), Arrangement.spacedBy(10.dp)) {
         Quoted(mark, lines = 6)
         mark.note?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
         Muted((listOf(entry.title) + entry.authors).joinToString())
