@@ -26,8 +26,9 @@ the book goes there by itself, and KOReader's "Back" returns to the page
 before. If it is further back, or you have turned a page already, you are
 asked first. "Go to where you read last on another device" in the menu,
 switched off, always asks. "Sync when Wi-Fi connects", switched off, stops all
-of this until you sync yourself. An EPUB opens at the same sentence as in the
-browser; if that sentence is not in the file, the percentage decides.
+of this until you sync yourself. An EPUB opens on the page with the sentence at
+the top of the browser's page, and a mark in the left margin shows its line
+for a second; if that sentence is not in the file, the percentage decides.
 
 Highlights and notes are the same here and in Shelfmark. What you mark,
 change or delete goes to the server when the cover or the book is closed and
