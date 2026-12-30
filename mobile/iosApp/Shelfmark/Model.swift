@@ -6,6 +6,7 @@ import UIKit
 
 @MainActor
 final class Model: ObservableObject {
+    static let shared = Model()
     @Published private(set) var account: Account?
     @Published private(set) var serverVersion: String?
     @Published private(set) var books: [Entry]?

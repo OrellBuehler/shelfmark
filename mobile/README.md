@@ -14,6 +14,8 @@ It reads EPUB, PDF and comics as CBZ. EPUBs open in [our own reader](../reader),
 
 Audiobooks play from the server or from a download, in the background and with controls on the lock screen: chapters, speed, 15 seconds back, 30 seconds forward, a sleep timer and bookmarks. Android plays them with [Media3](https://developer.android.com/media/media3), the iPhone with AVFoundation. The place and the bookmarks are shared like those in a book, and the time you listen counts in the insights.
 
+[In the car](#car), Android Auto and CarPlay show the audiobooks you are in the middle of, all of them, by author and the downloaded ones, and play them with chapters and speed.
+
 Pull a page of an EPUB up, or the bar at the bottom of any open book, to look around: the pages show up small, to leaf through or to reach with the slider. Tap one to read there, or go back to the page you were on. A tap on the sign of a footnote opens the note in a small window beside it.
 
 Highlights, notes, bookmarks, looked-up words, ratings and reading goals are the same as on the web and the Kindle. *Discover* suggests books and keeps the wishlist, and *Devices* sends books to e-readers. An admin can edit and delete books, look up their details, and add files from the phone or from another app.
@@ -60,6 +62,19 @@ The `testflight` workflow builds, signs and uploads the app after each merge tha
 
 - Repository secrets: `APP_STORE_CONNECT_KEY` (content of the `.p8` file, role *App Manager*), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `IOS_DIST_CERT_P12_BASE64`, `IOS_DIST_CERT_PASSWORD`
 - `iosApp/testflight/profile.mjs` gets the signing profile from Apple and makes a new one when it is missing or no longer valid. An extension needs its own app ID and profile there and in `iosApp/testflight.yml` and `iosApp/testflight/export.plist`.
+
+## Car
+
+Both apps get their lists from `Car` in `shared`.
+
+**Android Auto** browses and plays through `ListeningService`. It also takes a spoken title or author, and goes on with the last audiobook when the car asks for it. It only shows apps from Google Play, so for any other build open the Android Auto settings on the phone, tap *Version and permission info* ten times, then switch on *Unknown sources* under *Developer settings* in the menu. [Google's guide](https://developer.android.com/training/cars/testing/dhu) shows how to try it without a car.
+
+**CarPlay** (`CarScene.swift`) needs Apple's permission for audio apps. The texts for the [request](https://developer.apple.com/contact/carplay/) are in [`store/ios.md`](store/ios.md#carplay). Until then CarPlay does not show the app, and nothing else changes. Once Apple agrees:
+
+1. Switch CarPlay on for the app ID under [Identifiers](https://developer.apple.com/account/resources/identifiers/list). The next `testflight` run then makes a new signing profile, because this makes the old one invalid.
+2. Add `com.apple.developer.carplay-audio: true` to the entitlements of the app in `iosApp/project.yml`. Doing this earlier breaks the signing.
+
+The simulator of Xcode 27 has no CarPlay screen. To try it without a car, connect an iPhone to the Mac and open *CarPlay Simulator* from the Additional Tools for Xcode.
 
 ## Version
 

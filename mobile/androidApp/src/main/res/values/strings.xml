@@ -98,6 +98,8 @@
     <string name="left_at">%1$s left · %2$d%%</string>
     <string name="show_player">Show player</string>
     <string name="cannot_play">This audiobook can\'t be played. Check the connection to your server.</string>
+    <string name="no_audiobook_found">No audiobook found</string>
+    <string name="sign_in_for_car">Your audiobooks show up here once you are signed in to Shelfmark.</string>
     <string name="percent">%1$d%%</string>
     <string name="back">Back to books</string>
     <string name="contents">Contents</string>

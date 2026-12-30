@@ -61,6 +61,13 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Shelfmark connects to your own server.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: Car
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarScene
         UIBackgroundModes:
           - audio
         UTImportedTypeDeclarations:
