@@ -6,6 +6,7 @@ enum Route: Hashable {
     case shelf(Pick)
     case browse(Kind)
     case highlights
+    case inside(String)
 }
 
 extension View {
@@ -16,6 +17,7 @@ extension View {
             case let .shelf(pick): ShelfView(pick: pick)
             case let .browse(kind): BrowseView(kind: kind)
             case .highlights: HighlightsView()
+            case let .inside(text): InsideView(text: text)
             }
         }
     }

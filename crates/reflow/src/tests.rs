@@ -1944,6 +1944,26 @@ fn a_line_with_letters_that_have_no_meaning_is_left_to_the_text_recognition() {
 }
 
 #[test]
+fn the_plain_text_of_a_page_is_read_as_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plain.pdf");
+    let picture = image::RgbImage::from_pixel(8, 8, image::Rgb([90, 120, 150]));
+    let draw = "BT /F 10 Tf 20 280 Td 12 TL (The keeper lit the old lan-) Tj T* (tern and [went]) Tj 60 0 Td (up.) Tj ET
+         BT /F 10 Tf 20 240 Td (Twice) Tj ET BT /F 10 Tf 20.3 240 Td (Twice) Tj ET
+         BT 3 Tr /F 10 Tf 110 280 Td (Hidden) Tj 0 Tr ET
+         q 200 0 0 60 0 180 cm /Im Do Q
+         BT /F 10 Tf 0 1 -1 0 180 20 Tm (Turned words) Tj ET
+         BT /F 10 Tf 20 220 Td [(No)-300(space)-300(sign)] TJ ET";
+    fs::write(&path, file(draw, &pdf::cover(&picture).unwrap(), 8, 8)).unwrap();
+    let text = crate::pdf_text(&path).unwrap();
+    assert_eq!(
+        text.pages,
+        ["The keeper lit the old lantern and [went] up.\nTwice\nHidden\nNo space sign"]
+    );
+    assert!(text.chapters.is_empty());
+}
+
+#[test]
 fn a_scanned_page_renders_its_picture() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("scan.pdf");

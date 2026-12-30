@@ -7,6 +7,7 @@
 	import * as Popover from "#lib/components/ui/popover";
 	import { phone } from "#lib/phone";
 	import { session } from "#lib/platform/session.svelte";
+	import { inside } from "#lib/stores/inside.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
 	import IconButton from "./IconButton.svelte";
@@ -15,6 +16,8 @@
 	let focused = $state(false);
 	let saveName = $state("");
 	let saveOpen = $state(false);
+
+	const searching = $derived(lib.inside ? inside.asked !== lib.text && !inside.failed : lib.loading && lib.loaded);
 
 	$effect(() => {
 		lib.searchEl = input;
@@ -28,7 +31,7 @@
 			if (lib.text) lib.clearText();
 			else input?.blur();
 			e.preventDefault();
-		} else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+		} else if (!lib.inside && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
 			input?.blur();
 			lib.move(0, e.key === "ArrowDown" ? 1 : -1, false);
 			e.preventDefault();
@@ -43,7 +46,7 @@
 </script>
 
 <div class="relative flex min-w-0 flex-1 items-center">
-	{#if lib.loading && lib.loaded}
+	{#if searching}
 		<LoaderCircle class="pointer-events-none absolute left-3 size-4 animate-spin text-muted-foreground" />
 	{:else}
 		<Search class="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
@@ -67,7 +70,7 @@
 		{:else if !focused && !phone.current}
 			<kbd class="mr-1.5 rounded border bg-background px-1.5 text-[10px] font-medium text-muted-foreground">/</kbd>
 		{/if}
-		{#if session.isAdmin && lib.savedQuery}
+		{#if session.isAdmin && lib.savedQuery && !lib.inside}
 			<Popover.Root bind:open={saveOpen}>
 				<Popover.Trigger>
 					{#snippet child({ props })}

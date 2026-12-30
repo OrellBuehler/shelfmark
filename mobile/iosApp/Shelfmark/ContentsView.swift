@@ -104,24 +104,47 @@ struct ContentsView<Pages: ReaderPages>: View {
     private var found: some View {
         List(Array(finder.found.enumerated()), id: \.offset) { _, found in
             Button { onJump { $0.show(found) } } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 16) {
-                        Text(found.chapter ?? "").lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text(page(found.progress).map { "\($0)" } ?? found.progress.formatted(.percent.precision(.fractionLength(0))))
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Color.secondary)
-                    (Text(found.before) + Text(found.text).bold().foregroundColor(.accentColor) + Text(found.after))
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(3)
-                }
+                PassageRow(
+                    chapter: found.chapter,
+                    at: page(found.progress).map { "\($0)" } ?? found.progress.formatted(.percent.precision(.fractionLength(0))),
+                    before: found.before,
+                    text: found.text,
+                    after: found.after
+                )
             }
         }
         .overlay {
             if finder.found.isEmpty {
                 if finder.searches { ProgressView() } else { Text("Nothing found.").foregroundStyle(.secondary) }
             }
+        }
+    }
+}
+
+struct PassageRow: View {
+    let chapter: String?
+    let at: String
+    let before: String
+    let text: String
+    let after: String
+    var lines = 3
+    var ink = Color.primary
+    var muted = Color.secondary
+    var accent = Color.accentColor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 16) {
+                Text(chapter ?? "").lineLimit(1)
+                Spacer(minLength: 0)
+                Text(at)
+            }
+            .font(.footnote)
+            .fontDesign(.default)
+            .foregroundStyle(muted)
+            (Text(before) + Text(text).bold().foregroundColor(accent) + Text(after))
+                .foregroundStyle(ink)
+                .lineLimit(lines)
         }
     }
 }

@@ -4666,6 +4666,62 @@
         }
       }
     },
+    "/api/v1/rpc/passage_cfi": {
+      "post": {
+        "operationId": "passageCfi",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassageCfiRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/jobs/pdf_to_epub": {
       "post": {
         "operationId": "startPdfToEpub",
@@ -5409,6 +5465,59 @@
                   "items": {
                     "$ref": "#/components/schemas/SavedSearch"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/search_inside": {
+      "post": {
+        "operationId": "searchInside",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchInsideRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsideBooks"
                 }
               }
             }
@@ -10361,6 +10470,92 @@
           "query"
         ]
       },
+      "InsideBooks": {
+        "type": "object",
+        "properties": {
+          "books": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InsideBook"
+            }
+          },
+          "closest": {
+            "type": "boolean"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "books",
+          "closest",
+          "more",
+          "left",
+          "unread"
+        ]
+      },
+      "InsideBook": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/BookSummary"
+          },
+          "format": {
+            "type": "string"
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookPassage"
+            }
+          }
+        },
+        "required": [
+          "book",
+          "format",
+          "passages"
+        ]
+      },
+      "BookPassage": {
+        "type": "object",
+        "properties": {
+          "chapter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "locator": {
+            "$ref": "#/components/schemas/TextLocator"
+          }
+        },
+        "required": [
+          "chapter",
+          "before",
+          "text",
+          "after",
+          "locator"
+        ]
+      },
       "Synced": {
         "type": "object",
         "properties": {
@@ -11233,6 +11428,55 @@
           "duration"
         ]
       },
+      "Locator": {
+        "type": "object",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "locations": {
+            "$ref": "#/components/schemas/Locations"
+          },
+          "text": {
+            "$ref": "#/components/schemas/Around"
+          }
+        },
+        "required": [
+          "href"
+        ]
+      },
+      "Locations": {
+        "type": "object",
+        "properties": {
+          "progression": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "default": null
+          }
+        }
+      },
+      "Around": {
+        "type": "object",
+        "properties": {
+          "highlight": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
       "Reader": {
         "type": "string",
         "enum": [
@@ -11565,55 +11809,6 @@
           "at",
           "fraction"
         ]
-      },
-      "Locator": {
-        "type": "object",
-        "properties": {
-          "href": {
-            "type": "string"
-          },
-          "locations": {
-            "$ref": "#/components/schemas/Locations"
-          },
-          "text": {
-            "$ref": "#/components/schemas/Around"
-          }
-        },
-        "required": [
-          "href"
-        ]
-      },
-      "Locations": {
-        "type": "object",
-        "properties": {
-          "progression": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "default": null
-          }
-        }
-      },
-      "Around": {
-        "type": "object",
-        "properties": {
-          "highlight": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          },
-          "after": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null
-          }
-        }
       },
       "SentSpan": {
         "type": "object",
@@ -13078,6 +13273,26 @@
           "query"
         ]
       },
+      "PassageCfiRequest": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "format": {
+            "type": "string"
+          },
+          "locator": {
+            "$ref": "#/components/schemas/Locator"
+          }
+        },
+        "required": [
+          "book",
+          "format",
+          "locator"
+        ]
+      },
       "StartPdfToEpubRequest": {
         "type": "object",
         "properties": {
@@ -13227,6 +13442,25 @@
         "required": [
           "id",
           "changes"
+        ]
+      },
+      "SearchInsideRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "query"
         ]
       },
       "SetBookStatusRequest": {

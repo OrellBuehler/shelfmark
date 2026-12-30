@@ -4,7 +4,7 @@ Sign in to your Shelfmark server, download books and audiobooks, and read and li
 
 *Home* starts with the books and audiobooks you are in the middle of and opens them where you stopped. Below are your reading time today, the next volumes of your series, the books you want to read, new books and audiobooks.
 
-*Library* shows everything, only ebooks or only audiobooks, as covers or as a list. Filter it by what you want to read, are reading, have read or have downloaded, search it, or browse it by author, series, tag and saved search.
+*Library* shows everything, only ebooks or only audiobooks, as covers or as a list. Filter it by what you want to read, are reading, have read or have downloaded, search it, or browse it by author, series, tag and saved search. *Search inside the books* finds a sentence or a few words in the text of all books on the server and opens the book there.
 
 *Insights* shows your goals, the time and pages of each week, month and year, a calendar, the days of the week you read most on, and the books you spent most time with.
 

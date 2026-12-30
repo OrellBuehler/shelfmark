@@ -170,6 +170,7 @@ class Catalog internal constructor(
 
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
+    val inside = Inside(::reach)
 
     val imports = Imports(scope, ::tell) { refresh() }
     val people = People(::tell)
@@ -250,6 +251,8 @@ class Catalog internal constructor(
         if (search.isBlank()) emptyList() else SUGGESTED.flatMap { kind -> find(kind, search).take(MOST) }
 
     fun find(id: Long): Entry? = entries.value?.find { it.id == id }
+
+    fun find(volume: Volume): Entry? = find(volume.entry.id)?.takeIf { it.format == volume.format }
 
     fun find(heard: AudiobookHeard): Entry? = entries.value?.find { it.audiobookId == heard.audiobookId }
 
@@ -1052,6 +1055,7 @@ class Catalog internal constructor(
         reminding.value = DailyReminder()
         discover.clear()
         devices.clear()
+        inside.clear()
         imports.clear()
         people.clear()
         audible.clear()

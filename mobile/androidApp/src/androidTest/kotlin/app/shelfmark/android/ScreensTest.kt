@@ -59,6 +59,36 @@ class ScreensTest : PhoneTest() {
     }
 
     @Test
+    fun aSentenceIsFoundInsideTheBooks() {
+        openLibrary()
+        find(By.clazz("android.widget.EditText")).text = "the tide"
+        tap(By.text("Search inside the books"))
+        val passage = By.textContains("contemptuous tones")
+        find(passage)
+        shot("inside-1")
+        tap(passage)
+        assertTrue(device.wait(Until.gone(passage), 60_000))
+        closeGuide()
+        shot("inside-2-book")
+        showControls()
+        find(By.text(Pattern.compile("Page .* 7[23]%")))
+        tap(By.desc("Back to books"))
+
+        tap(By.text("Page 2"))
+        find(By.desc("Page 2"), 60_000)
+        closeGuide()
+        shot("inside-3-pdf")
+        showControls()
+        tap(By.desc("Back to books"))
+        find(By.text("Page 2"))
+        find(By.clazz("android.widget.EditText")).text = "xyz"
+        find(By.textStartsWith("No book has these words"))
+        shot("inside-4-nothing")
+        tap(By.desc("Go back"))
+        tap(By.desc("Clear search"))
+    }
+
+    @Test
     fun aBookIsContinuedAndKeptReady() {
         openLibrary()
         server("read")

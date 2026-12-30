@@ -61,6 +61,8 @@ declare module "foliate-js/view.js" {
 		scrollBy?(dx: number, dy: number): void;
 		firstSection?(): Promise<void>;
 		lastSection?(): Promise<void>;
+		goTo?(target: Resolved): Promise<void>;
+		render?(): void;
 		getContents(): { index: number; doc: Document; overlayer?: unknown }[];
 		scrolled?: boolean;
 		size?: number;
@@ -123,6 +125,7 @@ declare module "foliate-js/view.js" {
 		getSectionFractions(): number[];
 		getProgressOf(index: number, range?: Range | null): { tocItem?: TocItem | null; pageItem?: TocItem | null };
 		getCFI(index: number, range?: Range | null): string;
+		resolveCFI(cfi: string): Resolved;
 		resolveNavigation(target: string | number | { fraction: number }): Resolved | undefined;
 		addAnnotation(annotation: Annotation, remove?: boolean): Promise<{ index: number; label: string } | undefined>;
 		deleteAnnotation(annotation: Annotation): Promise<unknown>;
@@ -140,14 +143,26 @@ declare module "foliate-js/view.js" {
 
 declare module "foliate-js/overlayer.js" {
 	export class Overlayer {
-		static highlight(rects: DOMRectList, options?: { color?: string }): SVGElement;
+		static highlight(rects: Iterable<DOMRect>, options?: { color?: string }): SVGElement;
 		static outline(rects: DOMRectList, options?: { color?: string; width?: number; radius?: number }): SVGElement;
 		static underline(rects: DOMRectList, options?: { color?: string; width?: number }): SVGElement;
 	}
 }
 
 declare module "foliate-js/epubcfi.js" {
+	export interface Part {
+		index: number;
+		id?: string;
+		offset?: number;
+	}
+	export type Parts = Part[][] | { parent: Part[][]; start: Part[][]; end: Part[][] };
+	type Filter = (node: Node) => number;
+
 	export const isCFI: RegExp;
+	export function parse(cfi: string): Parts;
+	export function joinIndir(...cfis: string[]): string;
+	export function fromRange(range: Range, filter?: Filter): string;
+	export function toRange(doc: Document, parts: Parts, filter?: Filter): Range;
 	export function compare(a: string, b: string): number;
 	export function collapse(cfi: string, toEnd?: boolean): string;
 }

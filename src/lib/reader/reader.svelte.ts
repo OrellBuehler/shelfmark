@@ -17,6 +17,7 @@ import type {
 } from "foliate-js/view.js";
 import { ReadingClock } from "./clock";
 import { lockBook } from "./lockdown";
+import { ignoreMarks, PageStart } from "./page-start";
 import { prefs, type Prefs, type ThemeName } from "./prefs.svelte";
 import * as sync from "./sync";
 import { buildCss, colorValue, palettes, type Palette } from "./themes";
@@ -164,6 +165,7 @@ export class Reader {
 	#indexCache = new Map<string, number>();
 	#cfi: typeof import("foliate-js/epubcfi.js") | null = null;
 	#Overlayer: typeof import("foliate-js/overlayer.js").Overlayer | null = null;
+	#start: PageStart | null = null;
 
 	format = $state("");
 
@@ -224,6 +226,8 @@ export class Reader {
 			);
 
 			this.fixed = view.isFixedLayout;
+			ignoreMarks(view, cfi);
+			if (!this.fixed) this.#start = new PageStart(view);
 			this.hasText = !["PDF", "CBZ"].includes(this.format.toUpperCase());
 			this.canSearch = book.sections.some((s) => s.createDocument);
 			this.toc = book.toc ?? [];
@@ -251,9 +255,10 @@ export class Reader {
 			const newest = reads[0] ?? null;
 			const saved = newest && this.#cfiIn(newest);
 			this.#visit = this.at?.startsWith("epubcfi(") ? this.at : null;
-			if (this.#visit && !(await this.#start(this.#visit))) this.#visit = null;
+			if (this.#visit && !(await this.#openAt(this.#visit))) this.#visit = null;
 			if (!this.#visit) {
-				if (!saved || !(await this.#start(saved))) await view.init({});
+				if (saved && (await this.#openAt(saved))) await this.#startPage(saved);
+				else await view.init({});
 				if (!saved && newest && newest.fraction > 0 && newest.fraction < 1)
 					await view.goToFraction(newest.fraction).catch(() => {});
 			}
@@ -273,7 +278,7 @@ export class Reader {
 		}
 	}
 
-	async #start(cfi: string) {
+	async #openAt(cfi: string) {
 		if (!this.view?.resolveNavigation(cfi)) return false;
 		try {
 			await this.view.init({ lastLocation: cfi });
@@ -335,9 +340,11 @@ export class Reader {
 		on(
 			"draw-annotation",
 			(d: { draw: (f: unknown, o: unknown) => void; annotation: { color?: string } }) =>
-				d.draw(this.#Overlayer!.highlight, {
-					color: d.annotation.color === FOUND ? this.#ribbon() : colorValue(d.annotation.color)
-				})
+				d.draw(
+					(rects: DOMRectList, options: { color?: string }) =>
+						this.#Overlayer!.highlight(this.#start?.trim(rects) ?? rects, options),
+					{ color: d.annotation.color === FOUND ? this.#ribbon() : colorValue(d.annotation.color) }
+				)
 		);
 		on("show-annotation", (d: { value: string; range: Range }) => this.#onShowAnnotation(d));
 		view.addEventListener("external-link", (e) => {
@@ -396,6 +403,7 @@ export class Reader {
 		r.setAttribute("gap", `${p.margin}%`);
 		r.setAttribute("max-inline-size", `${p.lineWidth}px`);
 		r.setAttribute("max-column-count", String(p.columns));
+		void this.#start?.refit();
 	}
 
 	#onLoad({ doc, index }: { doc: Document; index: number }) {
@@ -798,8 +806,16 @@ export class Reader {
 
 	async #goTo(spot: Spot) {
 		const cfi = this.#cfiIn(spot);
-		if (cfi) await this.view?.goTo(cfi);
-		else await this.view?.goToFraction(spot.fraction);
+		if (cfi) {
+			await this.view?.goTo(cfi);
+			await this.#startPage(cfi);
+		} else await this.view?.goToFraction(spot.fraction);
+	}
+
+	async #startPage(cfi: string) {
+		await this.#start
+			?.show(cfi)
+			.catch((e: unknown) => console.warn("could not start the page at the position", e));
 	}
 
 	async #follow(spot: Spot) {

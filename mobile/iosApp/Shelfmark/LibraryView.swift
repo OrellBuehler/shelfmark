@@ -65,24 +65,30 @@ struct LibraryView: View {
         }
     }
 
-    private var suggestions: some View {
+    @ViewBuilder private var suggestions: some View {
+        suggestion("Search inside the books", "text.magnifyingglass", .inside(model.filter.search))
         ForEach(model.catalog.suggest(search: model.filter.search), id: \.pick) { choice in
-            NavigationLink(value: Route.shelf(choice.pick)) {
-                HStack(spacing: 14) {
-                    Image(systemName: choice.pick.kind.image)
-                        .frame(width: 24)
-                        .foregroundStyle(Color(argb: palette.accent))
-                        .accessibilityLabel(choice.pick.kind.label)
-                    Text(choice.pick.name)
-                        .lineLimit(1)
-                        .foregroundStyle(Color(argb: palette.ink))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Muted(text: choice.text)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
+            suggestion(choice.pick.name, choice.pick.kind.image, .shelf(choice.pick), kind: choice.pick.kind.label, hint: choice.text)
         }
+    }
+
+    private func suggestion(_ text: String, _ image: String, _ route: Route, kind: String = "", hint: String? = nil) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 14) {
+                Image(systemName: image)
+                    .frame(width: 24)
+                    .foregroundStyle(Color(argb: palette.accent))
+                    .accessibilityLabel(kind)
+                    .accessibilityHidden(kind.isEmpty)
+                Text(text)
+                    .lineLimit(1)
+                    .foregroundStyle(Color(argb: palette.ink))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let hint { Muted(text: hint) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private var statuses: some View {

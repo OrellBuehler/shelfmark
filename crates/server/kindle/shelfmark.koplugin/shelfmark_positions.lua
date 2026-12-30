@@ -160,8 +160,10 @@ local function go(plugin, file, id, remote, spot)
     if ui.link then
         ui.link:addCurrentLocationToStack()
     end
-    if spot then
-        ui:handleEvent(Event:new(ui.paging and "GotoPage" or "GotoXPointer", spot))
+    if spot and ui.paging then
+        ui:handleEvent(Event:new("GotoPage", spot))
+    elseif spot then
+        ui:handleEvent(Event:new("GotoXPointer", spot, spot))
     else
         ui:handleEvent(Event:new("GotoPercent", remote.fraction * 100))
     end

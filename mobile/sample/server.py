@@ -14,7 +14,7 @@ FOLDER = Path(__file__).parent
 EPUB = next(FOLDER.glob("*.epub"))
 NOTES = FOLDER.parent.parent / "reader/sample/sample.epub"
 COOKIE = "shelfmark_session=" + "a" * 64
-NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks", "matches")
+NAMES = ("session", "books", "book", "searches", "found", "news", "stats", "ideas", "countries", "wishes", "devices", "files", "audiobooks", "matches", "inside")
 ANSWERS = {name: json.loads((FOLDER / f"{name}.json").read_text()) for name in NAMES}
 ANSWERS["news"]["books"].append({"book": 3, "pages": 44, "seconds": 0, "fraction": 0.0})
 for book, on_device in ((2, True), (3, False), (4, True)):
@@ -255,6 +255,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, json.dumps(Handler.goals).encode())
         if path == "/api/rpc/reading_stats":
             return self.answer(200, json.dumps(stats(Handler.goals)).encode())
+        if path == "/api/rpc/search_inside":
+            found = ANSWERS["inside"]
+            if "xyz" in json.loads(body)["query"]:
+                found = {**found, "books": [], "more": False, "unread": 1}
+            return self.answer(200, json.dumps(found).encode())
         if path == "/api/rpc/list_books" and json.loads(body)["query"].get("search"):
             return self.answer(200, json.dumps(ANSWERS["found"]).encode())
         if path == "/api/rpc/list_books":

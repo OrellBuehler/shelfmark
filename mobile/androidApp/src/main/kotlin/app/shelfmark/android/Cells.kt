@@ -183,10 +183,11 @@ fun BookLine(
     entry: Entry,
     progress: Float?,
     modifier: Modifier = Modifier,
+    inset: PaddingValues = PaddingValues(),
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(inset),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {

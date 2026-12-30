@@ -376,6 +376,33 @@ export interface SyncRequest extends SyncQueue {
 	pull: boolean;
 }
 
+export interface BookPassage {
+	chapter: string | null;
+	before: string;
+	text: string;
+	after: string;
+	locator: {
+		href: string;
+		type: string;
+		locations: { progression: number; totalProgression: number };
+		text: { before: string; highlight: string };
+	};
+}
+
+export interface InsideBook {
+	book: BookSummary;
+	format: string;
+	passages: BookPassage[];
+}
+
+export interface InsideBooks {
+	books: InsideBook[];
+	closest: boolean;
+	more: boolean;
+	left: number;
+	unread: number;
+}
+
 export interface AudioRoot {
 	id: number;
 	path: string;
@@ -744,6 +771,9 @@ export const api = {
 	createLibrary: (path: string) => invoke<LibraryInfo>("create_library", { path }),
 
 	listBooks: (query: ListQuery = {}) => invoke<BookSummary[]>("list_books", { query }),
+	searchInside: (query: string, limit?: number) => invoke<InsideBooks>("search_inside", { query, limit: limit ?? null }),
+	passageCfi: (book: BookId, format: string, locator: BookPassage["locator"]) =>
+		invoke<string | null>("passage_cfi", { book, format, locator }),
 	getBook: (id: BookId) => invoke<Book>("get_book", { id }),
 	categories: (search?: string | null, scope?: Scope) =>
 		invoke<Category[]>("get_categories", { search: search ?? null, scope: scope ?? null }),
