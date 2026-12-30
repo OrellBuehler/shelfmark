@@ -71,7 +71,7 @@ class ScreensTest : PhoneTest() {
         closeGuide()
         shot("inside-2-book")
         showControls()
-        find(By.text(Pattern.compile("Page .* 7[23]%")))
+        find(By.text(Pattern.compile("Page .* 7[34]%")))
         tap(By.desc("Back to books"))
 
         tap(By.text("Page 2"))

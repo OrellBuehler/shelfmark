@@ -31,6 +31,9 @@ fn epub(path: &Path) -> Result<Vec<Section>> {
     let mut before = 0;
     let mut sections = Vec::new();
     for index in 0..places.sections() {
+        let start = before as f64;
+        let size = places.size(index);
+        before += size;
         let Some(section) = places.section(index) else {
             continue;
         };
@@ -39,11 +42,10 @@ fn epub(path: &Path) -> Result<Vec<Section>> {
             href: section.href,
             media_type: section.media_type,
             ink: section.ink,
-            start: before as f64,
-            span: section.characters as f64,
+            start,
+            span: size as f64,
             passages: made,
         });
-        before += section.characters;
     }
     for section in &mut sections {
         section.start /= before.max(1) as f64;
