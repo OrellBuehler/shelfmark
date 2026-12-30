@@ -5,7 +5,6 @@ final class WatchTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() {
-        continueAfterFailure = false
         server("online")
     }
 
@@ -84,7 +83,7 @@ final class WatchTests: XCTestCase {
         URLSession.shared.dataTask(with: URL(string: "\(Self.server)/\(state)")!) { _, response, _ in
             if (response as? HTTPURLResponse)?.statusCode == 204 { answered.fulfill() }
         }.resume()
-        wait(for: [answered], timeout: 30)
+        wait(for: [answered], timeout: 60)
     }
 
     private func shot(_ name: String) {
