@@ -30,7 +30,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 
 | | |
 |---|---|
-| **Library** | Cover grid and table view, calibre search syntax (`tags:fantasy and rating:>=4`), browser for authors, series, tags, publishers, languages and formats, saved searches |
+| **Library** | Cover grid and table view, calibre search syntax (`tags:fantasy and rating:>=4`), browser for authors, series, tags, publishers, languages and formats, saved searches, and a search inside the text of all books |
 | **Metadata** | Edit one book or many at once, read embedded metadata from EPUB and PDF, download metadata and covers from Open Library and Google Books |
 | **Discover** | Suggestions from your own library (the next volume of your series, titles similar to books you liked, more and new books from your authors, popular books in your tags), plus what is trending on Open Library, the Apple Books charts for your country, what sells on Audible, recent award winners and free classics from Project Gutenberg that are added with one click, without the titles you already own; search the catalogs, keep a wishlist that drops books once they are in your library and hide what does not interest you |
 | **Reader** | EPUB, MOBI, AZW3, FB2, CBZ and PDF with highlights, notes, bookmarks, in-book search and light, sepia and dark themes |
@@ -74,6 +74,12 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 A book opens where you read last, on whichever device that was, and the reader says so: "Continued from Kindle", with a button back to where this browser was. A tab you left open catches up when you return to it. Without a connection, positions, reading time, highlights and bookmarks wait in the browser and are sent once the server can be reached again; they count for the time you read. Highlights and notes are the same in every browser and in KOReader.
 
 Time in the reader counts on the Reading page by KOReader's rules: a page counts from 5 seconds up to 2 minutes. Pages are those of your Kindle for the same book, or 1,500 characters each. A book you start is marked as reading, and on the last page you can mark it as read and rate it.
+
+### Searching inside the books
+
+Type a sentence or a few words into the library search and choose **Inside the books** to find the passages that have them, in whichever book they are. A passage opens the reader there, with the words marked. Capitals, accents and punctuation don't matter, the last word can be incomplete, and a sentence you only half remember finds what comes closest.
+
+EPUB, KEPUB and PDF files are searched, scans only if they contain recognized text. For that Shelfmark reads the text of each book once, in the background, when you open the library after adding or changing books, and keeps it in its own cache folder and not in the library. That takes about as much space as the text itself, around 0.5 MB for a novel.
 
 ## Audiobooks
 
@@ -260,7 +266,7 @@ The server speaks the [Model Context Protocol](https://modelcontextprotocol.io) 
 
 | Permission | Allows |
 |---|---|
-| Read | search and read books, highlights, reading progress and statistics, devices and the files on them |
+| Read | search and read books, find a sentence inside them, highlights, reading progress and statistics, devices and the files on them |
 | Edit | change metadata, tags and series, look up metadata online, set reading status and rating |
 | Send | send books to devices and to Kindle by email, take them off the list, set the rules of automatic sending |
 | Devices | remove books and other files from devices, manage and assign reader settings |
@@ -313,6 +319,7 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/devices` | E-reader detection and transfer |
 | `crates/reading` | Reading positions and annotations |
 | `crates/audio` | Audiobook index, folder scanning and transfers |
+| `crates/passages` | Index and search of the text inside the books |
 | `crates/reflow` | Turns PDFs into EPUBs with text recognition |
 | `crates/aax` | Turns Audible downloads into M4B files |
 | `crates/audible` | Audible library sync and downloads |
