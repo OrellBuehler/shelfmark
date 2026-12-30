@@ -1,0 +1,132 @@
+name: app-store
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/app-store.yml
+      - demo/books.json
+      - demo/fill.py
+      - mobile/iosApp/ShelfmarkUITests/StoreTests.swift
+      - mobile/store/pictures.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-store-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screens:
+    runs-on: xcode-27
+    timeout-minutes: 150
+    env:
+      SHELFMARK_PASSWORD: only for the pictures
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
+      - run: |
+          curl -sSfL --retry 5 --retry-all-errors https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            reader
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/demo
+          key: demo-${{ hashFiles('demo/books.json') }}
+      - run: python3 demo/fill.py fetch "$RUNNER_TEMP/demo"
+      - run: cargo build --release -p shelfmark-server
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      - name: Start the server with the demo library
+        run: |
+          mkdir -p "$RUNNER_TEMP/server/library" "$RUNNER_TEMP/server/data"
+          nohup env SHELFMARK_LIBRARY="$RUNNER_TEMP/server/library" SHELFMARK_DATA_DIR="$RUNNER_TEMP/server/data" SHELFMARK_MEDIA_ROOTS="$RUNNER_TEMP/demo/audiobooks" target/release/shelfmark-server > "$RUNNER_TEMP/server.txt" 2>&1 &
+          curl -sSf --retry 30 --retry-delay 1 --retry-connrefused http://localhost:8080/api/session > /dev/null
+          python3 demo/fill.py fill "$RUNNER_TEMP/demo" http://localhost:8080
+      - run: reader/ios/build.sh
+        env:
+          TARGETS: aarch64-apple-ios-sim
+      - run: |
+          for try in 1 2 3; do
+            ./gradlew :shared:compileKotlinIosSimulatorArm64 && exit
+            sleep 20
+          done
+          exit 1
+        working-directory: mobile
+      - run: xcodegen generate
+        working-directory: mobile/iosApp
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm/repositories
+          key: swiftpm-${{ hashFiles('mobile/iosApp/project.yml') }}
+      - run: |
+          for try in 1 2 3; do
+            xcodebuild -resolvePackageDependencies -project Shelfmark.xcodeproj -scheme Shelfmark -derivedDataPath "$RUNNER_TEMP/build" && exit
+            sleep 20
+          done
+          exit 1
+        working-directory: mobile/iosApp
+      - run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available | grep -E 'iPhone [0-9]+ Pro Max \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project Shelfmark.xcodeproj -scheme Shelfmark -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGN_IDENTITY=- | grep -vE '^\s+(cd|export|builtin-|/Applications)'
+        working-directory: mobile/iosApp
+      - run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" --batteryState discharging --batteryLevel 100
+          for try in {1..60}; do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            if [ "$load" -lt 20 ]; then break; fi
+            sleep 15
+          done
+          xcodebuild test-without-building -retry-tests-on-failure -test-iterations 2 -only-testing:ShelfmarkUITests/StoreTests -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$DEVICE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build"
+        env:
+          TEST_RUNNER_STORE_PASSWORD: ${{ env.SHELFMARK_PASSWORD }}
+        working-directory: mobile/iosApp
+      - if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens"
+          cp "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-store-screens
+          path: ${{ runner.temp }}/screens
+
+  pictures:
+    needs: screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-store-screens
+          path: ${{ runner.temp }}/screens
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick
+      - run: python3 mobile/store/pictures.py "$RUNNER_TEMP/screens" "$RUNNER_TEMP/pictures"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-store-pictures
+          path: ${{ runner.temp }}/pictures

@@ -32,7 +32,7 @@ Two widgets for the home screen: *Current book* shows how far you are and opens 
 
 *Read aloud*, at the bottom of an open EPUB, reads the book with a voice of the phone from the page you are on. It marks the sentence, turns the pages and goes on with the screen off, with controls on the lock screen. The reading timer pauses it, and the time counts as reading time.
 
-The settings, behind the icon at the top of *Home*, also change your password, list where you are signed in and connect Audible: sign in with your Amazon account, then add the audiobooks you own. Admins also manage users and audiobook folders there.
+The settings, behind the icon at the top of *Home*, also change your password and list where you are signed in. Admins also manage users and audiobook folders there. On Android you can connect Audible too: sign in with your Amazon account, then add the audiobooks you own. The iPhone app leaves this to the web, because [Apple's rules](https://developer.apple.com/app-store/review/guidelines/#5.2.3) don't allow it.
 
 - `shared`: Kotlin code for both apps. `library` signs in, keeps the book list in a database, downloads books, shares reading places and times, and runs the audiobook player. `ReaderEngine` is all the apps know about the reader.
 - `androidApp`: Compose

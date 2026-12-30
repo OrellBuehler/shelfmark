@@ -11,7 +11,8 @@ The texts and answers for the iPhone app, bundle ID `ch.orellbuehler.shelfmark`.
 - **Support:** https://github.com/OrellBuehler/shelfmark/issues
 - **Marketing:** https://orellbuehler.github.io/shelfmark/
 - **Copyright:** 2026 Orell Bühler
-- **Price:** free
+- **Price:** free, in every country except China mainland, which asks for a registration (ICP) of its own
+- **Content rights:** the app shows content of others: covers and descriptions in *Discover* come from public catalogs
 
 ## Promotional text
 
@@ -87,7 +88,7 @@ Sign in to your server, download a book and read it. Check that it opens at the 
 
 ## Age rating
 
-No violence, sexual content, profanity, drugs, gambling, contests, medical topics, ads, chats or public user content. The app has no built-in web browser: links open in Safari.
+No violence, sexual content, profanity, drugs, gambling, contests, medical topics, ads, chats, dating, shared locations or public user content. The app has no built-in web browser: links open in Safari.
 
 ## App privacy
 
@@ -96,6 +97,10 @@ Data is not collected: the app sends data only to the server the user enters, an
 ## Encryption
 
 Only the encryption that is exempt, such as HTTPS. `ITSAppUsesNonExemptEncryption` in `iosApp/project.yml` answers this for each build.
+
+## Pictures
+
+The `app-store` workflow makes the screenshots, the header and the picture for the search results, see [README.md](README.md). The screenshots for the Apple Watch, 416 × 496 pixels, come from the `mobile` workflow: its artifact `watch-screens` holds them.
 
 ## CarPlay
 
@@ -121,16 +126,19 @@ Audio only. A tab bar with lists of the audiobooks in progress, all audiobooks, 
 
 ## Review
 
-Needed before the first release:
-
-- a demo server that Apple can reach, with an account
-- screenshots of 1320 × 2868 pixels, and of 416 × 496 pixels for the Apple Watch
+Apple signs in to the [demo server](../../demo/README.md#demo-server) at https://shelfmark-review.orellbuehler.ch. The user name is `reviewer`. The password is only in App Store Connect and in the settings of the server. Restart the server before you submit a version, so that the reading times are up to date.
 
 ```
-Shelfmark is the app for a self-hosted server, so it needs a server address, a user name and a password. Please use the demo server and the account given above. It holds free books from Project Gutenberg.
+Shelfmark is the app for a self-hosted server, so it needs a server address, a user name and a password. Please use the demo server:
 
-READ: open a book in the library and tap Read.
-LISTEN: open the audiobook and tap Listen. It goes on with the screen locked.
+Server address: https://shelfmark-review.orellbuehler.ch
+User name and password: the demo account given above
+
+It holds free books from Project Gutenberg and free audiobooks from LibriVox. The account is an admin, so every part of the app is open. The demo server starts again with a new library once a week. If the app asks for the password again, please sign in once more.
+
+READ: open "Pride and Prejudice" in the library and tap "Read on". Tap the middle of the page for the menus.
+LISTEN: open "Alice's Adventures in Wonderland" and tap "Listen on". It goes on with the screen locked.
 APPLE WATCH: sign in on the iPhone first. The watch app then shows the audiobooks by itself.
+INSIGHTS: the reading times, streaks and goals of the demo account.
 HTTP: many people run their server at home without a certificate, so the app also accepts http addresses.
 ```
