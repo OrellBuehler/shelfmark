@@ -8,10 +8,12 @@
 
 [![Release](https://img.shields.io/github/v/release/OrellBuehler/shelfmark?color=0D5E42&label=release)](https://github.com/OrellBuehler/shelfmark/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-EB6528)](LICENSE)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-111E18)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20iPhone-111E18)
 ![Built with](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Svelte-0D5E42)
 
 [Website](https://orellbuehler.github.io/shelfmark/) · [Download](https://github.com/OrellBuehler/shelfmark/releases) · [Report a bug](https://github.com/OrellBuehler/shelfmark/issues)
+
+<a href="https://apps.apple.com/app/id6852149519"><img src="docs/app-store.svg" height="44" alt="Download on the App Store"></a>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp">
@@ -41,6 +43,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
 | **Reading** | Reading and listening time, pages, streaks and finished books on the Reading page, in total and by device, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
+| **iPhone app** | Your library in your pocket: read EPUB, PDF and comics and listen to audiobooks from your server, also without a connection, and go on where you stopped on another device |
 
 <table>
   <tr>
@@ -121,6 +124,12 @@ Installers for Windows, macOS and Linux, plus a portable Windows build, are atta
 Shelfmark checks the GitHub releases for a new version on startup and offers to install it. To check by hand, open Settings and click **Check for updates**. The portable Windows build cannot replace itself and links to the download page instead.
 
 To use Google Books as a metadata source, set `SHELFMARK_GOOGLE_BOOKS_KEY` to your API key.
+
+### iPhone
+
+[Shelfmark for iPhone](mobile/README.md) is free in the [App Store](https://apps.apple.com/app/id6852149519). It needs iOS 18 and an account on your own [Shelfmark server](#self-hosting).
+
+<img src="docs/screenshots/iphone.webp" alt="Three iPhones on a bookshelf with the library, a page of a book and the audiobook player">
 
 ## Self-hosting
 
