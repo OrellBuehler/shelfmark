@@ -524,3 +524,27 @@ fn samples_show_real_books() {
     to.sort();
     assert_eq!(to, ["Frank Herbert/Dune/Dune.m4b", "Jane Austen/Emma/Emma.m4b"]);
 }
+
+#[test]
+fn a_rename_waits_for_a_scan_and_can_be_cancelled_meanwhile() {
+    let f = fixture(PLAIN);
+    f.audio.old("a/a.m4b", &book("Emma", "Jane Austen").build());
+    let tried = AtomicBool::new(false);
+    scan(&f.store, f.root, &LoftyReader, &AtomicBool::new(false), &|_| {
+        if !tried.swap(true, Ordering::SeqCst) {
+            let cancelled = AtomicBool::new(true);
+            let result = rename::run(
+                &f.store,
+                f.root,
+                Pass::Rename,
+                &LoftyReader,
+                &cancelled,
+                &|_, _, _| {},
+            );
+            assert!(matches!(result, Err(shelfmark_audio::Error::Cancelled)));
+        }
+    })
+    .unwrap();
+    assert!(tried.load(Ordering::SeqCst));
+    assert_eq!(f.rename().renames.len(), 1);
+}

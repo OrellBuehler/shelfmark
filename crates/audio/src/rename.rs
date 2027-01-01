@@ -537,7 +537,7 @@ pub fn run(
     cancel: &AtomicBool,
     progress: &dyn Fn(usize, usize, &str),
 ) -> Result<Renames> {
-    let _files = store.hold_files();
+    let _files = store.change_files(cancel)?;
     let root = store.root(root_id)?;
     let Some(template) = template_for(store, &root)? else {
         return Err(Error::Invalid(

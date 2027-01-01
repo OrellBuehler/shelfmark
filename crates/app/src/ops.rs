@@ -15,7 +15,7 @@ use crate::openapi::{Body, Route, Spec};
 use crate::state::AppState;
 use crate::{
     Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, highlights, kindle,
-    library, passages, policy, reading, reflow, send_rules, sync,
+    library, naming, passages, policy, reading, reflow, send_rules, sync,
 };
 
 pub(crate) struct Args {
@@ -300,7 +300,7 @@ pub fn describe(spec: &mut Spec) {
     ordered.values().for_each(|op| (op.describe)(spec));
 }
 
-fn all() -> [Named; 109] {
+fn all() -> [Named; 113] {
     [
         op("current_library", [], |s, _, ()| {
             Ok(library::current_library(s))
@@ -633,6 +633,17 @@ fn all() -> [Named; 109] {
                 device_files::link(s, caller.user, target, path, link)
             },
         ),
+        op("naming", [], |s, _, ()| naming::naming(s)),
+        op(
+            "naming_preview",
+            ["kind", "template"],
+            |s, _, (kind, template)| naming::naming_preview(s, kind, template),
+        ),
+        op(
+            "naming_set",
+            ["kind", "template"],
+            |s, _, (kind, Given(template))| naming::naming_set(s, kind, template),
+        ),
         op("browse_dirs", ["path"], |s, _, (path,)| match &s.hosted {
             Some(policy) => policy.browse(path),
             None => Err(unknown("browse_dirs")),
@@ -702,6 +713,9 @@ fn all() -> [Named; 109] {
                 audio::audio_transfer(s, ids, root, folder, mode, verify)
             },
         ),
+        job("rename_files", ["kind", "check"], |s, _, (kind, check)| {
+            naming::rename_files(s, kind, check)
+        }),
         job("audible_sync", [], |s, caller, ()| {
             audible::audible_sync(s, caller.user)
         }),

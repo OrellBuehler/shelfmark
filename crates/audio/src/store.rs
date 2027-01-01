@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{
+    Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError, TryLockResult,
+};
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use shelfmark_model::naming::{NameKind, Template};
@@ -26,7 +29,7 @@ pub struct AudioStore {
     generation: AtomicU64,
     cache: Mutex<Listed>,
     folders: Mutex<HashMap<String, String>>,
-    files: Mutex<()>,
+    files: RwLock<()>,
 }
 
 type Listed = HashMap<i64, (u64, Arc<Vec<AudiobookRow>>)>;
@@ -228,6 +231,19 @@ const ROOT_SELECT: &str = "SELECT r.id, r.path, r.in_library, r.managed, r.layou
      (SELECT COUNT(*) FROM audiobook a WHERE a.root_id = r.id AND a.state = 'missing'), \
      r.rename_files FROM audio_root r";
 
+fn wait_for<T>(cancel: &AtomicBool, mut attempt: impl FnMut() -> TryLockResult<T>) -> Result<T> {
+    loop {
+        match attempt() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(err)) => return Ok(err.into_inner()),
+            Err(TryLockError::WouldBlock) if cancel.load(Ordering::SeqCst) => {
+                return Err(Error::Cancelled);
+            }
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
 impl AudioStore {
     pub fn open(library_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(library_dir)?;
@@ -242,7 +258,7 @@ impl AudioStore {
             generation: AtomicU64::new(1),
             cache: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
-            files: Mutex::new(()),
+            files: RwLock::new(()),
         })
     }
 
@@ -254,8 +270,12 @@ impl AudioStore {
         Ok(self.conn.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    pub(crate) fn hold_files(&self) -> MutexGuard<'_, ()> {
-        self.files.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn read_files(&self, cancel: &AtomicBool) -> Result<RwLockReadGuard<'_, ()>> {
+        wait_for(cancel, || self.files.try_read())
+    }
+
+    pub(crate) fn change_files(&self, cancel: &AtomicBool) -> Result<RwLockWriteGuard<'_, ()>> {
+        wait_for(cancel, || self.files.try_write())
     }
 
     fn bump(&self) {

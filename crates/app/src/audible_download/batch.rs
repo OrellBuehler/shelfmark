@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use schemars::JsonSchema;
 use serde::Serialize;
 use shelfmark_audible::Account;
+use shelfmark_audio::rename::template_for;
 use shelfmark_audio::{AudioStore, LoftyReader, is_settled, scan_including};
 use shelfmark_model::{AudioRoot, AudioState, AudiobookId};
 
@@ -192,6 +193,7 @@ pub fn run_batch<S: Source>(
     let target = Target {
         dir: store.root_dir(root),
         layout: root.layout,
+        template: template_for(store, root).unwrap_or_default(),
     };
     let present = downloaded(store, owner);
     let mut blocked: HashMap<String, String> = HashMap::new();

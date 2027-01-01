@@ -108,6 +108,10 @@ const ADMIN_ONLY: &[&str] = &[
     "audio_transfer",
     "audible_set_download_target",
     "browse_dirs",
+    "naming",
+    "naming_preview",
+    "naming_set",
+    "rename_files",
 ];
 
 #[test]

@@ -435,7 +435,6 @@ pub fn run(
             }
         };
         let final_dir = plan.dest_root.join(&item.dest_dir);
-        let _files = store.hold_files();
         if let Err(e) = install(&staged.staging, &final_dir) {
             staged.rollback();
             done_bytes = before + item.bytes;

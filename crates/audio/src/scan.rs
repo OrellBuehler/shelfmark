@@ -383,7 +383,7 @@ pub fn scan_including(
     progress: &(dyn Fn(ScanProgress) + Sync),
     include: &[PathBuf],
 ) -> Result<ScanSummary> {
-    let _files = store.hold_files();
+    let _files = store.read_files(cancel)?;
     let root = store.root(root_id)?;
     let dir: PathBuf = store.root_dir(&root);
     if let Err(e) = probe_root(&dir) {

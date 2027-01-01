@@ -426,6 +426,38 @@ impl Template {
         &self.source
     }
 
+    pub fn example(&self) -> (String, String) {
+        let title = "Dune Messiah";
+        let mut v = Values::default();
+        v.text(Token::Title, Some(title));
+        v.text(Token::TitleSort, Some(title));
+        v.names(Token::Author, Token::Authors, &["Frank Herbert".into()]);
+        v.text(Token::AuthorSort, Some("Herbert, Frank"));
+        v.names(Token::Narrator, Token::Narrators, &["Scott Brick".into()]);
+        v.text(Token::Series, Some("Dune"));
+        v.number(Token::SeriesIndex, Some(2.0));
+        v.text(Token::Year, Some("1969"));
+        v.text(Token::Publisher, Some("Ace"));
+        v.text(Token::Language, Some("eng"));
+        v.text(Token::Isbn, Some("9780593098233"));
+        v.text(Token::Asin, Some("B002UZN4SQ"));
+        let limit = Limit {
+            chars: 100,
+            bytes: 200,
+        };
+        let path = match self.kind {
+            NameKind::Ebooks => {
+                let (path, file) = self.ebook(1, &v, limit);
+                format!("{path}/{file}.epub")
+            }
+            NameKind::Audiobooks => {
+                let (folders, files) = self.audiobook(&v, &[], limit);
+                format!("{}/{}.m4b", folders.join("/"), files[0])
+            }
+        };
+        (title.to_string(), path)
+    }
+
     pub fn ebook(&self, id: i64, values: &Values, limit: Limit) -> (String, String) {
         debug_assert_eq!(self.kind, NameKind::Ebooks);
         let suffix = format!(" ({id})");
@@ -579,6 +611,23 @@ mod tests {
         assert_eq!(
             audio(t, &dune()),
             "Frank Herbert/Dune - Messiah, Dune #2/Dune - Messiah"
+        );
+    }
+
+    #[test]
+    fn an_example_stands_in_for_an_empty_library() {
+        let t = Template::parse(
+            "{author}/{series}/{series_index:00} - {title}/{title}",
+            NameKind::Audiobooks,
+        );
+        assert_eq!(
+            t.unwrap().example().1,
+            "Frank Herbert/Dune/02 - Dune Messiah/Dune Messiah.m4b"
+        );
+        let t = Template::parse("{author_sort}/{title} ({id})/{title}", NameKind::Ebooks);
+        assert_eq!(
+            t.unwrap().example().1,
+            "Herbert, Frank/Dune Messiah (1)/Dune Messiah.epub"
         );
     }
 
