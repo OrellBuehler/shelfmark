@@ -231,7 +231,7 @@ jobs:
 
   pair:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -309,16 +309,31 @@ jobs:
             fi
           done
           xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
-          (for n in {100..180}; do sleep 8; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n-$(date +%H%M%S).png" > /dev/null 2>&1; done) &
+          (for n in {100..250}; do sleep 8; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n-$(date +%H%M%S).png" > /dev/null 2>&1; done) &
           TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests/testTheWatchDoesWhatTheIPhoneAsks && passed=1 || passed=0
+          asleep() {
+            (for n in {1..40}; do sleep 10; echo "$1 $(date +%H:%M:%S) $(ps -axo pid,stat,etime,time,command | grep '[S]helfmarkWatch.app/ShelfmarkWatch' | cut -c1-60)"; done) >> "$RUNNER_TEMP/screens/state.txt" &
+            watcher=$!
+            (sleep 150; sample "$(pgrep -f ShelfmarkWatch.app/ShelfmarkWatch | head -1)" 2 -file "$RUNNER_TEMP/screens/sample-$1.txt" > /dev/null 2>&1) &
+            TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/$1.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests/testTheWatchWorksInTheBackground > "$RUNNER_TEMP/screens/test-$1.txt" && echo "Background: $1 works" || echo "Background: $1 does not work"
+            kill "$watcher" || true
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$1.xcresult" --output-path "$RUNNER_TEMP/screens/$1" > /dev/null || true
+          }
           xcrun simctl launch "$WATCH" com.apple.NanoCalculator.watchkitapp || true
           sleep 15
-          TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/asleep.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests/testTheWatchWorksInTheBackground && echo "Background: works" || echo "Background: does not work"
+          asleep behind
+          echo "Background: open the watch app again $(date +%H:%M:%S)"
+          xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp || true
+          sleep 60
+          xcrun simctl terminate "$WATCH" ch.orellbuehler.shelfmark.watchkitapp || true
+          sleep 10
+          echo "Background: watch app closed $(date +%H:%M:%S)"
+          asleep closed
           kill %1 || true
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens/phone" || true
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/asleep.xcresult" --output-path "$RUNNER_TEMP/screens/asleep" || true
+          xcrun simctl spawn "$WATCH" log show --last 30m --info --predicate 'eventMessage CONTAINS "SHELF" OR (eventMessage CONTAINS "shelfmark.watchkitapp" AND (process == "dasd" OR process == "Carousel" OR process == "SpringBoard" OR process == "runningboardd"))' > "$RUNNER_TEMP/screens/shelf.txt" || true
           for device in "$PHONE" "$WATCH"; do
-            xcrun simctl spawn "$device" log show --last 10m --info --debug --predicate 'subsystem CONTAINS[c] "wcd" OR subsystem CONTAINS[c] "watchconnectivity" OR process == "wcd"' > "$RUNNER_TEMP/screens/log-$device.txt" || true
+            xcrun simctl spawn "$device" log show --last 30m --info --debug --predicate 'subsystem CONTAINS[c] "wcd" OR subsystem CONTAINS[c] "watchconnectivity" OR process == "wcd"' > "$RUNNER_TEMP/screens/log-$device.txt" || true
           done
           cp "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
           [ "$passed" = 1 ]

@@ -70,6 +70,8 @@ final class WatchModel: NSObject, ObservableObject {
     }
 
     func receive() async {
+        NSLog("SHELF background task")
+        defer { NSLog("SHELF background task ends") }
         let session = WCSession.default
         for _ in 0 ..< 25 {
             try? await Task.sleep(for: .milliseconds(200))
@@ -122,14 +124,19 @@ final class WatchModel: NSObject, ObservableObject {
     private func take(_ account: String?, _ orders: String?) {
         let before = taking
         taking = Task {
+            NSLog("SHELF take waits \(before != nil)")
             await before?.value
+            NSLog("SHELF take starts")
             if let account { try? await catalog.follow(handover: account) }
+            NSLog("SHELF followed")
             if let orders { try? await catalog.carry(letter: orders) }
+            NSLog("SHELF carried \(orders ?? "-")")
         }
     }
 
     private func tell() {
         let session = WCSession.default
+        NSLog("SHELF tell \(news ?? "-")")
         guard session.activationState == .activated else { return }
         if let news { try? session.updateApplicationContext(["news": news]) }
         if session.isReachable { session.sendMessage(news.map { ["news": $0] } ?? ["asks": "account"], replyHandler: take) }
@@ -157,6 +164,7 @@ extension WatchModel: WCSessionDelegate {
     private nonisolated func take(_ context: [String: Any]) {
         let account = context["account"] as? String
         let orders = context["orders"] as? String
+        NSLog("SHELF got \(orders ?? "-")")
         Task { @MainActor in take(account, orders) }
     }
 }
