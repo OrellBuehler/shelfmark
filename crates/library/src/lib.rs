@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod fsops;
 mod langs;
+mod names;
 mod record;
 pub mod search;
 mod text;
@@ -14,9 +15,10 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use rusqlite::{Connection, OptionalExtension, params};
+use shelfmark_model::naming::Template;
 use shelfmark_model::{
     AudioIndex, AudiobookId, Book, BookId, BookPatch, BookSummary, BulkPatch, Category, ListQuery,
     Metadata, SavedSearch, Scope, SortField,
@@ -24,6 +26,7 @@ use shelfmark_model::{
 
 pub use error::{Error, Result};
 pub use fsops::decode_image;
+pub use names::{Rename, Renames};
 
 use fsops::Ctx;
 use record::Record;
@@ -49,6 +52,7 @@ pub struct Library {
     cache: Mutex<Option<Cache>>,
     catalog: Mutex<HashMap<i64, CatalogCache>>,
     rules: text::PathRules,
+    template: RwLock<Option<Arc<Template>>>,
 }
 
 struct Invalidate<'a>(&'a Library);
@@ -218,6 +222,7 @@ impl Library {
             cache: Mutex::new(None),
             catalog: Mutex::new(HashMap::new()),
             rules: text::PathRules::default(),
+            template: RwLock::new(None),
         })
     }
 
@@ -240,6 +245,7 @@ impl Library {
             cache: Mutex::new(None),
             catalog: Mutex::new(HashMap::new()),
             rules: text::PathRules::default(),
+            template: RwLock::new(None),
         })
     }
 
@@ -265,6 +271,7 @@ impl Library {
         Ctx {
             dir: &self.dir,
             rules: self.rules,
+            template: self.template(),
         }
     }
 
@@ -628,7 +635,11 @@ impl Library {
         let path_changed = w.apply_patch(id, patch)?;
         w.finish([id])?;
         drop(w);
-        let path_ids = if path_changed { vec![id] } else { Vec::new() };
+        let path_ids = if path_changed || ctx.template.is_some() {
+            vec![id]
+        } else {
+            Vec::new()
+        };
         commit_paths(&ctx, tx, &path_ids)?;
         Ok(Self::load_one(&conn, id)?.book())
     }
@@ -691,6 +702,9 @@ impl Library {
                     w.set_rating(id, r)?;
                 }
                 touched.insert(id);
+            }
+            if ctx.template.is_some() {
+                path_ids = ids.to_vec();
             }
             w.finish(touched.iter().copied())?;
         }

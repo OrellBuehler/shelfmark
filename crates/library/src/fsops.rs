@@ -1,13 +1,16 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use shelfmark_model::BookId;
+use shelfmark_model::naming::Template;
 
 use crate::dates;
 use crate::error::{Error, Result};
-use crate::record::Record;
+use crate::names;
+use crate::record::{self, Record};
 use crate::text::{self, PathRules};
 
 pub const COVER_FILE_NAME: &str = "cover.jpg";
@@ -19,6 +22,7 @@ const MAX_COVER_SIDE: u32 = 4096;
 pub struct Ctx<'a> {
     pub dir: &'a Path,
     pub rules: PathRules,
+    pub template: Option<Arc<Template>>,
 }
 
 impl Ctx<'_> {
@@ -153,6 +157,26 @@ pub fn book_row(conn: &Connection, id: BookId) -> Result<BookRow> {
     })
 }
 
+fn wanted(
+    ctx: &Ctx,
+    conn: &Connection,
+    id: BookId,
+    row: &BookRow,
+    extlen: usize,
+) -> Result<(String, String)> {
+    if let Some(template) = &ctx.template {
+        let rec = record::load(conn, Some(id))?
+            .into_iter()
+            .next()
+            .ok_or(Error::BookNotFound(id))?;
+        return Ok(names::from_template(template, ctx.rules, &rec));
+    }
+    Ok((
+        text::construct_path_name(ctx.rules.limit, id, &row.title, &row.first_author),
+        text::construct_file_name(ctx.rules, &row.title, &row.first_author, extlen),
+    ))
+}
+
 pub fn undo_moves(moved: Vec<(PathBuf, PathBuf)>) {
     for (src, dest) in moved.into_iter().rev() {
         let _ = move_path(&dest, &src);
@@ -169,14 +193,8 @@ pub fn update_path(
     moved: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<()> {
     let row = book_row(conn, id)?;
-    let path = text::construct_path_name(ctx.rules.limit, id, &row.title, &row.first_author);
-    let extlen = row
-        .formats
-        .iter()
-        .map(|f| f.0.len())
-        .max()
-        .map_or(10, |l| l + 1);
-    let fname = text::construct_file_name(ctx.rules, &row.title, &row.first_author, extlen);
+    let extlen = names::extlen(row.formats.iter().map(|f| f.0.as_str()));
+    let (path, fname) = wanted(ctx, conn, id, &row, extlen)?;
 
     let save = |conn: &Connection| -> Result<()> {
         conn.execute("UPDATE data SET name=?1 WHERE book=?2", params![fname, id])?;
@@ -259,7 +277,7 @@ pub fn add_format_file(
         row = book_row(conn, id)?;
     }
     let fmt = fmt.to_uppercase();
-    let fname = text::construct_file_name(ctx.rules, &row.title, &row.first_author, fmt.len() + 1);
+    let (_, fname) = wanted(ctx, conn, id, &row, fmt.len() + 1)?;
     let dir = ctx.join(&row.path);
     fs::create_dir_all(&dir)?;
     let dest = dir.join(format!("{fname}.{}", fmt.to_lowercase()));

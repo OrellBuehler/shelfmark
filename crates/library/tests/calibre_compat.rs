@@ -4,11 +4,13 @@ mod common;
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use calibre::{Calibre, Fields, assert_agree, diff, shelfmark_fields};
 use common::{png, write_file};
 use serde_json::{Value, json};
 use shelfmark_library::Library;
+use shelfmark_model::naming::{NameKind, Template};
 use shelfmark_model::{BookPatch, BulkPatch, ListQuery, Metadata};
 use tempfile::TempDir;
 
@@ -1060,4 +1062,62 @@ fn shelfmark_names_folders_and_files_like_calibre_for_other_scripts() {
             .unwrap();
     }
     assert_agree("shelfmark added books in other scripts", &cal, &lib);
+}
+
+#[test]
+fn calibre_keeps_working_with_folders_and_files_named_by_a_template() {
+    let Some(cal) = Calibre::find() else {
+        return;
+    };
+    let tmp = TempDir::new().unwrap();
+    let inputs = Inputs::write(&tmp.path().join("in"));
+    let dir = tmp.path().join("library");
+    seed(&cal, &dir, &inputs);
+    let lib = Library::open(&dir).unwrap();
+    let source = "{author_sort}/{series} {series_index:00} - {title} ({id})/{title} ({year})";
+    lib.set_template(Some(Template::parse(source, NameKind::Ebooks).unwrap()));
+    let renamed = lib
+        .rename_books(false, &AtomicBool::new(false), &|_, _, _| {})
+        .unwrap();
+    assert!(!renamed.renames.is_empty());
+    assert!(
+        renamed.renames.iter().all(|r| r.problem.is_none()),
+        "{renamed:?}"
+    );
+
+    let same_files = |step: &str| {
+        let inspected = cal.inspect(&dir);
+        for book in lib.list_books(&ListQuery::default()).unwrap() {
+            for format in &book.formats {
+                let theirs = inspected["books"][book.id.to_string()]["files"][format]
+                    .as_str()
+                    .unwrap_or_default();
+                let mine = lib.format_path(book.id, format).unwrap();
+                assert_eq!(Path::new(theirs), mine, "{step}: book {}", book.id);
+            }
+        }
+        let problems: Vec<_> = cal
+            .check_library(&dir)
+            .into_iter()
+            .filter(|row| {
+                let top = row[2].split('/').next().unwrap_or_default();
+                !calibre::DOCUMENTED_EXTRAS.contains(&top)
+            })
+            .collect();
+        assert!(problems.is_empty(), "{step}: {problems:?}");
+    };
+    same_files("renaming by template");
+
+    cal.set(&dir, 1, &[("title", "Renamed in calibre")]);
+    same_files("calibre changed a title");
+    let back = lib
+        .rename_books(false, &AtomicBool::new(false), &|_, _, _| {})
+        .unwrap();
+    assert_eq!(back.renames.len(), 1);
+    same_files("renaming that book again");
+
+    lib.set_template(None);
+    lib.rename_books(false, &AtomicBool::new(false), &|_, _, _| {})
+        .unwrap();
+    same_files("going back to calibre's names");
 }

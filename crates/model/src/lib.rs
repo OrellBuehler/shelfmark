@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod audio;
+pub mod naming;
 
 pub use audio::*;
 

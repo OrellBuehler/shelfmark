@@ -42,6 +42,12 @@ pub struct ScanSummary {
     pub missing: u32,
     pub issues: u32,
     pub complete: bool,
+    #[serde(skip_serializing_if = "zero")]
+    pub renamed: u32,
+}
+
+fn zero(n: &u32) -> bool {
+    *n == 0
 }
 
 struct Built {
@@ -108,7 +114,7 @@ pub fn thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn fill(base: &mut FileTags, extra: &FileTags) {
+pub(crate) fn fill(base: &mut FileTags, extra: &FileTags) {
     macro_rules! opt {
         ($($f:ident),*) => {$(
             if base.$f.is_none() { base.$f = extra.$f.clone(); }
@@ -377,6 +383,7 @@ pub fn scan_including(
     progress: &(dyn Fn(ScanProgress) + Sync),
     include: &[PathBuf],
 ) -> Result<ScanSummary> {
+    let _files = store.hold_files();
     let root = store.root(root_id)?;
     let dir: PathBuf = store.root_dir(&root);
     if let Err(e) = probe_root(&dir) {
