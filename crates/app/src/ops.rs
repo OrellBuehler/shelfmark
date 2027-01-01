@@ -14,7 +14,7 @@ use crate::jobs::{End, Job, Started};
 use crate::openapi::{Body, Route, Spec};
 use crate::state::AppState;
 use crate::{
-    Caller, PrefsStore, R, audible, audio, device_files, devices, discover, e, highlights, kindle,
+    Caller, PrefsStore, R, audible, audio, audio_import, device_files, devices, discover, e, highlights, kindle,
     library, passages, policy, reading, reflow, send_rules, sync,
 };
 
@@ -300,7 +300,7 @@ pub fn describe(spec: &mut Spec) {
     ordered.values().for_each(|op| (op.describe)(spec));
 }
 
-fn all() -> [Named; 109] {
+fn all() -> [Named; 114] {
     [
         op("current_library", [], |s, _, ()| {
             Ok(library::current_library(s))
@@ -707,6 +707,27 @@ fn all() -> [Named; 109] {
         }),
         job("audible_download", ["ids"], |s, caller, (ids,)| {
             audible::audible_download(s, caller.user, ids)
+        }),
+        op("audio_import_status", [], |s, _, ()| audio_import::status(s)),
+        op(
+            "audio_set_chapters",
+            ["id", "chapters"],
+            |s, _, (id, chapters)| audio_import::audio_set_chapters(s, id, chapters),
+        ),
+        job(
+            "audio_import",
+            ["paths", "title", "authors", "bookId"],
+            |s, caller, (paths, title, authors, book)| {
+                audio_import::audio_import(s, caller.user, paths, title, authors, book)
+            },
+        ),
+        job(
+            "audio_convert",
+            ["id", "deleteOriginals"],
+            |s, caller, (id, delete)| audio_import::audio_convert(s, caller.user, id, delete),
+        ),
+        job("audio_find_chapters", ["id"], |s, caller, (id,)| {
+            audio_import::audio_find_chapters(s, caller.user, id)
         }),
         job("pdf_to_epub", ["id", "replace"], |s, _, (id, replace)| {
             reflow::pdf_to_epub(s, id, replace)

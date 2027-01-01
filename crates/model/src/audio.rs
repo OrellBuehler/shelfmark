@@ -172,6 +172,8 @@ pub struct AudioFile {
 pub struct AudioChapter {
     pub title: String,
     pub start_ms: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, JsonSchema)]

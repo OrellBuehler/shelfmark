@@ -42,7 +42,7 @@ export interface Adapter {
 	openUrl(url: string): Promise<void>;
 	pickFiles(options: PickOptions): Promise<FileRef[]>;
 	pickFolder(options: { title?: string }): Promise<string | null>;
-	stage(files: FileRef[], onProgress?: (sent: number, total: number) => void): Promise<string[]>;
+	stage(files: FileRef[], onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<string[]>;
 	onFileDrop(handler: (e: DropEvent) => void): () => void;
 	toggleFullscreen(): Promise<boolean>;
 	login?(name: string, password: string, code?: string): Promise<void>;

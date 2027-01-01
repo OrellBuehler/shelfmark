@@ -53,7 +53,7 @@ pub struct ConverterStatus {
     download_size: u64,
 }
 
-enum Stop {
+pub(crate) enum Stop {
     Cancelled,
     Failed(String),
 }
@@ -73,7 +73,7 @@ impl From<Error> for Stop {
     }
 }
 
-fn models(state: &AppState) -> PathBuf {
+pub(crate) fn models(state: &AppState) -> PathBuf {
     state.cache_dir.with_file_name("reflow")
 }
 
@@ -149,14 +149,14 @@ async fn fetch(
     Ok(())
 }
 
-fn prepare(
+pub(crate) fn prepare(
     dir: &Path,
     files: &[&'static Download],
+    what: &str,
     reporter: &Reporter,
     cancel: &AtomicBool,
 ) -> Result<(), Stop> {
     std::fs::create_dir_all(dir).map_err(e)?;
-    sweep(dir);
     let client = sources::client_builder()
         .timeout(PATIENCE)
         .connect_timeout(CONNECT)
@@ -175,7 +175,7 @@ fn prepare(
             Ok(Ok(())) => install(dir, file, &part)?,
             Ok(Err(message)) => {
                 return Err(Stop::Failed(format!(
-                    "The text recognition could not be downloaded. {message}"
+                    "The {what} could not be downloaded. {message}"
                 )));
             }
             Err(shelfmark_audible::Error::Cancelled) => {
@@ -263,7 +263,8 @@ fn run(
     let src = lib.format_path(id, "PDF").map_err(e)?;
     let meta = lib.metadata(id).map_err(e)?;
     let dir = models(state);
-    prepare(&dir, &missing(&dir), reporter, cancel)?;
+    sweep(&dir);
+    prepare(&dir, &missing(&dir), "text recognition", reporter, cancel)?;
     if free_memory().is_some_and(|free| free < MEMORY) {
         return Err(Stop::Failed(
             "There is not enough free memory. Converting a PDF needs about 2 GB.".into(),

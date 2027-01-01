@@ -110,6 +110,11 @@ fn rest(spec: &mut Spec) {
         .query::<String>("name", true)
         .body(FILE, bytes())
         .gives::<Uploaded>(200);
+    spec.route("put", "/api/v1/uploads/{token}", "uploadMore")
+        .at::<String>("token")
+        .query::<u64>("offset", true)
+        .body(FILE, bytes())
+        .gives::<Uploaded>(200);
     spec.route("get", "/api/v1/covers/{id}", "bookCover")
         .at::<i64>("id")
         .query::<u32>("w", false)

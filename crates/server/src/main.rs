@@ -44,7 +44,7 @@ use crate::auth::{
 use crate::routes::Server;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8080";
-const DEFAULT_MAX_UPLOAD_MB: u64 = 1024;
+const DEFAULT_MAX_UPLOAD_MB: u64 = 4096;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
 const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
 const MAIL_EVERY: Duration = Duration::from_secs(5 * 60);
