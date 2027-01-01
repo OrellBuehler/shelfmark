@@ -28,7 +28,8 @@ final class WatchTests: XCTestCase {
         server("offline")
         app.terminate()
         signIn()
-        XCTAssertTrue(text("On this watch").waitForExistence(timeout: 60))
+        XCTAssertTrue(book("Songs of the Estuary", "Downloaded").waitForExistence(timeout: 60))
+        XCTAssertTrue(book("The Quiet Orchard", "Not downloaded").exists)
         shot("books-downloaded")
         songs.tap()
         let listen = button("Listen")
@@ -55,8 +56,21 @@ final class WatchTests: XCTestCase {
         server("online")
     }
 
-    private func signIn() {
+    func testTheIPhoneChoosesWhatIsDownloaded() {
+        open(account: "")
+        XCTAssertTrue(text("Open Shelfmark on your iPhone").waitForExistence(timeout: 60))
+        signIn(orders: #"[{"audiobook":1,"stays":true,"number":1}]"#)
+        XCTAssertTrue(book("The Quiet Orchard", "Downloaded").waitForExistence(timeout: 90))
+        XCTAssertTrue(book("Songs of the Estuary", "Not downloaded").exists)
+        shot("chosen")
+        signIn(orders: #"[{"audiobook":1,"stays":false,"number":2}]"#)
+        XCTAssertTrue(book("The Quiet Orchard", "Not downloaded").waitForExistence(timeout: 60))
+        shot("nothing-downloaded")
+    }
+
+    private func signIn(orders: String = "[]") {
         let token = String(repeating: "a", count: 64)
+        app.launchEnvironment["ORDERS"] = orders
         open(account: #"{"address":"\#(Self.server)","user":1,"name":"admin","token":"\#(token)","isAdmin":true}"#)
     }
 
@@ -67,6 +81,10 @@ final class WatchTests: XCTestCase {
 
     private func text(_ text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    private func book(_ title: String, _ state: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, state)).firstMatch
     }
 
     private func button(_ text: String) -> XCUIElement {

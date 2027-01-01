@@ -14,6 +14,7 @@ struct WatchApp: App {
             if phase == .active { Task { await model.wake() } }
             if phase == .background { model.sendLater() }
         }
+        .backgroundTask(.watchConnectivity) { await model.receive() }
         .backgroundTask(.urlSession(WatchKt.DOWNLOADS)) { await model.settleDownloads() }
         .backgroundTask(.appRefresh) { _ in await model.send() }
     }

@@ -29,6 +29,7 @@ struct BookView: View {
                         if !about.isEmpty { aboutText }
                         highlights(entry)
                         downloads(entry)
+                        onWatch(entry)
                         if !entry.isAudiobook { deliveries(entry) }
                         details(entry)
                         tags(entry.tags)
@@ -175,6 +176,24 @@ struct BookView: View {
                         onRemove: { Task { try? await model.catalog.removeAudio(entry: entry) } }
                     )
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func onWatch(_ entry: Entry) -> some View {
+        if model.watch != .none, entry.playable {
+            Panel {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Watch").font(.headline).accessibilityAddTraits(.isHeader)
+                        WatchFacts(entry: entry)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    WatchButtons(entry: entry)
+                }
+                NavigationLink("All audiobooks on your watch", value: Route.watch)
+                    .font(.subheadline)
+                    .padding(.top, 12)
             }
         }
     }

@@ -16,7 +16,7 @@ Audiobooks play from the server or from a download, in the background and with c
 
 [In the car](#car), Android Auto and CarPlay show the audiobooks you are in the middle of, all of them, by author and the downloaded ones, and play them with chapters and speed.
 
-The *Apple Watch* app downloads audiobooks to the watch and plays them there, also without the iPhone. It comes with the iPhone app and signs in with the account of the iPhone. Downloads go on with the screen off. It has chapters, speed, a sleep timer and bookmarks, and shares the place like the phone apps. When there is no connection, it sends the place later.
+The *Apple Watch* app downloads audiobooks to the watch and plays them there, also without the iPhone. It comes with the iPhone app and signs in with the account of the iPhone. You choose the audiobooks for the watch on the iPhone, under *Settings*, *Apple Watch* or on the page of a book, or on the watch itself. Both show which ones are downloaded. Downloads go on with the screen off. It has chapters, speed, a sleep timer and bookmarks, and shares the place like the phone apps. When there is no connection, it sends the place later.
 
 Pull a page of an EPUB up, or the bar at the bottom of any open book, to look around: the pages show up small, to leaf through or to reach with the slider. Tap one to read there, or go back to the page you were on. A tap on the sign of a footnote opens the note in a small window beside it.
 
@@ -44,6 +44,8 @@ The settings, behind the icon at the top of *Home*, also change your password an
 The app needs a server that signs people in itself. A server that leaves this to a proxy is not supported yet.
 
 The watch app gets its sign-in from the iPhone app through WatchConnectivity and uses the same session, so signing out on the iPhone also empties the watch.
+
+The iPhone keeps what you choose for the watch as orders with a number, and sends all open ones each time (`WatchShelf.kt`). The watch carries them out, and answers with its audiobooks and the number of the last order it has done. So nothing gets lost when the watch is off, and only the watch says what is on it.
 
 ## Android
 
@@ -103,4 +105,4 @@ The app asks for `/api/v1/…` first. A server up to 1.14.0 does not know these 
 
 `./gradlew :shared:testAndroidHostTest` tests the shared code against the answers in `sample`. The server's tests fail when it answers differently; `UPDATE_SAMPLES=1 cargo test -p shelfmark-server mobile_app` in the main folder rewrites them.
 
-The tests on the emulator and the simulator use a small stand-in server. Start it first with `python3 sample/server.py`. The tests of the watch app give it a signed-in account in `ACCOUNT`, which only debug builds read. To try the app with it, sign in as `admin` with the password `correct horse` and the code `123456`, at `http://10.0.2.2:8765` on the Android emulator or `http://localhost:8765` on the iPhone simulator.
+The tests on the emulator and the simulator use a small stand-in server. Start it first with `python3 sample/server.py`. The tests of the watch app give it a signed-in account in `ACCOUNT` and the orders of the iPhone in `ORDERS`. The tests of the iPhone app give it the answer of a watch in `WATCH`. Only debug builds read these. To try the app with it, sign in as `admin` with the password `correct horse` and the code `123456`, at `http://10.0.2.2:8765` on the Android emulator or `http://localhost:8765` on the iPhone simulator.

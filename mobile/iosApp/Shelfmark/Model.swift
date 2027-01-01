@@ -39,6 +39,8 @@ final class Model: ObservableObject {
     @Published private(set) var saved: [Saved] = []
     @Published private(set) var hasAudio = false
     @Published private(set) var imports: [Import] = []
+    @Published private(set) var watch = WatchLink.Watch.none
+    @Published private(set) var carried: Carried
     @Published var refusesFiles = false
     @Published var cannotOpen = false
     @Published var resumes: Int64?
@@ -48,7 +50,7 @@ final class Model: ObservableObject {
     let library: Library
     let speaker: PhoneSpeaker
     let server: ServerModel
-    private let watch = WatchLink()
+    private let link: WatchLink
     private let covers = NSCache<NSString, UIImage>()
 
     init() {
@@ -78,13 +80,18 @@ final class Model: ObservableObject {
         offline = catalog.offline.value
         reminder = catalog.reminder.value
         account = catalog.account.value
+        carried = catalog.watch.books.value
+        link = WatchLink { catalog.watch.hear(text: $0) }
+        link.$watch.assign(to: &$watch)
         covers.countLimit = 200
         Task {
             for await account in catalog.account {
                 self.account = account
-                watch.follow(catalog.handover())
+                link.follow(catalog.handover())
             }
         }
+        Task { for await orders in catalog.watch.letter { link.pass(orders) } }
+        Task { for await carried in catalog.watch.books { self.carried = carried } }
         Task { for await version in catalog.serverVersion { self.serverVersion = version } }
         Task { for await books in catalog.shown { self.books = books } }
         Task { for await choices in catalog.choices { self.choices = choices } }

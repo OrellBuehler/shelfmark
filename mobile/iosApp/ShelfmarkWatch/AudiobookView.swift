@@ -12,12 +12,18 @@ struct AudiobookView: View {
     var body: some View {
         if let entry = model.catalog.find(id: id) {
             let progress = model.progress(of: entry)
+            let sign = Sign(state: model.state(of: entry))
             List {
                 HStack(spacing: 8) {
                     CoverView(entry: entry, width: 240).frame(width: 44, height: 44)
                     VStack(alignment: .leading) {
                         Text(entry.title).font(.headline).lineLimit(3)
                         Text(entry.byline).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                        Label(sign.text, systemImage: sign.image)
+                            .font(.caption2)
+                            .labelStyle(TightLabelStyle())
+                            .foregroundStyle(sign.isStrong ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                            .lineLimit(1)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -58,6 +64,10 @@ struct AudiobookView: View {
                             Image(systemName: "arrow.down.circle")
                         }
                     }
+                    Text("Until it is downloaded, it only plays with a connection to your server.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
                 if let readers = entry.audio?.narrators, !readers.isEmpty {
                     Text("Read by \(readers.joined(separator: ", "))")
@@ -76,7 +86,7 @@ struct AudiobookView: View {
     }
 
     private func download(_ entry: Entry) {
-        if model.hasRoom(for: entry) {
+        if model.catalog.hasRoom(entry: entry) {
             model.catalog.downloadAudio(entry: entry)
         } else {
             isFull = true
