@@ -189,13 +189,14 @@ class Catalog internal constructor(
                 glimpse()
             }.distinctUntilChanged()
 
-    val carried: Flow<Carried> =
-        combine(entries, running, duty) { all, running, duty -> all?.let { carried(it, running, duty) } }
+    private val shelved: Flow<Pair<Carried, Long>> =
+        combine(duty, entries, running) { duty, _, _ -> entries.value?.let { carried(it, running.value, duty) to duty.done } }
             .filterNotNull()
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
+    val carried: Flow<Carried> = shelved.map { it.first }.distinctUntilChanged()
     val news: Flow<String> =
-        combine(carried, duty, current) { carried, duty, account -> account?.let { WatchNews(it.owner, duty.done, carried.states) } }
+        combine(shelved, current) { (carried, done), account -> account?.let { WatchNews(it.owner, done, carried.states) } }
             .filterNotNull()
             .distinctUntilChanged()
             .map { json.encodeToString(it.copy(at = now())) }

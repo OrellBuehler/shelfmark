@@ -70,8 +70,10 @@ final class WatchModel: NSObject, ObservableObject {
     }
 
     func receive() async {
-        for _ in 0 ..< 50 where WCSession.default.activationState != .activated || WCSession.default.hasContentPending {
-            try? await Task.sleep(for: .milliseconds(100))
+        let session = WCSession.default
+        for _ in 0 ..< 25 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if session.activationState == .activated, !session.hasContentPending { break }
         }
         await taking?.value
         await settleDownloads()
