@@ -16,8 +16,8 @@ pub struct Download {
     pub name: &'static str,
     pub url: &'static str,
     pub size: u64,
-    pub(crate) sha256: &'static str,
-    pub(crate) unpack: Option<(&'static str, u64)>,
+    pub sha256: &'static str,
+    pub unpack: Option<(&'static str, u64)>,
 }
 
 macro_rules! runtime {
@@ -133,21 +133,21 @@ fn all() -> impl Iterator<Item = &'static Download> {
     FILES.0.iter().chain(&FILES.1)
 }
 
-pub(crate) fn runtime() -> Option<&'static str> {
-    FILES.1.as_ref().map(|file| file.name)
+pub fn runtime() -> Option<&'static Download> {
+    FILES.1.as_ref()
 }
 
 pub fn supported() -> bool {
     FILES.1.is_some()
 }
 
+pub fn absent(dir: &Path, file: &Download) -> bool {
+    let size = file.unpack.map_or(file.size, |(_, size)| size);
+    fs::metadata(dir.join(file.name)).map_or(true, |found| found.len() != size)
+}
+
 pub fn missing(dir: &Path) -> Vec<&'static Download> {
-    all()
-        .filter(|file| {
-            let size = file.unpack.map_or(file.size, |(_, size)| size);
-            fs::metadata(dir.join(file.name)).map_or(true, |found| found.len() != size)
-        })
-        .collect()
+    all().filter(|file| absent(dir, file)).collect()
 }
 
 pub fn install(dir: &Path, file: &Download, downloaded: &Path) -> Result<()> {
@@ -169,9 +169,13 @@ pub fn install(dir: &Path, file: &Download, downloaded: &Path) -> Result<()> {
 }
 
 pub fn sweep(dir: &Path) {
+    keep_only(dir, &all().collect::<Vec<_>>());
+}
+
+pub fn keep_only(dir: &Path, files: &[&Download]) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
-        if all().all(|file| !name.to_string_lossy().starts_with(file.name)) {
+        if !files.iter().any(|file| name.to_string_lossy().starts_with(file.name)) {
             let _ = fs::remove_file(entry.path());
         }
     }
