@@ -4666,6 +4666,158 @@
         }
       }
     },
+    "/api/v1/rpc/naming": {
+      "post": {
+        "operationId": "naming",
+        "tags": [
+          "Shelfmark"
+        ],
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Naming"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/naming_preview": {
+      "post": {
+        "operationId": "namingPreview",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamingPreviewRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamePreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/naming_set": {
+      "post": {
+        "operationId": "namingSet",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamingSetRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Naming"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rpc/passage_cfi": {
       "post": {
         "operationId": "passageCfi",
@@ -5206,6 +5358,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/rename_files": {
+      "post": {
+        "operationId": "startRenameFiles",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRenameFilesRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
                 }
               }
             }
@@ -7440,6 +7633,9 @@
             "format": "int64",
             "minimum": 0,
             "default": 0
+          },
+          "rename": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7645,6 +7841,11 @@
           },
           "complete": {
             "type": "boolean"
+          },
+          "renamed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         },
         "required": [
@@ -7735,6 +7936,9 @@
             "format": "int64",
             "minimum": 0,
             "default": 0
+          },
+          "rename": {
+            "type": "boolean"
           },
           "available": {
             "type": "boolean"
@@ -9539,6 +9743,67 @@
           "removing"
         ]
       },
+      "Naming": {
+        "type": "object",
+        "properties": {
+          "ebooks": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audiobooks": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ebooks",
+          "audiobooks"
+        ]
+      },
+      "NamePreview": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedFile"
+            }
+          }
+        },
+        "required": [
+          "problem",
+          "samples"
+        ]
+      },
+      "NamedFile": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "from",
+          "to"
+        ]
+      },
       "Converted": {
         "type": "object",
         "properties": {
@@ -10102,6 +10367,68 @@
           "audiobookId",
           "title",
           "listened"
+        ]
+      },
+      "RenameSummary": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "renamed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedFile"
+            }
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotRenamed"
+            }
+          },
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "total",
+          "renamed",
+          "files",
+          "skipped",
+          "problems",
+          "cancelled"
+        ]
+      },
+      "NotRenamed": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "path",
+          "message"
         ]
       },
       "Review": {
@@ -11248,6 +11575,12 @@
               "boolean",
               "null"
             ]
+          },
+          "rename": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -11426,6 +11759,13 @@
           "size",
           "publisher",
           "duration"
+        ]
+      },
+      "NameKind": {
+        "type": "string",
+        "enum": [
+          "ebooks",
+          "audiobooks"
         ]
       },
       "Locator": {
@@ -13273,6 +13613,41 @@
           "query"
         ]
       },
+      "NamingPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NameKind"
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "NamingSetRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NameKind"
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "template"
+        ]
+      },
       "PassageCfiRequest": {
         "type": "object",
         "properties": {
@@ -13391,6 +13766,21 @@
         "required": [
           "id",
           "format"
+        ]
+      },
+      "StartRenameFilesRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NameKind"
+          },
+          "check": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "check"
         ]
       },
       "ReviewRequest": {

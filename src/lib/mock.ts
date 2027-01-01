@@ -27,9 +27,13 @@ import type {
 	JobEvent,
 	LibraryInfo,
 	ListQuery,
+	NameKind,
+	NamedFile,
+	Naming,
 	ReadAt,
 	ReadStatus,
 	ReadingState,
+	RenameSummary,
 	RootPatch,
 	SavedSearch,
 	ScanSummary,
@@ -526,6 +530,7 @@ interface State {
 	converter?: boolean;
 	claude?: boolean;
 	vision?: VisionServer;
+	naming?: Naming;
 }
 
 let state: State | null = null;
@@ -1078,6 +1083,60 @@ async function simulateScan(au: AudioMock, ids: number[], job: { cancelled: bool
 		total.issues = au.issues.length;
 	}
 	onEvent({ event: "done", result: total });
+}
+
+function templateProblem(kind: NameKind, template: string) {
+	const unknown = [...template.matchAll(/\{(\w+)/g)].find(([, name]) => !/^(title|title_sort|subtitle|authors?|author_sort|narrators?|series|series_index|year|publisher|language|isbn|asin|track|id)$/.test(name));
+	if (unknown) return `There is no placeholder called {${unknown[1]}}`;
+	if (kind === "ebooks" && !/^[^/]+\/[^/]+ \(\{id\}\)\/[^/]+$/.test(template)) {
+		return "calibre needs two folders and a file name, and the second folder has to end in ({id}), such as {author}/{title} ({id})/{title}";
+	}
+	return kind === "audiobooks" && !template.includes("/") ? "An audiobook needs a folder of its own, such as {author}/{title}/{title}" : null;
+}
+
+function mockNames(s: State, kind: NameKind, template: string | null): NamedFile[] {
+	const fill = (values: Record<string, unknown>) =>
+		(template ?? "{author}/{title} ({id})/{title} - {author}")
+			.replace(/\{(\w+)(?::(0+))?\}/g, (_, name, zeros) => String(values[name] ?? "").padStart(values[name] == null ? 0 : (zeros?.length ?? 0), "0").replace(/[/:]/g, "-"))
+			.split("/")
+			.map((part) => part.replace(/[<>]/g, "").trim().replace(/^[-# ]+|[-# ]+$/g, ""))
+			.filter(Boolean)
+			.join("/");
+	if (kind === "ebooks") {
+		return s.books.map((b) => {
+			const surname = b.authors[0].split(" ").reverse().join(", ");
+			const ext = (b.formats[0] ?? "EPUB").toLowerCase();
+			const values = { ...b, author: b.authors[0], author_sort: surname, series_index: b.series ? b.seriesIndex : null };
+			return { title: b.title, from: `${b.authors[0]}/${b.title} (${b.id})/${b.title} - ${b.authors[0]}.${ext}`, to: `${fill(values)}.${ext}` };
+		});
+	}
+	if (template === null) return [];
+	const here = s.audio.books.filter((x) => x.state === "present" && x.fileCount === 1);
+	return here.map((x) => ({
+		title: x.title,
+		from: `${x.dir}/${x.files[0].relPath}`,
+		to: `${fill({ ...x, author: x.authors[0], narrator: x.narrators[0], series_index: x.seriesIndex, year: x.releaseDate?.slice(0, 4) })}.m4b`
+	}));
+}
+
+function startRename(s: State, kind: NameKind, check: boolean, onEvent: (e: JobEvent<RenameSummary>) => void) {
+	const id = ++s.audio.nextJob;
+	const job = { cancelled: false };
+	s.audio.jobs.set(id, job);
+	void (async () => {
+		const names = mockNames(s, kind, s.naming?.[kind] ?? null);
+		const files = names.filter((n) => n.from !== n.to);
+		for (let i = 1; i <= 10; i++) {
+			await sleep(check ? 40 : 120);
+			if (job.cancelled) return onEvent({ event: "cancelled" });
+			const done = Math.round((files.length * i) / 10);
+			onEvent({ event: "progress", phase: check ? "checking" : "renaming", done, total: files.length, current: files[Math.max(0, done - 1)]?.title ?? null });
+		}
+		const problems = kind === "audiobooks" ? [{ title: "Broken Download", path: "Unknown Author/Broken Download/part 3.mp3", message: "Its tags have no title. Shelfmark reads the title from the folder name, so the name stays as it is." }] : [];
+		const renamed = files.length;
+		onEvent({ event: "done", result: { total: names.length + problems.length, renamed, files: files.slice(0, 300), skipped: problems.length, problems, cancelled: false } });
+	})().finally(() => s.audio.jobs.delete(id));
+	return id;
 }
 
 const tokens = (t: string) => new Set(t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean));
@@ -1853,8 +1912,23 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			if (p.layout !== undefined) root.layout = p.layout;
 			if (p.label !== undefined) root.label = p.label.trim() || null;
 			if (p.enabled !== undefined) root.enabled = p.enabled;
+			if (p.rename !== undefined) root.rename = p.rename;
 			return rootInfo(s.audio, root);
 		}
+		case "naming":
+			return s.naming ?? { ebooks: null, audiobooks: null };
+		case "naming_preview": {
+			const problem = a.template === null ? null : templateProblem(a.kind, a.template);
+			return { problem, samples: problem ? [] : mockNames(s, a.kind, a.template).slice(0, 4) };
+		}
+		case "naming_set": {
+			const problem = a.template === null ? null : templateProblem(a.kind, a.template);
+			if (problem) throw problem;
+			s.naming = { ebooks: null, audiobooks: null, ...s.naming, [a.kind]: a.template };
+			return s.naming;
+		}
+		case "rename_files":
+			return startRename(s, a.kind, a.check, a.onEvent);
 		case "audio_locate_root": {
 			const root = s.audio.roots.find((r) => r.id === a.id);
 			if (!root) throw `location ${a.id} not found`;
