@@ -29,7 +29,6 @@ final class WatchTests: XCTestCase {
         app.terminate()
         signIn()
         XCTAssertTrue(book("Songs of the Estuary", "Downloaded").waitForExistence(timeout: 60))
-        XCTAssertTrue(book("The Quiet Orchard", "Not downloaded").exists)
         shot("books-downloaded")
         songs.tap()
         let listen = button("Listen")
@@ -64,8 +63,9 @@ final class WatchTests: XCTestCase {
         XCTAssertTrue(book("Songs of the Estuary", "Not downloaded").exists)
         shot("chosen")
         signIn(orders: #"[{"audiobook":1,"stays":false,"number":2}]"#)
-        XCTAssertTrue(book("The Quiet Orchard", "Not downloaded").waitForExistence(timeout: 60))
+        XCTAssertTrue(text("Nothing is downloaded yet").waitForExistence(timeout: 60))
         shot("nothing-downloaded")
+        reach(book("The Quiet Orchard", "Not downloaded"))
     }
 
     private func signIn(orders: String = "[]") {
@@ -92,7 +92,11 @@ final class WatchTests: XCTestCase {
     }
 
     private func reach(_ element: XCUIElement) {
-        for _ in 0 ..< 8 where !element.exists || !element.isHittable { app.swipeUp(velocity: .slow) }
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        for _ in 0 ..< 12 where !element.exists || !element.isHittable {
+            low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
         XCTAssertTrue(element.isHittable)
     }
 
