@@ -112,15 +112,15 @@ struct Chapters {
     problem: Option<String>,
 }
 
-struct Listener<'a> {
+struct Listener {
     ffmpeg: Ffmpeg,
-    path: &'a Path,
+    path: PathBuf,
     speech: Speech,
 }
 
-impl Ear for Listener<'_> {
+impl Ear for Listener {
     fn hear(&mut self, from_ms: u64, to_ms: u64) -> shelfmark_chapters::Result<Vec<Piece>> {
-        let clip = self.ffmpeg.clip(self.path, from_ms, to_ms)?;
+        let clip = self.ffmpeg.clip(&self.path, from_ms, to_ms)?;
         let heard = self.speech.hear(&clip)?.into_iter();
         let moved = heard.map(|piece| Piece {
             start_ms: from_ms + piece.start_ms,
@@ -307,6 +307,8 @@ fn from_zero(mut list: Vec<AudioChapter>) -> Vec<AudioChapter> {
     list
 }
 
+type Hearing = fn(&Work, &Path) -> Result<Box<dyn Ear>, Stop>;
+
 struct Work<'a> {
     state: &'a AppState,
     open: &'a OpenLibrary,
@@ -314,6 +316,7 @@ struct Work<'a> {
     root: AudioRoot,
     dir: PathBuf,
     ffmpeg: Ffmpeg,
+    hearing: Hearing,
     reporter: &'a Reporter,
     cancel: &'a AtomicBool,
 }
@@ -412,7 +415,7 @@ impl Work<'_> {
         Ok(self.ffmpeg.measure(&[file.to_path_buf()], &sound, None, self.cancel, &progress)?)
     }
 
-    fn speech(&self) -> Result<Speech, Stop> {
+    fn listener(&self, file: &Path) -> Result<Box<dyn Ear>, Stop> {
         if !supported() {
             return Err(Stop::Failed(
                 "Speech recognition is not available on this computer".into(),
@@ -424,7 +427,11 @@ impl Work<'_> {
         keep_only(&speech, &MODELS.iter().collect::<Vec<_>>());
         let needed: Vec<_> = MODELS.iter().filter(|file| absent(&speech, file)).collect();
         prepare(&speech, &needed, "speech recognition", self.reporter, self.cancel)?;
-        Ok(Speech::load(&runtimes, &speech)?)
+        Ok(Box::new(Listener {
+            ffmpeg: self.ffmpeg.clone(),
+            path: file.to_path_buf(),
+            speech: Speech::load(&runtimes, &speech)?,
+        }))
     }
 
     fn listen(
@@ -433,11 +440,7 @@ impl Work<'_> {
         measured: &Measured,
         book: Option<BookId>,
     ) -> Result<(Vec<Found>, Source), Stop> {
-        let mut ear = Listener {
-            ffmpeg: self.ffmpeg.clone(),
-            path: file,
-            speech: self.speech()?,
-        };
+        let mut ear = (self.hearing)(self, file)?;
         let pauses = measured.loudness.pauses(SHORTEST_PAUSE);
         let length_ms = measured.loudness.length_ms();
         let progress = |done, total| self.reporter.progress("listening", done, total, None);
@@ -447,7 +450,7 @@ impl Work<'_> {
         };
         let epub = book.and_then(|book| self.open.library.format_path(book, "EPUB").ok());
         if let Some(text) = epub.and_then(|epub| Text::open(&epub).ok()) {
-            let search = Search::new(&text, (&pauses, tracks), length_ms, &mut ear, self.cancel, &progress);
+            let search = Search::new(&text, (&pauses, tracks), length_ms, ear.as_mut(), self.cancel, &progress);
             if let Some(found) = search.run()?.filter(|found| found.len() > 1) {
                 return Ok((found, Source::Ebook));
             }
@@ -456,7 +459,7 @@ impl Work<'_> {
             pauses: &pauses,
             tracks,
             length_ms,
-            ear: &mut ear,
+            ear: ear.as_mut(),
             cancel: self.cancel,
             progress: &progress,
         };
@@ -766,6 +769,7 @@ fn run(
             user,
             root,
             ffmpeg: ffmpeg(),
+            hearing: |work, file| work.listener(file),
             reporter,
             cancel,
         };

@@ -18,8 +18,10 @@
 	import { session } from "#lib/platform/session.svelte";
 	import { sanitizeHtml } from "#lib/sanitize";
 	import { downloads } from "#lib/stores/downloads.svelte";
+	import { imports } from "#lib/stores/imports.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
+	import AudiobookTools from "./AudiobookTools.svelte";
 	import Cover from "./Cover.svelte";
 	import DetailsCover from "./DetailsCover.svelte";
 	import DownloadStatus from "./DownloadStatus.svelte";
@@ -39,7 +41,7 @@
 	let token = 0;
 
 	const id = $derived(entry.audiobookId);
-	const key = $derived(`${id}:${entry.kind}:${entry.pairedBookId}:${entry.lastModified}:${version}`);
+	const key = $derived(`${id}:${entry.kind}:${entry.pairedBookId}:${entry.lastModified}:${version}:${imports.version}`);
 
 	$effect(() => {
 		void key;
@@ -399,6 +401,8 @@
 			{/if}
 		</section>
 	{/if}
+
+	<AudiobookTools book={entry} chapters={chapters.length} />
 
 	{#if detail && detail.fileCount > 1 && files.length}
 		<section>

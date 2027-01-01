@@ -22,7 +22,7 @@ import {
 	isAudioEntry
 } from "#lib/api";
 import { sanitizeHtml } from "#lib/components/edit/sanitize";
-import { EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
+import { AUDIOBOOK_EXTENSIONS, EBOOK_EXTENSIONS, baseName, errorMessage, pickReadFormat, plural } from "#lib/format";
 import { kindle, targets, type KindleTarget } from "#lib/kindle";
 import { openLink, saveFile } from "#lib/links";
 import { phone } from "#lib/phone";
@@ -32,6 +32,7 @@ import { session } from "#lib/platform/session.svelte";
 import { audible } from "#lib/stores/audible.svelte";
 import { audio } from "#lib/stores/audio.svelte";
 import { converter } from "#lib/stores/converter.svelte";
+import { imports } from "#lib/stores/imports.svelte";
 import { downloads, type DownloadTitle } from "#lib/stores/downloads.svelte";
 import { player } from "#lib/stores/player.svelte";
 
@@ -450,6 +451,7 @@ class LibraryState {
 		audible.reset();
 		downloads.reset();
 		converter.reset();
+		imports.reset();
 		this.rows = [];
 		this.categories = [];
 		this.category = null;
@@ -489,6 +491,7 @@ class LibraryState {
 			(e) => this.fail("Could not load saved searches", e)
 		);
 		void converter.load();
+		void imports.load();
 		await Promise.all([audio.load(), audible.load()]);
 		this.normalizeSort();
 		await Promise.all([this.loadBooks(), this.loadCategories(), this.loadProgress()]);
@@ -1145,11 +1148,14 @@ class LibraryState {
 
 	async addFiles(files: FileRef[]) {
 		if (!session.isAdmin) return;
-		const wanted = files.filter((f) => {
-			const name = fileName(f);
-			const ext = name.split(".").pop()?.toLowerCase() ?? "";
-			return !name.includes(".") || EBOOK_EXTENSIONS.includes(ext);
-		});
+		const extension = (f: FileRef) => fileName(f).split(".").pop()?.toLowerCase() ?? "";
+		const narrated = platform.kind === "web" ? files.filter((f) => f instanceof File && AUDIOBOOK_EXTENSIONS.includes(extension(f))) : [];
+		if (narrated.length) {
+			imports.offer(narrated as File[]);
+			files = files.filter((f) => !narrated.includes(f));
+			if (!files.length) return;
+		}
+		const wanted = files.filter((f) => !fileName(f).includes(".") || EBOOK_EXTENSIONS.includes(extension(f)));
 		const skipped = files.length - wanted.length;
 		if (!wanted.length) return toast.error("No supported e-book files to add");
 		try {
@@ -1190,7 +1196,7 @@ class LibraryState {
 			const picked = await platform.pickFiles({
 				multiple: true,
 				title: "Add books",
-				filters: [{ name: "E-books", extensions: EBOOK_EXTENSIONS }]
+				filters: [{ name: "Books", extensions: imports.status.available ? [...EBOOK_EXTENSIONS, ...AUDIOBOOK_EXTENSIONS] : EBOOK_EXTENSIONS }]
 			});
 			if (picked.length) await this.addFiles(picked);
 		} catch (e) {
@@ -1221,3 +1227,8 @@ export async function pickFolder(title: string): Promise<string | null> {
 export const lib = new LibraryState();
 audio.onChanged = () => lib.reload();
 downloads.openSettings = () => lib.openSettings("audible");
+imports.onChanged = async (id) => {
+	await audio.refresh();
+	const row = lib.books.findIndex((b) => b.audiobookId === id);
+	if (row >= 0) lib.selectIndex(row);
+};
