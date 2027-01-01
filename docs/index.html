@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shelfmark · a fast, modern library for ebooks and audiobooks</title>
-<meta name="description" content="Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, with a built-in reader, an audiobook player and USB sync for Kobo, Kindle, PocketBook and Tolino. Self-hosted, it syncs a Kindle over Wi-Fi and serves audiobook apps.">
+<meta name="description" content="Shelfmark is a fast, modern ebook library manager. It opens your existing calibre library in place, with a built-in reader, an audiobook player and USB sync for Kobo, Kindle, PocketBook and Tolino. Self-hosted, it comes with an iPhone app, syncs a Kindle over Wi-Fi and serves audiobook apps.">
 <meta property="og:title" content="Shelfmark">
 <meta property="og:description" content="A fast, modern library for ebooks and audiobooks that opens your calibre library in place and syncs your e-reader.">
 <meta property="og:type" content="website">
@@ -96,7 +96,11 @@ h1 em::after {
 .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn svg { width: 18px; height: 18px; }
-.platforms { margin-top: 16px; font-size: 14px; color: var(--muted); }
+.store { border-radius: 9px; transition: transform 0.15s, box-shadow 0.15s; }
+.store:hover { transform: translateY(-1px); box-shadow: 0 6px 18px -8px rgb(0 0 0 / 35%); }
+.store img { height: 52px; width: auto; }
+.feature .store { display: inline-block; margin-top: 18px; }
+.platforms { text-wrap: balance; margin-top: 16px; font-size: 14px; color: var(--muted); }
 
 .shot {
 	border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; background: var(--card);
@@ -124,6 +128,7 @@ p { margin: 0 0 16px; }
 .tree i { font-style: normal; color: var(--accent-ink); }
 
 .feature { display: grid; grid-template-columns: 5fr 7fr; gap: 56px; align-items: center; padding: 56px 0; }
+.feature[id] { scroll-margin-top: 40px; }
 .feature:nth-of-type(even) .copy { order: 2; }
 .feature ul { padding: 0; margin: 20px 0 0; list-style: none; }
 .feature li { padding-left: 26px; position: relative; margin-bottom: 9px; color: var(--muted); }
@@ -173,7 +178,7 @@ footer .sp { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
 	html { scroll-behavior: auto; }
-	.btn { transition: none; }
+	.btn, .store { transition: none; }
 }
 </style>
 <script defer src="https://a.orellbuehler.ch/script.js" data-website-id="5b3652de-bea2-4b90-ba5c-f062c21deb25" data-domains="orellbuehler.github.io"></script>
@@ -187,6 +192,7 @@ footer .sp { margin-left: auto; }
 			<a href="#calibre">calibre</a>
 			<a href="#features">Features</a>
 			<a href="#server">Server</a>
+			<a href="#iphone">iPhone</a>
 			<a href="#self-host">Self-host</a>
 			<a class="keep" href="docs.html">Docs</a>
 			<a class="keep" href="https://github.com/OrellBuehler/shelfmark">GitHub</a>
@@ -209,8 +215,9 @@ footer .sp { margin-left: auto; }
 				<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
 				View source
 			</a>
+			<a class="store" href="https://apps.apple.com/app/id6852149519"><img src="app-store.svg" width="120" height="40" alt="Download on the App Store"></a>
 		</div>
-		<p class="platforms">Windows · macOS · Linux · Docker · GPL-3.0</p>
+		<p class="platforms">Windows · macOS · Linux · iPhone · Docker · GPL&#8209;3.0</p>
 	</div>
 	<div class="hero-shot-wrap">
 		<picture class="shot" style="display:block">
@@ -357,6 +364,24 @@ footer .sp { margin-left: auto; }
 		<span class="eyebrow">Shelfmark Server</span>
 		<h2>Put it on your NAS, share it at home</h2>
 		<p class="sub">The same interface, in any browser. Everyone gets an account with their own progress, highlights, ratings, goals and devices. Everything stays on your own machine.</p>
+		<div class="feature" id="iphone">
+			<div class="copy">
+				<span class="num">iPhone app</span>
+				<h2>Your own library, in your pocket</h2>
+				<p class="sub">Shelfmark for iPhone opens the books and audiobooks from your server, also without a connection. It needs iOS 18 and an account on your Shelfmark server.</p>
+				<ul>
+					<li>Read EPUB, PDF and comics, with highlights, notes and a dark mode</li>
+					<li>Listen with chapters, playback speed and a sleep timer</li>
+					<li>Books open where you stopped on another device</li>
+					<li>Free, without ads, tracking or purchases</li>
+				</ul>
+				<a class="store" href="https://apps.apple.com/app/id6852149519"><img src="app-store.svg" width="120" height="40" alt="Download on the App Store"></a>
+			</div>
+			<div class="shot">
+				<img loading="lazy" src="screenshots/iphone.webp" width="2400" height="1500" alt="Three iPhones on a bookshelf with the library, a page of Pride and Prejudice and the audiobook player">
+			</div>
+		</div>
+
 		<div class="feature">
 			<div class="copy">
 				<span class="num">Wi-Fi sync</span>
@@ -393,8 +418,8 @@ footer .sp { margin-left: auto; }
 		</div>
 		<div class="grid">
 			<div class="card">
-				<h3>Audiobooks on your phone</h3>
-				<p>The server speaks the Audiobookshelf API. It is built for Prologue on iOS, which streams or downloads your audiobooks and keeps your place.</p>
+				<h3>Other audiobook apps</h3>
+				<p>The server also speaks the Audiobookshelf API. It is built for Prologue on iOS, which streams or downloads your audiobooks and keeps your place.</p>
 				<div class="chips"><span class="chip">PROLOGUE</span><span class="chip">AUDIOBOOKSHELF API</span></div>
 			</div>
 			<div class="card">
@@ -444,8 +469,8 @@ footer .sp { margin-left: auto; }
 			</div>
 			<div class="card">
 				<h3>Runs where you do</h3>
-				<p>Installers for all three desktops, a portable Windows build and a Docker image.</p>
-				<div class="chips"><span class="chip">WINDOWS</span><span class="chip">MACOS</span><span class="chip">LINUX</span><span class="chip">DOCKER</span></div>
+				<p>Installers for all three desktops, a portable Windows build, an iPhone app and a Docker image.</p>
+				<div class="chips"><span class="chip">WINDOWS</span><span class="chip">MACOS</span><span class="chip">LINUX</span><span class="chip">IPHONE</span><span class="chip">DOCKER</span></div>
 			</div>
 		</div>
 	</div>
@@ -471,7 +496,7 @@ footer .sp { margin-left: auto; }
 	<div class="wrap">
 		<a class="brand" href="#" style="color:var(--ink)"><img src="icon.svg" alt="" style="width:22px;height:22px">Shelfmark</a>
 		<span>GPL-3.0-or-later. Not affiliated with calibre.</span>
-		<span class="sp"><a href="docs.html">Docs</a> · <a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/releases">Releases</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a></span>
+		<span class="sp"><a href="docs.html">Docs</a> · <a href="https://github.com/OrellBuehler/shelfmark">GitHub</a> · <a href="https://github.com/OrellBuehler/shelfmark/releases">Releases</a> · <a href="https://github.com/OrellBuehler/shelfmark/issues">Issues</a> · <a href="https://apps.apple.com/app/id6852149519">App Store</a></span>
 	</div>
 </footer>
 
