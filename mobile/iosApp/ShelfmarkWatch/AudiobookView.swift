@@ -14,17 +14,19 @@ struct AudiobookView: View {
             let progress = model.progress(of: entry)
             let sign = Sign(state: model.state(of: entry))
             List {
-                HStack(spacing: 8) {
-                    CoverView(entry: entry, width: 240).frame(width: 44, height: 44)
-                    VStack(alignment: .leading) {
-                        Text(entry.title).font(.headline).lineLimit(3)
-                        Text(entry.byline).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                        Label(sign.text, systemImage: sign.image)
-                            .font(.caption2)
-                            .labelStyle(TightLabelStyle())
-                            .foregroundStyle(sign.isStrong ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        CoverView(entry: entry, width: 240).frame(width: 44, height: 44)
+                        VStack(alignment: .leading) {
+                            Text(entry.title).font(.headline).lineLimit(3)
+                            Text(entry.byline).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
+                    Label(sign.text, systemImage: sign.image)
+                        .font(.caption2)
+                        .labelStyle(TightLabelStyle())
+                        .foregroundStyle(sign.isStrong ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
                 }
                 .listRowBackground(Color.clear)
                 Button {
