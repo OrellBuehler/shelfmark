@@ -25,4 +25,20 @@ final class PairTests: PhoneTests {
         XCTAssertTrue(add.waitForExistence(timeout: 120))
         shot("pair-5-removed")
     }
+    func testTheWatchWorksInTheBackground() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PAIRED"] != nil)
+        openLibrary()
+        continueAfterFailure = true
+        app.segmentedControls.buttons["Audiobooks"].tap()
+        let watch = button("Apple Watch")
+        XCTAssertTrue(watch.waitForExistence(timeout: 60))
+        watch.tap()
+        let add = app.buttons["Add Songs of the Estuary to your watch"]
+        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        add.tap()
+        let there = app.staticTexts.matching(identifier: "On your watch")
+        for _ in 0 ..< 60 where there.count < 2 { Thread.sleep(forTimeInterval: 2) }
+        XCTAssertEqual(there.count, 2)
+        shot("pair-6-background")
+    }
 }

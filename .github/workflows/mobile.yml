@@ -271,26 +271,54 @@ jobs:
       - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - run: |
           mkdir -p "$RUNNER_TEMP/screens"
-          xcrun simctl bootstatus "$PHONE" -b
-          xcrun simctl bootstatus "$WATCH" -b
-          xcrun simctl list pairs
+          settle() {
+            for try in {1..100}; do
+              sleep 15
+              load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+              echo "Load $load"
+              if [ "$load" -lt "$1" ]; then break; fi
+            done
+          }
+          start() {
+            xcrun simctl bootstatus "$PHONE" -b > /dev/null
+            settle 40
+            xcrun simctl bootstatus "$WATCH" -b > /dev/null
+            settle 20
+            xcrun simctl list pairs | grep -B2 "$PHONE"
+          }
           app="$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/Shelfmark.app"
-          ls "$app/Watch"
+          start
           xcrun simctl install "$PHONE" "$app"
-          xcrun simctl install "$WATCH" "$app/Watch/ShelfmarkWatch.app"
-          for try in {1..100}; do
-            sleep 15
-            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            echo "Load $load"
-            if [ "$load" -lt 20 ]; then break; fi
+          sleep 20
+          for round in 1 2 3 4; do
+            xcrun simctl install "$WATCH" "$app/Watch/ShelfmarkWatch.app"
+            sleep 20
+            xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp || true
+            xcrun simctl launch --terminate-running-process "$PHONE" ch.orellbuehler.shelfmark || true
+            sleep 40
+            xcrun simctl spawn "$PHONE" log show --last 1m --info --predicate 'process == "Shelfmark" AND subsystem == "com.apple.wcd"' | grep -oE 'reachable: [A-Z]+, paired: [A-Z]+, appInstalled: [A-Z]+' | tail -1 | tee "$RUNNER_TEMP/state.txt"
+            if grep -q 'appInstalled: YES' "$RUNNER_TEMP/state.txt"; then break; fi
+            echo "Round $round: the iPhone does not see the watch app"
+            if [ "$round" = 2 ]; then
+              xcrun simctl shutdown "$WATCH"
+              xcrun simctl shutdown "$PHONE"
+              start
+            else
+              xcrun simctl uninstall "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
+              sleep 10
+            fi
           done
           xcrun simctl launch "$WATCH" ch.orellbuehler.shelfmark.watchkitapp
           (for n in {100..180}; do sleep 8; xcrun simctl io "$WATCH" screenshot "$RUNNER_TEMP/screens/watch-$n-$(date +%H%M%S).png" > /dev/null 2>&1; done) &
-          TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests && passed=1 || passed=0
+          TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/result.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests/testTheWatchDoesWhatTheIPhoneAsks && passed=1 || passed=0
+          xcrun simctl launch "$WATCH" com.apple.NanoCalculator.watchkitapp || true
+          sleep 15
+          TEST_RUNNER_PAIRED=1 xcodebuild test-without-building -project Shelfmark.xcodeproj -scheme Shelfmark -parallel-testing-enabled NO -destination "id=$PHONE" -resultBundlePath "$RUNNER_TEMP/asleep.xcresult" -derivedDataPath "$RUNNER_TEMP/build" -only-testing:ShelfmarkUITests/PairTests/testTheWatchWorksInTheBackground && echo "Background: works" || echo "Background: does not work"
           kill %1 || true
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/screens/phone" || true
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/asleep.xcresult" --output-path "$RUNNER_TEMP/screens/asleep" || true
           for device in "$PHONE" "$WATCH"; do
-            xcrun simctl spawn "$device" log show --last 5m --info --debug --predicate 'subsystem CONTAINS[c] "wcd" OR subsystem CONTAINS[c] "watchconnectivity" OR process == "wcd"' > "$RUNNER_TEMP/screens/log-$device.txt" || true
+            xcrun simctl spawn "$device" log show --last 10m --info --debug --predicate 'subsystem CONTAINS[c] "wcd" OR subsystem CONTAINS[c] "watchconnectivity" OR process == "wcd"' > "$RUNNER_TEMP/screens/log-$device.txt" || true
           done
           cp "$RUNNER_TEMP/server.txt" "$RUNNER_TEMP/screens" || true
           [ "$passed" = 1 ]
