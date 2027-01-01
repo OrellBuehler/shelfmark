@@ -23,6 +23,25 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --locked --profile server -p shelfmark-server \
     && cp target/server/shelfmark-server /usr/local/bin/shelfmark-server
 
+FROM debian:bookworm-slim AS ffmpeg
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev make nasm xz-utils
+WORKDIR /src
+RUN curl -fsSLo ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz \
+    && echo "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  ffmpeg.tar.xz" | sha256sum -c \
+    && tar xf ffmpeg.tar.xz --strip-components=1 \
+    && ./configure --disable-everything --disable-autodetect --disable-doc --disable-debug --disable-network \
+        --disable-ffplay --disable-ffprobe --disable-avdevice \
+        --enable-protocol=file,pipe \
+        --enable-demuxer=mp3,mov,pcm_s16le \
+        --enable-parser=mpegaudio,aac,ac3 \
+        --enable-decoder=mp3float,aac,alac,ac3,eac3,pcm_s16le \
+        --enable-encoder=aac,pcm_s16le \
+        --enable-muxer=ipod,pcm_s16le \
+        --enable-filter=aresample \
+    && make -j"$(nproc)" ffmpeg \
+    && cp ffmpeg /usr/local/bin/ffmpeg
+
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get upgrade -y \
@@ -32,6 +51,7 @@ RUN apt-get update \
     && mkdir -p /library /data /audiobooks /app \
     && chown shelfmark:shelfmark /library /data /audiobooks
 COPY --from=frontend /src/build /app/build
+COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=server /usr/local/bin/shelfmark-server /usr/local/bin/shelfmark-server
 ENV SHELFMARK_LIBRARY=/library \
     SHELFMARK_DATA_DIR=/data \
