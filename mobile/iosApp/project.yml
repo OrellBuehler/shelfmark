@@ -57,7 +57,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Shelfmark
-        CFBundleShortVersionString: &version 2.0.0
+        CFBundleShortVersionString: &version 2.1.0
         CFBundleDocumentTypes:
           - CFBundleTypeName: Book
             CFBundleTypeRole: Viewer

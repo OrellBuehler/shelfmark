@@ -13,7 +13,7 @@ The server needs `SHELFMARK_MEDIA_ROOTS=demo-files/audiobooks` for the audiobook
 
 ## Demo server
 
-The `demo` workflow puts the latest release and the books into the image `ghcr.io/orellbuehler/shelfmark:demo`. It needs no volumes:
+The `demo` workflow puts the latest release and the books into the image `ghcr.io/orellbuehler/shelfmark:demo`. It only runs by hand under *Actions*, because the server that Apple's reviewers use takes every new image by itself and has to stay as it is during a review. It needs no volumes:
 
 ```sh
 docker run -p 127.0.0.1:8080:8080 -e SHELFMARK_ADMIN_USER=reviewer -e SHELFMARK_PASSWORD=… ghcr.io/orellbuehler/shelfmark:demo
