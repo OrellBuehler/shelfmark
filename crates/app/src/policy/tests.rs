@@ -64,6 +64,11 @@ fn member() -> Caller {
 }
 
 const ADMIN_ONLY: &[&str] = &[
+    "audio_convert",
+    "audio_find_chapters",
+    "audio_import",
+    "audio_import_status",
+    "audio_set_chapters",
     "discover_add",
     "set_saved_searches",
     "update_book",
