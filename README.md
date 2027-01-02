@@ -168,7 +168,7 @@ The image is published for `linux/amd64` and `linux/arm64` with every release, t
 
 The log shows a one-time setup code. Open the server in a browser and enter the code with a name and password for the first admin (see Accounts below). To create that admin from a secret instead, set `SHELFMARK_PASSWORD_FILE` to a file holding its password (`-e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password -v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro"`); the admin is then called `admin` unless `SHELFMARK_ADMIN_USER` says otherwise.
 
-This publishes the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. `docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
+This publishes the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. Files are uploaded in parts of 32 MB, so the proxy must let requests of that size through (`client_max_body_size 40m;` in nginx). `docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
 
 ```sh
 bun install && bun run build

@@ -512,7 +512,7 @@ docker logs shelfmark</code></pre>
 <p>The image runs as user 1000, so the mounted folders must be writable by that user.</p>
 
 <h3 id="reverse-proxy"><a href="#reverse-proxy">Reverse proxy</a></h3>
-<p>The examples publish the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely.</p>
+<p>The examples publish the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. Files are uploaded in parts of 32 MB, so the proxy must let requests of that size through (<code>client_max_body_size 40m;</code> in nginx).</p>
 <div class="note">
 <p>The session cookie is always marked <code>Secure</code>, so browsers only send it back over HTTPS (Chrome and Firefox also over <code>http://localhost</code>). Signing in over plain HTTP from another machine therefore does not last: the sign-in appears to succeed, but the next request is signed out again. Only set <code>SHELFMARK_INSECURE_COOKIE=1</code> if you must run without HTTPS on a network you trust.</p>
 </div>
