@@ -51,6 +51,7 @@ const AN_HOUR: u64 = 15;
 const FEWEST: usize = 30;
 const MORE: usize = 12;
 const EARLY: u64 = 60_000;
+const APART: u64 = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Heading {
@@ -143,6 +144,35 @@ fn in_order(all: &[Heading]) -> Vec<Heading> {
     kept.into_iter().map(|n| all[n].clone()).collect()
 }
 
+fn complete(all: Vec<Heading>, tracks: &[u64]) -> Vec<Heading> {
+    let word = |heading: &Heading| heading.number.and(heading.title.split(' ').next()).map(str::to_string);
+    let words: Vec<String> = all.iter().filter_map(word).collect();
+    let usual = words.iter().max_by_key(|word| words.iter().filter(|other| other == word).count());
+    let Some(usual) = usual else {
+        return all;
+    };
+    let mut out = Vec::new();
+    let (mut from, mut last) = (0, 0);
+    for mut heading in all {
+        if let Some(number) = heading.number {
+            let between = tracks.iter().copied().filter(|ms| *ms >= from && ms + APART < heading.ms);
+            let between: Vec<u64> = between.collect();
+            if number > last && between.len() == (number - last - 1) as usize {
+                out.extend(between.into_iter().zip(last + 1..).map(|(ms, number)| Heading {
+                    ms,
+                    title: format!("{usual} {number}"),
+                    number: Some(number),
+                }));
+            }
+            heading.title = format!("{usual} {number}");
+            (from, last) = (heading.ms + APART, number);
+        }
+        out.push(heading);
+    }
+    out.sort_by_key(|heading| heading.ms);
+    out
+}
+
 pub struct Headings<'a> {
     pub pauses: &'a [Pause],
     pub tracks: &'a [u64],
@@ -204,11 +234,11 @@ impl Headings<'_> {
         all.sort_by_key(|heading| heading.ms);
         let mut found: Vec<Found> = Vec::new();
         let mut last = 0;
-        for heading in in_order(&all) {
+        for heading in complete(in_order(&all), self.tracks) {
             let sure = heading.number.is_none_or(|n| n == last + 1 || n == 1);
             last = heading.number.unwrap_or(last);
             if let Some(before) = found.last_mut()
-                && heading.ms < before.start_ms + 10_000
+                && heading.ms < before.start_ms + APART
             {
                 if before.title != heading.title {
                     before.title = format!("{}: {}", before.title, heading.title);
@@ -265,6 +295,32 @@ mod tests {
         assert_eq!(heading("Part of the reason was the rain."), None);
         assert_eq!(heading("The last chapter of his life began."), None);
         assert_eq!(heading("Introduction was not what he wanted to hear now."), None);
+    }
+
+    #[test]
+    fn a_file_between_two_numbered_ones_gets_the_number_between() {
+        let heading = |ms: u64, title: &str, number: u32| Heading {
+            ms,
+            title: title.into(),
+            number: Some(number),
+        };
+        let heard = vec![
+            heading(600_000, "Kapitel 2", 2),
+            heading(1_200_000, "Chapter 3", 3),
+            heading(2_400_000, "Kapitel 5", 5),
+            heading(3_600_000, "Kapitel 8", 8),
+        ];
+        let tracks: Vec<u64> = (0..7).map(|n| n * 600_000).collect();
+        let found = complete(heard, &tracks);
+        let found: Vec<(u64, &str)> = found.iter().map(|heading| (heading.ms, heading.title.as_str())).collect();
+        assert_eq!(found, [
+            (0, "Kapitel 1"),
+            (600_000, "Kapitel 2"),
+            (1_200_000, "Kapitel 3"),
+            (1_800_000, "Kapitel 4"),
+            (2_400_000, "Kapitel 5"),
+            (3_600_000, "Kapitel 8"),
+        ]);
     }
 
     struct Book(Vec<(u64, &'static str)>);
