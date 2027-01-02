@@ -194,6 +194,7 @@ jobs:
         working-directory: mobile/iosApp
       - run: |
           set -o pipefail
+          xcrun simctl list pairs | grep -oE '^[0-9A-F-]{36}' | xargs -n 1 xcrun simctl unpair
           for size in 46mm 40mm; do
             xcrun simctl list devices available | grep -E "Apple Watch .*\($size\)" | tail -1 | grep -oE '[0-9A-F-]{36}' > "$RUNNER_TEMP/$size"
           done
