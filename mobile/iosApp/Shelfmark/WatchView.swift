@@ -7,18 +7,24 @@ struct WatchView: View {
     @State private var search = ""
 
     var body: some View {
-        let chosen = books.filter { model.carried.state(entry: $0) != nil }
+        let ready = books.filter { [.there, .leaving].contains(model.carried.state(entry: $0)) }
+        let unready = books.filter { [.waiting, .coming, .failed].contains(model.carried.state(entry: $0)) }
         let others = books.filter { model.carried.state(entry: $0) == nil }
         SettingsList(title: "Apple Watch") {
             if model.watch == .bare {
                 Section { Text("Shelfmark is not on your watch yet. Open the Watch app on this iPhone and install it there.") }
             }
-            if search.isEmpty || !chosen.isEmpty {
+            if !ready.isEmpty || (search.isEmpty && unready.isEmpty) {
+                Section("On your watch") {
+                    if ready.isEmpty { Small("No audiobooks yet. Add the ones you want to hear without your iPhone.") }
+                    rows(ready)
+                }
+            }
+            if !unready.isEmpty {
                 Section {
-                    if chosen.isEmpty { Small("No audiobooks yet. Add the ones you want to hear without your iPhone.") }
-                    rows(chosen)
+                    rows(unready)
                 } header: {
-                    Text("On your watch")
+                    Text("Not ready yet")
                 } footer: {
                     Small("The watch downloads them by itself when it wakes up near your iPhone. Open Shelfmark on the watch to start right away. It is fastest on the charger, near your Wi-Fi.")
                 }
