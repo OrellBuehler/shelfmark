@@ -35,9 +35,11 @@ final class ScreensTests: PhoneTests {
         let add = app.buttons["Add The Quiet Orchard to your watch"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["On your watch"].exists)
+        XCTAssertFalse(app.staticTexts["Not ready yet"].exists)
         shot("watch-2")
         add.tap()
         XCTAssertTrue(text("Waiting for your watch").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Not ready yet"].exists)
         app.buttons["Remove Songs of the Estuary from your watch"].tap()
         XCTAssertTrue(text("Your watch will remove it").waitForExistence(timeout: 10))
         shot("watch-3-chosen")
