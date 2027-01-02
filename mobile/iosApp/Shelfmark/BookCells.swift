@@ -168,6 +168,14 @@ private struct Signs: View {
                     .background(.black.opacity(0.55), in: .circle)
                     .accessibilityLabel("Audiobook")
             }
+            if model.carried.state(entry: entry) == .there {
+                Image(systemName: "applewatch")
+                    .font(.caption2.bold())
+                    .foregroundStyle(Color(argb: palette.onAccent))
+                    .frame(width: 24, height: 24)
+                    .background(Color(argb: palette.accent), in: .circle)
+                    .accessibilityLabel("On your watch")
+            }
             if progress != nil || entry.file != nil || (entry.isAudiobook && entry.audioSaved) {
                 ZStack {
                     if let progress {

@@ -7,6 +7,7 @@ enum Route: Hashable {
     case browse(Kind)
     case highlights
     case inside(String)
+    case watch
 }
 
 extension View {
@@ -18,6 +19,7 @@ extension View {
             case let .browse(kind): BrowseView(kind: kind)
             case .highlights: HighlightsView()
             case let .inside(text): InsideView(text: text)
+            case .watch: WatchView()
             }
         }
     }

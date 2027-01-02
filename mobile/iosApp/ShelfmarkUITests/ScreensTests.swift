@@ -19,6 +19,37 @@ final class ScreensTests: PhoneTests {
         app.buttons["Show covers"].tap()
     }
 
+    func testTheAudiobooksOfTheWatchAreChosen() {
+        openLibrary()
+        app.terminate()
+        app.launchEnvironment["WATCH"] = #"{"owner":"http://localhost:8765 1","books":{"2":"There"}}"#
+        app.launch()
+        app.tabBars.buttons["Library"].tap()
+        let audiobooks = app.segmentedControls.buttons["Audiobooks"]
+        XCTAssertTrue(audiobooks.waitForExistence(timeout: 60))
+        audiobooks.tap()
+        let watch = button("Apple Watch")
+        XCTAssertTrue(watch.waitForExistence(timeout: 10))
+        shot("watch-1-library")
+        watch.tap()
+        let add = app.buttons["Add The Quiet Orchard to your watch"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["On your watch"].exists)
+        shot("watch-2")
+        add.tap()
+        XCTAssertTrue(text("Waiting for your watch").waitForExistence(timeout: 10))
+        app.buttons["Remove Songs of the Estuary from your watch"].tap()
+        XCTAssertTrue(text("Your watch will remove it").waitForExistence(timeout: 10))
+        shot("watch-3-chosen")
+        app.buttons["Keep Songs of the Estuary on your watch"].tap()
+        app.buttons["Remove The Quiet Orchard from your watch"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        app.navigationBars["Apple Watch"].buttons.firstMatch.tap()
+        button("Songs of the Estuary").tap()
+        reveal(app.buttons["All audiobooks on your watch"])
+        shot("watch-4-book")
+    }
+
     func testHighlightsOfAllBooksAreSearched() {
         let quote = button("the poor little thing")
         openLibrary()

@@ -95,6 +95,7 @@ class Catalog internal constructor(
     private val changing = Mutex()
     private var asked: Pair<String, AppRequest>? = null
     private val syncing = Mutex()
+    private val carrying = Mutex()
     private val dressing = Mutex()
     private val writing = Dispatchers.IO.limitedParallelism(1)
     private var later: Job? = null
@@ -127,6 +128,11 @@ class Catalog internal constructor(
         MutableStateFlow(
             table.setting(REMINDER).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<DailyReminder>(it) }.getOrNull() }
                 ?: DailyReminder(),
+        )
+    private val duty =
+        MutableStateFlow(
+            table.setting(DUTY).executeAsOneOrNull()?.let { runCatching { json.decodeFromString<WatchDuty>(it) }.getOrNull() }
+                ?: WatchDuty(),
         )
     private val today = MutableStateFlow(day(now(), offset()))
     private val release = MutableStateFlow(table.setting(SERVER).executeAsOneOrNull())
@@ -183,9 +189,25 @@ class Catalog internal constructor(
                 glimpse()
             }.distinctUntilChanged()
 
+    private val shelved: Flow<Pair<Carried, Long>> =
+        combine(duty, entries, running) { duty, _, _ -> entries.value?.let { carried(it, running.value, duty) to duty.done } }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+    val carried: Flow<Carried> = shelved.map { it.first }.distinctUntilChanged()
+    val news: Flow<String> =
+        combine(shelved, current) { (carried, done), account -> account?.let { WatchNews(it.owner, done, carried.states) } }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .map { json.encodeToString(it.copy(at = now())) }
+
     val discover = Discover(::reach, ::keep) { refresh() }
     val devices = Devices(::reach) { keep(DEVICES, it) }
     val inside = Inside(::reach)
+    val watch =
+        WatchShelf(child(), account, table.setting(ORDERS).executeAsOneOrNull(), now) { orders ->
+            scope.launch(writing) { changing.withLock { keep(ORDERS, orders) } }
+        }
 
     val imports = Imports(scope, ::tell) { refresh() }
     val people = People(::tell)
@@ -248,6 +270,14 @@ class Catalog internal constructor(
         return combine(index, searches) { index, searches -> index?.find(Filter(order = order, pick = pick), searches) }
             .distinctUntilChanged()
     }
+
+    fun audiobooks(search: String): Flow<List<Entry>> =
+        combine(index, started) { index, started ->
+            val recent = started.filter { it.listens }.map { it.entry.id }
+            index
+                ?.find(Filter(search, Order.Added, scope = Scope.Audiobooks))
+                ?.sortedBy { entry -> recent.indexOf(entry.id).takeIf { it >= 0 } ?: recent.size }
+        }.filterNotNull().distinctUntilChanged()
 
     suspend fun load(pick: Pick): Problem? = if (pick.kind == Kind.Saved) attempt { find(pick.name, signedIn()) } else null
 
@@ -367,6 +397,68 @@ class Catalog internal constructor(
             }
         }
         if (next != null) refresh()
+    }
+
+    suspend fun carry(letter: String) {
+        val orders = WatchShelf.read(letter) ?: return
+        val unknown =
+            withContext(Dispatchers.IO + NonCancellable) {
+                carrying.withLock {
+                    val open = orders.filter { it.number > duty.value.done }.sortedBy { it.number }
+                    for (order in open) {
+                        if (order.stays) bring(order.audiobook) else leave(order.audiobook)
+                        note { it.copy(done = order.number) }
+                    }
+                    open.any { order -> order.stays && entries.value.orEmpty().none { it.audiobookId == order.audiobook } }
+                }
+            }
+        if (unknown) refresh() else resumeDownloads()
+    }
+
+    private suspend fun bring(id: Long) {
+        note { it.copy(failed = if (hasRoom(id)) it.failed - id else it.failed + id) }
+        if (id in duty.value.failed) return
+        changing.withLock {
+            val before = table.audiobook(id).executeAsOneOrNull()
+            if (before?.saved == 1L) return
+            table.setAudiobook(before?.copy(wanted = 1) ?: Tape(id, "", 1, 0))
+        }
+    }
+
+    private suspend fun leave(id: Long) {
+        note { it.copy(failed = it.failed - id) }
+        if (-id in running.value) cancelDownload(-id) else removeAudio(id)
+    }
+
+    private suspend fun note(change: (WatchDuty) -> WatchDuty) {
+        val before = duty.value
+        duty.update(change)
+        if (duty.value != before) changing.withLock { keep(DUTY, json.encodeToString(duty.value)) }
+    }
+
+    private fun carried(
+        entries: List<Entry>,
+        running: Map<Long, Float>,
+        duty: WatchDuty,
+    ) = Carried(
+        duty.failed.associateWith { OnWatch.Failed } +
+            table.wantedAudiobooks().executeAsList().associateWith { OnWatch.Waiting } +
+            running.keys.filter { it < 0 }.associate { -it to OnWatch.Coming } +
+            entries.filter { it.audioSaved }.mapNotNull { it.audiobookId }.associateWith { OnWatch.There },
+    )
+
+    fun hasRoom(entry: Entry) = entry.audiobookId?.let(::hasRoom) ?: true
+
+    private fun hasRoom(id: Long): Boolean {
+        val free = courier?.room() ?: return true
+        val coming = table.wantedAudiobooks().executeAsList() + id
+        val size =
+            entries.value
+                .orEmpty()
+                .filter { it.audiobookId in coming }
+                .distinctBy { it.audiobookId }
+                .sumOf { it.audio?.size ?: 0 }
+        return free - size > SPARE
     }
 
     suspend fun signOut() {
@@ -819,8 +911,9 @@ class Catalog internal constructor(
         start(-id) { saveAudio(id, it) }
     }
 
-    suspend fun removeAudio(entry: Entry) {
-        val id = entry.audiobookId ?: return
+    suspend fun removeAudio(entry: Entry) = entry.audiobookId?.let { removeAudio(it) } ?: Unit
+
+    private suspend fun removeAudio(id: Long) {
         if (player.playing.value
                 ?.entry
                 ?.audiobookId == id
@@ -843,13 +936,14 @@ class Catalog internal constructor(
 
     private suspend fun audiobook(id: Long): Audiobook {
         val before = table.audiobook(id).executeAsOneOrNull()
-        if (before?.saved == 1L || courier != null && before?.wanted == 1L) return json.decodeFromString(before.answer)
+        val known = before?.answer?.ifEmpty { null }
+        if (known != null && (before.saved == 1L || courier != null && before.wanted == 1L)) return json.decodeFromString(known)
         val account = signedIn()
         val found =
             try {
                 server(account).audiobook(id)
             } catch (refused: Refused) {
-                return json.decodeFromString(before?.answer ?: throw refused)
+                return json.decodeFromString(known ?: throw refused)
             }
         val answer = json.encodeToString(found)
         changing.withLock {
@@ -859,6 +953,22 @@ class Catalog internal constructor(
     }
 
     private suspend fun saveAudio(
+        id: Long,
+        account: Account,
+    ) {
+        note { it.copy(failed = it.failed - id) }
+        try {
+            fetchAudio(id, account)
+        } catch (refused: Refused) {
+            if (refused.problem == Problem.Failed) {
+                table.audiobook(id).executeAsOneOrNull()?.let { table.setAudiobook(it.copy(wanted = 0)) }
+                if (courier != null) note { it.copy(failed = it.failed + id) }
+            }
+            throw refused
+        }
+    }
+
+    private suspend fun fetchAudio(
         id: Long,
         account: Account,
     ) {
@@ -874,23 +984,18 @@ class Catalog internal constructor(
                 running.update { it + (-id to progress) }
             }
         }
-        try {
-            if (courier != null) {
-                val pieces = book.sounds.mapIndexed { n, sound -> Piece(account.address + book.path(n), book.name(n), sound.size) }
-                courier.bring(pieces, "$COOKIE=${account.token}") { show(it.toFloat()) }
-            } else {
-                var done = 0L
-                book.sounds.forEachIndexed { n, sound ->
-                    val target = Path(books, book.name(n))
-                    if (!SystemFileSystem.exists(target)) {
-                        server(account).save(book.path(n), target, sound.size) { part -> show(done + part * sound.size) }
-                    }
-                    done += sound.size
+        if (courier != null) {
+            val pieces = book.sounds.mapIndexed { n, sound -> Piece(account.address + book.path(n), book.name(n), sound.size) }
+            courier.bring(pieces, "$COOKIE=${account.token}") { show(it.toFloat()) }
+        } else {
+            var done = 0L
+            book.sounds.forEachIndexed { n, sound ->
+                val target = Path(books, book.name(n))
+                if (!SystemFileSystem.exists(target)) {
+                    server(account).save(book.path(n), target, sound.size) { part -> show(done + part * sound.size) }
                 }
+                done += sound.size
             }
-        } catch (refused: Refused) {
-            if (refused.problem == Problem.Failed) table.setAudiobook(wanted.copy(wanted = 0))
-            throw refused
         }
         changing.withLock {
             if (current.value?.user != account.user) return
@@ -901,11 +1006,15 @@ class Catalog internal constructor(
 
     private fun saveWantedAudio() = table.wantedAudiobooks().executeAsList().forEach { id -> start(-id) { saveAudio(id, it) } }
 
+    suspend fun resumeDownloads() = withContext(Dispatchers.IO) { saveWantedAudio() }
+
     suspend fun settleDownloads() {
         withTimeoutOrNull(DELIVERY) { running.first { it.isEmpty() } }
     }
 
     fun hasUnsent() = listenings.waiting().isNotEmpty()
+
+    fun hasWaitingDownloads() = table.wantedAudiobooks().executeAsList().any { -it !in running.value }
 
     private fun recorder() =
         object : Recorder {
@@ -1154,6 +1263,8 @@ class Catalog internal constructor(
         look.value = Appearance()
         tuned.value = ReaderSettings()
         reminding.value = DailyReminder()
+        duty.value = WatchDuty()
+        watch.clear()
         discover.clear()
         devices.clear()
         inside.clear()
@@ -1182,11 +1293,13 @@ class Catalog internal constructor(
         const val LIST = "list"
         const val MOST = 3
         const val ORDER = "order"
+        const val ORDERS = "orders"
         const val OFFLINE = "offline"
         const val CURSOR = "cursor"
         const val DEVICE = "device"
         const val DEVICES = "devices"
         const val DELIVERY = 10_000L
+        const val DUTY = "duty"
         const val QUIET = 5_000L
         const val SEARCHES = "searches"
         const val SERVER = "server"
@@ -1194,6 +1307,7 @@ class Catalog internal constructor(
         const val READER = "reader"
         const val REMINDER = "reminder"
         const val PATIENCE = 3_000L
+        const val SPARE = 200_000_000L
         const val SPEED = "speed"
         const val STATS = "stats"
         const val TAG = "tag"

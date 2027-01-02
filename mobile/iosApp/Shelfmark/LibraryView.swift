@@ -20,6 +20,7 @@ struct LibraryView: View {
                         }
                         .pickerStyle(.segmented)
                     }
+                    if model.watch != .none, model.filter.scope == .audiobooks, !searches { onWatch }
                     statuses
                     if let books = model.books {
                         sorting(books.count)
@@ -87,6 +88,29 @@ struct LibraryView: View {
                 if let hint { Muted(text: hint) }
             }
             .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var onWatch: some View {
+        NavigationLink(value: Route.watch) {
+            HStack(spacing: 14) {
+                Image(systemName: "applewatch")
+                    .font(.title3)
+                    .foregroundStyle(Color(argb: palette.accent))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Apple Watch").font(.subheadline.weight(.semibold)).foregroundStyle(Color(argb: palette.ink))
+                    Muted(text: "Choose the audiobooks for listening without your iPhone")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(argb: palette.muted))
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .background(Color(argb: palette.surface), in: .rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }

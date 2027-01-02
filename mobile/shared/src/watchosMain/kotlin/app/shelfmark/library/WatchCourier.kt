@@ -1,5 +1,6 @@
 package app.shelfmark.library
 
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UnsafeNumber
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.Foundation.NSError
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSystemFreeSize
 import platform.Foundation.NSHTTPCookieAcceptPolicy
 import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
@@ -36,7 +39,7 @@ private data class Trip(
     val problem: Problem? = null,
 )
 
-@OptIn(UnsafeNumber::class)
+@OptIn(ExperimentalForeignApi::class, UnsafeNumber::class)
 internal class WatchCourier(
     private val folder: String,
 ) : Courier {
@@ -115,6 +118,9 @@ internal class WatchCourier(
                 if (task.name?.startsWith(prefix) == true) task.cancel()
             }
         }
+
+    override fun room() =
+        (NSFileManager.defaultManager.attributesOfFileSystemForPath(folder, null)?.get(NSFileSystemFreeSize) as? Number)?.toLong()
 
     private suspend fun tasks(): List<NSURLSessionTask> =
         suspendCancellableCoroutine { waiting ->

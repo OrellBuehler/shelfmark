@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -941,45 +942,138 @@ class CatalogTest {
     fun aDownloadOnTheWatchIsFinishedAfterTheAppWasClosed() =
         runBlocking<Unit> {
             signIn()
-            val asked = MutableStateFlow(emptyList<Piece>())
-            val forgotten = mutableListOf<String>()
-            val courier =
-                object : Courier {
-                    override suspend fun bring(
-                        pieces: List<Piece>,
-                        cookie: String,
-                        onProgress: (Long) -> Unit,
-                    ) {
-                        assertEquals("shelfmark_session=$token", cookie)
-                        onProgress(pieces.first().size)
-                        asked.value = pieces
-                        pieces.forEach { piece -> while (piece.name !in files("books")) delay(10) }
-                    }
-
-                    override fun forget(prefix: String) {
-                        forgotten += prefix
-                    }
-                }
+            val courier = Messenger()
             catalog = open(courier)
             catalog.downloadAudio(shown { it.size == 8 }.first { it.isAudiobook })
-            val pieces = withTimeout(10_000) { asked.first { it.isNotEmpty() } }
+            val pieces = withTimeout(10_000) { courier.asked.first { it.isNotEmpty() } }
             assertEquals("https://books.example.com/api/audiobooks/2/files/0", pieces.first().url)
             assertEquals(0.5f, assertNotNull(catalog.downloads.value[-2]), 0.01f)
             catalog.close()
 
             online = false
-            asked.value = emptyList()
+            courier.asked.value = emptyList()
             catalog = open(courier)
-            withTimeout(10_000) { asked.first { it.isNotEmpty() } }
+            withTimeout(10_000) { courier.asked.first { it.isNotEmpty() } }
             pieces.forEach { File(folder, "books/${it.name}").writeBytes(ByteArray(it.size.toInt())) }
             shown { all -> all.any { it.audioSaved } }
             catalog.settleDownloads()
             assertEquals(emptyMap(), catalog.downloads.value)
 
             catalog.removeAudio(shown().first { it.isAudiobook })
-            assertEquals(listOf("audio-2-"), forgotten)
+            assertEquals(listOf("audio-2-"), courier.forgotten)
             assertEquals(emptyList(), files("books"))
         }
+
+    @Test
+    fun theIPhoneChoosesTheAudiobooksOfTheWatch() =
+        runBlocking<Unit> {
+            signIn()
+            val phone = catalog
+            val songs = shown { it.size == 8 }.first { it.isAudiobook }
+            val orchard = shown().first { it.id == 2L }
+
+            suspend fun tell(until: Map<Long, OnWatch>) =
+                withTimeout(10_000) {
+                    phone.watch.hear(catalog.news.first { json.decodeFromString<WatchNews>(it).books == until })
+                    phone.watch.books.first { it.states == until }
+                }
+            val courier = Messenger()
+            catalog = open(courier)
+            shown { it.size == 8 }
+            tell(emptyMap())
+
+            phone.watch.bring(songs)
+            clock += 1000
+            phone.watch.bring(orchard)
+            assertEquals(
+                mapOf(2L to OnWatch.Waiting, 1L to OnWatch.Waiting),
+                phone.watch.books
+                    .map { it.states }
+                    .first { it.size == 2 },
+            )
+            online = false
+            catalog.carry(phone.watch.letter.first())
+            tell(mapOf(1L to OnWatch.Waiting, 2L to OnWatch.Waiting))
+            assertEquals("[]", phone.watch.letter.first())
+
+            online = true
+            catalog.refresh()
+            tell(mapOf(1L to OnWatch.Coming, 2L to OnWatch.Coming))
+            courier.deliver(files = 3)
+            tell(mapOf(1L to OnWatch.There, 2L to OnWatch.There))
+
+            phone.watch.remove(songs)
+            assertEquals(
+                OnWatch.Leaving,
+                phone.watch.books
+                    .map { it.state(songs) }
+                    .first { it != OnWatch.There },
+            )
+            val letter = phone.watch.letter.first()
+            catalog.carry(letter)
+            tell(mapOf(1L to OnWatch.There))
+            assertEquals(1, files("books").size)
+
+            catalog.downloadAudio(songs)
+            courier.deliver(files = 2)
+            shown { all -> all.count { it.audioSaved } == 2 }
+            catalog.carry(letter)
+            assertEquals(2, shown().count { it.audioSaved })
+            assertEquals(mapOf(1L to OnWatch.There, 2L to OnWatch.There), catalog.carried.first().states)
+        }
+
+    @Test
+    fun aFullWatchTellsThatADownloadFailed() =
+        runBlocking<Unit> {
+            signIn()
+            val phone = catalog
+            val songs = shown { it.size == 8 }.first { it.isAudiobook }
+            val courier = Messenger(room = 200_100_000)
+            catalog = open(courier)
+            shown { it.size == 8 }
+            assertFalse(catalog.hasRoom(songs))
+            phone.watch.bring(songs)
+            catalog.carry(phone.watch.letter.first())
+            assertEquals(mapOf(2L to OnWatch.Failed), catalog.carried.first().states)
+            assertEquals(emptyMap(), catalog.downloads.value)
+
+            courier.room = null
+            clock += 1000
+            phone.watch.bring(songs)
+            catalog.carry(phone.watch.letter.first())
+            courier.deliver(files = 2)
+            withTimeout(10_000) { catalog.carried.first { it.states == mapOf(2L to OnWatch.There) } }
+        }
+
+    private inner class Messenger(
+        var room: Long? = null,
+    ) : Courier {
+        val asked = MutableStateFlow(emptyList<Piece>())
+        val forgotten = mutableListOf<String>()
+
+        override suspend fun bring(
+            pieces: List<Piece>,
+            cookie: String,
+            onProgress: (Long) -> Unit,
+        ) {
+            assertEquals("shelfmark_session=$token", cookie)
+            onProgress(pieces.first().size)
+            asked.update { it + pieces }
+            pieces.forEach { piece -> while (piece.name !in files("books")) delay(10) }
+        }
+
+        suspend fun deliver(files: Int) {
+            val pieces = withTimeout(10_000) { asked.first { it.size == files } }
+            asked.value = emptyList()
+            pieces.forEach { File(folder, "books/${it.name}").writeBytes(ByteArray(it.size.toInt())) }
+        }
+
+        override fun forget(prefix: String) {
+            forgotten += prefix
+        }
+
+        override fun room() = room
+    }
 
     @Test
     fun theWatchFollowsTheSignInOfThePhone() =

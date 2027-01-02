@@ -14,4 +14,6 @@ internal interface Courier {
     )
 
     fun forget(prefix: String)
+
+    fun room(): Long?
 }

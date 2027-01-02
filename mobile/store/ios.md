@@ -39,7 +39,8 @@ LISTEN
 • Plays in the background, with controls on the lock screen
 
 ON YOUR APPLE WATCH
-• Download audiobooks to your watch and listen without your iPhone
+• Choose on your iPhone which audiobooks go on your watch
+• Download them there and listen without your iPhone
 • Chapters, speed and a sleep timer on your wrist
 
 GO ON ANYWHERE

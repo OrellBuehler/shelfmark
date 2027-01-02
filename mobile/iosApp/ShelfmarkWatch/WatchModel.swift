@@ -7,9 +7,8 @@ import WatchKit
 @MainActor
 final class WatchModel: NSObject, ObservableObject {
     @Published private(set) var account: Account?
-    @Published private(set) var books: [Entry]?
-    @Published private(set) var started: [Started] = []
     @Published private(set) var downloads: [KotlinLong: KotlinFloat] = [:]
+    @Published private(set) var carried: Carried?
     @Published private(set) var heard: [KotlinLong: Heard] = [:]
     @Published private(set) var appearance: Appearance
     @Published private(set) var problem: Problem?
@@ -17,6 +16,8 @@ final class WatchModel: NSObject, ObservableObject {
     let speaker: PhoneSpeaker
     private let covers = NSCache<NSString, UIImage>()
     private var refreshed = Date.distantPast
+    private var news: String?
+    private var taking: Task<Void, Never>?
 
     override init() {
         var folder = URL.applicationSupportDirectory.appending(path: "Books")
@@ -31,30 +32,26 @@ final class WatchModel: NSObject, ObservableObject {
         appearance = catalog.appearance.value
         super.init()
         covers.countLimit = 60
-        Task {
-            for await account in catalog.account {
-                self.account = account
-                show(search: "")
-            }
-        }
-        Task { for await books in catalog.shown { self.books = books?.filter(\.playable) } }
-        Task { for await started in catalog.started { self.started = started.filter(\.listens) } }
+        Task { for await account in catalog.account { self.account = account } }
         Task { for await downloads in catalog.downloads { self.downloads = downloads } }
+        Task { for await carried in catalog.carried { self.carried = carried } }
         Task { for await heard in catalog.heard { self.heard = heard } }
         Task { for await appearance in catalog.appearance { self.appearance = appearance } }
         Task { for await problem in catalog.problem { self.problem = problem } }
         #if DEBUG
             if let account = ProcessInfo.processInfo.environment["ACCOUNT"] {
-                follow(account)
+                take(account, ProcessInfo.processInfo.environment["ORDERS"])
                 return
             }
         #endif
         WCSession.default.delegate = self
         WCSession.default.activate()
-    }
-
-    func show(search: String) {
-        catalog.show(filter: Filter(search: search, order: .added, downloaded: false, pick: nil, scope: .audiobooks, status: nil))
+        Task {
+            for await news in catalog.news {
+                self.news = news
+                tell()
+            }
+        }
     }
 
     func refresh() async {
@@ -66,9 +63,20 @@ final class WatchModel: NSObject, ObservableObject {
     func wake() async {
         if -refreshed.timeIntervalSinceNow > 300 {
             await refresh()
-        } else if catalog.hasUnsent() {
-            try? await catalog.sync()
+        } else {
+            try? await catalog.resumeDownloads()
+            if catalog.hasUnsent() { try? await catalog.sync() }
         }
+    }
+
+    func receive() async {
+        let session = WCSession.default
+        for _ in 0 ..< 25 {
+            try? await Task.sleep(for: .milliseconds(200))
+            if session.activationState == .activated, !session.hasContentPending { break }
+        }
+        await taking?.value
+        await settleDownloads()
     }
 
     func settleDownloads() async {
@@ -77,22 +85,22 @@ final class WatchModel: NSObject, ObservableObject {
 
     func send() async {
         try? await catalog.sync()
+        try? await catalog.resumeDownloads()
+        await settleDownloads()
         sendLater()
     }
 
     func sendLater() {
-        guard speaker.playing?.plays == true || catalog.hasUnsent() else { return }
+        guard speaker.playing?.plays == true || catalog.hasUnsent() || catalog.hasWaitingDownloads() else { return }
         WKApplication.shared().scheduleBackgroundRefresh(withPreferredDate: Date.now + 20 * 60, userInfo: nil) { _ in }
+    }
+
+    func state(of entry: Entry) -> OnWatch? {
+        carried?.state(entry: entry)
     }
 
     func progress(of entry: Entry) -> Double? {
         downloads[KotlinLong(value: entry.audioKey)]?.doubleValue
-    }
-
-    func hasRoom(for entry: Entry) -> Bool {
-        let disk = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
-        let free = (disk?[.systemFreeSize] as? NSNumber)?.int64Value ?? .max
-        return free - (entry.audio?.size ?? 0) > 200_000_000
     }
 
     func facts(_ entry: Entry) -> String {
@@ -111,33 +119,44 @@ final class WatchModel: NSObject, ObservableObject {
         return image
     }
 
-    private func follow(_ account: String?) {
-        guard let account else { return }
-        Task { try? await catalog.follow(handover: account) }
+    private func take(_ account: String?, _ orders: String?) {
+        let before = taking
+        taking = Task {
+            await before?.value
+            if let account { try? await catalog.follow(handover: account) }
+            if let orders { try? await catalog.carry(letter: orders) }
+        }
+    }
+
+    private func tell() {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        if let news { try? session.updateApplicationContext(["news": news]) }
+        if session.isReachable { session.sendMessage(news.map { ["news": $0] } ?? ["asks": "account"], replyHandler: take) }
     }
 }
 
 extension WatchModel: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith _: WCSessionActivationState, error _: (any Error)?) {
         take(session.receivedApplicationContext)
-        ask(session)
+        Task { @MainActor in tell() }
     }
 
-    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        ask(session)
+    nonisolated func sessionReachabilityDidChange(_: WCSession) {
+        Task { @MainActor in tell() }
+    }
+
+    nonisolated func session(_: WCSession, didReceiveMessage message: [String: Any]) {
+        take(message)
     }
 
     nonisolated func session(_: WCSession, didReceiveApplicationContext context: [String: Any]) {
         take(context)
     }
 
-    private nonisolated func ask(_ session: WCSession) {
-        guard session.receivedApplicationContext.isEmpty, session.isReachable else { return }
-        session.sendMessage(["asks": "account"], replyHandler: take)
-    }
-
     private nonisolated func take(_ context: [String: Any]) {
         let account = context["account"] as? String
-        Task { @MainActor in follow(account) }
+        let orders = context["orders"] as? String
+        Task { @MainActor in take(account, orders) }
     }
 }

@@ -38,6 +38,9 @@ struct SettingsView: View {
                     NavigationLink { DownloadsView() } label: {
                         label("Downloads", "Books on this phone for reading without a connection")
                     }
+                    if model.watch != .none, model.hasAudio {
+                        NavigationLink { WatchView() } label: { label("Apple Watch", "Audiobooks for listening without your iPhone") }
+                    }
                     ReminderSetting()
                 }
                 if model.account?.isAdmin == true {
