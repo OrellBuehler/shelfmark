@@ -1,6 +1,7 @@
 use std::process::Command;
 
-use shelfmark_audio::{AudioStore, scan};
+use shelfmark_audio::{AudioStore, RootPatch, scan};
+use shelfmark_model::naming::{NameKind, Template};
 use tempfile::TempDir;
 
 use super::*;
@@ -225,6 +226,22 @@ fn an_mp3_audiobook_is_converted_in_place_and_keeps_its_id() {
     assert_eq!((detail.row.title.as_str(), detail.chapters.len()), ("The Trip", 3));
     assert!(folder.join("The Trip.m4b").exists());
     assert_eq!(fs::read_dir(folder.join(ORIGINALS)).unwrap().count(), 3);
+}
+
+#[test]
+fn a_file_name_template_places_a_new_audiobook() {
+    let mut setup = setup();
+    let open = setup.service.state().current().unwrap();
+    let template = Template::parse("{title}/{author} - {title}", NameKind::Audiobooks).unwrap();
+    open.audio.set_template(Some(&template)).unwrap();
+    let patch = RootPatch {
+        rename: Some(true),
+        ..Default::default()
+    };
+    setup.root = open.audio.update_root(setup.root.id, &patch).unwrap();
+    let files = setup.mp3s("in");
+    done(setup.work(deaf, |work| work.import(Upload::Tracks(files), None, None, None)));
+    assert!(setup.folder().join("The Trip/Ann Author - The Trip.m4b").exists());
 }
 
 #[test]

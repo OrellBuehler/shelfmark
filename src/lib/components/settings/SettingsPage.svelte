@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Cloud from "@lucide/svelte/icons/cloud";
+	import FilePen from "@lucide/svelte/icons/file-pen";
 	import FileText from "@lucide/svelte/icons/file-text";
 	import Headphones from "@lucide/svelte/icons/headphones";
 	import KeyRound from "@lucide/svelte/icons/key-round";
@@ -23,6 +24,7 @@
 	import AudiobookSettings from "./AudiobookSettings.svelte";
 	import IssuesPanel from "./IssuesPanel.svelte";
 	import KindleEmail from "./KindleEmail.svelte";
+	import NameSettings from "./NameSettings.svelte";
 	import PdfSettings from "./PdfSettings.svelte";
 	import UsersSettings from "./UsersSettings.svelte";
 
@@ -48,6 +50,7 @@
 				items: session.isAdmin
 					? [
 							{ id: "audiobooks", label: "Audiobooks", icon: Headphones, count: 0 },
+							{ id: "names", label: "File names", icon: FilePen, count: 0 },
 							{ id: "issues", label: "Issues", icon: TriangleAlert, count: issueCount },
 							...(converter.status.supported ? [{ id: "pdf", label: "PDF conversion", icon: FileText, count: 0 }] : [])
 						]
@@ -124,6 +127,8 @@
 					<KindleEmail />
 				{:else if shown === "tokens"}
 					<AccessTokens />
+				{:else if shown === "names"}
+					<NameSettings />
 				{:else if shown === "pdf"}
 					<PdfSettings />
 				{:else if shown === "users"}

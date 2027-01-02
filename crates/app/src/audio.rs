@@ -1,14 +1,16 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use shelfmark_audio::duplicates;
+use shelfmark_audio::rename::{self, Pass};
 use shelfmark_audio::transfer::{self, Dest, Mode, TransferPlan, TransferSummary, Verify};
 use shelfmark_audio::{AudioStore, Issue, LoftyReader, NewRoot, RootPatch, ScanSummary, scan};
 use shelfmark_model::*;
 
-use crate::jobs::{End, Job};
+use crate::jobs::{End, Job, Reporter};
 use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
@@ -46,6 +48,7 @@ pub struct RootUpdate {
     layout: Option<AudioLayout>,
     label: Option<String>,
     enabled: Option<bool>,
+    rename: Option<bool>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -216,6 +219,7 @@ pub fn audio_update_root(state: &AppState, id: i64, patch: RootUpdate) -> R<Audi
             .label
             .map(|l| Some(l).filter(|l| !l.trim().is_empty())),
         enabled: patch.enabled,
+        rename: patch.rename,
     };
     state.current()?.audio.update_root(id, &patch).map_err(e)
 }
@@ -283,6 +287,31 @@ pub fn audio_issue_file(state: &AppState, root_id: i64, path: &str) -> R<PathBuf
     Ok(full)
 }
 
+fn follow_template(
+    store: &AudioStore,
+    root: i64,
+    reporter: &Reporter,
+    cancel: &AtomicBool,
+) -> u32 {
+    let wanted = store.root(root).and_then(|r| rename::template_for(store, &r));
+    if !matches!(wanted, Ok(Some(_))) {
+        return 0;
+    }
+    let result = rename::run(
+        store,
+        root,
+        Pass::AfterScan,
+        &LoftyReader,
+        cancel,
+        &|done, total, title| {
+            reporter.progress("renaming", done as u64, total as u64, Some(title.to_string()));
+        },
+    );
+    result.map_or(0, |found| {
+        found.renames.iter().filter(|r| r.problem.is_none()).count() as u32
+    })
+}
+
 pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job<ScanSummary>> {
     let open: Arc<OpenLibrary> = state.current()?;
     let roots: Vec<i64> = match root_ids {
@@ -317,6 +346,7 @@ pub fn audio_scan(state: &AppState, root_ids: Option<Vec<i64>>) -> R<Job<ScanSum
                     total.missing += s.missing;
                     total.issues += s.issues;
                     total.complete &= s.complete;
+                    total.renamed += follow_template(&open.audio, root, reporter, cancel);
                 }
                 Err(shelfmark_audio::Error::Cancelled) => return End::Cancelled,
                 Err(err) => return End::Failed(err.to_string()),

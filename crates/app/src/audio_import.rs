@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use shelfmark_audio::rename::{ORIGINALS, spot_for_new, template_for};
 use shelfmark_audio::tags::{self, embedded_chapters};
 use shelfmark_audio::transfer::free_space;
 use shelfmark_audio::{
@@ -35,14 +36,13 @@ use crate::state::{AppState, OpenLibrary};
 use crate::{R, e};
 
 const WORK_DIR: &str = ".shelfmark-uploads";
-const ORIGINALS: &str = ".originals";
 const SHORTEST_PAUSE: u64 = 350;
 const INTRO: &str = "Intro";
 const ONLY_SERVER: &str = "Audiobooks can only be added and converted on a Shelfmark server";
 const NO_FFMPEG: &str = "FFmpeg is missing on the server. The Docker image contains it.";
 const NOT_MANAGED: &str = "Turn on \"Shelfmark may add files here\" for this audiobook location in Settings first.";
 const NOTHING_FOUND: &str =
-    "No chapters were found. Choose the matching e-book and try again, or add the chapters by hand.";
+    "No chapters were found. Choose the matching ebook and try again, or add the chapters by hand.";
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -599,7 +599,12 @@ impl Work<'_> {
             None => self.open.library.audio_match(&row).map_err(e)?,
         };
         self.describe(&mut row, book);
-        let (folder, name) = target(&self.root, &row);
+        let template = template_for(&self.open.audio, &self.root).map_err(e)?;
+        let spot = template.and_then(|template| spot_for_new(&template, &self.dir, &row));
+        let (folder, name) = match spot {
+            Some((folder, name)) => (folder, format!("{name}.m4b")),
+            None => target(&self.root, &row),
+        };
         let folder = self.dir.join(folder);
         if holds_audio(&folder) {
             return Err(Stop::Failed(format!(
@@ -672,6 +677,9 @@ impl Work<'_> {
         self.reporter.progress("finishing", 0, 0, None);
         write(&made, &row, self.cover(own, book))?;
         save(&made, &chapters.list)?;
+        if !paths.iter().all(|path| path.exists()) {
+            return Err(Stop::Failed("The MP3 files were moved in the meantime. Try again.".into()));
+        }
         let dest = place(&made, &name, &[], &folder)?;
         put_away(&paths, &folder, delete)?;
         let key = self.relative(&dest.with_extension(""));

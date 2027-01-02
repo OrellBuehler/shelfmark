@@ -92,6 +92,8 @@ pub struct AudioRoot {
     pub audiobooks: u32,
     #[serde(default)]
     pub missing: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rename: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, JsonSchema)]

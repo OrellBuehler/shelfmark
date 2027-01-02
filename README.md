@@ -41,6 +41,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, copy books from a device back into the library |
 | **Scanned PDFs** | Turn a PDF, scanned or not, into an EPUB with text that fits any screen, using text recognition that runs on your own computer |
 | **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, upload M4B and MP3 files and get one M4B with chapters found from the recording and the EPUB, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
+| **File names** | Name the folders and files of ebooks and audiobooks with your own template, such as `{author}/{series}/{series_index:00} - {title}`, see every change before it happens, and keep using calibre |
 | **Reading** | Reading and listening time, pages, streaks and finished books on the Reading page, in total and by device, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
 | **iPhone app** | Your library in your pocket: read EPUB, PDF and comics and listen to audiobooks from your server, also without a connection, and go on where you stopped on another device |
@@ -91,7 +92,7 @@ EPUB, KEPUB and PDF files are searched, scans only if they contain recognized te
 
 Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:
 
-- **Separate folder**: point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are and never moved or renamed.
+- **Separate folder**: point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are, and not moved or renamed unless you turn that on.
 - **Inside the library**: audiobooks live in an `Audiobooks` folder next to your ebooks. calibre ignores it, but its Check Library tool lists `Audiobooks` and `shelfmark.db` as unknown items; add both to "Names to ignore" there.
 
 If the desktop app and the server share one library folder, each keeps its own path to an audiobook location. A location added on Windows as `T:\`, for example, is marked as not usable on the server until you choose its folder there, such as `/audiobooks`.
@@ -107,6 +108,23 @@ Where chapters are missing, the server finds them. With the matching EPUB in the
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 
 Titles you own but have not downloaded can be downloaded from Shelfmark: choose **Download** in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the side menu. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.
+
+## File names
+
+calibre names the folders and files of ebooks after the title and author. Under Settings, File names, an admin can choose other names for ebooks and audiobooks, with a template made of placeholders and `/` between folders. Examples with your own books show the result while you type.
+
+- **Ebooks**, such as `{author}/{series} {series_index:00} - {title} ({id})/{title} - {author}`. New books, added formats and edited books get these names right away. calibre keeps working with the library: it needs two folders, the second one ending in `({id})`, so every template has those. If you change a title or author in calibre, calibre gives that book its own names again.
+- **Audiobooks**, such as `{author}/{series}/{series_index:00} - {title}/{title}`. Turn the names on for each location that should use them. Every scan then renames what is new or changed there, once a folder has been left alone for a minute, and downloads and copies get the right name from the start. Covers and other files in the folder of an audiobook move with it, and the files of one audiobook get a track number. Leave a location off if another app, such as Libation, manages its files.
+
+A value that is missing takes the separators around it along, and a folder without any value is left out. Text between `<` and `>` is only used when every value inside is known, as in `{title}< (read by {narrator})>/{title}`. Zeros after a colon pad a number: `{series_index:00}` turns 2 into 02.
+
+**Rename existing files** lists every change before anything happens. Audiobooks stay as they are, with the reason, when their title is known only from the folder name. Choosing calibre's own names and renaming again brings the old ebook names back.
+
+| Placeholders | |
+|---|---|
+| Both | `{title}` `{author}` `{authors}` `{series}` `{series_index}` `{year}` `{publisher}` `{language}` `{isbn}` |
+| Ebooks | `{title_sort}` `{author_sort}` `{id}` |
+| Audiobooks | `{subtitle}` `{narrator}` `{narrators}` `{asin}` `{track}` |
 
 ## Converting PDFs to EPUB
 
