@@ -201,10 +201,7 @@ jobs:
         working-directory: mobile/iosApp
       - run: nohup python3 sample/server.py > "$RUNNER_TEMP/server.txt" 2>&1 &
       - run: |
-          failed=0
-          for size in 46mm 40mm; do
-            device=$(cat "$RUNNER_TEMP/$size")
-            xcrun simctl bootstatus "$device" -b
+          settle() {
             calm=0
             for try in {1..100}; do
               sleep 15
@@ -213,6 +210,16 @@ jobs:
               if [ "$load" -lt 20 ]; then calm=$((calm + 1)); else calm=0; fi
               if [ "$calm" = 4 ]; then break; fi
             done
+          }
+          first=$(cat "$RUNNER_TEMP/46mm")
+          xcrun simctl bootstatus "$first" -b
+          settle
+          xcrun simctl shutdown "$first"
+          failed=0
+          for size in 46mm 40mm; do
+            device=$(cat "$RUNNER_TEMP/$size")
+            xcrun simctl bootstatus "$device" -b
+            settle
             xcodebuild test-without-building -retry-tests-on-failure -test-iterations 3 -project Shelfmark.xcodeproj -scheme ShelfmarkWatch -parallel-testing-enabled NO -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/$size.xcresult" -derivedDataPath "$RUNNER_TEMP/build" || failed=1
             xcrun simctl shutdown "$device"
           done
