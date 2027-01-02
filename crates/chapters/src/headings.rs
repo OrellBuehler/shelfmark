@@ -28,6 +28,7 @@ const NAMED: &[&str] = &[
     "einleitung", "nachwort", "danksagung", "avantpropos", "proloog", "epiloog", "introduccion",
     "introduzione",
 ];
+const ENDS: &[&str] = &["end", "ende", "fin", "fine", "einde", "koniec"];
 const COUNTED: &[&str] = &[
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
     "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth",
@@ -107,6 +108,9 @@ fn read(pieces: &[Piece], reach: usize) -> Option<(String, Option<u32>)> {
         let Some((_, name)) = NUMBERED.iter().find(|(plain, _)| plain == word) else {
             continue;
         };
+        if said[..n].iter().any(|word| ENDS.contains(&word.as_str())) {
+            continue;
+        }
         let before = n.checked_sub(1).and_then(|n| number(&said[n..n + 1]));
         if let Some(number) = number(&said[n + 1..]).or(before) {
             return Some((format!("{name} {number}"), Some(number).filter(|_| !PARTS.contains(name))));
@@ -256,6 +260,8 @@ mod tests {
         found("Capítulo doce", "Capítulo 12", 12);
         assert_eq!(heading("Part Two."), Some(("Part 2".into(), None)));
         assert_eq!(heading("Prologue. It was dark."), Some(("Prologue".into(), None)));
+        assert_eq!(heading("End of chapter one."), None);
+        assert_eq!(heading("Ende von Kapitel 1."), None);
         assert_eq!(heading("Part of the reason was the rain."), None);
         assert_eq!(heading("The last chapter of his life began."), None);
         assert_eq!(heading("Introduction was not what he wanted to hear now."), None);
