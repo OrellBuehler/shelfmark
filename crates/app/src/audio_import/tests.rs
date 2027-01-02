@@ -169,6 +169,20 @@ fn mp3_files_become_one_m4b_with_a_chapter_for_each_file() {
 }
 
 #[test]
+fn old_tags_at_the_end_of_an_mp3_are_used() {
+    let setup = setup();
+    let file = setup.mp3s("in").remove(0);
+    let old = setup.dir.path().join("01.mp3");
+    let mut command = Command::new("ffmpeg");
+    command.args(["-loglevel", "error", "-i"]).arg(&file);
+    command.args(["-c", "copy", "-metadata", "artist=Zoë Author", "-write_id3v2", "0", "-write_id3v1", "1"]);
+    assert!(command.arg(&old).status().unwrap().success());
+    let found = tags_of(&old, false).unwrap();
+    assert_eq!((found.title.as_deref(), found.album.as_deref()), (Some("Home"), Some("The Trip")));
+    assert_eq!(found.authors, ["Zoë Author"]);
+}
+
+#[test]
 fn spoken_headings_become_chapters_when_there_is_no_ebook() {
     let setup = setup();
     let file = setup.dir.path().join("in/whole.mp3");

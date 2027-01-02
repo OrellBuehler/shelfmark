@@ -427,6 +427,24 @@ pub struct Sound {
     pub kbps: u32,
 }
 
+pub fn id3v1(path: &Path) -> Option<FileTags> {
+    let mut reader = BufReader::new(File::open(path).ok()?);
+    let options = ParseOptions::new().read_properties(false);
+    let file = MpegFile::read_from(&mut reader, options).ok()?;
+    let tag = file.id3v1()?;
+    let text = |field: &Option<String>| {
+        let plain = field.as_deref()?;
+        let bytes: Vec<u8> = plain.chars().map(|c| c as u8).collect();
+        clean(&String::from_utf8(bytes).unwrap_or(plain.to_string()))
+    };
+    Some(FileTags {
+        title: text(&tag.title),
+        album: text(&tag.album),
+        authors: text(&tag.artist).map(|names| split_names(&names)).unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
 pub fn sound(path: &Path) -> Result<Sound> {
     let mut reader = BufReader::new(File::open(path)?);
     let options = ParseOptions::new().read_tags(false);

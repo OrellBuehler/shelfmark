@@ -231,6 +231,20 @@ fn sorted(paths: Vec<String>) -> R<Upload> {
     }
 }
 
+fn tags_of(file: &Path, cover: bool) -> R<FileTags> {
+    let mut found = tags::read(file, cover).map_err(e)?;
+    if found.title.is_none()
+        && found.album.is_none()
+        && let Some(old) = tags::id3v1(file)
+    {
+        (found.title, found.album) = (old.title, old.album);
+        if found.authors.is_empty() {
+            found.authors = old.authors;
+        }
+    }
+    Ok(found)
+}
+
 fn row_of(tags: &FileTags, file: &Path, alone: bool) -> AudiobookRow {
     let (first, second) = match alone {
         true => (&tags.title, &tags.album),
@@ -585,7 +599,7 @@ impl Work<'_> {
             Upload::Whole(file) => (vec![file], true),
             Upload::Tracks(files) => (in_order(files), false),
         };
-        let mut found = tags::read(&files[0], true).map_err(e)?;
+        let mut found = tags_of(&files[0], true)?;
         let own_cover = found.cover.take();
         let mut row = row_of(&found, &files[0], files.len() == 1);
         let given = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
@@ -620,7 +634,7 @@ impl Work<'_> {
             }
             false => {
                 let measured = self.join(&files, &made)?;
-                let title = |file: &PathBuf| tags::read(file, false).ok().and_then(|tags| tags.title);
+                let title = |file: &PathBuf| tags_of(file, false).ok().and_then(|tags| tags.title);
                 (Vec::new(), Some(measured), files.iter().map(title).collect())
             }
         };
