@@ -282,6 +282,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#search-inside">Searching inside the books</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#file-names">File names</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#reading">Reading</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
@@ -335,6 +336,7 @@ nav.toc { margin: 0; display: block; }
 <li><a href="#calibre">With a calibre library</a></li>
 <li><a href="#search-inside">Searching inside the books</a></li>
 <li><a href="#audiobooks">Audiobooks</a></li>
+<li><a href="#file-names">File names</a></li>
 <li><a href="#convert-pdf">Converting PDFs to EPUB</a></li>
 <li><a href="#reading">Reading</a></li>
 <li><a href="#keyboard">Keyboard shortcuts</a></li>
@@ -392,7 +394,7 @@ nav.toc { margin: 0; display: block; }
 <h3 id="audiobooks"><a href="#audiobooks">Audiobooks</a></h3>
 <p>Add an audiobook location in the settings. Shelfmark supports two ways of storing them, and both can be used at once:</p>
 <ul>
-<li><strong>Separate folder:</strong> point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are and never moved or renamed.</li>
+<li><strong>Separate folder:</strong> point Shelfmark at an existing folder, such as the one Libation downloads to. Files are indexed where they are, and not moved or renamed unless you turn that on.</li>
 <li><strong>Inside the library:</strong> audiobooks live in an <code>Audiobooks</code> folder next to your ebooks. calibre ignores it, but its Check Library tool lists <code>Audiobooks</code> and <code>shelfmark.db</code> as unknown items; add both to "Names to ignore" there.</li>
 </ul>
 <p>If the desktop app and the server share one library folder, each keeps its own path to an audiobook location. A location added on Windows as <code>T:\</code>, for example, is marked as not usable on the server until you choose its folder there, such as <code>/audiobooks</code>.</p>
@@ -400,6 +402,23 @@ nav.toc { margin: 0; display: block; }
 <p>Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose <strong>Play</strong> in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed, a sleep timer and bookmarks. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Time you spend listening shows on the Reading page next to your reading time and counts towards your streak and your time goals. Chapters come from the M4B file itself, from a Libation <code>.json</code> or from a <code>.cue</code> file; a book made of several files gets one chapter per file. To use another player instead, choose <strong>Open in another player</strong> on the desktop, or <strong>Download audiobook</strong> in the browser. Titles that are only on Audible must be downloaded before they play.</p>
 <p>If <a href="https://github.com/rmcrackan/Libation">Libation</a> is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.</p>
 <p>Titles you own but have not downloaded can be downloaded from Shelfmark: choose <strong>Download</strong> in the details panel or in the right-click menu, which also works on a whole selection. Shelfmark saves each title as a plain M4B file with its chapters and tags. Downloads go one at a time through a queue you can watch, cancel and retry from the side menu. They are saved to an audiobook location that has "Shelfmark may add files here" turned on; if you have several, pick the one to use under Settings, Audible, Download folder. If Audible limits how many titles an account can download, Shelfmark says so and stops until you try again later.</p>
+
+<h3 id="file-names"><a href="#file-names">File names</a></h3>
+<p>calibre names the folders and files of ebooks after the title and author. Under Settings, File names, an admin can choose other names for ebooks and audiobooks, with a template made of placeholders and <code>/</code> between folders. Examples with your own books show the result while you type.</p>
+<ul>
+<li><strong>Ebooks</strong>, such as <code>{author}/{series} {series_index:00} - {title} ({id})/{title} - {author}</code>. New books, added formats and edited books get these names right away. calibre keeps working with the library: it needs two folders, the second one ending in <code>({id})</code>, so every template has those. If you change a title or author in calibre, calibre gives that book its own names again.</li>
+<li><strong>Audiobooks</strong>, such as <code>{author}/{series}/{series_index:00} - {title}/{title}</code>. Turn the names on for each location that should use them. Every scan then renames what is new or changed there, once a folder has been left alone for a minute, and downloads and copies get the right name from the start. Covers and other files in the folder of an audiobook move with it, and the files of one audiobook get a track number. Leave a location off if another app, such as Libation, manages its files.</li>
+</ul>
+<p>A value that is missing takes the separators around it along, and a folder without any value is left out. Text between <code>&lt;</code> and <code>&gt;</code> is only used when every value inside is known, as in <code>{title}&lt; (read by {narrator})&gt;/{title}</code>. Zeros after a colon pad a number: <code>{series_index:00}</code> turns 2 into 02.</p>
+<p><strong>Rename existing files</strong> lists every change before anything happens. Audiobooks stay as they are, with the reason, when their title is known only from the folder name. Choosing calibre's own names and renaming again brings the old ebook names back.</p>
+<table style="margin-bottom: 20px">
+<thead><tr><th>For</th><th>Placeholders</th></tr></thead>
+<tbody>
+<tr><td>Both</td><td><code>{title}</code> <code>{author}</code> <code>{authors}</code> <code>{series}</code> <code>{series_index}</code> <code>{year}</code> <code>{publisher}</code> <code>{language}</code> <code>{isbn}</code></td></tr>
+<tr><td>Ebooks</td><td><code>{title_sort}</code> <code>{author_sort}</code> <code>{id}</code></td></tr>
+<tr><td>Audiobooks</td><td><code>{subtitle}</code> <code>{narrator}</code> <code>{narrators}</code> <code>{asin}</code> <code>{track}</code></td></tr>
+</tbody>
+</table>
 
 <h3 id="convert-pdf"><a href="#convert-pdf">Converting PDFs to EPUB</a></h3>
 <p>Choose <strong>Convert to EPUB</strong> in the details panel, or <strong>Convert PDF to EPUB</strong> in the right-click menu, for a book that has a PDF. Shelfmark reads the text of each page with its fonts and colors from the file, or recognizes it if the page is a scan, puts columns and boxes in reading order, leaves out repeated headers and page numbers, and adds the result to the book as an EPUB. Chapters get headings and a table of contents, and bold, italic and colored text, lists, numbered items, boxes and tables stay as they are in the book. Photos, drawings and charts are cut out and kept with their captions. The PDF stays.</p>

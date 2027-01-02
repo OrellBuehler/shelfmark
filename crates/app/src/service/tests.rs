@@ -12,6 +12,10 @@ use super::{Args, Service, unknown};
 use crate::audible_download::NO_FOLDER;
 use crate::{Caller, Hosted, PrefsStore, Role};
 
+#[allow(dead_code)]
+#[path = "../../../audio/tests/common/audio_gen.rs"]
+mod audio_gen;
+
 const DESKTOP: &[&str] = &[
     "show_in_folder",
     "open_externally",
@@ -2347,4 +2351,145 @@ fn the_catalog_is_searched_and_free_books_are_added_by_admins_only() {
     assert!(call(&service, "discover_add", json!({"gutenbergId": "https://example.org/x.epub"})).is_err());
     assert!(call(&service, "discover_add", json!({"gutenbergId": -1})).is_err());
     assert!(call(&service, "discover_add", json!({})).is_err());
+}
+
+fn rename_files(service: &Service, kind: &str, check: bool) -> Value {
+    let (tx, rx) = mpsc::channel();
+    service
+        .start(
+            &Caller::local(),
+            "rename_files",
+            json!({"kind": kind, "check": check}),
+            move |event| tx.send(serde_json::to_value(&event).unwrap()).unwrap(),
+        )
+        .unwrap();
+    events(&rx).pop().unwrap()["result"].clone()
+}
+
+#[test]
+fn ebook_names_follow_the_template_and_old_files_are_renamed_on_request() {
+    let (dir, service) = hosted();
+    add_book(&service, "Dune - Frank Herbert.epub");
+    let library = dir.path().join("library");
+    let old = service.book_file(1, "EPUB").unwrap().0;
+    let naming = |kind: &str, template: Value| {
+        call(&service, "naming_set", json!({"kind": kind, "template": template}))
+    };
+    let none = json!({"ebooks": null, "audiobooks": null});
+    assert_eq!(call(&service, "naming", json!({})), Ok(none.clone()));
+
+    let template = "{author_sort}/{title} ({id})/{title}";
+    let preview = |template: &str| {
+        call(&service, "naming_preview", json!({"kind": "ebooks", "template": template})).unwrap()
+    };
+    let shown = preview(template);
+    assert_eq!(shown["problem"], Value::Null);
+    let to = shown["samples"][0]["to"].as_str().unwrap().to_string();
+    assert!(old.ends_with(shown["samples"][0]["from"].as_str().unwrap()));
+    assert!(preview("{author}/{title}")["problem"].as_str().unwrap().contains("calibre"));
+    assert!(naming("ebooks", json!("{author}/{title}")).is_err());
+    assert!(call(&service, "naming_set", json!({"kind": "ebooks"})).is_err());
+
+    let saved = naming("ebooks", json!(template)).unwrap();
+    assert_eq!(saved["ebooks"], template);
+    let check = rename_files(&service, "ebooks", true);
+    assert_eq!((&check["total"], &check["renamed"]), (&json!(1), &json!(1)));
+    assert!(old.is_file());
+    let done = rename_files(&service, "ebooks", false);
+    assert_eq!((&done["renamed"], &done["skipped"]), (&json!(1), &json!(0)));
+    assert!(!old.exists());
+    assert_eq!(service.book_file(1, "EPUB").unwrap().0, library.join(&to));
+
+    add_book(&service, "Emma - Jane Austen.epub");
+    let emma = service.book_file(2, "EPUB").unwrap().0;
+    assert_eq!(rename_files(&service, "ebooks", true)["renamed"], 0, "{emma:?}");
+
+    assert_eq!(naming("ebooks", Value::Null), Ok(none));
+    rename_files(&service, "ebooks", false);
+    assert_eq!(service.book_file(1, "EPUB").unwrap().0, old);
+}
+
+#[test]
+fn ebook_names_are_still_used_after_a_restart() {
+    let (dir, service) = with_library();
+    let set = json!({"kind": "ebooks", "template": "{title}/{title} ({id})/{title}"});
+    call(&service, "naming_set", set).unwrap();
+    let again = Service::new(&dir.path().join("config2"), &dir.path().join("cache2"));
+    let library = dir.path().join("library");
+    call(&again, "open_library", json!({"path": library})).unwrap();
+    let book = dir.path().join("Dune - Frank Herbert.epub");
+    std::fs::write(&book, b"not a book").unwrap();
+    call(&again, "add_books", json!({"paths": [book]})).unwrap();
+    let path = again.book_file(1, "EPUB").unwrap().0;
+    let path = path.strip_prefix(&library).unwrap().to_str().unwrap().replace('\\', "/");
+    let parts: Vec<&str> = path.split('/').collect();
+    assert_eq!(parts[1], format!("{} (1)", parts[0]));
+    assert_eq!(parts[2], format!("{}.epub", parts[0]));
+}
+
+#[test]
+fn audiobook_names_are_used_where_a_location_asks_for_them() {
+    let (dir, service) = hosted();
+    let books = dir.path().join("media").join("audiobooks");
+    let write = |folder: &str, title: &str| {
+        let file = books.join(folder).join("file.mp3");
+        std::fs::create_dir_all(books.join(folder)).unwrap();
+        let bytes = audio_gen::Mp3::new(10)
+            .text(b"TIT2", title)
+            .text(b"TPE1", "Jane Austen")
+            .build();
+        std::fs::write(&file, bytes).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        std::fs::File::open(books.join(folder)).unwrap().set_modified(old).unwrap();
+    };
+    write("a", "Emma");
+    let root = call(
+        &service,
+        "audio_add_root",
+        json!({"path": books, "inLibrary": false}),
+    )
+    .unwrap();
+    assert_eq!(root.get("rename"), None);
+    let scan = || {
+        let (tx, rx) = mpsc::channel();
+        service
+            .start(&Caller::local(), "audio_scan", json!({}), move |event| {
+                tx.send(serde_json::to_value(&event).unwrap()).unwrap();
+            })
+            .unwrap();
+        events(&rx).pop().unwrap()["result"].clone()
+    };
+    assert_eq!(scan().get("renamed"), None);
+
+    let set = json!({"kind": "audiobooks", "template": "{author}/{title}/{title}"});
+    call(&service, "naming_set", set).unwrap();
+    let start = |check: bool| {
+        let args = json!({"kind": "audiobooks", "check": check});
+        service.start(&Caller::local(), "rename_files", args, |_| {})
+    };
+    assert!(start(true).unwrap_err().contains("No audiobook location"));
+    assert_eq!(scan().get("renamed"), None);
+
+    let on = json!({"id": root["id"], "patch": {"rename": true}});
+    assert_eq!(call(&service, "audio_update_root", on).unwrap()["rename"], true);
+    let check = rename_files(&service, "audiobooks", true);
+    assert_eq!(
+        check["files"],
+        json!([{"title": "Emma", "from": "a/file.mp3", "to": "Jane Austen/Emma/Emma.mp3"}])
+    );
+    assert!(books.join("a/file.mp3").is_file());
+    assert_eq!(rename_files(&service, "audiobooks", false)["renamed"], 1);
+    assert!(books.join("Jane Austen/Emma/Emma.mp3").is_file());
+
+    write("b", "Persuasion");
+    let scanned = scan();
+    assert_eq!((&scanned["added"], &scanned["renamed"]), (&json!(1), &json!(1)));
+    assert!(books.join("Jane Austen/Persuasion/Persuasion.mp3").is_file());
+    assert_eq!(scan()["missing"], 0);
 }

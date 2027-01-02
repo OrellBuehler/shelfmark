@@ -58,6 +58,7 @@
 	function phase(p: NonNullable<typeof progress>) {
 		if (p.phase === "walking") return "Looking for audiobooks";
 		if (p.phase === "reading") return "Reading tags";
+		if (p.phase === "renaming") return "Renaming files";
 		return "Finishing up";
 	}
 

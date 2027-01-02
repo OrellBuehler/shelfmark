@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use shelfmark_aax::Error as AaxError;
 use shelfmark_audible::{Drm, Error, License, Product};
+use shelfmark_audio::rename::spot_for_new;
 use shelfmark_audio::transfer::free_space;
+use shelfmark_model::naming::Template;
 use shelfmark_model::{AudioLayout, AudiobookRow};
 
 use super::e;
@@ -26,6 +28,7 @@ pub struct Book {
 pub struct Target {
     pub dir: PathBuf,
     pub layout: AudioLayout,
+    pub template: Option<Template>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -323,7 +326,12 @@ pub fn run(
     cancel: &AtomicBool,
     report: Report,
 ) -> Result<PathBuf, Stop> {
-    let names = names(target.layout, &book.row)?;
+    let mut names = names(target.layout, &book.row)?;
+    if let Some(template) = &target.template
+        && let Some((dir, base)) = spot_for_new(template, &target.dir, &book.row)
+    {
+        (names.dir, names.base) = (dir, base);
+    }
     let dir = target.dir.join(&names.dir);
     if let Some(found) = existing(&dir, &names.asin) {
         return Err(Stop::Failed(format!(

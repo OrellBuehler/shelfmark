@@ -3,6 +3,7 @@ mod error;
 mod group;
 mod layout;
 mod names;
+pub mod rename;
 pub mod scan;
 mod sidecar;
 mod store;

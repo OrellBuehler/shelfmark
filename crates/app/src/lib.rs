@@ -12,6 +12,7 @@ pub mod jobs;
 mod kindle;
 mod library;
 mod media;
+mod naming;
 mod net;
 pub mod openapi;
 mod ops;

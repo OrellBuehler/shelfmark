@@ -9,9 +9,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use shelfmark_audible::{Account, Chapter, Drm, Error, License, Product, parse_libation};
+use shelfmark_audio::rename::{self, Pass, template_for};
 use shelfmark_audio::{
-    AudioStore, LoftyReader, NewRoot, RemoteBook, ScannedBook, ScannedFile, scan,
+    AudioStore, LoftyReader, NewRoot, RemoteBook, RootPatch, ScannedBook, ScannedFile, scan,
 };
+use shelfmark_model::naming::{NameKind, Template};
 use shelfmark_model::{AudioLayout, AudioRoot, AudioState, AudiobookId, AudiobookRow};
 use tempfile::TempDir;
 
@@ -316,6 +318,7 @@ impl Rig {
         Target {
             dir: self.dir().to_path_buf(),
             layout: self.root.layout,
+            template: template_for(&self.store, &self.root).unwrap(),
         }
     }
 
@@ -511,6 +514,40 @@ fn the_author_layout_nests_under_the_author() {
     rig.scan();
     assert_eq!(rig.store.remote_missing_count(0).unwrap(), 0);
     assert_eq!(rig.store.list(0).unwrap()[0].state, AudioState::Present);
+}
+
+#[test]
+fn a_location_with_its_own_names_gets_downloads_named_that_way() {
+    let rig = Rig::new(AudioLayout::Libation);
+    let source = "{author}/{series}/{series_index:00} - {title}/{title}";
+    let template = Template::parse(source, NameKind::Audiobooks).unwrap();
+    rig.store.set_template(Some(&template)).unwrap();
+    let on = RootPatch {
+        rename: Some(true),
+        ..Default::default()
+    };
+    let root = rig.store.update_root(rig.root.id, &on).unwrap();
+    let rig = Rig { root, ..rig };
+    let path = rig.run(&Fake::new(synthetic().bytes)).unwrap();
+    let dir = "Ryan Holiday/Stoic/02 - Ego Is the Enemy";
+    assert_eq!(path, rig.dir().join(dir).join("Ego Is the Enemy.m4b"));
+    assert!(path.with_extension("metadata.json").is_file());
+    rig.scan();
+    let row = rig.store.list(0).unwrap()[0].clone();
+    assert_eq!(
+        (row.state, row.asin.as_deref()),
+        (AudioState::Present, Some(ASIN))
+    );
+    let check = rename::run(
+        &rig.store,
+        rig.root.id,
+        Pass::Check,
+        &LoftyReader,
+        &AtomicBool::new(false),
+        &|_, _, _| {},
+    )
+    .unwrap();
+    assert!(check.renames.is_empty(), "{check:?}");
 }
 
 #[test]

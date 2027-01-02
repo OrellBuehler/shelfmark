@@ -188,6 +188,7 @@ impl AppState {
         let reading = ReadingStore::open(dir).map_err(|e| e.to_string())?;
         let audio = AudioStore::open(dir).map_err(|e| e.to_string())?;
         audio.set_folders(lock(&self.config).audio_folders.clone().into_iter().collect());
+        crate::naming::load(&library, &audio)?;
         let info = info(&library);
         let texts = self.cache_dir.with_file_name("text");
         let passages = Passages::open(&texts, &info.path);

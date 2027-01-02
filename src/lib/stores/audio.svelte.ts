@@ -22,6 +22,7 @@ function report(end: JobEnd) {
 	const parts = [plural(r.audiobooks, "audiobook")];
 	if (r.added) parts.push(`${r.added.toLocaleString()} new`);
 	if (r.updated) parts.push(`${r.updated.toLocaleString()} updated`);
+	if (r.renamed) parts.push(`${r.renamed.toLocaleString()} renamed`);
 	if (r.missing) parts.push(`${r.missing.toLocaleString()} missing`);
 	toast.success(`Scan finished: ${parts.join(", ")}`, {
 		description: r.issues ? `${plural(r.issues, "problem")} found. See Settings for details.` : undefined

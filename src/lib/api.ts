@@ -416,6 +416,7 @@ export interface AudioRoot {
 	audiobooks: number;
 	missing: number;
 	available?: boolean;
+	rename?: boolean;
 }
 
 export interface AudioIssue {
@@ -463,6 +464,7 @@ export interface RootPatch {
 	layout?: AudioLayout;
 	label?: string;
 	enabled?: boolean;
+	rename?: boolean;
 }
 
 export interface ScanSummary {
@@ -473,6 +475,31 @@ export interface ScanSummary {
 	missing: number;
 	issues: number;
 	complete: boolean;
+	renamed?: number;
+}
+
+export type NameKind = "ebooks" | "audiobooks";
+
+export type Naming = Record<NameKind, string | null>;
+
+export interface NamedFile {
+	title: string;
+	from: string;
+	to: string;
+}
+
+export interface NamePreview {
+	problem: string | null;
+	samples: NamedFile[];
+}
+
+export interface RenameSummary {
+	total: number;
+	renamed: number;
+	files: NamedFile[];
+	skipped: number;
+	problems: { title: string; path: string; message: string }[];
+	cancelled: boolean;
 }
 
 export interface TransferTarget {
@@ -670,7 +697,7 @@ export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishin
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | DownloadPhase;
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "checking" | "renaming" | DownloadPhase;
 			done: number;
 			total: number;
 			current: string | null;
@@ -860,6 +887,11 @@ export const api = {
 	audioForgetMissing: (id: number) => invoke<number>("audio_forget_missing", { id }),
 	audioScan: (rootIds: number[] | null, onProgress: (p: JobProgress) => void) =>
 		runJob("audio_scan", { rootIds }, onProgress),
+	naming: () => invoke<Naming>("naming"),
+	namingPreview: (kind: NameKind, template: string | null) => invoke<NamePreview>("naming_preview", { kind, template }),
+	setNaming: (kind: NameKind, template: string | null) => invoke<Naming>("naming_set", { kind, template }),
+	renameFiles: (kind: NameKind, check: boolean, onProgress: (p: JobProgress) => void) =>
+		runJob<RenameSummary>("rename_files", { kind, check }, onProgress),
 	audioIssueCopies: (rootId: number, path: string) => invoke<AudioCopy[]>("audio_issue_copies", { rootId, path }),
 	audioIssuePick: (rootId: number, path: string) => invoke<void>("audio_issue_pick", { rootId, path }),
 	audioIssueIgnore: (rootId: number, paths: string[]) => invoke<void>("audio_issue_ignore", { rootId, paths }),

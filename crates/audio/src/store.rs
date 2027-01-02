@@ -1,9 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{
+    Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError, TryLockResult,
+};
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use shelfmark_model::naming::{NameKind, Template};
 use shelfmark_model::{
     AudioChapter, AudioFile, AudioIndex, AudioLayout, AudioLink, AudioRoot, AudioState,
     AudiobookDetail, AudiobookId, AudiobookRow, BookId, LinkState,
@@ -12,6 +16,7 @@ use shelfmark_model::{
 use crate::error::{Error, Result};
 
 const SCHEMA_VERSION: i64 = 4;
+const TEMPLATE: &str = "audiobook_names";
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 const BOOK_COLUMNS: &str = "id, root_id, state, title, subtitle, authors, narrators, series, \
@@ -24,6 +29,7 @@ pub struct AudioStore {
     generation: AtomicU64,
     cache: Mutex<Listed>,
     folders: Mutex<HashMap<String, String>>,
+    files: RwLock<()>,
 }
 
 type Listed = HashMap<i64, (u64, Arc<Vec<AudiobookRow>>)>;
@@ -49,6 +55,7 @@ pub struct RootPatch {
     pub layout: Option<AudioLayout>,
     pub label: Option<Option<String>>,
     pub enabled: Option<bool>,
+    pub rename: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -214,14 +221,28 @@ fn root_from_row(r: &Row) -> rusqlite::Result<AudioRoot> {
         last_scan_ok: r.get::<_, Option<i64>>(8)?.map(|v| v != 0),
         audiobooks: r.get::<_, i64>(9)?.max(0) as u32,
         missing: r.get::<_, i64>(10)?.max(0) as u32,
+        rename: r.get::<_, i64>(11)? != 0,
     })
 }
 
 const ROOT_SELECT: &str = "SELECT r.id, r.path, r.in_library, r.managed, r.layout, r.label, \
      r.enabled, r.last_scan, r.last_scan_ok, \
      (SELECT COUNT(*) FROM audiobook a WHERE a.root_id = r.id AND a.state = 'present'), \
-     (SELECT COUNT(*) FROM audiobook a WHERE a.root_id = r.id AND a.state = 'missing') \
-     FROM audio_root r";
+     (SELECT COUNT(*) FROM audiobook a WHERE a.root_id = r.id AND a.state = 'missing'), \
+     r.rename_files FROM audio_root r";
+
+fn wait_for<T>(cancel: &AtomicBool, mut attempt: impl FnMut() -> TryLockResult<T>) -> Result<T> {
+    loop {
+        match attempt() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(err)) => return Ok(err.into_inner()),
+            Err(TryLockError::WouldBlock) if cancel.load(Ordering::SeqCst) => {
+                return Err(Error::Cancelled);
+            }
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
 
 impl AudioStore {
     pub fn open(library_dir: &Path) -> Result<Self> {
@@ -237,6 +258,7 @@ impl AudioStore {
             generation: AtomicU64::new(1),
             cache: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
+            files: RwLock::new(()),
         })
     }
 
@@ -246,6 +268,14 @@ impl AudioStore {
 
     fn conn(&self) -> Result<MutexGuard<'_, Connection>> {
         Ok(self.conn.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(crate) fn read_files(&self, cancel: &AtomicBool) -> Result<RwLockReadGuard<'_, ()>> {
+        wait_for(cancel, || self.files.try_read())
+    }
+
+    pub(crate) fn change_files(&self, cancel: &AtomicBool) -> Result<RwLockWriteGuard<'_, ()>> {
+        wait_for(cancel, || self.files.try_write())
     }
 
     fn bump(&self) {
@@ -352,6 +382,12 @@ impl AudioStore {
                     params![id, enabled],
                 )?;
             }
+            if let Some(rename) = patch.rename {
+                conn.execute(
+                    "UPDATE audio_root SET rename_files = ?2 WHERE id = ?1",
+                    params![id, rename],
+                )?;
+            }
         }
         self.bump();
         self.root(id)
@@ -362,6 +398,16 @@ impl AudioStore {
             .execute("DELETE FROM audio_root WHERE id = ?1", [id])?;
         self.bump();
         Ok(())
+    }
+
+    pub fn template(&self) -> Result<Option<Template>> {
+        Ok(self
+            .setting(TEMPLATE)?
+            .and_then(|source| Template::parse(&source, NameKind::Audiobooks).ok()))
+    }
+
+    pub fn set_template(&self, template: Option<&Template>) -> Result<()> {
+        self.set_setting(TEMPLATE, template.map(Template::source))
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -889,17 +935,40 @@ impl AudioStore {
         {
             let mut conn = self.conn()?;
             let tx = conn.transaction()?;
+            let old_root: Option<i64> =
+                tx.query_row("SELECT root_id FROM audiobook WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            tx.execute(
+                "UPDATE audiobook SET key = key || ' #' || id
+                 WHERE root_id = ?2 AND key = ?3 AND id <> ?1 AND state = 'missing'",
+                params![id, root_id, key],
+            )?;
             tx.execute(
                 "UPDATE audiobook SET root_id = ?2, key = ?3, state = 'present' WHERE id = ?1",
                 params![id, root_id, key],
             )?;
             for (old, new, mtime) in files {
                 tx.execute(
-                    "UPDATE audio_file SET rel_path = ?3, mtime = ?4
+                    "UPDATE audio_file SET rel_path = '/' || ?3, mtime = ?4
                      WHERE audiobook_id = ?1 AND rel_path = ?2",
                     params![id, old, new, mtime],
                 )?;
+                for table in ["audio_issue", "audio_issue_ignored"] {
+                    tx.execute(
+                        &format!(
+                            "UPDATE OR REPLACE {table} SET root_id = ?3, path = ?4
+                             WHERE root_id = ?1 AND path = ?2"
+                        ),
+                        params![old_root, old, root_id, new],
+                    )?;
+                }
             }
+            tx.execute(
+                "UPDATE audio_file SET rel_path = substr(rel_path, 2)
+                 WHERE audiobook_id = ?1 AND rel_path LIKE '/%'",
+                [id],
+            )?;
             tx.commit()?;
         }
         self.bump();
@@ -1377,6 +1446,16 @@ fn migrate(conn: &Connection) -> Result<()> {
     )?;
     if !labelled {
         conn.execute_batch("ALTER TABLE audiobook ADD COLUMN account_label TEXT;")?;
+    }
+    let renames: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('audio_root') WHERE name = 'rename_files'",
+        [],
+        |r| r.get(0),
+    )?;
+    if !renames {
+        conn.execute_batch(
+            "ALTER TABLE audio_root ADD COLUMN rename_files INTEGER NOT NULL DEFAULT 0;",
+        )?;
     }
     Ok(())
 }

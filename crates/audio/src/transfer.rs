@@ -9,7 +9,9 @@ use shelfmark_model::{AudioState, AudiobookId};
 use crate::error::{Error, Result};
 use crate::layout::book_dir;
 use crate::names::{file_name, split_ext};
+use crate::rename::{Spot, prune_empty, spot_for_files, template_for};
 use crate::store::AudioStore;
+use crate::tags::LoftyReader;
 
 const CHUNK: usize = 4 * 1024 * 1024;
 const EDGE: u64 = 1024 * 1024;
@@ -112,7 +114,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
 }
 
 pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<TransferPlan> {
-    let (dest_root, dest_root_id, layout) = match dest {
+    let (dest_root, dest_root_id, layout, template) = match dest {
         Dest::Root(id) => {
             let root = store.root(*id)?;
             if !root.managed {
@@ -120,9 +122,19 @@ pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<Tran
                     "Shelfmark is not allowed to add files to this location".into(),
                 ));
             }
-            (store.root_dir(&root), Some(root.id), root.layout)
+            (
+                store.root_dir(&root),
+                Some(root.id),
+                root.layout,
+                template_for(store, &root)?,
+            )
         }
-        Dest::Folder(p) => (p.clone(), None, shelfmark_model::AudioLayout::AuthorTitle),
+        Dest::Folder(p) => (
+            p.clone(),
+            None,
+            shelfmark_model::AudioLayout::AuthorTitle,
+            None,
+        ),
     };
     let mut taken: HashSet<String> = HashSet::new();
     let mut items = Vec::new();
@@ -130,26 +142,46 @@ pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<Tran
     for &id in ids {
         let detail = store.detail(id)?;
         let row = &detail.row;
-        let dir = book_dir(layout, &row.title, &row.authors, row.asin.as_deref());
-        let audio: Vec<_> = detail.files.iter().filter(|f| f.kind == "audio").collect();
-        let files: Vec<PlanFile> = detail
-            .files
-            .iter()
-            .map(|f| PlanFile {
-                src: f.rel_path.clone(),
-                dest: format!("{dir}/{}", file_name(&f.rel_path)),
-                size: f.size,
-            })
-            .collect();
-        let key = match audio.as_slice() {
-            [one] => format!("{dir}/{}", split_ext(file_name(&one.rel_path)).0),
-            _ => dir.clone(),
-        };
-        let bytes: u64 = files.iter().map(|f| f.size).sum();
         let src_root = match row.root_id {
             Some(r) => store.root_dir(&store.root(r)?),
             None => PathBuf::new(),
         };
+        let audio: Vec<_> = detail.files.iter().filter(|f| f.kind == "audio").collect();
+        let named = template
+            .as_ref()
+            .filter(|_| row.root_id.is_some() && row.root_id != dest_root_id)
+            .and_then(|t| spot_for_files(t, &dest_root, &src_root, &detail, &taken, &LoftyReader));
+        let by_template = named.is_some();
+        let Spot { dir, key, files } = named.unwrap_or_else(|| {
+            let dir = book_dir(layout, &row.title, &row.authors, row.asin.as_deref());
+            Spot {
+                key: match audio.as_slice() {
+                    [one] => format!("{dir}/{}", split_ext(file_name(&one.rel_path)).0),
+                    _ => dir.clone(),
+                },
+                files: detail
+                    .files
+                    .iter()
+                    .map(|f| {
+                        (
+                            f.rel_path.clone(),
+                            format!("{dir}/{}", file_name(&f.rel_path)),
+                        )
+                    })
+                    .collect(),
+                dir,
+            }
+        });
+        let files: Vec<PlanFile> = files
+            .into_iter()
+            .zip(&detail.files)
+            .map(|((src, dest), f)| PlanFile {
+                src,
+                dest,
+                size: f.size,
+            })
+            .collect();
+        let bytes: u64 = files.iter().map(|f| f.size).sum();
         let skip = if row.root_id.is_none() || row.state != AudioState::Present {
             Some("files are not available".to_string())
         } else if audio.is_empty() {
@@ -158,7 +190,7 @@ pub fn plan(store: &AudioStore, ids: &[AudiobookId], dest: &Dest) -> Result<Tran
             Some("already in this location".to_string())
         } else if !taken.insert(dir.to_lowercase()) {
             Some("another selected audiobook uses the same folder name".to_string())
-        } else if dest_root.join(&dir).exists() {
+        } else if !by_template && dest_root.join(&dir).exists() {
             Some(format!("folder already exists: {dir}"))
         } else {
             None
@@ -259,22 +291,10 @@ fn verify(src: &Path, dest: &Path, hash: blake3::Hash, mode: Verify, cancel: &At
     if same { Ok(()) } else { Err(mismatch()) }
 }
 
-fn mtime(path: &Path) -> i64 {
+pub(crate) fn mtime(path: &Path) -> i64 {
     fs::metadata(path)
         .map(|m| crate::walk::mtime_secs(&m))
         .unwrap_or(0)
-}
-
-fn prune_empty(mut dir: &Path, stop: &Path) {
-    while dir != stop && dir.starts_with(stop) {
-        if fs::remove_dir(dir).is_err() {
-            break;
-        }
-        match dir.parent() {
-            Some(p) => dir = p,
-            None => break,
-        }
-    }
 }
 
 struct Staged {
@@ -335,6 +355,31 @@ fn stage(
     }
 }
 
+fn install(staging: &Path, dir: &Path) -> std::io::Result<()> {
+    if !dir.is_dir() {
+        return fs::rename(staging, dir);
+    }
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let result = (|| {
+        for entry in fs::read_dir(staging)? {
+            let from = entry?.path();
+            let to = dir.join(from.file_name().unwrap_or_default());
+            if to.exists() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            fs::rename(&from, &to)?;
+            moved.push((from, to));
+        }
+        fs::remove_dir(staging)
+    })();
+    if result.is_err() {
+        for (from, to) in moved.into_iter().rev() {
+            let _ = fs::rename(to, from);
+        }
+    }
+    result
+}
+
 pub fn run(
     store: &AudioStore,
     plan: &TransferPlan,
@@ -390,7 +435,7 @@ pub fn run(
             }
         };
         let final_dir = plan.dest_root.join(&item.dest_dir);
-        if let Err(e) = fs::rename(&staged.staging, &final_dir) {
+        if let Err(e) = install(&staged.staging, &final_dir) {
             staged.rollback();
             done_bytes = before + item.bytes;
             summary.failed.push(note(e.to_string()));
