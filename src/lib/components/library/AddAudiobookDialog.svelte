@@ -90,7 +90,7 @@
 				{/if}
 
 				<section class="space-y-2">
-					<h3 class="text-[13px] font-medium">Matching e-book</h3>
+					<h3 class="text-[13px] font-medium">Matching ebook</h3>
 					{#if book}
 						<div class="flex items-center gap-3 rounded-lg border bg-card p-2.5">
 							<div class="w-9 shrink-0"><Cover {book} width={120} /></div>
@@ -99,10 +99,10 @@
 								<div class="truncate text-xs text-muted-foreground">{book.authors.join(", ") || "Unknown"}</div>
 							</div>
 							<Button type="button" size="xs" variant="outline" onclick={() => (picking = true)}>Change</Button>
-							<Button type="button" size="icon-xs" variant="ghost" aria-label="Remove the e-book" title="Remove the e-book" onclick={() => (book = null)}><X /></Button>
+							<Button type="button" size="icon-xs" variant="ghost" aria-label="Remove the ebook" title="Remove the ebook" onclick={() => (book = null)}><X /></Button>
 						</div>
 					{:else}
-						<Button type="button" variant="outline" size="sm" onclick={() => (picking = true)}>Choose e-book…</Button>
+						<Button type="button" variant="outline" size="sm" onclick={() => (picking = true)}>Choose ebook…</Button>
 					{/if}
 					<p class="text-xs text-muted-foreground">
 						{#if book && !book.formats.includes("EPUB")}

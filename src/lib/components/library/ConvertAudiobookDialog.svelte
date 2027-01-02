@@ -21,7 +21,7 @@
 				{#if asked?.kind === "convert"}
 					The MP3 files of "{asked.title}" become one M4B file with chapters. Your listening position is kept.
 				{:else if asked}
-					The chapters of "{asked.title}" are searched in the recording, with the linked e-book if it has one.
+					The chapters of "{asked.title}" are searched in the recording, with the linked ebook if it has one.
 					{#if asked.chapters > 1}
 						<strong class="font-medium text-foreground">The {plural(asked.chapters, "chapter")} it has now will be replaced.</strong>
 					{/if}

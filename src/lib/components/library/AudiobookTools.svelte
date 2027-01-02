@@ -19,10 +19,10 @@
 {#if imports.can(book) && (single || format === "MP3")}
 	<div class="flex flex-wrap gap-1.5">
 		{#if single}
-			<Button size="sm" variant="outline" onclick={() => (imports.editing = book.audiobookId)}><ListMusic />Edit chapters</Button>
-			<Button size="sm" variant="ghost" onclick={() => ask("chapters")}><ScanSearch />Find chapters</Button>
+			<Button size="xs" variant="outline" onclick={() => (imports.editing = book.audiobookId)}><ListMusic />Edit chapters</Button>
+			<Button size="xs" variant="ghost" onclick={() => ask("chapters")}><ScanSearch />Find chapters</Button>
 		{:else}
-			<Button size="sm" variant="outline" onclick={() => ask("convert")}><FileAudio />Convert to M4B</Button>
+			<Button size="xs" variant="outline" onclick={() => ask("convert")}><FileAudio />Convert to M4B</Button>
 		{/if}
 	</div>
 {/if}

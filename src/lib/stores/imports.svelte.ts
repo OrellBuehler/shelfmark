@@ -51,7 +51,7 @@ function outcome(r: ImportedAudiobook) {
 	const found = plural(r.chapters, "chapter");
 	const said = {
 		file: `The file already had ${found}.`,
-		ebook: `${found} found with the e-book.`,
+		ebook: `${found} found with the ebook.`,
 		speech: `${found} found from the spoken headings.`,
 		tracks: "No chapter headings were recognized, so every MP3 file is a chapter.",
 		nothing: "No chapters were found. You can add them by hand."

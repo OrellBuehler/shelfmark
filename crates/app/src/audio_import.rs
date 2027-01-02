@@ -492,7 +492,7 @@ impl Work<'_> {
         };
         let starts = measured.starts_ms.iter().zip(names);
         let tracks: Vec<Track> = starts.map(|(start_ms, title)| Track { start_ms: *start_ms, title }).collect();
-        let few = source == Source::Speech && found.len() * 2 < tracks.len();
+        let few = source == Source::Speech && (found.len() < 2 || found.len() * 2 < tracks.len());
         let (list, source) = match found.len() {
             _ if few && tracks.len() > 1 => (by_track(&tracks), Source::Tracks),
             0 | 1 => (Vec::new(), Source::Nothing),
@@ -519,7 +519,7 @@ impl Work<'_> {
         if row.authors.is_empty() {
             row.authors = meta.authors;
         }
-        if row.series.is_none() {
+        if row.series.is_none() && meta.series.is_some() {
             row.series = meta.series;
             row.series_index = meta.series_index;
         }
