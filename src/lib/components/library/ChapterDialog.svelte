@@ -139,7 +139,7 @@
 		{#if unsure}
 			<p class="flex items-start gap-2 border-b bg-soft px-6 py-2.5 text-[13px] text-soft-foreground">
 				<TriangleAlert class="mt-0.5 size-4 shrink-0" />
-				{unsure === 1 ? "One marked start" : `${unsure} marked starts`} may be off. Play them to check.
+				{unsure === 1 ? "The marked start may be off. Play it to check." : `The ${unsure} marked starts may be off. Play them to check.`}
 			</p>
 		{/if}
 		<div class="thin-scroll min-h-48 flex-1 overflow-y-auto px-4 py-3">
