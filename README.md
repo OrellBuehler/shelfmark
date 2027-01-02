@@ -40,7 +40,7 @@ Reading positions, highlights and notes are stored in a separate `shelfmark.db` 
 | **Themes** | Spruce, Cobalt, Mulberry, Amber, Paper and E-ink, each light and dark, saved with your account on a server |
 | **Devices** | Send books to Kobo, Kindle, PocketBook and Tolino readers over USB or to any folder, convert EPUB to AZW3 for Kindle, cut the borders off scanned pages, copy books from a device back into the library |
 | **Scanned PDFs** | Turn a PDF, scanned or not, into an EPUB with text that fits any screen, using text recognition that runs on your own computer |
-| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
+| **Audiobooks** | Index audiobook folders in place (Libation layout, chapter-split books, M4B and MP3) or keep them inside the library, see which titles you own as ebook, audiobook or both, search by narrator and length, copy or move audiobooks between locations with verification, download the Audible titles you own as M4B, upload M4B and MP3 files and get one M4B with chapters found from the recording and the EPUB, play them in Shelfmark or, from the server, in apps made for Audiobookshelf such as Prologue |
 | **File names** | Name the folders and files of ebooks and audiobooks with your own template, such as `{author}/{series}/{series_index:00} - {title}`, see every change before it happens, and keep using calibre |
 | **Reading** | Reading and listening time, pages, streaks and finished books on the Reading page, in total and by device, with goals for books a year, time a month, time and pages a day and days a week |
 | **Server** | The same interface for everyone at home with an account each: send books to a Kindle over Wi-Fi, sync positions, highlights, statistics and reader settings with KOReader, preview its screen, see and tidy what is on the device, browse over OPDS, and let AI assistants work with the library through MCP |
@@ -100,6 +100,10 @@ If the desktop app and the server share one library folder, each keeps its own p
 Ebooks and audiobooks of the same title are paired automatically by identifier or by title and author, and can be linked or unlinked by hand. The search understands `audio:true`, `ebook:false`, `narrators:"Name"`, `duration:>10` (hours) and `downloaded:false`.
 
 Downloaded audiobooks play in Shelfmark itself, on the desktop and in the browser: choose **Play** in the details panel, or click a chapter to start there. The player bar at the bottom shows the current chapter and has a chapter list, 15 and 30 second skips, playback speed, a sleep timer and bookmarks. Shelfmark remembers where you stopped in each book, and the media keys and your system's media controls work too. Time you spend listening shows on the Reading page next to your reading time and counts towards your streak and your time goals. Chapters come from the M4B file itself, from a Libation `.json` or from a `.cue` file; a book made of several files gets one chapter per file. To use another player instead, choose **Open in another player** on the desktop, or **Download audiobook** in the browser. Titles that are only on Audible must be downloaded before they play.
+
+The web version can also take audiobooks by upload. An admin chooses **Add books** and picks M4B or MP3 files, or drops them on the window. MP3 files are joined in the order of their names into one M4B file with the cover, title and author; an M4B stays as it is, and chapters it already has are kept. They are saved to a location that has "Shelfmark may add files here" turned on. Large files go up in parts, so a lost connection does not start them over. **Convert to M4B** in the details panel does the same for MP3 audiobooks you already have; their MP3 files move to a hidden folder `.originals` beside the M4B unless you choose to delete them.
+
+Where chapters are missing, the server finds them. With the matching EPUB in the library it listens to short parts of the recording, looks them up in the text of the EPUB and sets each chapter to the pause before its first words, under the title from the table of contents. Without an EPUB it listens for spoken headings such as "Chapter 5", and if there are none, every MP3 file becomes a chapter. Starts it is not sure of are marked; **Edit chapters** plays each one and changes titles and times, and **Find chapters** searches again. The speech recognition (Whisper, about 90 MB) is downloaded to the server on first use, and the recording never leaves it. An audiobook of ten hours takes about 10 to 15 minutes on four cores. Outside the Docker image, the server needs FFmpeg for this.
 
 If [Libation](https://github.com/rmcrackan/Libation) is installed, Shelfmark can copy Libation's sign-in into its own settings and read your Audible library with it, listing the titles you own but have not downloaded. Once copied, syncing and downloading no longer need Libation. Signing in to a new account still happens in Libation, and sign-ins that Libation stores encrypted are not supported.
 
@@ -164,7 +168,7 @@ The image is published for `linux/amd64` and `linux/arm64` with every release, t
 
 The log shows a one-time setup code. Open the server in a browser and enter the code with a name and password for the first admin (see Accounts below). To create that admin from a secret instead, set `SHELFMARK_PASSWORD_FILE` to a file holding its password (`-e SHELFMARK_PASSWORD_FILE=/run/shelfmark-password -v "$PWD/shelfmark-password.txt:/run/shelfmark-password:ro"`); the admin is then called `admin` unless `SHELFMARK_ADMIN_USER` says otherwise.
 
-This publishes the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. `docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
+This publishes the port on 127.0.0.1 only. To use the server from other machines, put a reverse proxy that terminates HTTPS (Caddy, nginx, Traefik) in front of it instead of publishing the port more widely. Files are uploaded in parts of 32 MB, so the proxy must let requests of that size through (`client_max_body_size 40m;` in nginx). `docker-compose.example.yml` does the same with Compose. The image runs as user 1000, so the mounted folders must be writable by that user. Without Docker, build the interface and the server and point the server at them:
 
 ```sh
 bun install && bun run build
@@ -187,7 +191,8 @@ SHELFMARK_LIBRARY=~/Books SHELFMARK_DATA_DIR=~/.local/share/shelfmark-server \
 | `SHELFMARK_AUTH` | `password` | `password` signs people in with their accounts. `proxy` takes the user from a header set by a reverse proxy that authenticates users itself; read the warning below first |
 | `SHELFMARK_PROXY_USER_HEADER` | `Remote-User` | With `SHELFMARK_AUTH=proxy`: the request header that names the signed-in user |
 | `SHELFMARK_PROXY_SECRET` | | With `SHELFMARK_AUTH=proxy`: a secret of at least 32 characters that the proxy must send as the `X-Shelfmark-Proxy-Secret` header |
-| `SHELFMARK_MAX_UPLOAD_MB` | `1024` | Largest file an admin can upload. Members can upload files of up to 1 MB, enough for an Audible sign-in file |
+| `SHELFMARK_MAX_UPLOAD_MB` | `4096` | Largest file an admin can upload. Members can upload files of up to 1 MB, enough for an Audible sign-in file |
+| `SHELFMARK_FFMPEG` | `ffmpeg` | The FFmpeg program that reads and converts uploaded audiobooks. The image contains one |
 | `SHELFMARK_GOOGLE_BOOKS_KEY` | | Google Books API key, as on the desktop |
 | `SHELFMARK_SMTP_HOST` | | Mail server for Send to Kindle email. Unset, sending by email is off |
 | `SHELFMARK_SMTP_PORT` | `587`, `465` or `25` | Its port; the default follows `SHELFMARK_SMTP_SECURITY` |
@@ -223,7 +228,7 @@ If nobody can sign in any more, run `shelfmark-server reset-password <name>` on 
 
 To go from `SHELFMARK_AUTH=proxy` to password sign-in, which gives users no passwords yet, stop using the proxy variables, set `SHELFMARK_AUTH=password` (or remove it), restart, and run `reset-password` for the name of an admin that the proxy had created; that admin can then give the others passwords in the interface.
 
-Request headers must arrive within 15 seconds, and idle connections are closed after 15 seconds. Uploads and downloads have no overall time limit, but are dropped after 60 seconds without progress. A sign-in, setup or account request may be at most 4 KB and must arrive within 30 seconds. An upload that is cut off leaves nothing behind in the data directory. At most 512 connections are served at once, or a quarter of the open file limit if that is lower; on Linux and macOS the server raises its open file limit to the hard limit, up to 65536, when it starts.
+Request headers must arrive within 15 seconds, and idle connections are closed after 15 seconds. Uploads and downloads have no overall time limit, but are dropped after 60 seconds without progress. A sign-in, setup or account request may be at most 4 KB and must arrive within 30 seconds. Large files are sent in parts; the parts of an upload that is never finished are removed after a day. At most 512 connections are served at once, or a quarter of the open file limit if that is lower; on Linux and macOS the server raises its open file limit to the hard limit, up to 65536, when it starts.
 
 Book and audio files are always sent as downloads with a sandboxing `Content-Security-Policy`, and formats a browser would display, such as FB2, as `application/octet-stream`. When reading books, Shelfmark skips EPUB and CBZ metadata entries larger than 16 MB and covers larger than 64 MB, and refuses images over 16384 pixels a side or needing more than 256 MB to decode; covers that are not JPEG are stored at most 4096 pixels on their longer side. These limits apply to the desktop app as well.
 
@@ -352,6 +357,7 @@ Release builds are made by `.github/workflows/release.yml` when a GitHub release
 | `crates/passages` | Index and search of the text inside the books |
 | `crates/reflow` | Turns PDFs into EPUBs with text recognition |
 | `crates/aax` | Turns Audible downloads into M4B files |
+| `crates/chapters` | Finds the chapters of an audiobook from its sound and its EPUB |
 | `crates/audible` | Audible library sync and downloads |
 | `crates/app` | Every command the interface calls, application state, background jobs and Audible download runs |
 | `crates/server` | Web server for a self-hosted Shelfmark, with the sync client for Kindles in `kindle/` |

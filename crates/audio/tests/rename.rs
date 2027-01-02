@@ -150,6 +150,7 @@ fn a_book_moves_with_everything_in_its_folder() {
         br#"{"asin":"B002V1A0WE","series":[{"title":"Dune Chronicles","sequence":"1"}]}"#,
     );
     f.audio.old("Dune [B002V1A0WE]/notes.txt", b"mine");
+    f.audio.old("Dune [B002V1A0WE]/.originals/1.mp3", b"kept");
     f.audio.old("Emma/Emma.m4b", &book("Emma", "Jane Austen").build());
     f.scan();
     let dune = f.books().iter().find(|b| b.row.title == "Dune").unwrap().row.id;
@@ -168,6 +169,7 @@ fn a_book_moves_with_everything_in_its_folder() {
     assert_eq!(
         f.files(),
         [
+            "Frank Herbert/Dune Chronicles/01 - Dune/.originals/1.mp3",
             "Frank Herbert/Dune Chronicles/01 - Dune/Dune.jpg",
             "Frank Herbert/Dune Chronicles/01 - Dune/Dune.m4b",
             "Frank Herbert/Dune Chronicles/01 - Dune/Dune.metadata.json",

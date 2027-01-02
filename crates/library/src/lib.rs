@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use rusqlite::{Connection, OptionalExtension, params};
 use shelfmark_model::naming::Template;
 use shelfmark_model::{
-    AudioIndex, AudiobookId, Book, BookId, BookPatch, BookSummary, BulkPatch, Category, ListQuery,
-    Metadata, SavedSearch, Scope, SortField,
+    AudioIndex, AudiobookId, AudiobookRow, Book, BookId, BookPatch, BookSummary, BulkPatch,
+    Category, ListQuery, Metadata, SavedSearch, Scope, SortField,
 };
 
 pub use error::{Error, Result};
@@ -505,6 +505,13 @@ impl Library {
             .filter_map(|(id, score)| by_id.get(&id).map(|r| (r.summary(), score)))
             .take(8)
             .collect())
+    }
+
+    pub fn audio_match(&self, row: &AudiobookRow) -> Result<Option<BookId>> {
+        let conn = self.conn();
+        let (recs, _) = self.snapshot(&conn, false)?;
+        let pairs = catalog::pairing::Index::new(&recs).pair(std::slice::from_ref(row), &[]);
+        Ok(pairs.get(&row.id).map(|(book, _)| *book))
     }
 
     pub fn book_uuid(&self, id: BookId) -> Result<String> {

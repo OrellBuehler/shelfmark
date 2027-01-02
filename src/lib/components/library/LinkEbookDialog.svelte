@@ -9,10 +9,17 @@
 
 	let {
 		open = $bindable(false),
-		audiobookId,
+		audiobookId = null,
 		query = "",
-		onlinked
-	}: { open: boolean; audiobookId: number; query?: string; onlinked?: () => void } = $props();
+		onlinked,
+		onpick
+	}: {
+		open: boolean;
+		audiobookId?: number | null;
+		query?: string;
+		onlinked?: () => void;
+		onpick?: (book: BookSummary) => void;
+	} = $props();
 
 	let q = $state("");
 	let results = $state.raw<BookSummary[]>([]);
@@ -46,7 +53,8 @@
 	});
 
 	async function pick(book: BookSummary) {
-		if (!(await lib.linkAudio(audiobookId, book.id))) return;
+		if (onpick) onpick(book);
+		else if (audiobookId === null || !(await lib.linkAudio(audiobookId, book.id))) return;
 		open = false;
 		onlinked?.();
 	}

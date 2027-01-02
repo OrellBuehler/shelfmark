@@ -40,6 +40,7 @@ fn chapters(list: &Value, prefix: Option<&str>, out: &mut Vec<AudioChapter>) {
             out.push(AudioChapter {
                 title: full.clone(),
                 start_ms: start,
+                unsure: false,
             });
         }
         if let Some(nested) = c.get("chapters") {
@@ -114,6 +115,7 @@ pub fn parse_cue(text: &str) -> Vec<AudioChapter> {
                 out.push(AudioChapter {
                     title: title.take().unwrap_or_else(|| format!("Chapter {}", out.len() + 1)),
                     start_ms: m * 60_000 + s * 1000 + f * 1000 / 75,
+                    unsure: false,
                 });
             }
             in_track = false;

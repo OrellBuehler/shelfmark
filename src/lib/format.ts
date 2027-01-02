@@ -19,6 +19,8 @@ export const EBOOK_EXTENSIONS = [
 	"txtz"
 ];
 
+export const AUDIOBOOK_EXTENSIONS = ["m4b", "m4a", "mp3"];
+
 export function pickReadFormat(formats: string[]): string | null {
 	const upper = formats.map((f) => f.toUpperCase());
 	for (const f of READ_ORDER) {

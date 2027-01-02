@@ -694,10 +694,27 @@ export interface DownloadTarget {
 
 export type DownloadPhase = "license" | "downloading" | "decrypting" | "finishing";
 
+export type ImportPhase = "waiting" | "converting" | "listening";
+
+export interface ImportStatus {
+	available: boolean;
+	downloadSize: number;
+	folder: string | null;
+}
+
+export interface ImportedAudiobook {
+	audiobookId: AudiobookId;
+	title: string;
+	chapters: number;
+	unsure: number;
+	source: "file" | "ebook" | "speech" | "tracks" | "nothing";
+	problem: string | null;
+}
+
 export type JobEvent<R = ScanSummary> =
 	| {
 			event: "progress";
-			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "checking" | "renaming" | DownloadPhase;
+			phase: "walking" | "reading" | "copying" | "library" | "covers" | "done" | "checking" | "renaming" | DownloadPhase | ImportPhase;
 			done: number;
 			total: number;
 			current: string | null;
@@ -723,6 +740,7 @@ export interface AudiobookFile {
 export interface AudiobookChapter {
 	title: string;
 	startMs: number;
+	unsure?: boolean;
 }
 
 export interface AudiobookInfo {
@@ -907,6 +925,22 @@ export const api = {
 			destRootId: target.destRootId ?? null,
 			destFolder: target.destFolder ?? null
 		}),
+	audioImportStatus: () => invoke<ImportStatus>("audio_import_status"),
+	audioImport: async (
+		files: File[],
+		details: { title: string | null; authors: string[]; bookId: BookId | null },
+		onUpload: (sent: number, total: number) => void,
+		onProgress: (p: JobProgress) => void,
+		signal: AbortSignal
+	) => {
+		const paths = await platform.stage(files, onUpload, signal);
+		return runJob<ImportedAudiobook>("audio_import", { paths, ...details }, onProgress);
+	},
+	audioConvert: (id: AudiobookId, deleteOriginals: boolean, onProgress: (p: JobProgress) => void) =>
+		runJob<ImportedAudiobook>("audio_convert", { id, deleteOriginals }, onProgress),
+	audioFindChapters: (id: AudiobookId, onProgress: (p: JobProgress) => void) =>
+		runJob<ImportedAudiobook>("audio_find_chapters", { id }, onProgress),
+	audioSetChapters: (id: AudiobookId, chapters: AudiobookChapter[]) => invoke<void>("audio_set_chapters", { id, chapters }),
 	audioTransfer: (ids: AudiobookId[], options: TransferOptions, onProgress: (p: JobProgress) => void) =>
 		runJob<TransferResult>(
 			"audio_transfer",

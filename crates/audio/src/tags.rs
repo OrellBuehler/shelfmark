@@ -420,6 +420,43 @@ pub fn read(path: &Path, want_cover: bool) -> Result<FileTags> {
     Ok(out)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sound {
+    pub rate: u32,
+    pub channels: u8,
+    pub kbps: u32,
+}
+
+pub fn id3v1(path: &Path) -> Option<FileTags> {
+    let mut reader = BufReader::new(File::open(path).ok()?);
+    let options = ParseOptions::new().read_properties(false);
+    let file = MpegFile::read_from(&mut reader, options).ok()?;
+    let tag = file.id3v1()?;
+    let text = |field: &Option<String>| {
+        let plain = field.as_deref()?;
+        let bytes: Vec<u8> = plain.chars().map(|c| c as u8).collect();
+        clean(&String::from_utf8(bytes).unwrap_or(plain.to_string()))
+    };
+    Some(FileTags {
+        title: text(&tag.title),
+        album: text(&tag.album),
+        authors: text(&tag.artist).map(|names| split_names(&names)).unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
+pub fn sound(path: &Path) -> Result<Sound> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let options = ParseOptions::new().read_tags(false);
+    let file = MpegFile::read_from(&mut reader, options).map_err(|e| parse_err(path, e))?;
+    let found = file.properties();
+    Ok(Sound {
+        rate: found.sample_rate(),
+        channels: found.channels(),
+        kbps: found.audio_bitrate(),
+    })
+}
+
 pub fn embedded_chapters(path: &Path) -> Vec<shelfmark_model::AudioChapter> {
     let mp4 = path
         .extension()
@@ -434,6 +471,7 @@ pub fn embedded_chapters(path: &Path) -> Vec<shelfmark_model::AudioChapter> {
         .map(|c| shelfmark_model::AudioChapter {
             title: c.title,
             start_ms: c.start_ms,
+            unsure: false,
         })
         .collect()
 }

@@ -336,21 +336,40 @@ export function pickFolder(options: { title?: string }) {
 	return browseFolder(options.title ?? "Choose a folder");
 }
 
-function upload(file: File, seen: number, onProgress: (sent: number) => void) {
+const PART = 32 * 1024 * 1024;
+const RETRIES = [1000, 2000, 5000, 10000, 20000];
+
+class Unreachable {}
+
+function sendPart(
+	method: string,
+	url: string,
+	name: string,
+	body: Blob,
+	seen: number,
+	onProgress: (sent: number) => void,
+	signal?: AbortSignal,
+) {
 	return new Promise<string | null>((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
-		xhr.open("POST", `/api/uploads?name=${encodeURIComponent(file.name)}`);
+		xhr.open(method, url);
 		for (const [k, v] of Object.entries(POST)) xhr.setRequestHeader(k, v);
 		xhr.setRequestHeader("Content-Type", "application/octet-stream");
 		xhr.upload.onprogress = (e) => onProgress(e.loaded);
+		const stop = () => xhr.abort();
+		signal?.addEventListener("abort", stop, { once: true });
+		xhr.onloadend = () => signal?.removeEventListener("abort", stop);
+		xhr.onabort = () => reject("The upload was cancelled");
 		xhr.onerror = () => {
-			const failed = () => reject(`${file.name} may be larger than the server allows, or the Shelfmark server could not be reached`);
+			if (method === "PUT") return reject(new Unreachable());
+			const failed = () => reject(`${name} may be larger than the server allows, or the Shelfmark server could not be reached`);
 			fetch("/api/session")
 				.then((res) => (res.status === 401 ? { authenticated: false } : (res.json() as Promise<{ authenticated: boolean }>)))
 				.then((s) => (s.authenticated && seen === session.generation ? failed() : resolve(null)), failed);
 		};
 		xhr.onload = () => {
 			if (xhr.status === 401) return resolve(null);
+			if (method === "PUT" && [502, 503, 504].includes(xhr.status)) return reject(new Unreachable());
 			if (xhr.status < 200 || xhr.status >= 300) return reject(failure(xhr.status, xhr.statusText, xhr.responseText));
 			try {
 				resolve((JSON.parse(xhr.responseText) as { token: string }).token);
@@ -358,11 +377,41 @@ function upload(file: File, seen: number, onProgress: (sent: number) => void) {
 				reject("The server sent an unexpected answer to the upload");
 			}
 		};
-		xhr.send(file);
+		if (signal?.aborted) return reject("The upload was cancelled");
+		xhr.send(body);
 	});
 }
 
-export async function stage(files: FileRef[], onProgress?: (sent: number, total: number) => void) {
+async function upload(file: File, onProgress: (sent: number) => void, signal?: AbortSignal) {
+	let token = "";
+	let from = 0;
+	let failures = 0;
+	do {
+		const [method, url] = token
+			? ["PUT", `/api/uploads/${token}?offset=${from}`]
+			: ["POST", `/api/uploads?name=${encodeURIComponent(file.name)}`];
+		const seen = session.generation;
+		try {
+			const answer = await sendPart(method, url, file.name, file.slice(from, from + PART), seen, (n) => onProgress(from + n), signal);
+			if (answer === null) {
+				await expired(seen);
+				continue;
+			}
+			token = answer;
+		} catch (e) {
+			if (!(e instanceof Unreachable)) throw e;
+			const pause = RETRIES[failures++];
+			if (pause === undefined) throw `${file.name} could not be uploaded: the Shelfmark server could not be reached`;
+			await new Promise((resolve) => setTimeout(resolve, pause));
+			continue;
+		}
+		failures = 0;
+		from += PART;
+	} while (from < file.size);
+	return token;
+}
+
+export async function stage(files: FileRef[], onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) {
 	const total = files.reduce((n, f) => n + (typeof f === "string" ? 0 : f.size), 0);
 	let sent = 0;
 	const out: string[] = [];
@@ -371,15 +420,7 @@ export async function stage(files: FileRef[], onProgress?: (sent: number, total:
 			out.push(file);
 			continue;
 		}
-		for (;;) {
-			const seen = session.generation;
-			const token = await upload(file, seen, (n) => onProgress?.(sent + n, total));
-			if (token !== null) {
-				out.push(token);
-				break;
-			}
-			await expired(seen);
-		}
+		out.push(await upload(file, (n) => onProgress?.(sent + n, total), signal));
 		sent += file.size;
 		onProgress?.(sent, total);
 	}

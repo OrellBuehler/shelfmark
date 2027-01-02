@@ -12,7 +12,7 @@ use super::pipeline::{Stop, disk};
 
 pub(super) const WORK_DIR: &str = ".shelfmark-downloads";
 const FILE_TITLE_MAX: usize = 60;
-pub(super) const SPACE_MARGIN: u64 = 256 << 20;
+pub(crate) const SPACE_MARGIN: u64 = 256 << 20;
 pub(super) const MOVE_TRIES: u32 = 4;
 const MOVE_PAUSE: Duration = Duration::from_millis(250);
 
@@ -22,7 +22,7 @@ pub(super) struct Names {
     pub(super) base: String,
 }
 
-pub(super) fn human(bytes: u64) -> String {
+pub(crate) fn human(bytes: u64) -> String {
     if bytes >= 1 << 30 {
         format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
     } else if bytes >= 1 << 20 {
@@ -53,7 +53,7 @@ pub(super) fn valid_asin(asin: &str) -> bool {
     (1..=20).contains(&asin.len()) && asin.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-pub(super) fn full_title(row: &AudiobookRow) -> String {
+pub(crate) fn full_title(row: &AudiobookRow) -> String {
     let title = row.title.trim();
     match row
         .subtitle
@@ -236,7 +236,7 @@ fn taken(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-pub(super) fn place(
+pub(crate) fn place(
     audio: &Path,
     audio_name: &str,
     extras: &[(PathBuf, String)],

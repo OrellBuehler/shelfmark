@@ -23,6 +23,7 @@ const LIMIT: Limit = Limit {
     bytes: 200,
 };
 const MAX_COPIES: usize = 99;
+pub const ORIGINALS: &str = ".originals";
 const QUIET: Duration = Duration::from_secs(60);
 
 const NO_TITLE: &str = "Its tags have no title. Shelfmark reads the title from the folder name, so the name stays as it is.";
@@ -603,6 +604,9 @@ pub fn run(
         }
         if !book.dir.is_empty() && shared.get(&book.dir) == Some(&1) {
             book.extras = others;
+            if full.join(ORIGINALS).is_dir() {
+                book.extras.push(join(&book.dir, ORIGINALS));
+            }
         }
         moving.push(book);
     }

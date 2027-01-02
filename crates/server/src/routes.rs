@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::collections::HashMap;
+use std::io::SeekFrom;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +37,7 @@ use shelfmark_app::{
     Browse, DeviceCall, DeviceCondition, DeviceReport, DeviceSync, Grouping, MetaRequest,
     NEEDS_ADMIN, Role, Service,
 };
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tower::util::MapRequestLayer;
 use tower::{Layer, ServiceExt};
 use tower_http::catch_panic::CatchPanicLayer;
@@ -661,6 +662,7 @@ pub fn router(server: Server) -> Router {
             QUICK,
         ))
         .route("/api/uploads", post(upload))
+        .route("/api/uploads/{token}", put(upload_more))
         .route("/api/device/books/{id}/file", get(device_file))
         .route("/kindle/books/{id}/{name}", get(eink::file))
         .merge(compressed)
@@ -2137,11 +2139,17 @@ async fn audio_file(
     serve(request, path, mime).await
 }
 
-async fn receive(path: &Path, body: Body, limit: u64) -> Result<(), Denied> {
+async fn receive(path: &Path, offset: u64, body: Body, limit: u64) -> Result<(), Denied> {
     let failed = |err: std::io::Error| error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string());
-    let mut file = tokio::fs::File::create(path).await.map_err(failed)?;
+    let mut options = tokio::fs::File::options();
+    let mut file = options.write(true).create(offset == 0).open(path).await.map_err(failed)?;
+    if file.metadata().await.map_err(failed)?.len() < offset {
+        return Err(error(StatusCode::CONFLICT, "An earlier part of this upload is missing").into());
+    }
+    file.set_len(offset).await.map_err(failed)?;
+    file.seek(SeekFrom::Start(offset)).await.map_err(failed)?;
     let mut stream = body.into_data_stream();
-    let mut size = 0;
+    let mut size = offset;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|err| {
             error(
@@ -2185,6 +2193,17 @@ impl Drop for Staging {
     }
 }
 
+fn upload_limit(server: &Server, authed: &Authed) -> u64 {
+    match authed.admin() {
+        true => server.max_upload,
+        false => server.max_upload.min(MEMBER_UPLOAD),
+    }
+}
+
+fn declared(headers: &HeaderMap) -> Option<u64> {
+    headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
+}
+
 async fn upload(
     State(server): State<Server>,
     Extension(authed): Extension<Authed>,
@@ -2192,15 +2211,8 @@ async fn upload(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let limit = if authed.admin() {
-        server.max_upload
-    } else {
-        server.max_upload.min(MEMBER_UPLOAD)
-    };
-    let declared = headers
-        .get(CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-    if declared.is_some_and(|n| n > limit) {
+    let limit = upload_limit(&server, &authed);
+    if declared(&headers).is_some_and(|n| n > limit) {
         return too_large(limit);
     }
     let Some(name) = query.get("name").cloned() else {
@@ -2213,13 +2225,49 @@ async fn upload(
         Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
     };
     let staging = Staging(path.parent().map(Path::to_path_buf));
-    match receive(&path, body, limit).await {
+    match receive(&path, 0, body, limit).await {
         Ok(()) => {
             staging.keep();
             Json(Uploaded { token }).into_response()
         }
         Err(response) => response.into_response(),
     }
+}
+
+async fn upload_more(
+    State(server): State<Server>,
+    Extension(authed): Extension<Authed>,
+    Params(token): Params<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let limit = upload_limit(&server, &authed);
+    let Some(offset) = query.get("offset").and_then(|n| n.parse::<u64>().ok()) else {
+        return error(StatusCode::BAD_REQUEST, "the upload needs an offset");
+    };
+    if offset.saturating_add(declared(&headers).unwrap_or(0)) > limit {
+        return too_large(limit);
+    }
+    let service = server.service.clone();
+    let found = {
+        let token = token.clone();
+        tokio::task::spawn_blocking(move || service.uploaded(&token)).await
+    };
+    let path = match found {
+        Ok(Ok(path)) => path,
+        Ok(Err(err)) => return error(StatusCode::NOT_FOUND, &err),
+        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, &err.to_string()),
+    };
+    let staging = Staging(path.parent().map(Path::to_path_buf));
+    let response = match receive(&path, offset, body, limit).await {
+        Ok(()) => Json(Uploaded { token }).into_response(),
+        Err(response) => response.into_response(),
+    };
+    if response.status() != StatusCode::PAYLOAD_TOO_LARGE {
+        staging.keep();
+    }
+    response
 }
 
 async fn static_files(State(server): State<Server>, request: Request) -> Response {

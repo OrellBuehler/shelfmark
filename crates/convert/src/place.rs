@@ -49,6 +49,14 @@ pub struct Section {
     pub chapters: Vec<(usize, String)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub depth: usize,
+    pub title: String,
+    pub section: usize,
+    pub at: usize,
+}
+
 pub struct Places {
     epub: Epub,
     loaded: Option<(usize, Elem)>,
@@ -314,6 +322,15 @@ fn titles_in(toc: &[TocNode], href: &str, out: &mut Vec<(String, String)>) {
             out.push((node.title.clone(), id.clone()));
         }
         titles_in(&node.children, href, out);
+    }
+}
+
+fn targets(toc: &[TocNode], depth: usize, out: &mut Vec<(usize, String, String, String)>) {
+    for node in toc {
+        if let Some((path, id)) = &node.target {
+            out.push((depth, node.title.clone(), path.clone(), id.clone()));
+        }
+        targets(&node.children, depth + 1, out);
     }
 }
 
@@ -586,6 +603,29 @@ impl Places {
             blocks: blocks.map(|(&at, end)| (at, words.excerpt(at..end))).collect(),
             chapters,
         })
+    }
+
+    pub fn contents(&mut self) -> Vec<Mark> {
+        let mut found = Vec::new();
+        targets(&self.epub.toc, 0, &mut found);
+        let marks = found.into_iter().filter_map(|(depth, title, href, id)| {
+            let mut refs = self.epub.refs.iter();
+            let section = refs.position(|r| self.epub.items[r.item].href == href)?;
+            let mut path = Vec::new();
+            let named = !id.is_empty() && find_id(self.load(section)?, &id, &mut path);
+            let offset = None;
+            let at = match named {
+                true => self.words(section)?.index(&Place { section, path, offset }),
+                false => 0,
+            };
+            Some(Mark {
+                depth,
+                title,
+                section,
+                at,
+            })
+        });
+        marks.collect()
     }
 
     pub fn characters(&mut self) -> usize {

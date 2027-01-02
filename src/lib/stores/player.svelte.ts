@@ -297,6 +297,12 @@ class Player {
 		this.bookmarks = this.bookmarks.filter((b) => b.id !== mark.id);
 	}
 
+	async renew(id: number) {
+		if (id !== this.audiobookId) return;
+		const info = await api.audiobook(id).catch(() => null);
+		if (info && id === this.audiobookId) this.chapters = chaptersOf(info, this.tracks, this.duration);
+	}
+
 	close() {
 		this.save(true);
 		this.session++;

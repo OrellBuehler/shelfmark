@@ -14,6 +14,7 @@
 	import { downloads } from "#lib/stores/downloads.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { cn } from "#lib/utils";
+	import AudiobookTools from "./AudiobookTools.svelte";
 	import DownloadStatus from "./DownloadStatus.svelte";
 
 	let { summary }: { summary: BookSummary } = $props();
@@ -69,6 +70,7 @@
 			{#if a.count > 1}
 				<p class="text-xs text-muted-foreground">{plural(a.count, "audiobook")} are linked to this ebook. The first is shown.</p>
 			{/if}
+			<AudiobookTools book={summary} />
 			<div class={cn("flex gap-2", downloading && "justify-end")}>
 				{#if remote}
 					{#if !downloading}

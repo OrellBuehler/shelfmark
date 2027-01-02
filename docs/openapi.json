@@ -930,6 +930,67 @@
         }
       }
     },
+    "/api/v1/uploads/{token}": {
+      "put": {
+        "operationId": "uploadMore",
+        "tags": [
+          "Shelfmark"
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Uploaded"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/covers/{id}": {
       "get": {
         "operationId": "bookCover",
@@ -2035,6 +2096,88 @@
         }
       }
     },
+    "/api/v1/jobs/audio_convert": {
+      "post": {
+        "operationId": "startAudioConvert",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAudioConvertRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/audio_find_chapters": {
+      "post": {
+        "operationId": "startAudioFindChapters",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAudioFindChaptersRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rpc/audio_forget_missing": {
       "post": {
         "operationId": "audioForgetMissing",
@@ -2084,6 +2227,91 @@
                   "type": "integer",
                   "format": "int64",
                   "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/audio_import": {
+      "post": {
+        "operationId": "startAudioImport",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartAudioImportRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/audio_import_status": {
+      "post": {
+        "operationId": "audioImportStatus",
+        "tags": [
+          "Shelfmark"
+        ],
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportStatus"
                 }
               }
             }
@@ -2514,6 +2742,53 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/rpc/audio_set_chapters": {
+      "post": {
+        "operationId": "audioSetChapters",
+        "tags": [
+          "Shelfmark"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioSetChaptersRequest"
+              }
+            }
+          }
+        },
+        "description": "Needs an admin account",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "304": {
+            "description": "Done"
+          },
+          "default": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Done"
           }
         }
       }
@@ -7659,6 +7934,79 @@
           "author-title"
         ]
       },
+      "ImportedAudiobook": {
+        "type": "object",
+        "properties": {
+          "audiobookId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "chapters": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unsure": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "source": {
+            "$ref": "#/components/schemas/ChapterSource"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "audiobookId",
+          "title",
+          "chapters",
+          "unsure",
+          "source",
+          "problem"
+        ]
+      },
+      "ChapterSource": {
+        "type": "string",
+        "enum": [
+          "file",
+          "ebook",
+          "speech",
+          "tracks",
+          "nothing"
+        ]
+      },
+      "ImportStatus": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "downloadSize": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "downloadSize",
+          "folder"
+        ]
+      },
       "AudioCopy": {
         "type": "object",
         "properties": {
@@ -8406,6 +8754,9 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "unsure": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12880,6 +13231,34 @@
           "inLibrary"
         ]
       },
+      "StartAudioConvertRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deleteOriginals": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "deleteOriginals"
+        ]
+      },
+      "StartAudioFindChaptersRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "AudioForgetMissingRequest": {
         "type": "object",
         "properties": {
@@ -12890,6 +13269,42 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "StartAudioImportRequest": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authors": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "bookId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "required": [
+          "paths"
         ]
       },
       "AudioIssueCopiesRequest": {
@@ -13031,6 +13446,25 @@
           }
         },
         "required": []
+      },
+      "AudioSetChaptersRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioChapter"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "chapters"
+        ]
       },
       "StartAudioTransferRequest": {
         "type": "object",

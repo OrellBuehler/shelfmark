@@ -9,6 +9,7 @@ use oar_ocr::domain::structure::LayoutElementType;
 use oar_ocr::oarocr::{OARStructure, OARStructureBuilder};
 use oar_ocr::predictors::TextDetectionConfig;
 use oar_ocr::processors::BoundingBox;
+use ort::environment::Environment;
 
 use crate::digital::Text;
 use crate::look::{look, paper};
@@ -20,7 +21,7 @@ const DETECTION_SIDE: u32 = 1600;
 const CHECKED_PAGES: usize = 5;
 const CHECKED_WORDS: usize = 40;
 
-static STARTED: Mutex<bool> = Mutex::new(false);
+static STARTED: Mutex<Option<Environment>> = Mutex::new(None);
 
 pub struct Engine {
     dir: PathBuf,
@@ -90,21 +91,21 @@ fn hint(message: String) -> String {
     }
 }
 
-fn start(dir: &Path) -> Result<()> {
+pub fn start(dir: &Path) -> Result<Environment> {
     let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
-    if *started {
-        return Ok(());
+    if let Some(environment) = &*started {
+        return Ok(environment.clone());
     }
     let runtime = files::runtime()
         .ok_or_else(|| Error::Runtime("there is no build for this computer".to_string()))?;
-    ort::init_from(dir.join(runtime))
+    let failed = |err: ort::Error| Error::Runtime(err.to_string());
+    let environment = ort::init_from(dir.join(runtime.name))
         .map_err(|err| Error::Runtime(hint(err.to_string())))?
         .with_telemetry(false)
         .build()
-        .and_then(set_ort_environment)
-        .map_err(|err| Error::Runtime(err.to_string()))?;
-    *started = true;
-    Ok(())
+        .map_err(failed)?;
+    set_ort_environment(environment.clone()).map_err(failed)?;
+    Ok(started.insert(environment).clone())
 }
 
 fn latin(lines: &[Line]) -> impl Iterator<Item = String> {

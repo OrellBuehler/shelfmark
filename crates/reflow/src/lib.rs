@@ -24,9 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use shelfmark_model::Metadata;
 
-pub use engine::Engine;
+pub use engine::{Engine, start};
 pub use error::{Error, Result};
-pub use files::{Download, install, missing, supported, sweep};
+pub use files::{Download, absent, install, keep_only, missing, runtime, supported, sweep};
 pub use review::{Changes, Closeups, Review, closeups, page, picture, review, revise};
 
 pub struct PdfText {

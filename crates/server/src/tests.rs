@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::ConnectInfo;
-use axum::http::{Request, Response, StatusCode, header};
+use axum::http::{Method, Request, Response, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::FutureExt;
@@ -768,6 +768,48 @@ async fn uploads_are_capped_and_need_a_usable_name() {
             .await
             .status,
         StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_large_file_is_uploaded_in_parts_and_a_part_can_be_sent_again() {
+    let f = fixture(password, 10_000);
+    let cookie = sign_in(&f.app).await;
+    let book = epub();
+    let (first, rest) = book.split_at(300);
+    let staged = upload(&f.app, &cookie, "Dune.epub", first.to_vec()).await;
+    let token = staged.json()["token"].as_str().unwrap().to_string();
+    let more = |offset: usize, body: Vec<u8>| {
+        let mut request = post(
+            &format!("/api/uploads/{token}?offset={offset}"),
+            Some(&cookie),
+            body,
+        );
+        *request.method_mut() = Method::PUT;
+        send(&f.app, request)
+    };
+    let gap = more(900, vec![1; 10]).await;
+    assert_eq!(gap.status, StatusCode::CONFLICT);
+    assert_eq!(more(300, vec![7; 50]).await.status, StatusCode::OK);
+    assert_eq!(more(300, rest.to_vec()).await.status, StatusCode::OK);
+    let added = rpc(&f.app, &cookie, "add_books", json!({"paths": [token]})).await;
+    assert_eq!(added.json()[0]["error"], Value::Null);
+    let id = added.json()[0]["bookId"].as_i64().unwrap();
+    let whole = send(&f.app, get(&format!("/api/books/{id}/EPUB"), Some(&cookie))).await;
+    assert_eq!(whole.body, book);
+    assert_eq!(more(0, vec![1]).await.status, StatusCode::NOT_FOUND);
+
+    let staged = upload(&f.app, &cookie, "big.epub", vec![0; 9000]).await;
+    let token = staged.json()["token"].as_str().unwrap().to_string();
+    let mut request = post(
+        &format!("/api/uploads/{token}?offset=9000"),
+        Some(&cookie),
+        vec![0; 1001],
+    );
+    *request.method_mut() = Method::PUT;
+    assert_eq!(
+        send(&f.app, request).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
     );
 }
 

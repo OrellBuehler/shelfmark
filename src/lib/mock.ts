@@ -1606,6 +1606,8 @@ export async function mockInvoke(cmd: string, args: Record<string, unknown> = {}
 			}
 			return full(b);
 		}
+		case "audio_import_status":
+			return { available: false, downloadSize: 0, folder: null };
 		case "converter_status":
 			return { supported: true, downloadSize: s.converter ? 0 : 185330201 };
 		case "pdf_to_epub":

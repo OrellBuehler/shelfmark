@@ -11,9 +11,12 @@
 	import DiscoverArea from "#lib/components/discover/DiscoverArea.svelte";
 	import HighlightsPage from "#lib/components/highlights/HighlightsPage.svelte";
 	import Activity from "#lib/components/library/Activity.svelte";
+	import AddAudiobookDialog from "#lib/components/library/AddAudiobookDialog.svelte";
 	import BookArea from "#lib/components/library/BookArea.svelte";
 	import BookCount from "#lib/components/library/BookCount.svelte";
 	import Browse from "#lib/components/library/Browse.svelte";
+	import ChapterDialog from "#lib/components/library/ChapterDialog.svelte";
+	import ConvertAudiobookDialog from "#lib/components/library/ConvertAudiobookDialog.svelte";
 	import DetailsPanel from "#lib/components/library/DetailsPanel.svelte";
 	import FilterChips from "#lib/components/library/FilterChips.svelte";
 	import PhoneBar from "#lib/components/library/PhoneBar.svelte";
@@ -33,6 +36,7 @@
 	import { platform } from "#lib/platform";
 	import { session } from "#lib/platform/session.svelte";
 	import { converter } from "#lib/stores/converter.svelte";
+	import { imports } from "#lib/stores/imports.svelte";
 	import { lib } from "#lib/stores/library.svelte";
 	import { player } from "#lib/stores/player.svelte";
 
@@ -151,7 +155,7 @@
 	const GAP = "w-2.5 bg-transparent after:inset-y-[45%] after:rounded-full after:transition-colors hover:after:bg-foreground/25 data-[active]:after:bg-primary";
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onbeforeunload={(e) => imports.uploading && e.preventDefault()} />
 
 {#snippet books()}
 	{#if lib.inside}
@@ -248,7 +252,7 @@
 		<div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
 			<div class="m-6 flex size-full max-h-[calc(100%-3rem)] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary">
 				<Upload class="size-8 text-primary" />
-				<p class="text-lg font-semibold">Drop e-books to add them</p>
+				<p class="text-lg font-semibold">Drop {imports.status.available ? "e-books or audiobooks" : "e-books"} to add them</p>
 			</div>
 		</div>
 	{/if}
@@ -265,6 +269,11 @@
 	{/if}
 	{#if session.isAdmin}
 		<TransferDialog bind:open={lib.transferOpen} ids={lib.transferIds} />
+	{/if}
+	{#if session.isAdmin && platform.kind === "web"}
+		<AddAudiobookDialog />
+		<ConvertAudiobookDialog />
+		<ChapterDialog />
 	{/if}
 
 	<AlertDialog.Root bind:open={lib.metaOpen}>

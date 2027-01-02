@@ -81,7 +81,7 @@ impl Service {
         sink: impl Fn(JobEvent) + Send + Sync + 'static,
     ) -> Result<u64, String> {
         let mut a = Args::new(op, args)?;
-        let _staged = self.admit(caller, op, &mut a)?;
+        let staged = self.admit(caller, op, &mut a)?;
         let s = &self.state;
         let Some(Run::Job(run)) = OPS.get(op).map(|op| &op.run) else {
             return Err(unknown(op));
@@ -90,6 +90,7 @@ impl Service {
         let (job, cancel) = s.jobs.start(op, caller.user);
         let state = s.clone();
         std::thread::spawn(move || {
+            let _staged = staged;
             let log = state.clone();
             let reporter = Reporter::new(move |event| {
                 log.jobs.record(job, &event);
@@ -128,6 +129,13 @@ impl Service {
     pub fn upload(&self, name: &str) -> R<(String, PathBuf)> {
         match &self.state.hosted {
             Some(policy) => policy.upload(name),
+            None => Err("Uploads are only accepted by a Shelfmark server".into()),
+        }
+    }
+
+    pub fn uploaded(&self, token: &str) -> R<PathBuf> {
+        match &self.state.hosted {
+            Some(policy) => policy.uploaded(token),
             None => Err("Uploads are only accepted by a Shelfmark server".into()),
         }
     }

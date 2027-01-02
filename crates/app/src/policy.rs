@@ -202,7 +202,7 @@ impl Policy {
         }
         let mut staged = Vec::new();
         match op {
-            "add_books" => {
+            "add_books" | "audio_import" => {
                 if let Some(Value::Array(paths)) = args.get_mut("paths") {
                     for path in paths {
                         self.upload_arg(path, &mut staged)?;
@@ -246,7 +246,7 @@ impl Policy {
         Ok(())
     }
 
-    fn uploaded(&self, token: &str) -> R<PathBuf> {
+    pub fn uploaded(&self, token: &str) -> R<PathBuf> {
         let missing = || format!("Not a file uploaded to this server: {token}");
         if !is_token(token) {
             return Err(missing());

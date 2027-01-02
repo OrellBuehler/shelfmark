@@ -14,6 +14,7 @@ use shelfmark_model::{
 };
 
 use crate::error::{Error, Result};
+use crate::walk::{mtime_secs, settle};
 
 const SCHEMA_VERSION: i64 = 4;
 const TEMPLATE: &str = "audiobook_names";
@@ -922,6 +923,19 @@ impl AudioStore {
             "UPDATE audiobook SET chapters = ?2 WHERE id = ?1",
             params![id, serde_json::to_string(chapters)?],
         )?;
+        Ok(())
+    }
+
+    pub fn file_changed(&self, id: AudiobookId, rel: &str) -> Result<()> {
+        let root = self.detail(id)?.row.root_id.ok_or_else(|| Error::NotFound(rel.into()))?;
+        let path = self.root_dir(&self.root(root)?).join(rel);
+        settle(&path)?;
+        let meta = std::fs::metadata(&path)?;
+        self.conn()?.execute(
+            "UPDATE audio_file SET size = ?3, mtime = ?4 WHERE audiobook_id = ?1 AND rel_path = ?2",
+            params![id, rel, meta.len() as i64, mtime_secs(&meta)],
+        )?;
+        self.bump();
         Ok(())
     }
 

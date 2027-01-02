@@ -13,6 +13,7 @@ shelfmark-reading.workspace = true
 shelfmark-audio.workspace = true
 shelfmark-audible.workspace = true
 shelfmark-aax.workspace = true
+shelfmark-chapters.workspace = true
 shelfmark-convert.workspace = true
 shelfmark-reflow.workspace = true
 shelfmark-discover.workspace = true
